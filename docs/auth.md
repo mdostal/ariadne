@@ -8,8 +8,13 @@ the port differs from PR #7.
 
 ## What can never happen
 
-- **No production sign-in.** Sign-in types only into a Clerk development instance: the app's own
-  publishable key must be `pk_test_` (whatever `publishableKeyPattern` says) and decode to a
+- **No production sign-in, with one exception.** The exception is `role.signIn.mode: "ticket"`
+  ([below](#production-test-account-ticket-mode)): one user id, one organization id and one https
+  origin, all named in the config with `acknowledgeProduction: true`, an `orgGuard` expecting that
+  organization, writes blocked, the `sk_live_` key from `ARIADNE_CLERK_SECRET_KEY` only, and a request
+  naming any other organization blocked and ending the crawl. `pk_live_` and `sk_live_` are accepted
+  nowhere else. Otherwise (the default mode) sign-in types only into a Clerk development instance: the
+  app's own publishable key must be `pk_test_` (whatever `publishableKeyPattern` says) and decode to a
   `<name>.clerk.accounts.dev` Frontend API host (any other host is refused), the origin must be in
   `role.signIn.allowedOrigins`, and the address must match `emailPattern` (default `\+clerk_test@`).
   All three are checked before anything is typed (`preflight` in `src/clerk.ts`); the origin and the
@@ -17,11 +22,13 @@ the port differs from PR #7.
   `+clerk_test` addresses on development instances only, so no password is ever stored.
 - **No write during a crawl.** A role with `signIn` must keep `safety.blockMutatingRequests: true`
   (a config error otherwise). The only writes a signed-in config should allow are Clerk's session-token
-  refresh, by URL (`mutatingAllowPatterns`), and, on a development instance, clerk-js's environment
+  refresh, by URL (`mutatingAllowPatterns`), in ticket mode the session touch naming the configured
+  organization, and, on a development instance, clerk-js's environment
   touch ([below](#the-environment-touch-allowenvironmenttouch)). Convex mutations and actions go over a
   WebSocket; see [WebSockets](#websockets-safetywebsocketblock). The one write to the app itself is
   sign-in's optional `tier` step (a dev override, below), never part of a crawl.
-- **No secret in a file or a log.** The development secret key (only needed to create a user past
+- **No secret in a file or a log.** (The production key and the sign-in ticket of ticket mode:
+  [below](#sign-in).) The development secret key (only needed to create a user past
   Clerk's bot check) is read from the environment of the one process that signs in, e.g.
   `portunus inject` or the Portunus MCP tool `portunus_resolve_exec`. It must be `sk_test_`; it is
   sent only to `api.clerk.com/v1/testing_tokens`. The storageState is written 0600, atomically,
@@ -48,7 +55,9 @@ the port differs from PR #7.
 }
 ```
 
-`role.signIn` keys and defaults (`SIGN_IN_DEFAULTS`): `kind` `"clerk-test-email"`, `code` `"424242"`,
+`role.signIn` keys and defaults (`SIGN_IN_DEFAULTS`): `kind` `"clerk-test-email"`, `mode`
+`"test-email"` (`"ticket"`, with `production` and `acknowledgeProduction`:
+[the production test account](#production-test-account-ticket-mode)), `code` `"424242"`,
 `signInPath` `/sign-in`, `signUpPath` `/sign-up`, `allowedOrigins` `[]` (nothing is allowed until a
 config says so), `emailPattern` `\+clerk_test@`, `publishableKeyPattern` `^pk_test_`, `donePath`
 `^/(?!sign-(in|up))`, `after` `[]`, `tier` `null` (a dev tier override: `{ value, keyEnv, endpoint,
@@ -122,6 +131,139 @@ URLs and headers). Everything the sign-in and the crawler log passes through `re
 `redirect_url=…%3F__clerk_handshake%3D…`), `#__clerk_db_jwt[…]`, `sess_…`, `dvb_…` and
 `sk_test_…`/`sk_live_…` ids, `Bearer …` tokens and JWTs. That includes the redirect URLs the crawler
 logs when it refuses a hop.
+
+## Production test account (ticket mode)
+
+`role.signIn.mode: "ticket"` is the one way to sign in to a production instance: a sign-in ticket from
+Clerk's Backend API for **one named user**, opened on **one named origin**, with the session set to
+**one named organization**. It exists for a sanctioned automation account (a QA user in a QA
+organization). The default mode (`"test-email"`, everything else in this document) is unchanged.
+
+```jsonc
+{
+  "target": "flayr-prod",
+  "startUrl": "https://flayr.social/home",                 // on production.origin
+  "role": {
+    "name": "prod-qa",
+    "storageState": "$ARIADNE_HOME/auth/flayr-prod.json",
+    "signIn": {
+      "mode": "ticket",
+      "acknowledgeProduction": true,
+      "production": {
+        "userId": "user_REPLACEwithTheTestAccount",
+        "orgId": "org_REPLACEwithTheQaOrganization",
+        "origin": "https://flayr.social"
+      }
+    },
+    "orgGuard": {
+      "expectOrgId": "org_REPLACEwithTheQaOrganization",   // = production.orgId
+      "forbiddenOrgIds": ["org_REPLACEwithARealCustomer"]  // every other organization the account is in
+    }
+  },
+  "safety": {
+    "blockMutatingRequests": true,
+    "mutatingAllowPatterns": [
+      "^https://clerk\\.flayr\\.social/v1/client/sessions/sess_[A-Za-z0-9]+/tokens(/[A-Za-z0-9_-]+)?(\\?(?![^#]*(_method|%))[^#]*)?$"
+    ]
+  }
+}
+```
+
+```sh
+# The key is injected per run, into this one process (the vault's own syntax; name the entry there).
+scripts/env.sh portunus inject --env ARIADNE_CLERK_SECRET_KEY=<the production Clerk secret key, from the vault> -- \
+  npx ariadne auth --config <the ticket config>
+```
+
+### What the config must say
+
+Each missing piece is a config error that names it, and the sign-in and the crawler check them again:
+
+- `signIn.production`: `userId` (`user_…`), `orgId` (`org_…`) and `origin` (`https://host[:port]`,
+  nothing after it), each exact;
+- `signIn.acknowledgeProduction: true`;
+- `orgGuard` with `expectOrgId` equal to `production.orgId` (`requireSignedIn` cannot be false);
+- `safety.blockMutatingRequests: true` and a `storageState` under `$ARIADNE_HOME/auth/`;
+- `startUrl` on `production.origin`, and `safety.allowedOrigins` empty or containing only `production.origin`;
+- no `safety.clerkDevHandshake` and no `pin` (both are for development instances and previews);
+- none of the settings the mode never reads: `email`, `code`, `emailPattern`,
+  `publishableKeyPattern`, `signUpPath`, `allowedOrigins`, `donePath`, `after`, `tier`,
+  `testingToken`, `noClerkPaths` (so no setup step, no app write, and no page recorded unchecked).
+
+### Sign-in
+
+1. `ARIADNE_CLERK_SECRET_KEY` is read from the environment, then and only then; it must be
+   `sk_live_…`. There is no other way to supply it.
+2. The app's publishable key is read with a plain GET of `signInPath` on `production.origin`: exactly
+   one key, `pk_live_`, decoding to `clerk.<domain>` where the origin's host is that domain or under it.
+3. From Node, never the page: `POST https://api.clerk.com/v1/sign_in_tokens` with
+   `{ "user_id": production.userId, "expires_in_seconds": 600 }`, `Authorization: Bearer <key>` and
+   `User-Agent: ariadne-crawler` (the Backend API answers 403 without a client's own). An answer naming
+   another user is refused.
+4. The read-only probe browser opens `<origin>/sign-in?__clerk_ticket=<ticket>` (the app's sign-in page
+   must take the ticket, as Clerk's `<SignIn />` does), then loads `/sign-in` again without it. The
+   session's user must be `production.userId`.
+5. `window.Clerk.setActive({ organization: production.orgId })`. `@clerk/nextjs`'s `setActive` hooks (a
+   server action, which this browser refuses and which would never settle) are removed first.
+6. A new load of `/sign-in` reads the session back from Clerk: the same user, and `role.orgGuard` must
+   pass. Only then is the storageState written (0600, under `$ARIADNE_HOME/auth/`).
+
+Besides GET, HEAD and OPTIONS, this browser sends three requests to the Frontend API and nothing else
+(`isClerkTicketSignInWrite`, `src/clerk.ts`): the `ticket` strategy sign-in with that very ticket; the
+session touch whose `active_organization_id` is `production.orgId`; and the session token refresh. No
+testing token, no app write. A request naming another organization (the sign-in component touching
+the new session in the account's last organization, say) is blocked and logged; the sign-in then sets
+the configured one and must read it back.
+
+The secret key and the ticket are cut from every log line and error (raw or percent-encoded, in upper
+or lower hex, including encoded unreserved characters and nested encodings); any cookie or localStorage
+entry carrying one (an app's analytics keeping the page's URL) is left out of the storageState; a
+request carrying the ticket in its URL, body or HTTP headers (such as `Referer`) to any origin but the
+app's and its Frontend API is refused, and a request whose body cannot be read fails closed; the key is
+left out of the browsers' environment. A failed sign-in takes **no screenshot**: a production page may show
+another organization's data. The ticket is part of one URL the app's own server receives, which is how
+Clerk's ticket flow works; it is single-use and expires after 600 s.
+
+The run queue signs in again exactly as for any signed-in role (missing or older than `maxAgeSec`,
+or after a signed-out stop), so the worker needs `ARIADNE_CLERK_SECRET_KEY` in its environment.
+A 4xx from the Backend API (but 408 and 429) is a refusal; anything else is tried again.
+
+### During a crawl
+
+Before the first navigation the crawler reads the production key the same way (the snapshot's `clerk`
+records the Frontend API host). Then, ahead of every allowance in the config:
+
+- a request that **names another organization** is blocked and **stops the crawl**: status
+  `interrupted`, `org guard: a request named org_…, not role.signIn.production.orgId …; it was
+  blocked`, nothing recorded afterwards (including dropping any images from an in-flight capture), and
+  the queue fails the job. "Names" means an `active_organization_id` in the query or body (JSON, form
+  or multipart, including `OPTIONS` bodies) of any request, any configured `forbiddenOrgIds` appearing
+  in any request's URL, query or body, and, on a request to the Frontend API or a proxied `/__clerk/…`
+  path, an `organization_id`, an `organization_slug`, an `/organizations/<id>` path (case-insensitive)
+  or any organization id in the URL or body;
+- a session touch (matching percent-decoded paths) passes only when its body is
+  `active_organization_id` = `production.orgId` (and `intent`): this one write is allowed without a
+  pattern, and no pattern lets another touch through (the personal account included);
+- any write (or `OPTIONS` request) whose body cannot be read is refused, and any `multipart/form-data`
+  write to the Frontend API or a proxied `/__clerk/…` path is refused;
+- every `307`/`308` redirect hop that would re-send an allowed write is re-checked with its destination
+  URL, method and re-sent body against every ticket-mode rule (and `301`/`302`/`303` hops still run the
+  foreign-organization check);
+- every other write is judged as in any signed-in crawl (`mutatingAllowPatterns`: the token refresh;
+  the WebSocket rules and `webSocketAllowActions`: unchanged).
+
+The live guard checks every page before it is recorded: the user must be `production.userId` (from
+the first page, not the first one seen) in `production.orgId`, on the app's production key.
+
+### What this does not cover
+
+- The organization rule reads HTTP requests. What the app asks its own backend for over a relayed
+  WebSocket is limited by `webSocketBlock` (reads only) and what the session's token says, not by an
+  organization id in the arguments.
+- The run queue's app-version read opens the start page with the session in the probe browser, which
+  sends no write at all but has no live guard.
+- The storageState is a production session: keep it under `$ARIADNE_HOME/auth/`, and give it to no
+  other config (a config without `signIn.mode: "ticket"` that named it would crawl without these rules).
 
 ## The run queue
 

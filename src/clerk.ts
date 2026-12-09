@@ -3,6 +3,9 @@
 // publishable key encodes, the testing token, and the one off-origin hop a Clerk DEVELOPMENT
 // instance needs: its dev-browser handshake. Ported from PR #7 (PANT-1390/1574) onto the dev crawler;
 // the browser half is src/auth.ts. Docs: docs/auth.md, decisions D16.
+//
+// One production path exists, role.signIn.mode "ticket" (docs/auth.md, "Production test account"): one
+// named user, one named organization, one named origin. Its checks and request rules are at the end.
 
 export interface SignInStep {
   /** Navigate to this path on the sign-in origin (a path starting with /; never another origin). */
@@ -26,9 +29,28 @@ export interface TierConfig {
   header: string;
 }
 
+/** role.signIn.production (mode "ticket"): the one user, organization and origin of a production sign-in. */
+export interface ProductionSignIn {
+  /** The test account's Clerk user id (user_...). */
+  userId: string;
+  /** The organization the crawl runs in (org_...): the only one any request may name. */
+  orgId: string;
+  /** The app origin (https://host[:port]); startUrl must be on it. */
+  origin: string;
+}
+
 export interface SignInConfig {
   kind: 'clerk-test-email';
-  /** The test address. Must match `emailPattern`. */
+  /**
+   * `test-email` (default): a `+clerk_test` address on a development instance. `ticket`: a Clerk sign-in
+   * ticket for one named production user (needs `production` and `acknowledgeProduction`).
+   */
+  mode: 'test-email' | 'ticket';
+  /** Mode "ticket" only. */
+  production: ProductionSignIn | null;
+  /** Mode "ticket" only: must be true. */
+  acknowledgeProduction: boolean;
+  /** The test address. Must match `emailPattern`. Empty in mode "ticket", which uses none. */
   email: string;
   /** Clerk's fixed development verification code. */
   code: string;
@@ -82,6 +104,9 @@ export const SIGN_IN_MAX_TIMEOUT_MS = 3_600_000;
 
 export const SIGN_IN_DEFAULTS: Omit<SignInConfig, 'email'> = {
   kind: 'clerk-test-email',
+  mode: 'test-email',
+  production: null,
+  acknowledgeProduction: false,
   code: '424242',
   signInPath: '/sign-in',
   signUpPath: '/sign-up',
@@ -103,8 +128,8 @@ export const SIGN_IN_DEFAULTS: Omit<SignInConfig, 'email'> = {
 export const SIGN_IN_KEYS = Object.keys({ ...SIGN_IN_DEFAULTS, email: '' });
 
 /** role.signIn over the defaults. */
-export function resolveSignIn(signIn: Partial<SignInConfig> & { email: string }): SignInConfig {
-  return { ...SIGN_IN_DEFAULTS, ...signIn, testingToken: { ...SIGN_IN_DEFAULTS.testingToken, ...(signIn.testingToken ?? {}) } };
+export function resolveSignIn(signIn: Partial<SignInConfig>): SignInConfig {
+  return { ...SIGN_IN_DEFAULTS, email: '', ...signIn, testingToken: { ...SIGN_IN_DEFAULTS.testingToken, ...(signIn.testingToken ?? {}) } };
 }
 
 /**
@@ -121,7 +146,14 @@ export function signInErrors(v: unknown): string[] {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return ['role.signIn must be an object'];
   const s = v as Record<string, unknown>;
   for (const k of Object.keys(s)) if (!SIGN_IN_KEYS.includes(k)) errs.push(`role.signIn.${k} is not a setting (known: ${SIGN_IN_KEYS.join(', ')})`);
-  if (typeof s.email !== 'string' || !s.email) errs.push('role.signIn.email is required');
+  if (s.mode !== undefined && s.mode !== 'test-email' && s.mode !== 'ticket') errs.push('role.signIn.mode must be "test-email" (the default) or "ticket"');
+  if (s.mode === 'ticket') errs.push(...ticketSignInErrors(s));
+  else {
+    if (typeof s.email !== 'string' || !s.email) errs.push('role.signIn.email is required');
+    for (const k of ['production', 'acknowledgeProduction'] as const) {
+      if (s[k] !== undefined) errs.push(`role.signIn.${k} is a setting of role.signIn.mode "ticket" only`);
+    }
+  }
   const r = resolveSignIn(s as unknown as SignInConfig);
   for (const k of ['emailPattern', 'publishableKeyPattern', 'donePath'] as const) {
     try {
@@ -333,6 +365,28 @@ export class ClerkKeyUnreachable extends Error {}
  * two different keys, or none at all is a ClerkKeyError. Nothing is sent but these GETs.
  */
 export async function discoverClerkDevInstance(origin: string, keyPaths: readonly string[], o: DiscoverOptions): Promise<ClerkDevInstance> {
+  const { pk, url } = await readPublishableKey(origin, keyPaths, o);
+  if (!pk.startsWith('pk_test_')) throw new ClerkKeyError(`${url} uses a production Clerk key (${pk.slice(0, 8)}…): the dev-browser handshake is for development instances only`);
+  const host = frontendApiFromKey(pk);
+  if (!host) throw new ClerkKeyError(`${url}: the Clerk key does not decode to a Frontend API host`);
+  return { publishableKey: pk, host, keyUrl: url };
+}
+
+/**
+ * The production instance of role.signIn.mode "ticket", read as discoverClerkDevInstance reads a
+ * development one. `origin` is role.signIn.production.origin; the key must be pk_live_ and decode to
+ * `clerk.<domain>` of that origin (productionFrontendApiFromKey). Used by nothing else.
+ */
+export async function discoverClerkProductionInstance(origin: string, keyPaths: readonly string[], o: DiscoverOptions): Promise<ClerkDevInstance> {
+  const { pk, url } = await readPublishableKey(origin, keyPaths, o);
+  if (!pk.startsWith('pk_live_')) throw new ClerkKeyError(`${url} does not use a production Clerk key (${pk.slice(0, 8)}…): role.signIn.mode "ticket" signs in to a production instance only`);
+  const host = productionFrontendApiFromKey(pk, origin);
+  if (!host) throw new ClerkKeyError(`${url}: the production Clerk key does not decode to a clerk.<domain> Frontend API host of ${origin}`);
+  return { publishableKey: pk, host, keyUrl: url };
+}
+
+/** The one publishable key the app's pages carry, and the page it was read from. */
+async function readPublishableKey(origin: string, keyPaths: readonly string[], o: DiscoverOptions): Promise<{ pk: string; url: string }> {
   const f = o.fetchImpl ?? fetch;
   const max = o.maxBytes ?? 4 * 1024 * 1024;
   const tried: string[] = [];
@@ -376,11 +430,7 @@ export async function discoverClerkDevInstance(origin: string, keyPaths: readonl
       continue;
     }
     if (keys.length > 1) throw new ClerkKeyError(`${url} carries ${keys.length} different Clerk publishable keys; refusing to guess which one the app uses`);
-    const pk = keys[0];
-    if (!pk.startsWith('pk_test_')) throw new ClerkKeyError(`${url} uses a production Clerk key (${pk.slice(0, 8)}…): the dev-browser handshake is for development instances only`);
-    const host = frontendApiFromKey(pk);
-    if (!host) throw new ClerkKeyError(`${url}: the Clerk key does not decode to a Frontend API host`);
-    return { publishableKey: pk, host, keyUrl: url };
+    return { pk: keys[0], url };
   }
   if ((requested || transientRefused) && !answered) throw new ClerkKeyUnreachable(`no Clerk key page answered on ${origin} (tried ${tried.join('; ')})`);
   throw new ClerkKeyError(`no Clerk publishable key found on ${origin} (tried ${tried.join('; ') || 'nothing'})`);
@@ -571,4 +621,357 @@ export function redactSecrets(t: string): string {
  */
 export function redactAuthText(t: string): string {
   return redactSecrets(t.split(/\n(?:Call log:|=+ logs =+)/)[0]);
+}
+
+// ---------- the production test account (role.signIn.mode "ticket") ----------
+
+/** The env var holding the production secret key. Read at sign-in time only; never logged or stored. */
+export const PRODUCTION_SECRET_ENV = 'ARIADNE_CLERK_SECRET_KEY';
+/** How long the sign-in ticket Clerk issues is good for. */
+export const SIGN_IN_TICKET_TTL_SEC = 600;
+/** Named on the Backend API call: api.clerk.com answers 403 to a missing or default client User-Agent. */
+export const BACKEND_API_USER_AGENT = 'ariadne-crawler';
+
+/** Settings of role.signIn that mode "ticket" never reads: set next to it, they are a config error. */
+const TICKET_UNUSED = ['email', 'code', 'emailPattern', 'publishableKeyPattern', 'signUpPath', 'allowedOrigins', 'donePath', 'after', 'tier', 'testingToken', 'noClerkPaths'] as const;
+
+const USER_ID_RE = /^user_[A-Za-z0-9]+$/;
+const ORG_ID_RE = /^org_[A-Za-z0-9]+$/;
+
+function isHttpsOrigin(v: unknown): v is string {
+  if (typeof v !== 'string') return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' && u.origin === v;
+  } catch {
+    return false;
+  }
+}
+
+/** The errors of mode "ticket" inside role.signIn itself (signInErrors). */
+function ticketSignInErrors(s: Record<string, unknown>): string[] {
+  const errs: string[] = [];
+  for (const k of TICKET_UNUSED) {
+    if (s[k] !== undefined) errs.push(`role.signIn.${k} is not used in role.signIn.mode "ticket": remove it`);
+  }
+  if (s.acknowledgeProduction !== true) errs.push('role.signIn.acknowledgeProduction must be true in role.signIn.mode "ticket" (it signs in to production)');
+  const p = s.production as Record<string, unknown> | null | undefined;
+  if (typeof p !== 'object' || p === null || Array.isArray(p)) {
+    errs.push('role.signIn.production is required in role.signIn.mode "ticket": { userId, orgId, origin }');
+    return errs;
+  }
+  for (const k of Object.keys(p)) if (!['userId', 'orgId', 'origin'].includes(k)) errs.push(`role.signIn.production.${k} is not a setting (known: userId, orgId, origin)`);
+  if (typeof p.userId !== 'string' || !USER_ID_RE.test(p.userId)) errs.push('role.signIn.production.userId must be the exact Clerk user id (user_...)');
+  if (typeof p.orgId !== 'string' || !ORG_ID_RE.test(p.orgId)) errs.push('role.signIn.production.orgId must be the exact Clerk organization id (org_...)');
+  if (!isHttpsOrigin(p.origin)) errs.push('role.signIn.production.origin must be the exact https origin (https://host[:port], no path)');
+  return errs;
+}
+
+/** What the checks of mode "ticket" read of a crawl config (src/config.ts CrawlConfig). */
+export interface TicketConfigView {
+  startUrl: string;
+  role: { signIn?: Partial<SignInConfig> | null; orgGuard?: OrgGuardConfig | null };
+  safety: { blockMutatingRequests?: boolean; clerkDevHandshake?: unknown; allowedOrigins?: string[] };
+  pin?: unknown;
+}
+
+export function isTicketMode(cfg: Pick<TicketConfigView, 'role'>): boolean {
+  return cfg.role?.signIn?.mode === 'ticket';
+}
+
+/**
+ * The errors of mode "ticket" in the rest of the config (the guards it cannot run without). Config load
+ * reports them, and the sign-in and the crawler check them again (ticketProduction).
+ */
+export function ticketConfigErrors(cfg: TicketConfigView): string[] {
+  const errs: string[] = [];
+  const role = cfg.role ?? {};
+  const safety = cfg.safety ?? {};
+  const p = role.signIn?.production;
+  const g = role.orgGuard;
+  if (!g || typeof g !== 'object' || Array.isArray(g)) {
+    errs.push('role.orgGuard is required in role.signIn.mode "ticket", with expectOrgId equal to role.signIn.production.orgId');
+  } else {
+    if (typeof g.expectOrgId !== 'string' || g.expectOrgId !== p?.orgId) errs.push('role.orgGuard.expectOrgId must equal role.signIn.production.orgId in role.signIn.mode "ticket"');
+    if (g.requireSignedIn === false) errs.push('role.orgGuard.requireSignedIn cannot be false in role.signIn.mode "ticket"');
+    if (Array.isArray(g.forbiddenOrgIds) && p && g.forbiddenOrgIds.includes(p.orgId)) errs.push('role.signIn.production.orgId is in role.orgGuard.forbiddenOrgIds');
+  }
+  if (safety.blockMutatingRequests !== true) errs.push('safety.blockMutatingRequests must be true in role.signIn.mode "ticket"');
+  if (safety.clerkDevHandshake !== null && safety.clerkDevHandshake !== undefined) errs.push('safety.clerkDevHandshake is for development instances: it cannot be set with role.signIn.mode "ticket"');
+  if (safety.allowedOrigins !== undefined) {
+    if (!Array.isArray(safety.allowedOrigins) || safety.allowedOrigins.some((o) => typeof o !== 'string' || o !== p?.origin)) {
+      errs.push('safety.allowedOrigins may only be empty or contain role.signIn.production.origin in role.signIn.mode "ticket"');
+    }
+  }
+  if (cfg.pin !== null && cfg.pin !== undefined) errs.push('pin names a preview deployment: it cannot be set with role.signIn.mode "ticket"');
+  let start: string | null = null;
+  try {
+    start = new URL(cfg.startUrl).origin;
+  } catch {
+    /* reported by validate() */
+  }
+  if (start === null || start !== p?.origin) errs.push('startUrl must be on role.signIn.production.origin in role.signIn.mode "ticket"');
+  return errs;
+}
+
+/** role.signIn.production of a config that passes every check of mode "ticket", else AuthRefused naming what is missing. */
+export function ticketProduction(cfg: TicketConfigView): ProductionSignIn {
+  const errs = [...signInErrors(cfg.role?.signIn), ...orgGuardErrors(cfg.role?.orgGuard), ...ticketConfigErrors(cfg)];
+  if (!isTicketMode(cfg) || errs.length) throw new AuthRefused(`sign-in refused: ${errs.join('; ') || 'role.signIn.mode is not "ticket"'}`);
+  return { ...cfg.role.signIn!.production! };
+}
+
+/** Who a role signs in as, for a log line or a status. */
+export function signInName(s: SignInConfig): string {
+  return s.mode === 'ticket' ? `production user ${s.production?.userId}` : s.email;
+}
+
+/** A production instance's Frontend API host: `clerk.<domain>`, the domain having at least one dot. */
+const PRODUCTION_FAPI_HOST_RE = /^clerk\.((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})$/;
+
+/**
+ * The Frontend API host a pk_live_ key encodes, only when it is `clerk.<domain>` and `origin`'s host is
+ * that domain or under it: a key naming another site's Clerk is refused (null).
+ */
+export function productionFrontendApiFromKey(pk: string, origin: string): string | null {
+  const m = pk.match(PK_RE);
+  if (!m || m[1] !== 'live') return null;
+  const decoded = Buffer.from(m[2], 'base64').toString('utf8');
+  if (!decoded.endsWith('$')) return null;
+  const host = decoded.slice(0, -1).toLowerCase();
+  const domain = PRODUCTION_FAPI_HOST_RE.exec(host)?.[1];
+  if (domain === undefined) return null;
+  const app = new URL(origin).hostname;
+  return app === domain || app.endsWith(`.${domain}`) ? host : null;
+}
+
+/** The production secret key from `env`, or AuthRefused. No message carries any of its value. */
+export function productionSecretKey(env: NodeJS.ProcessEnv): string {
+  const sk = env[PRODUCTION_SECRET_ENV];
+  if (!sk) throw new AuthRefused(`sign-in refused: ${PRODUCTION_SECRET_ENV} is not set (role.signIn.mode "ticket" needs the production secret key)`);
+  // The whole shape: a stray newline or quote would make fetch quote the header value in its error.
+  if (!/^sk_live_[A-Za-z0-9_-]+$/.test(sk)) throw new AuthRefused(`sign-in refused: ${PRODUCTION_SECRET_ENV} is not a production secret key (sk_live_..., no spaces or quotes)`);
+  return sk;
+}
+
+/**
+ * A sign-in ticket for `userId` from Clerk's Backend API, from Node (never the page). The response must
+ * name the same user. Neither the key nor the ticket is logged, and no error carries a response body.
+ */
+export async function signInTicket(
+  secretKey: string, userId: string, timeoutMs: number, fetchImpl: typeof fetch = fetch, signal?: AbortSignal,
+): Promise<string> {
+  const bound = AbortSignal.timeout(timeoutMs);
+  let res: Response;
+  try {
+    res = await fetchImpl('https://api.clerk.com/v1/sign_in_tokens', {
+      method: 'POST', redirect: 'error',
+      headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json', 'User-Agent': BACKEND_API_USER_AGENT },
+      body: JSON.stringify({ user_id: userId, expires_in_seconds: SIGN_IN_TICKET_TTL_SEC }),
+      signal: signal ? AbortSignal.any([bound, signal]) : bound,
+    });
+  } catch (e) {
+    signal?.throwIfAborted();
+    throw new Error(`Clerk sign-in token: the request failed (${redactAuthText((e as Error).message).split(secretKey).join('sk_live_…')})`);
+  }
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    const message = `Clerk sign-in token: HTTP ${res.status}`;
+    // A wrong key or user fails the same way again; a 408, 429 or 5xx may not.
+    if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) throw new AuthRefused(`sign-in refused: ${message}`);
+    throw new Error(message);
+  }
+  const body = (await res.json().catch(() => null)) as { user_id?: unknown; token?: unknown } | null;
+  if (!body) throw new Error('Clerk sign-in token: the response is not JSON');
+  if (body.user_id !== userId) throw new AuthRefused('sign-in refused: Clerk returned a sign-in token for another user than role.signIn.production.userId');
+  if (typeof body.token !== 'string' || !body.token) throw new Error('Clerk sign-in token: no token in the response');
+  return body.token;
+}
+
+/** Percent escapes decoded iteratively until stable (up to `max` rounds: plain, nested, triple-encoded). */
+export function unescapePercent(s: string, max = 3): string {
+  let cur = s;
+  for (let i = 0; i < max; i++) {
+    const next = cur.replace(/%([0-9A-Fa-f]{2})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
+    if (next === cur) break;
+    cur = next;
+  }
+  return cur;
+}
+
+/** Whether `body` looks like a multipart/form-data payload. */
+export function isMultipartBody(body: string): boolean {
+  return /^--[^\r\n]+\r?\n/.test(body) || /(?:^|\r?\n)content-disposition:\s*form-data\b/i.test(body);
+}
+
+/** Name/value pairs extracted from a multipart/form-data body. */
+function multipartPairs(body: string): [string, string][] {
+  const out: [string, string][] = [];
+  const m = /^--([^\r\n]+)\r?\n/.exec(body);
+  const parts = m ? body.split(new RegExp(`(?:^|\\r?\\n)--${m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:--)?(?:\\r?\\n|$)`)) : [body];
+  for (const part of parts) {
+    const sep = part.indexOf('\r\n\r\n') >= 0 ? '\r\n\r\n' : part.indexOf('\n\n') >= 0 ? '\n\n' : '';
+    if (!sep) continue;
+    const idx = part.indexOf(sep);
+    const headers = part.slice(0, idx);
+    const disp = /(?:^|\r?\n)content-disposition:[^\r\n]*/i.exec(headers)?.[0];
+    if (!disp) continue;
+    const name = /\bname=(?:"([^"]*)"|([^;\s\r\n]+))/i.exec(disp);
+    if (!name) continue;
+    out.push([name[1] ?? name[2], part.slice(idx + sep.length)]);
+  }
+  return out;
+}
+
+/** The name/value pairs of a request body: a JSON body's (at any depth), a multipart body's, else a form body's. */
+function bodyPairs(body: string): [string, string][] {
+  const t = body.trimStart();
+  if (t.startsWith('{') || t.startsWith('[')) {
+    const out: [string, string][] = [];
+    try {
+      JSON.parse(t, (k: string, v: unknown) => {
+        if (typeof v === 'string') out.push([k, v]);
+        return v;
+      });
+      return out;
+    } catch {
+      /* not JSON after all: read as a form */
+    }
+  }
+  if (isMultipartBody(body)) return multipartPairs(body);
+  return [...new URLSearchParams(body)];
+}
+
+/** Whether `url` targets the Frontend API `host` directly or through a Clerk proxy path (`/__clerk/...`). */
+export function isClerkFapiUrl(url: string, host: string | null): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  return (host !== null && u.origin === frontendApiOrigin(host)) || /(?:^|\/)__clerk(?:\/|$)/i.test(unescapePercent(u.pathname));
+}
+
+/**
+ * The organization other than `orgId` that a request names, or null. Every request: an
+ * `active_organization_id` (a session touch, setActive) in its query or body, and any configured
+ * `forbiddenOrgIds` appearing as a standalone token in its URL, query or body. A request to the Frontend
+ * API `host` (or a proxied `/__clerk/...` path) besides: an `organization_id` or `organization_slug`,
+ * the id in an `/organizations/<id>` path, and anything shaped like a Clerk organization id (`org_` and
+ * 20 or more letters and digits; a page path such as `org_settings` is none) anywhere in its URL or
+ * body. An empty value (the personal account) names no organization.
+ */
+export function foreignOrgInRequest(
+  url: string,
+  body: string | null | undefined,
+  host: string | null,
+  orgId: string,
+  forbiddenOrgIds?: readonly string[],
+): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const decodedPath = unescapePercent(u.pathname);
+  const onFapi = (host !== null && u.origin === frontendApiOrigin(host)) || /(?:^|\/)__clerk(?:\/|$)/i.test(decodedPath);
+  for (const [k, v] of [...u.searchParams, ...(body ? bodyPairs(body) : [])]) {
+    const names = k === 'active_organization_id' || (onFapi && (k === 'organization_id' || k === 'organization_slug'));
+    if (names && v !== '' && v !== orgId) return v;
+  }
+  const haystack = unescapePercent(`${u.pathname}${u.search} ${body ?? ''}`);
+  if (forbiddenOrgIds && forbiddenOrgIds.length > 0) {
+    for (const bad of forbiddenOrgIds) {
+      if (!bad || bad === orgId) continue;
+      const re = new RegExp(`(?<![A-Za-z0-9_-])${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`);
+      if (re.test(haystack)) return bad;
+    }
+  }
+  if (!onFapi) return null;
+  for (const m of decodedPath.matchAll(/\/organizations\/(org_[A-Za-z0-9]+)/gi)) {
+    if (m[1] !== orgId) return m[1];
+  }
+  // Bounded on the left, so the inside of a base64 token is never read as an id.
+  for (const m of haystack.matchAll(/(?<![A-Za-z0-9_-])org_[A-Za-z0-9]{20,}/g)) {
+    if (m[0] !== orgId) return m[0];
+  }
+  return null;
+}
+
+/** A Clerk session touch (`.../v1/client/sessions/<id>/touch`, what setActive sends), on any host (a proxied Frontend API included). */
+export function isClerkSessionTouchPath(url: string): boolean {
+  try {
+    return /\/v1\/client\/sessions\/[^/]+\/touch\/?$/i.test(unescapePercent(new URL(url).pathname));
+  } catch {
+    return false;
+  }
+}
+
+/** The query keys clerk-js puts on its Frontend API calls, with the values each may have. */
+const CLERK_CALL_QUERY: Record<string, RegExp> = {
+  __clerk_api_version: /^\d{4}-\d{2}-\d{2}$/,
+  _clerk_js_version: /^\d{1,3}\.\d{1,4}\.\d{1,4}(-[A-Za-z0-9.]{1,40})?$/,
+  _clerk_session_id: /^sess_[A-Za-z0-9]+$/,
+};
+
+/** A POST to the Frontend API `host` whose path matches, with only the query keys given (each once; never `_method`). */
+function isFapiPost(url: string, method: string, host: string, path: RegExp, query: Record<string, RegExp> = CLERK_CALL_QUERY): boolean {
+  if (method.toUpperCase() !== 'POST') return false;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.origin !== frontendApiOrigin(host) || !path.test(u.pathname) || u.username || u.password || url.includes('#')) return false;
+  const seen = new Set<string>();
+  for (const [k, v] of u.searchParams) {
+    if (!Object.hasOwn(query, k) || seen.has(k) || !query[k].test(v)) return false;
+    seen.add(k);
+  }
+  return true;
+}
+
+/** A form body whose keys all pass `known`, none twice; null otherwise (an unread body included). */
+function formBody(body: string | null | undefined, known: (k: string) => boolean): Map<string, string> | null {
+  if (body === undefined) return null;
+  const out = new Map<string, string>();
+  for (const [k, v] of new URLSearchParams(body ?? '')) {
+    if (!known(k) || out.has(k)) return null;
+    out.set(k, v);
+  }
+  return out;
+}
+
+/**
+ * The one request that sets a session's active organization, naming `orgId`: clerk-js's session touch
+ * (`POST <Frontend API>/v1/client/sessions/<id>/touch`, body `active_organization_id` and `intent`).
+ * Another or no organization, any other field or query key, or another host: false.
+ */
+export function isClerkOrgTouch(url: string, method: string, host: string, body: string | null | undefined, orgId: string): boolean {
+  if (!isFapiPost(url, method, host, /^\/v1\/client\/sessions\/sess_[A-Za-z0-9]+\/touch$/)) return false;
+  const f = formBody(body, (k) => k === 'active_organization_id' || k === 'intent');
+  return f !== null && f.get('active_organization_id') === orgId && /^[a-z_]{0,40}$/.test(f.get('intent') ?? '');
+}
+
+/**
+ * The Frontend API writes the sign-in browser of mode "ticket" may send, and nothing else: the ticket
+ * strategy's sign-in with this very ticket, the touch that makes `orgId` active (isClerkOrgTouch) and the
+ * session token refresh naming no organization but `orgId`.
+ */
+export function isClerkTicketSignInWrite(url: string, method: string, host: string, body: string | null | undefined, orgId: string, ticket: string | null): boolean {
+  if (foreignOrgInRequest(url, body, host, orgId) !== null) return false;
+  if (isClerkOrgTouch(url, method, host, body, orgId)) return true;
+  if (ticket !== null && isFapiPost(url, method, host, /^\/v1\/client\/sign_ins$/)) {
+    // clerk-js adds its locale and, on this path, its bot-protection fields.
+    const f = formBody(body, (k) => k === 'strategy' || k === 'ticket' || k === 'locale' || k.startsWith('__clerk_protect_'));
+    return f !== null && f.get('strategy') === 'ticket' && f.get('ticket') === ticket;
+  }
+  const refreshQuery = { ...CLERK_CALL_QUERY, debug: /^skip_cache$/, expired_token: /^[A-Za-z0-9_.-]+$/ };
+  if (isFapiPost(url, method, host, /^\/v1\/client\/sessions\/sess_[A-Za-z0-9]+\/tokens(\/[A-Za-z0-9_-]+)?$/, refreshQuery)) {
+    return formBody(body, (k) => k === 'organization_id' || k === 'token' || k === 'force_origin' || k === 'template') !== null;
+  }
+  return false;
 }

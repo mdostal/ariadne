@@ -10,6 +10,12 @@
 // setup steps (`after`) cannot write to the app either. The one exception is the optional `tier` step,
 // a POST to a path on the app's own origin (docs/auth.md).
 //
+// Mode "ticket" (docs/auth.md, "Production test account") is the one production sign-in: a Backend API
+// sign-in ticket for one named user, opened on one named origin, then that session's active organization
+// set to one named organization. Its browser may write less: only the three requests of
+// isClerkTicketSignInWrite (src/clerk.ts), no testing token, no setup step, no tier. The secret key and
+// the ticket are cut from every log line, error and the storageState, and a failure takes no screenshot.
+//
 // Bounds (review finding 4): role.signIn.totalTimeoutMs starts before anything is requested (the key
 // read, the testing token, the browser launch), and every call after it is one step() raced against
 // its own bound, that deadline and the caller's signal (the queue worker's stop). The cleanup (failure
@@ -20,8 +26,9 @@ import { dirname, join } from 'node:path';
 import type { Page } from 'playwright';
 import { ConfigError, signInFor, type CrawlConfig } from './config.ts';
 import {
-  AuthRefused, CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, frontendApiOrigin, isSameOriginPath, preflight, redactAuthText, testingToken,
-  type ClerkDevInstance, type ClerkLiveState, type SignInConfig,
+  AuthRefused, CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, discoverClerkProductionInstance, foreignOrgInRequest, frontendApiOrigin, isClerkTicketSignInWrite,
+  isSameOriginPath, orgViolation, preflight, productionSecretKey, redactAuthText, redactSecrets, signInName, signInTicket, testingToken, ticketProduction, unescapePercent,
+  type ClerkDevInstance, type ClerkLiveState, type ProductionSignIn, type SignInConfig,
 } from './clerk.ts';
 import { boundedStep, withTimeout } from './crawl/browser-process.ts';
 import { awaitTeardown, openProbePage, ProbeRefusedError, type ProbeOptions, type ProbePage } from './crawl/probe-browser.ts';
@@ -41,6 +48,9 @@ export interface AuthResult {
   frontendApi: string;
 }
 
+/** What sign-in saves: Playwright's storageState. */
+type StorageState = Awaited<ReturnType<ReturnType<Page['context']>['storageState']>>;
+
 export interface SignInOptions {
   log?: (m: string) => void;
   env?: NodeJS.ProcessEnv;
@@ -55,7 +65,7 @@ export interface SignInOptions {
    * the cycle through `signal`, so the job goes back to the queue instead of failing.
    */
   handleSignals?: boolean;
-  /** Tests: the testing-token fetch (default the global fetch). */
+  /** Tests: the testing-token fetch; in mode "ticket" the key read and the sign-in token too (default the global fetch). */
   fetchImpl?: typeof fetch;
   /**
    * Crawl follow-ups (review B-4): told the pid of the sign-in browser's main process once it runs (a
@@ -116,13 +126,18 @@ export function signInDue(cfg: CrawlConfig, now = Date.now()): string | null {
   return null;
 }
 
-/** Reads the app's development key for sign-in: the sign-in page first, then safety.clerkDevHandshake.keyPaths. */
-async function devInstanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string, signal: AbortSignal): Promise<ClerkDevInstance> {
+/**
+ * Reads the app's publishable key for sign-in: the sign-in page first, then safety.clerkDevHandshake.keyPaths.
+ * A development key, except in mode "ticket" (`production`), which takes a production key of that origin.
+ */
+async function instanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string, signal: AbortSignal, production: ProductionSignIn | null, fetchImpl?: typeof fetch): Promise<ClerkDevInstance> {
   const paths = [...new Set([s.signInPath, ...(cfg.safety.clerkDevHandshake?.keyPaths ?? [])])];
   const blockRes = cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i'));
   let robots: Awaited<ReturnType<typeof fetchRobots>> | null = null;
+  const discover = production === null ? discoverClerkDevInstance : discoverClerkProductionInstance;
   try {
-    return await discoverClerkDevInstance(origin, paths, {
+    return await discover(production?.origin ?? origin, paths, {
+      ...(production !== null && fetchImpl ? { fetchImpl } : {}),
       userAgent: cfg.userAgentSuffix,
       timeoutMs: s.timeoutMs,
       signal,
@@ -130,7 +145,7 @@ async function devInstanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string,
         const b = blockRes.find((r) => r.test(u));
         if (b) return { reason: `matches blockRequestPatterns /${b.source}/`, transient: false };
         if (!cfg.safety.respectRobots) return null;
-        robots ??= await fetchRobots(origin, { userAgent: cfg.userAgentSuffix, signal });
+        robots ??= await fetchRobots(origin, { userAgent: cfg.userAgentSuffix, signal, ...(production !== null && fetchImpl ? { fetchImpl } : {}) });
         const v = robotsVerdict(robots, u);
         return v.allowed ? null : { reason: `robots.txt: ${v.reason}`, transient: robots.transient === true };
       },
@@ -160,6 +175,128 @@ function stepper(cut: AbortSignal): Step {
   ));
 }
 
+/** A secret as it may appear in text, a URL or a nested URL (raw, percent-encoded, double-encoded). */
+function secretForms(v: string): string[] {
+  const enc = encodeURIComponent(v);
+  const enc2 = encodeURIComponent(enc);
+  return [...new Set([v, enc, enc2])];
+}
+
+/**
+ * Replaces every occurrence of `secret` in `text` — raw or with any characters single/double/triple
+ * percent-encoded (upper or lower hex, unreserved characters included) — in O(n) time without RegExp.
+ */
+function scrubSecret(text: string, secret: string): string {
+  if (!text || !secret) return text;
+  type Span = { ch: string; start: number; end: number };
+  const isHex = (c: string): boolean => /^[0-9a-fA-F]$/.test(c);
+  const decodeOnce = (items: Span[]): Span[] => {
+    const out: Span[] = [];
+    let i = 0;
+    while (i < items.length) {
+      if (items[i].ch === '%' && i + 2 < items.length && isHex(items[i + 1].ch) && isHex(items[i + 2].ch)) {
+        const b0 = parseInt(items[i + 1].ch + items[i + 2].ch, 16);
+        if (b0 < 0x80) {
+          out.push({ ch: String.fromCharCode(b0), start: items[i].start, end: items[i + 2].end });
+          i += 3;
+          continue;
+        }
+        const need = (b0 & 0xe0) === 0xc0 ? 2 : (b0 & 0xf0) === 0xe0 ? 3 : (b0 & 0xf8) === 0xf0 ? 4 : 0;
+        if (need > 0 && i + need * 3 <= items.length) {
+          let raw = '';
+          let ok = true;
+          for (let k = 0; k < need; k++) {
+            const p = i + k * 3;
+            if (items[p].ch !== '%' || !isHex(items[p + 1].ch) || !isHex(items[p + 2].ch)) { ok = false; break; }
+            raw += `%${items[p + 1].ch}${items[p + 2].ch}`;
+          }
+          if (ok) {
+            try {
+              const dec = decodeURIComponent(raw);
+              const start = items[i].start;
+              const end = items[i + need * 3 - 1].end;
+              for (const ch of dec) out.push({ ch, start, end });
+              i += need * 3;
+              continue;
+            } catch {
+              /* invalid UTF-8 sequence: keep literal */
+            }
+          }
+        }
+      }
+      out.push(items[i]);
+      i += 1;
+    }
+    return out;
+  };
+  let cur: Span[] = [];
+  for (let idx = 0; idx < text.length; idx++) cur.push({ ch: text[idx], start: idx, end: idx + 1 });
+  const hits: [number, number][] = [];
+  for (let round = 0; round <= 3; round++) {
+    if (round > 0) cur = decodeOnce(cur);
+    const s = cur.map((x) => x.ch).join('');
+    let at = 0;
+    while ((at = s.indexOf(secret, at)) !== -1) {
+      hits.push([cur[at].start, cur[at + secret.length - 1].end]);
+      at += secret.length;
+    }
+  }
+  if (hits.length === 0) return text;
+  hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged: [number, number][] = [];
+  for (const [s, e] of hits) {
+    const prev = merged[merged.length - 1];
+    if (prev && s <= prev[1]) prev[1] = Math.max(prev[1], e);
+    else merged.push([s, e]);
+  }
+  let res = '';
+  let pos = 0;
+  for (const [s, e] of merged) {
+    res += text.slice(pos, s) + '…';
+    pos = e;
+  }
+  return res + text.slice(pos);
+}
+
+/** Whether any text in `texts` carries any secret in `values` (raw, encoded, lowercase hex, unreserved %XX, or iteratively decoded). */
+function carriesSecret(values: readonly string[], ...texts: string[]): boolean {
+  const forms = values.flatMap(secretForms);
+  for (const x of texts) {
+    if (!x) continue;
+    if (forms.some((f) => x.includes(f))) return true;
+    const dec = unescapePercent(x);
+    if (values.some((v) => v.length > 0 && dec.includes(v))) return true;
+  }
+  return false;
+}
+
+/** `state` without any cookie or localStorage entry that carries one of `values` (an app that keeps the URL it was opened with). */
+function without(state: StorageState, values: readonly string[]): StorageState {
+  const carries = (...t: string[]): boolean => carriesSecret(values, ...t);
+  const out: StorageState = {
+    cookies: state.cookies.filter((c) => !carries(c.name, c.value)),
+    origins: state.origins.map((o) => ({ ...o, localStorage: o.localStorage.filter((e) => !carries(e.name, e.value)) })),
+  };
+  if (carries(JSON.stringify(out))) throw new AuthRefused('sign-in refused: the session to save still carries the sign-in ticket or the secret key');
+  return out;
+}
+
+/**
+ * Run in the page (mode "ticket"): makes `orgId` the session's active organization. @clerk/nextjs hooks
+ * setActive with a server action of its own, sent first; that app write is refused here and its promise
+ * would never settle, so the hooks are removed (clerk-js reads them as it starts). Returns the error, or null.
+ */
+const setActiveOrganization = async (orgId: string): Promise<string | null> => {
+  const w = window as unknown as Record<string, unknown> & { Clerk: { setActive(o: { organization: string }): Promise<unknown> } };
+  for (const hook of ['__unstable__onBeforeSetActive', '__unstable__onAfterSetActive', '__internal_onBeforeSetActive', '__internal_onAfterSetActive']) w[hook] = undefined;
+  try {
+    await w.Clerk.setActive({ organization: orgId });
+    return null;
+  } catch (e) {
+    return String((e as Error)?.message ?? e).slice(0, 200);
+  }
+};
+
 /**
  * Signs the role's test user in (creating it on first use) and writes role.storageState (0600,
  * atomically, under ARIADNE_HOME/auth/). The caller holds the crawl lock (`ariadne auth` takes it; the
@@ -167,7 +304,6 @@ function stepper(cut: AbortSignal): Step {
  * (plus the bounded cleanup), or at once when `o.signal` aborts (SignInStopped).
  */
 export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): Promise<AuthResult> {
-  const log = o.log ?? console.log;
   const env = o.env ?? process.env;
   const s = signInFor(cfg);
   if (!s) throw new Error(`role ${cfg.role.name} has no signIn config`);
@@ -175,7 +311,14 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
   const shot = failureShotPath(cfg);
   const origin = new URL(cfg.startUrl).origin;
   // Everything that can refuse without a request first.
-  preflight(cfg.startUrl, s, 'pk_test_unchecked');
+  const production = s.mode === 'ticket' ? ticketProduction(cfg) : null;
+  /** Mode "ticket": values that must reach no log line, error or file (the secret key, then the ticket). */
+  const secrets: string[] = [];
+  if (production === null) preflight(cfg.startUrl, s, 'pk_test_unchecked');
+  else secrets.push(productionSecretKey(env));
+  const scrub = (t: string): string => secrets.reduce((x, v) => scrubSecret(x, v), t);
+  const rawLog = o.log ?? console.log;
+  const log = production === null ? rawLog : (m: string) => rawLog(redactSecrets(scrub(m)));
   const tierKey = s.tier ? env[s.tier.keyEnv] : undefined;
   if (s.tier && !tierKey) throw new AuthRefused(`role ${cfg.role.name} needs tier "${s.tier.value}" but ${s.tier.keyEnv} is not set`);
   // A screenshot always belongs to the latest sign-in (review finding 15): an old one goes now.
@@ -208,20 +351,25 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
   };
   o.onBrowserCleanup?.(closeProbe);
   try {
-    const inst = await step('key read', () => devInstanceFor(cfg, s, origin, cut.signal), ownMs(2 * s.timeoutMs));
-    preflight(cfg.startUrl, s, inst.publishableKey);
-    log(`clerk: development instance ${inst.host} (key read from ${inst.keyUrl})`);
-    const token = await step('testing token', () => testingToken(s, env, o.fetchImpl ?? fetch, cut.signal), ownMs(s.timeoutMs));
+    const inst = await step('key read', () => instanceFor(cfg, s, origin, cut.signal, production, o.fetchImpl), ownMs(2 * s.timeoutMs));
+    if (production === null) preflight(cfg.startUrl, s, inst.publishableKey);
+    log(`clerk: ${production === null ? 'development' : 'production'} instance ${inst.host} (key read from ${inst.keyUrl})`);
+    const token = production !== null ? null : await step('testing token', () => testingToken(s, env, o.fetchImpl ?? fetch, cut.signal), ownMs(s.timeoutMs));
     const fapi = frontendApiOrigin(inst.host);
     // The sign-in pages themselves may be on excludeRoutes (a crawl never visits them): this browser only
     // signs in. It starts with no session (never the old storageState): every sign-in is a fresh one.
     // `signal`: an open that is cut closes its browser (or kills it).
-    const probeCfg = { ...cfg, excludeRoutes: [], role: { ...cfg.role, storageState: null } };
+    const probeCfg = {
+      ...cfg,
+      excludeRoutes: [],
+      role: { ...cfg.role, storageState: null },
+      ...(production !== null ? { safety: { ...cfg.safety, allowedOrigins: [] } } : {}),
+    };
     const probeOpts: ProbeOptions = {
       url: new URL(s.signInPath, origin).href,
       viewport: { width: 1280, height: 800 },
       clerk: inst,
-      mutatingAllow: [new RegExp(`^${reEscape(fapi)}/v1/`)],
+      ...(production === null ? { mutatingAllow: [new RegExp(`^${reEscape(fapi)}/v1/`)] } : ticketRules(production, inst.host)),
       log,
       signal: cut.signal,
       handleSignals: o.handleSignals ?? true,
@@ -232,7 +380,7 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
       launchTimeoutMs: Math.min(60_000, Math.max(1_000, deadline - Date.now())),
     };
     probe = await step('browser launch', () => (opening = (o.openProbe ?? openProbePage)(probeCfg, probeOpts)), OPEN_STEP_MS);
-    const r = await signIn(probe, inst, fapi, token);
+    const r = production === null ? await signIn(probe, inst, fapi, token) : await ticketSignIn(probe, inst, production);
     // The session, never printed: 0600, written atomically, in ARIADNE_HOME/auth/ (0700). Only while
     // the sign-in still stands (review finding 15): a cut one writes nothing.
     if (cut.signal.aborted) throw cut.signal.reason as Error;
@@ -249,7 +397,15 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
     let at = '';
     let shotNote = 'no screenshot';
     const page = (probe as ProbePage | null)?.page;
-    if (page) {
+    if (page && production !== null) {
+      // No screenshot of a production page: it may show another organization's data.
+      shotNote = 'no screenshot in mode "ticket"';
+      try {
+        at = page.url();
+      } catch {
+        /* no page */
+      }
+    } else if (page) {
       try {
         at = page.url();
       } catch {
@@ -266,7 +422,7 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
     // refused: true, while keeping ProbeRefusedError('unreachable') retryable.
     const refused = e instanceof AuthRefused || e instanceof ConfigError || (e instanceof ProbeRefusedError && e.kind !== 'unreachable');
     throw Object.assign(
-      new Error(`${redactAuthText(e instanceof Error ? e.message : String(e))}\n(at ${redactAuthText(at || '(no page)')}; ${shotNote})`),
+      new Error(`${redactAuthText(scrub(e instanceof Error ? e.message : String(e)))}\n(at ${redactAuthText(scrub(at || '(no page)'))}; ${shotNote})`),
       { refused },
     );
   } finally {
@@ -313,22 +469,7 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
       }), ownMs(0));
       log('clerk: testing token in use');
     }
-    // Writes the browser refused while signing in (method, origin and path only; never a body): the
-    // app's own requests, which stay blocked, are what a report needs to explain an onboarding stop.
-    const refusedWrites = new Set<string>();
-    page.on('requestfailed', (r) => {
-      if (r.method() === 'GET' || r.method() === 'HEAD' || !/BLOCKED_BY_CLIENT/.test(r.failure()?.errorText ?? '')) return;
-      let where = r.url();
-      try {
-        const u = new URL(where);
-        where = u.origin + u.pathname;
-      } catch {
-        /* as is */
-      }
-      const key = redactAuthText(`${r.method()} ${where}`);
-      if (!refusedWrites.has(key)) log(`  blocked: ${key} (a write; only the Clerk Frontend API may be written to)`);
-      refusedWrites.add(key);
-    });
+    logRefusedWrites(page, 'only the Clerk Frontend API may be written to');
     await gotoAndLoad(probe, page, new URL(s!.signInPath, origin).href);
     let created = false;
     if ((await enterEmailAndCode(page)) === 'no-account') {
@@ -391,13 +532,127 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
     return { state, created, finalUrl: page.url(), tier };
   }
 
+  // Writes the browser refused while signing in (method, origin and path only; never a body): the
+  // app's own requests, which stay blocked, are what a report needs to explain an onboarding stop.
+  function logRefusedWrites(page: Page, why: string): void {
+    const refusedWrites = new Set<string>();
+    page.on('requestfailed', (r) => {
+      if (r.method() === 'GET' || r.method() === 'HEAD' || !/BLOCKED_BY_CLIENT/.test(r.failure()?.errorText ?? '')) return;
+      let where = r.url();
+      try {
+        const u = new URL(where);
+        where = u.origin + u.pathname;
+      } catch {
+        /* as is */
+      }
+      const key = redactAuthText(`${r.method()} ${where}`);
+      if (!refusedWrites.has(key)) log(`  blocked: ${key} (a write; ${why})`);
+      refusedWrites.add(key);
+    });
+  }
+
+  /** What the sign-in browser of mode "ticket" may send, and what it refuses whatever the method. */
+  function ticketRules(p: ProductionSignIn, host: string): Pick<ProbeOptions, 'allowWrite' | 'refuseRequest'> {
+    const named = new Set<string>();
+    /** The ticket once there is one (secrets[0] is the key). */
+    const ticket = (): string | null => secrets[1] ?? null;
+    return {
+      allowWrite: (url, method, body) => isClerkTicketSignInWrite(url, method, host, body, p.orgId, ticket()),
+      refuseRequest: (url, _method, body, headers) => {
+        if (body === undefined) return 'ticket mode: a request whose body cannot be read';
+        const other = foreignOrgInRequest(url, body, host, p.orgId, cfg.role.orgGuard?.forbiddenOrgIds);
+        if (other !== null) {
+          const org = /^org_[A-Za-z0-9]+$/.test(other) ? other : 'another organization';
+          if (!named.has(org)) log(`  blocked: a request naming ${org}, not role.signIn.production.orgId ${p.orgId}`);
+          named.add(org);
+          return `ticket mode: names ${org}`;
+        }
+        // The ticket goes to the app and its Clerk Frontend API only (an analytics pixel carrying the page's URL, in its URL, body or headers such as Referer, does not leave).
+        const t = ticket();
+        const headerTexts = headers ? Object.entries(headers).flatMap(([k, v]) => [k, String(v)]) : [];
+        if (t !== null && carriesSecret([t], url, body ?? '', ...headerTexts)) {
+          let to = '';
+          try {
+            to = new URL(url).origin;
+          } catch {
+            /* refused below */
+          }
+          if (to !== p.origin && to !== frontendApiOrigin(host)) return 'ticket mode: carries the sign-in ticket to another origin';
+        }
+        return null;
+      },
+    };
+  }
+
+  /**
+   * Mode "ticket": a ticket for the one user, opened on the sign-in page; the session must be that
+   * user's; its active organization is set to the one organization and read back after a new load,
+   * where role.orgGuard must pass.
+   */
+  async function ticketSignIn(probe: ProbePage, inst: ClerkDevInstance, p: ProductionSignIn): Promise<{ state: unknown; created: boolean; finalUrl: string; tier: string | null }> {
+    const page = probe.page;
+    page.setDefaultTimeout(s!.timeoutMs);
+    logRefusedWrites(page, 'only the ticket sign-in, the active organization and the token refresh may be written');
+    const ticket = await step('sign-in token', () => signInTicket(secrets[0], p.userId, s!.timeoutMs, o.fetchImpl ?? fetch, cut.signal), ownMs(s!.timeoutMs));
+    secrets.push(ticket);
+    const signInUrl = new URL(s!.signInPath, p.origin);
+    const withTicket = new URL(signInUrl);
+    withTicket.searchParams.set('__clerk_ticket', ticket);
+    await step('page load', () => probe.goto(withTicket.href), gotoMs);
+    const firstWaitMs = Math.min(s!.timeoutMs, 15_000);
+    await signedInWithin(page, firstWaitMs);
+    // Always a new load without the ticket: the app's own post-sign-in request is refused, so its page
+    // may not have moved on, and everything after this reads a page whose URL carries no ticket.
+    await gotoAndLoad(probe, page, signInUrl.href);
+    if (!(await signedInWithin(page, s!.timeoutMs))) throw new Error(`sign-in: Clerk reported no session on ${signInUrl.pathname} after the ticket (the app's sign-in page must take __clerk_ticket)`);
+    mustBeUser(await readClerk(page), p);
+    log(`signed in as ${signInName(s!)}; setting the active organization ${p.orgId}`);
+    // A page that navigates under the call loses its answer: the read-back below decides either way.
+    const failed = await step('organization', () => page.evaluate(setActiveOrganization, p.orgId).catch((e: Error) => e.message.split('\n')[0]), ownMs(s!.timeoutMs));
+    // Read back after a new load: what the session holds at Clerk, not what this page was told.
+    await gotoAndLoad(probe, page, signInUrl.href);
+    await signedInWithin(page, s!.timeoutMs);
+    await step('organization', () => page.waitForFunction((id) => (window as unknown as { Clerk?: { organization?: { id?: string } } }).Clerk?.organization?.id === id, p.orgId, { timeout: firstWaitMs }).then(() => true, () => false), ownMs(firstWaitMs));
+    const live = await readClerk(page);
+    if (live.clerk !== 'loaded' || live.user === null) throw new Error('sign-in: no signed-in user after the active organization was set');
+    mustBeUser(live, p);
+    const why = orgViolation(cfg.role.orgGuard!, live);
+    if (why !== null) throw new AuthRefused(`sign-in refused: ${why}${failed ? ` (setActive: ${failed})` : ''}`);
+    log(`active organization ${live.org}: ${new URL(page.url()).pathname}`);
+    const state = await step('storageState', () => page.context().storageState(), ownMs(0));
+    return { state: without(state, secrets), created: false, finalUrl: redactSecrets(scrub(page.url())), tier: null };
+  }
+
+  async function signedInWithin(page: Page, ms: number): Promise<boolean> {
+    return step('signed-in user', () => page.waitForFunction(() => !!(window as unknown as { Clerk?: { user?: unknown } }).Clerk?.user, null, { timeout: ms }).then(() => true, () => false), ownMs(ms));
+  }
+
+  /** Clerk's live state. Mode "ticket" reads again when the page navigated under the read (a signed-in sign-in page moves on by itself). */
+  async function readClerk(page: Page): Promise<ClerkLiveState> {
+    const again = production === null ? 0 : 5;
+    return (await step('Clerk read', async () => {
+      for (let i = 0; ; i++) {
+        try {
+          return await page.evaluate(CLERK_STATE_SCRIPT);
+        } catch (e) {
+          if (i >= again || cut.signal.aborted) throw e;
+          await page.waitForLoadState('domcontentloaded').catch(() => {});
+        }
+      }
+    }, ownMs(s!.timeoutMs))) as ClerkLiveState;
+  }
+
+  function mustBeUser(live: ClerkLiveState, p: ProductionSignIn): void {
+    if (live.user !== p.userId) throw new AuthRefused(`sign-in refused: the session is user ${live.user ?? '(none)'}, not role.signIn.production.userId ${p.userId}`);
+  }
+
   /** Loads a sign-in page through the probe and waits for Clerk; the page's live key must be the one checked before. */
   async function gotoAndLoad(probe: ProbePage, page: Page, url: string): Promise<void> {
     await step('page load', () => probe.goto(url), gotoMs);
     await step('Clerk load', () => page.waitForFunction(() => !!(window as unknown as { Clerk?: { loaded?: boolean } }).Clerk?.loaded, null, { timeout: s!.timeoutMs }), ownMs(s!.timeoutMs));
-    const live = (await step('Clerk read', () => page.evaluate(CLERK_STATE_SCRIPT), ownMs(0))) as ClerkLiveState;
+    const live = await readClerk(page);
     if (probe.clerk && live.publishableKey && live.publishableKey !== probe.clerk.publishableKey) {
-      throw new AuthRefused(`sign-in refused: the page's Clerk key is not the development key read from ${probe.clerk.keyUrl}`);
+      throw new AuthRefused(`sign-in refused: the page's Clerk key is not the ${production === null ? 'development' : 'production'} key read from ${probe.clerk.keyUrl}`);
     }
   }
 

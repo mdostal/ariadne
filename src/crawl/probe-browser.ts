@@ -46,7 +46,7 @@
 import { devices, chromium, type Browser, type BrowserContext, type CDPSession, type LaunchOptions, type Page, type Request, type Response } from 'playwright';
 import type { CrawlConfig } from '../config.ts';
 import { waitForLoad } from '../lock.ts';
-import { browserPid, closeBrowserBounded, killBrowserProcess, launchChromium } from './browser-process.ts';
+import { browserEnv, browserPid, closeBrowserBounded, killBrowserProcess, launchChromium } from './browser-process.ts';
 import {
   effectiveActionDelayMs, egressAllowed, fetchRobots, ROBOTS_MAX_CRAWL_DELAY_SEC, robotsVerdict, type RobotsPolicy,
 } from './robots.ts';
@@ -150,6 +150,13 @@ export interface ProbeOptions {
    * probe: no other write, no write navigation, beacons dropped. Default: none.
    */
   mutatingAllow?: RegExp[];
+  /**
+   * D16, sign-in in mode "ticket" only: like mutatingAllow, but judged on the request's method and body
+   * too (`body` null without one, undefined when it cannot be read). Default: none.
+   */
+  allowWrite?: (url: string, method: string, body: string | null | undefined) => boolean;
+  /** D16, sign-in in mode "ticket" only: why a request of any method is refused on top of the probe's own rules, or null. */
+  refuseRequest?: (url: string, method: string, body: string | null | undefined, headers?: Record<string, string>) => string | null;
   log?: (m: string) => void;
   /**
    * Dead-page triage review: aborting it while the probe is still opening closes the probe browser at
@@ -207,7 +214,7 @@ export interface ProbePage {
   close(waitMs?: number): Promise<void>;
 }
 
-interface PausedRequest { requestId: string; request: { url: string; method: string }; resourceType?: string }
+interface PausedRequest { requestId: string; request: { url: string; method: string; headers?: Record<string, string>; postData?: string; hasPostData?: boolean }; resourceType?: string }
 interface PausedResponse {
   requestId: string;
   /** The frame the document is for (F11 / review finding 6: top-frame non-HTML/attachment check). */
@@ -220,6 +227,16 @@ interface PausedResponse {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/** A routed request's body as text: null without one, undefined when it cannot be read. */
+function bodyText(req: Request): string | null | undefined {
+  try {
+    const b = req.postDataBuffer();
+    return b === null ? null : b.toString('latin1');
+  } catch {
+    return undefined;
+  }
 }
 
 function isNavigation(req: Request): boolean {
@@ -263,12 +280,14 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
    * request. D16: a sign-in probe's `mutatingAllow` lets such a request through when it is not a
    * navigation (`nav` false) and its URL matches.
    */
-  const requestBlock = (url: string, method: string, nav = true): string | null => {
+  const requestBlock = (url: string, method: string, nav: boolean, body: string | null | undefined, headers?: Record<string, string>): string | null => {
     if (!egressAllowed(url, startOrigin)) return 'egress refused';
     const b = blockRes.find((r) => r.test(url));
     if (b) return `matches blockRequestPatterns /${b.source}/`;
-    if (!SAFE_METHODS.includes(method.toUpperCase()) && (nav || !mutAllow.some((r) => r.test(url)))) {
-      return `${method.toUpperCase()} (a probe sends GET, HEAD and OPTIONS only${mutAllow.length ? ', and the sign-in its Clerk calls' : ''})`;
+    const refused = opts.refuseRequest?.(url, method, body, headers) ?? null;
+    if (refused !== null) return refused;
+    if (!SAFE_METHODS.includes(method.toUpperCase()) && (nav || !(mutAllow.some((r) => r.test(url)) || opts.allowWrite?.(url, method, body) === true))) {
+      return `${method.toUpperCase()} (a probe sends GET, HEAD and OPTIONS only${mutAllow.length || opts.allowWrite ? ', and the sign-in its Clerk calls' : ''})`;
     }
     return null;
   };
@@ -388,7 +407,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
       clerk = await discoverClerkDevInstance(new URL(cfg.startUrl).origin, cfg.safety.clerkDevHandshake.keyPaths, {
         userAgent: `${devices[opts.device ?? 'Desktop Chrome'].userAgent} ${cfg.userAgentSuffix}`.trim(),
         refuse: async (u) => {
-          const req = requestBlock(u, 'GET');
+          const req = requestBlock(u, 'GET', true, null);
           if (req !== null) return { reason: req, transient: false };
           const rb = await robotsBlock(u);
           if (rb?.transient) robotsOutage = true;
@@ -437,7 +456,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     if (opts.signal?.aborted) throw new Error('the probe was given up before its browser was launched');
     const handle = opts.handleSignals ?? true;
     // Playwright's own launch timeout bounds the launch (and kills a browser that did not start).
-    const launchOpts = { headless: cfg.headless, args: proxyArgs(blackhole.port, tunnelPort), timeout: opts.launchTimeoutMs ?? 60_000 };
+    const launchOpts = { headless: cfg.headless, args: proxyArgs(blackhole.port, tunnelPort), timeout: opts.launchTimeoutMs ?? 60_000, ...browserEnv() };
     const launch = opts.launch ?? (handle ? chromium.launch.bind(chromium) : launchChromium);
     launching = launch(launchOpts).then(async (browser) => {
       pid = await browserPid(browser);
@@ -451,7 +470,8 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     browserCdp.on('Fetch.requestPaused', (e: PausedRequest) => {
       void (async () => {
         try {
-          if (requestBlock(e.request.url, e.request.method, e.resourceType === 'Document') !== null) {
+          const r = e.request;
+          if (requestBlock(r.url, r.method, e.resourceType === 'Document', r.hasPostData ? (r.postData ?? undefined) : null, r.headers) !== null) {
             count();
             await browserCdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
             return;
@@ -499,7 +519,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     await context.route('**/*', async (route) => {
       const req = route.request();
       const url = req.url();
-      if (requestBlock(url, req.method(), isNavigation(req)) !== null) {
+      if (requestBlock(url, req.method(), isNavigation(req), bodyText(req), req.headers()) !== null) {
         count();
         return route.abort('blockedbyclient');
       }
@@ -561,7 +581,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
               /* the browser cannot follow it either */
             }
             if (next !== null) {
-              const unsafe = SAFE_METHODS.includes(e.request.method.toUpperCase()) ? requestBlock(next, 'GET') : `${status} after a ${e.request.method} navigation`;
+              const unsafe = SAFE_METHODS.includes(e.request.method.toUpperCase()) ? requestBlock(next, 'GET', true, null) : `${status} after a ${e.request.method} navigation`;
               if (unsafe !== null) {
                 count();
                 refused.set(url, new ProbeRefusedError('blocked', url, `redirect to ${next}: ${unsafe}`));

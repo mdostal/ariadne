@@ -24,6 +24,7 @@
 // so the group is exactly that browser and its helpers): never a pid found by name, never a reused pid.
 import { readFileSync, readdirSync } from 'node:fs';
 import { chromium, type Browser, type LaunchOptions } from 'playwright';
+import { PRODUCTION_SECRET_ENV } from '../clerk.ts';
 
 /** The bound on a page call that has no timeout of its own (an evaluate, a handle read, a DevTools send). */
 export const PAGE_STEP_TIMEOUT_MS = 60_000;
@@ -47,7 +48,16 @@ export const OWN_SIGNALS = Object.freeze({ handleSIGINT: false, handleSIGTERM: f
  */
 // unbounded-ok: Playwright's own launch timeout bounds it, and every caller bounds it as well (test/unbounded-calls.ts checks each caller).
 export function launchChromium(opts: Omit<LaunchOptions, 'handleSIGINT' | 'handleSIGTERM' | 'handleSIGHUP'>): Promise<Browser> {
-  return chromium.launch({ ...opts, ...OWN_SIGNALS });
+  return chromium.launch({ ...browserEnv(), ...opts, ...OWN_SIGNALS });
+}
+
+/**
+ * Launch options that keep the production secret key out of a browser's environment: it is used from Node
+ * alone (src/clerk.ts signInTicket). Nothing when the key is not set: the browser inherits as before.
+ */
+export function browserEnv(env: NodeJS.ProcessEnv = process.env): { env?: Record<string, string> } {
+  if (env[PRODUCTION_SECRET_ENV] === undefined) return {};
+  return { env: Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[0] !== PRODUCTION_SECRET_ENV && e[1] !== undefined)) };
 }
 
 /** A step was cut short: 'stuck', it did not settle within its time limit; 'stopped', a stop came due (boundedStep, stopCheck). */
