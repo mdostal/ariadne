@@ -184,7 +184,7 @@ Each missing piece is a config error that names it, and the sign-in and the craw
 - `signIn.acknowledgeProduction: true`;
 - `orgGuard` with `expectOrgId` equal to `production.orgId` (`requireSignedIn` cannot be false);
 - `safety.blockMutatingRequests: true` and a `storageState` under `$ARIADNE_HOME/auth/`;
-- `startUrl` on `production.origin`;
+- `startUrl` on `production.origin`, and `safety.allowedOrigins` empty or containing only `production.origin`;
 - no `safety.clerkDevHandshake` and no `pin` (both are for development instances and previews);
 - none of the settings the mode never reads: `email`, `code`, `emailPattern`,
   `publishableKeyPattern`, `signUpPath`, `allowedOrigins`, `donePath`, `after`, `tier`,
@@ -215,10 +215,12 @@ testing token, no app write. A request naming another organization (the sign-in 
 the new session in the account's last organization, say) is blocked and logged; the sign-in then sets
 the configured one and must read it back.
 
-The secret key and the ticket are cut from every log line and error; any cookie or localStorage entry
-carrying one (an app's analytics keeping the page's URL) is left out of the storageState; a request
-carrying the ticket to any origin but the app's and its Frontend API is refused; the key is left out of
-the browsers' environment. A failed sign-in takes **no screenshot**: a production page may show
+The secret key and the ticket are cut from every log line and error (raw or percent-encoded, in upper
+or lower hex, including encoded unreserved characters and nested encodings); any cookie or localStorage
+entry carrying one (an app's analytics keeping the page's URL) is left out of the storageState; a
+request carrying the ticket in its URL, body or HTTP headers (such as `Referer`) to any origin but the
+app's and its Frontend API is refused, and a request whose body cannot be read fails closed; the key is
+left out of the browsers' environment. A failed sign-in takes **no screenshot**: a production page may show
 another organization's data. The ticket is part of one URL the app's own server receives, which is how
 Clerk's ticket flow works; it is single-use and expires after 600 s.
 
@@ -233,14 +235,20 @@ records the Frontend API host). Then, ahead of every allowance in the config:
 
 - a request that **names another organization** is blocked and **stops the crawl**: status
   `interrupted`, `org guard: a request named org_…, not role.signIn.production.orgId …; it was
-  blocked`, nothing recorded afterwards, and the queue fails the job. "Names" means an
-  `active_organization_id` in the query or body of any request (a proxied Frontend API included) and,
-  on a request to the Frontend API, an `organization_id`, an `organization_slug`, an
-  `/organizations/<id>` path or any organization id in the URL or body;
-- a session touch passes only when its body is `active_organization_id` = `production.orgId` (and
-  `intent`): this one write is allowed without a pattern, and no pattern lets another touch through
-  (the personal account included);
-- a Frontend API write whose body cannot be read is refused;
+  blocked`, nothing recorded afterwards (including dropping any images from an in-flight capture), and
+  the queue fails the job. "Names" means an `active_organization_id` in the query or body (JSON, form
+  or multipart, including `OPTIONS` bodies) of any request, any configured `forbiddenOrgIds` appearing
+  in any request's URL, query or body, and, on a request to the Frontend API or a proxied `/__clerk/…`
+  path, an `organization_id`, an `organization_slug`, an `/organizations/<id>` path (case-insensitive)
+  or any organization id in the URL or body;
+- a session touch (matching percent-decoded paths) passes only when its body is
+  `active_organization_id` = `production.orgId` (and `intent`): this one write is allowed without a
+  pattern, and no pattern lets another touch through (the personal account included);
+- any write (or `OPTIONS` request) whose body cannot be read is refused, and any `multipart/form-data`
+  write to the Frontend API or a proxied `/__clerk/…` path is refused;
+- every `307`/`308` redirect hop that would re-send an allowed write is re-checked with its destination
+  URL, method and re-sent body against every ticket-mode rule (and `301`/`302`/`303` hops still run the
+  foreign-organization check);
 - every other write is judged as in any signed-in crawl (`mutatingAllowPatterns`: the token refresh;
   the WebSocket rules and `webSocketAllowActions`: unchanged).
 

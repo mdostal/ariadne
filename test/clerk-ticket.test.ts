@@ -5,12 +5,13 @@
 // real browser (the probe's request rules) talks to the fake Clerk app on loopback.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildConfig, ConfigError, configHash, signInFor, type CrawlConfig } from '../src/config.ts';
+import { buildConfig, ConfigError, configHash, loadConfig, signInFor, type CrawlConfig } from '../src/config.ts';
+import { writePinRecord } from '../src/pin.ts';
 import {
-  AuthRefused, ClerkKeyError, discoverClerkDevInstance, discoverClerkProductionInstance, foreignOrgInRequest, isClerkOrgTouch, isClerkTicketSignInWrite, preflight,
+  AuthRefused, ClerkKeyError, discoverClerkDevInstance, discoverClerkProductionInstance, foreignOrgInRequest, isClerkOrgTouch, isClerkSessionTouchPath, isClerkTicketSignInWrite, preflight,
   productionFrontendApiFromKey, productionSecretKey, resolveSignIn, signInTicket, testingToken, ticketProduction,
 } from '../src/clerk.ts';
 import { authStatePath, failureShotPath, redactAuthText, signInTestUser, type SignInOptions } from '../src/auth.ts';
@@ -666,4 +667,386 @@ test('probe browser: allowWrite and refuseRequest see each request\'s method and
     await probe?.close();
     await app.close();
   }
+});
+
+// ---------- review hardening tests (findings 1-9) ----------
+
+test('Major 1 & Nit 9: openProbePage preserves undefined unreadable body into refuseRequest and isClerkTicketSignInWrite (fail closed), and inspects OPTIONS bodies', async () => {
+  tempHome();
+  const c = buildConfig({ target: 't', startUrl: `${ORIGIN}/`, politeness: { actionDelayMs: 250, maxLoadAvg: 0 } });
+  const cdpSent: { method: string; params: any }[] = [];
+  const hooks: { onCdpPaused?: (e: any) => void; onRoute?: (route: any) => Promise<void> } = {};
+  const fakeCdp = {
+    on(event: string, fn: any) { if (event === 'Fetch.requestPaused') hooks.onCdpPaused = fn; },
+    async send(method: string, params: any) { cdpSent.push({ method, params }); return {}; },
+  };
+  const fakePage = {
+    url: () => `${ORIGIN}/sign-in`,
+    on() {},
+    setDefaultTimeout() {},
+    async close() {},
+  };
+  const fakeContext = {
+    setDefaultNavigationTimeout() {},
+    setDefaultTimeout() {},
+    async exposeBinding() {},
+    async addInitScript() {},
+    async routeWebSocket() {},
+    async route(_pat: string, fn: any) { hooks.onRoute = fn; },
+    async newPage() { return fakePage; },
+    async newCDPSession() { return { on() {}, async send() { return { frameTree: { frame: { id: 'f1' } } }; } }; },
+    async close() {},
+  };
+  const fakeBrowser: any = {
+    async newBrowserCDPSession() { return fakeCdp; },
+    async newContext() { return fakeContext; },
+    async close() {},
+  };
+  const seenRefuse: { url: string; method: string; body: string | null | undefined; headers?: Record<string, string> }[] = [];
+  const seenWrite: { url: string; method: string; body: string | null | undefined }[] = [];
+  const probe = await openProbePage(c, {
+    url: `${ORIGIN}/sign-in`,
+    viewport: { width: 800, height: 600 },
+    clerk: null,
+    launch: async () => fakeBrowser,
+    refuseRequest: (url, method, body, headers) => {
+      seenRefuse.push({ url, method, body, headers });
+      if (headers && Object.values(headers).some((v) => v.includes('secret-hdr'))) return 'refused header';
+      if (body && body.includes('org_other')) return 'refused body';
+      return null;
+    },
+    allowWrite: (url, method, body) => {
+      seenWrite.push({ url, method, body });
+      return isClerkTicketSignInWrite(url, method, FAPI_HOST, body, ORG, TICKET);
+    },
+  });
+  try {
+    // 1. CDP Fetch: hasPostData true without inline postData -> body MUST be undefined (not null!), refused by isClerkTicketSignInWrite.
+    assert.ok(hooks.onCdpPaused !== undefined);
+    cdpSent.length = 0;
+    hooks.onCdpPaused!({
+      requestId: 'cdp-1',
+      resourceType: 'Fetch',
+      request: { url: `${SESSION}/tokens${QS}`, method: 'POST', hasPostData: true, headers: { Referer: `${ORIGIN}/sign-in` } },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(seenRefuse[0].body, undefined, 'CDP unreadable body stays undefined');
+    assert.equal(seenWrite[0].body, undefined, 'allowWrite sees undefined, not coerced to null');
+    assert.deepEqual(cdpSent.find((x) => x.params?.requestId === 'cdp-1'), { method: 'Fetch.failRequest', params: { requestId: 'cdp-1', errorReason: 'BlockedByClient' } });
+
+    // 2. CDP Fetch: header carrying secret is forwarded to refuseRequest and blocked.
+    cdpSent.length = 0;
+    hooks.onCdpPaused!({
+      requestId: 'cdp-2',
+      resourceType: 'Image',
+      request: { url: 'https://analytics.example/p', method: 'GET', hasPostData: false, headers: { Referer: 'https://flayr.example/?t=secret-hdr' } },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(cdpSent.find((x) => x.params?.requestId === 'cdp-2'), { method: 'Fetch.failRequest', params: { requestId: 'cdp-2', errorReason: 'BlockedByClient' } });
+
+    // 3. Playwright route: unreadable postDataBuffer() throws -> body is undefined (not null!), refused.
+    assert.ok(hooks.onRoute !== undefined);
+    const aborted: string[] = [];
+    const continued: string[] = [];
+    await hooks.onRoute!({
+      request: () => ({
+        url: () => `${SESSION}/tokens${QS}`,
+        method: () => 'POST',
+        isNavigationRequest: () => false,
+        postDataBuffer: () => { throw new Error('binary/unreadable'); },
+        headers: () => ({}),
+      }),
+      abort: async (reason: string) => { aborted.push(`post:${reason}`); },
+      continue: async () => { continued.push('post'); },
+    });
+    assert.deepEqual(aborted, ['post:blockedbyclient']);
+    assert.equal(continued.length, 0);
+    assert.equal(seenWrite[seenWrite.length - 1].body, undefined);
+
+    // 4. Nit 9: Playwright route inspects OPTIONS body (not coerced to null).
+    await hooks.onRoute!({
+      request: () => ({
+        url: () => `${SESSION}/tokens${QS}`,
+        method: () => 'OPTIONS',
+        isNavigationRequest: () => false,
+        postDataBuffer: () => Buffer.from('active_organization_id=org_other'),
+        headers: () => ({}),
+      }),
+      abort: async (reason: string) => { aborted.push(`options:${reason}`); },
+      continue: async () => { continued.push('options'); },
+    });
+    assert.ok(aborted.includes('options:blockedbyclient'), 'OPTIONS body carrying foreign org is aborted');
+  } finally {
+    await probe.close();
+  }
+});
+
+test('Major 2 & Minor 6: off-origin ticket in Referer / custom header and lowercase %2b / %2e encodings are refused and scrubbed cleanly', async () => {
+  const home = tempHome();
+  const dottedTicket = 'tkt+Special.Part/One=42';
+  const lowerSingle = 'tkt%2bSpecial%2ePart%2fOne%3d42';
+  const lowerDouble = 'tkt%252bSpecial%252ePart%252fOne%253d42';
+  const lines: string[] = [];
+  let capturedCfg: CrawlConfig | null = null;
+  let capturedOpts: ProbeOptions | null = null;
+
+  const { o } = stubs({ sessionUser: USER, org: ORG, keepsUrl: true }, { user_id: USER, token: dottedTicket });
+  const baseOpen = o.openProbe!;
+  o.openProbe = async (probeCfg, opts) => {
+    capturedCfg = probeCfg;
+    capturedOpts = opts;
+    const probe = await baseOpen(probeCfg, opts);
+    const origGoto = probe.goto.bind(probe);
+    probe.goto = async (to) => {
+      const res = await origGoto(to);
+      if (new URL(to).searchParams.has('__clerk_ticket')) {
+        // Log lowercase single/double-encoded forms with %2e to verify scrub() removes them without fragment leaks.
+        opts.log?.(`saw ${lowerSingle} and ${lowerDouble} and ${dottedTicket}`);
+        // Off-origin requests carrying the ticket in Referer or X-Page-Url (raw, lowercase %2b/%2e, double-encoded).
+        for (const [label, hdrs] of [
+          ['Referer raw', { Referer: `${ORIGIN}/sign-in?__clerk_ticket=${dottedTicket}` }],
+          ['Referer lower %2b/%2e', { Referer: `${ORIGIN}/sign-in?__clerk_ticket=${lowerSingle}` }],
+          ['X-Page-Url double lower', { 'X-Page-Url': `${ORIGIN}/sign-in?__clerk_ticket=${lowerDouble}` }],
+        ] as const) {
+          assert.match(opts.refuseRequest?.('https://analytics.example/collect', 'GET', null, hdrs) ?? '', /carries the sign-in ticket/, label);
+        }
+        // Same-origin and FAPI requests with Referer carrying the ticket are allowed by ticket containment.
+        assert.equal(opts.refuseRequest?.(`${ORIGIN}/api/me`, 'GET', null, { Referer: `${ORIGIN}/sign-in?__clerk_ticket=${lowerSingle}` }), null);
+        assert.equal(opts.refuseRequest?.(`${FAPI}/v1/client`, 'GET', null, { Referer: `${ORIGIN}/sign-in?__clerk_ticket=${lowerSingle}` }), null);
+        // Unreadable body (undefined) fails closed in ticketRules.refuseRequest.
+        assert.match(opts.refuseRequest?.(`${SESSION}/tokens${QS}`, 'POST', undefined) ?? '', /body cannot be read/);
+      }
+      return res;
+    };
+    // Inject lowercase %2b/%2e cookies & localStorage into storageState to verify without() drops them.
+    const origCtx = probe.page.context.bind(probe.page);
+    (probe.page as any).context = () => {
+      const ctx = origCtx();
+      return {
+        ...ctx,
+        async storageState() {
+          const st: any = await ctx.storageState();
+          st.cookies.push({ name: 'lower_c', value: `u=${lowerSingle}`, domain: 'flayr.example', path: '/', expires: -1, httpOnly: false, secure: true, sameSite: 'Lax' });
+          st.cookies.push({ name: 'double_c', value: `u=${lowerDouble}`, domain: 'flayr.example', path: '/', expires: -1, httpOnly: false, secure: true, sameSite: 'Lax' });
+          st.origins[0].localStorage.push({ name: 'lower_ls', value: lowerSingle });
+          return st;
+        },
+      };
+    };
+    return probe;
+  };
+
+  // Also pass safety.allowedOrigins: [ORIGIN] to confirm probeCfg clears it to [] in ticket mode (Major 4).
+  const r = await signInTestUser(cfg(home, (c) => { c.safety.allowedOrigins = [ORIGIN]; }), { ...o, log: (m) => lines.push(m) });
+  assert.deepEqual(capturedCfg!.safety.allowedOrigins, [], 'probeCfg clears safety.allowedOrigins in ticket mode');
+  assert.ok(capturedOpts !== null);
+  const state = JSON.parse(readFileSync(r.storageState, 'utf8'));
+  assert.deepEqual(state.cookies.map((c: Raw) => c.name), ['__client'], 'lowercase/unreserved-encoded cookies stripped');
+  assert.deepEqual(state.origins[0].localStorage, [{ name: 'theme', value: 'dark' }], 'lowercase/unreserved-encoded localStorage stripped');
+  for (const frag of [dottedTicket, lowerSingle, lowerDouble, 'Special', 'Part']) {
+    assert.ok(!lines.join('\n').includes(frag), `log leaked fragment "${frag}":\n${lines.join('\n')}`);
+    for (const [path, text] of filesUnder(home)) assert.ok(!text.includes(frag), `${path} leaked "${frag}"`);
+  }
+});
+
+test('Major 3: Crawler routeMutating and hopBlock on 307/308 redirects in ticket mode enforce full requestBlock checks', async () => {
+  const home = tempHome();
+  const lines: string[] = [];
+
+  // 1. 307 from allowed /tokens -> /touch with non-orgTouch body is refused (even when mutAllow covers /sessions/).
+  const x = await crawlerFor(cfg(home, allowSessions), lines);
+  assert.match(
+    x.hopBlock(`${SESSION}/touch${QS}`, ORIGIN, 307, true, { method: 'POST', body: 'intent=focus' }) ?? '',
+    /session touch that does not set exactly/,
+  );
+  assert.equal(x.orgBreach, null);
+
+  // 2. 308 from allowed /tokens -> /touch with unreadable body (undefined) fails closed.
+  assert.match(
+    x.hopBlock(`${SESSION}/tokens${QS}`, ORIGIN, 308, true, { method: 'POST', body: undefined }) ?? '',
+    /body cannot be read/,
+  );
+
+  // 3. 307 from allowed /tokens -> off-allowlist destination is refused.
+  assert.match(
+    x.hopBlock(`${ORIGIN}/api/write`, ORIGIN, 307, true, { method: 'POST', body: '' }) ?? '',
+    /^POST outside mutatingAllowPatterns/,
+  );
+
+  // 4. 307 to valid /tokens with configured org passes.
+  assert.equal(
+    x.hopBlock(`${SESSION}/tokens${QS}`, ORIGIN, 307, true, { method: 'POST', body: `organization_id=${ORG}` }),
+    null,
+  );
+
+  // 5. 308 naming another organization triggers orgBreach and aborts in routeMutating without a second fetch.
+  const y = await crawlerFor(cfg(home, allowSessions), lines);
+  let fetchCalls = 0;
+  const aborted: string[] = [];
+  const fakeRoute = {
+    request: () => ({
+      method: () => 'POST',
+      postDataBuffer: () => Buffer.from(`active_organization_id=${OTHER}&intent=select_org`),
+      headers: () => ({ 'content-type': 'application/x-www-form-urlencoded' }),
+    }),
+    fetch: async () => {
+      fetchCalls++;
+      return {
+        status: () => 308,
+        headers: () => ({ location: `${SESSION}/touch${QS}` }),
+        dispose: async () => {},
+      };
+    },
+    abort: async (reason: string) => { aborted.push(reason); },
+    fulfill: async () => { throw new Error('must not fulfill a blocked 308 hop'); },
+  };
+  await y.routeMutating(fakeRoute, `${SESSION}/tokens${QS}`, ORIGIN);
+  assert.equal(fetchCalls, 1, 'redirect hop was never fetched');
+  assert.deepEqual(aborted, ['blockedbyclient']);
+  assert.match(y.orgBreach ?? '', new RegExp(`^org guard: a request named ${OTHER}`));
+
+  // 6. 302 (non-resend) to another org URL still triggers orgBreach via hopBlock.
+  const z = await crawlerFor(cfg(home, allowSessions), lines);
+  assert.match(z.hopBlock(`${FAPI}/v1/organizations/${OTHER}`, ORIGIN, 302, false) ?? '', /^ticket mode: names org_/);
+  assert.match(z.orgBreach ?? '', new RegExp(`^org guard: a request named ${OTHER}`));
+});
+
+test('Major 4: safety.allowedOrigins with any origin other than production.origin is rejected in ticket mode', () => {
+  const home = tempHome();
+  // Empty or equal to production.origin is allowed.
+  assert.deepEqual(cfg(home, (c) => { c.safety.allowedOrigins = []; }).safety.allowedOrigins, []);
+  assert.deepEqual(cfg(home, (c) => { c.safety.allowedOrigins = [ORIGIN]; }).safety.allowedOrigins, [ORIGIN]);
+  // Any extra/other origin is a ConfigError and AuthRefused via ticketProduction.
+  for (const origins of [['https://other.example'], [ORIGIN, 'https://other.example']]) {
+    assert.throws(
+      () => cfg(home, (c) => { c.safety.allowedOrigins = origins; }),
+      (e: Error) => e instanceof ConfigError && /safety\.allowedOrigins/.test(e.message),
+      JSON.stringify(origins),
+    );
+    const bypassed = structuredClone(cfg(home));
+    bypassed.safety.allowedOrigins = origins;
+    assert.throws(
+      () => ticketProduction(bypassed),
+      (e: Error) => e instanceof AuthRefused && /safety\.allowedOrigins/.test(e.message),
+    );
+  }
+});
+
+test('Minor 5 & Nit 9: percent-encoded /%74ouch, case-insensitive /Organizations/, multipart FAPI writes, proxied FAPI, forbiddenOrgIds, unreadable non-FAPI writes, OPTIONS body, and applyPin + mode ticket', async () => {
+  const home = tempHome();
+  const lines: string[] = [];
+
+  // Percent-encoded session touch path
+  assert.equal(isClerkSessionTouchPath(`${SESSION}/%74ouch${QS}`), true);
+  assert.equal(isClerkSessionTouchPath(`${SESSION}/%2574ouch${QS}`), true);
+  const x = await crawlerFor(cfg(home, allowSessions), lines);
+  assert.match(x.requestBlock(`${SESSION}/%74ouch${QS}`, 'POST', `active_organization_id=${ORG}`), /session touch that does not set exactly/);
+
+  // Case-insensitive /Organizations/ preserving exact org id case
+  assert.equal(foreignOrgInRequest(`${FAPI}/v1/Organizations/${OTHER}`, null, FAPI_HOST, ORG), OTHER);
+  assert.equal(foreignOrgInRequest(`${FAPI}/v1/Organizations/org_short`, null, FAPI_HOST, ORG), 'org_short');
+  assert.equal(foreignOrgInRequest(`${FAPI}/v1/Organizations/${ORG}`, null, FAPI_HOST, ORG), null);
+  assert.equal(foreignOrgInRequest(`${FAPI}/v1/Organizations/${ORG.toUpperCase()}`, null, FAPI_HOST, ORG), ORG.toUpperCase());
+
+  // Proxied FAPI (/__clerk/...) checks organization_id, organization_slug, /organizations/<id>, and org_... scan
+  assert.equal(foreignOrgInRequest(`${ORIGIN}/__clerk/v1/client/sessions/sess_1/tokens`, `organization_id=${OTHER}`, FAPI_HOST, ORG), OTHER);
+  assert.equal(foreignOrgInRequest(`${ORIGIN}/__clerk/v1/client/sessions/sess_1/tokens`, 'organization_slug=real-customer', FAPI_HOST, ORG), 'real-customer');
+  assert.equal(foreignOrgInRequest(`${ORIGIN}/__clerk/v1/Organizations/org_short`, null, FAPI_HOST, ORG), 'org_short');
+  assert.equal(foreignOrgInRequest(`${ORIGIN}/__clerk/v1/anything?x=${OTHER}`, null, FAPI_HOST, ORG), OTHER);
+
+  // Configured forbiddenOrgIds scanned on any request URL/query/body when provided
+  assert.equal(foreignOrgInRequest(`${ORIGIN}/orgs/${OTHER}`, null, FAPI_HOST, ORG, [OTHER]), OTHER);
+  assert.equal(foreignOrgInRequest(`${ORIGIN}/api/items`, JSON.stringify({ org: OTHER }), FAPI_HOST, ORG, [OTHER]), OTHER);
+
+  // Multipart body: org slug parsed by foreignOrgInRequest AND multipart FAPI / proxied-FAPI writes refused outright
+  const mpSlug = '------WebKitFormBoundary1\r\nContent-Disposition: form-data; name="organization_slug"\r\n\r\nreal-customer\r\n------WebKitFormBoundary1--\r\n';
+  assert.equal(foreignOrgInRequest(`${SESSION}/tokens${QS}`, mpSlug, FAPI_HOST, ORG), 'real-customer');
+  const mpActive = '------WebKitFormBoundary1\r\nContent-Disposition: form-data; name="active_organization_id"\r\n\r\nreal-customer\r\n------WebKitFormBoundary1--\r\n';
+  assert.equal(foreignOrgInRequest(`${ORIGIN}/api/any`, mpActive, FAPI_HOST, ORG), 'real-customer');
+  const mpOwn = `------WebKitFormBoundary1\r\nContent-Disposition: form-data; name="organization_id"\r\n\r\n${ORG}\r\n------WebKitFormBoundary1--\r\n`;
+  assert.match(x.requestBlock(`${SESSION}/tokens${QS}`, 'POST', mpOwn), /multipart/);
+  assert.match(x.requestBlock(`${SESSION}/tokens${QS}`, 'POST', 'raw', 'multipart/form-data; boundary=abc'), /multipart/);
+  assert.match(x.requestBlock(`${ORIGIN}/__clerk/v1/client/sessions/sess_1/tokens`, 'POST', mpOwn), /multipart/);
+  assert.equal(x.orgBreach, null);
+
+  // Unreadable body (undefined) refused on ANY mutating request in ticket mode (not just FAPI) and on OPTIONS
+  assert.match(x.requestBlock(`${ORIGIN}/api/post`, 'POST', undefined), /body cannot be read/);
+  assert.match(x.requestBlock(`${SESSION}/tokens${QS}`, 'OPTIONS', undefined), /body cannot be read/);
+
+  // Nit 9: OPTIONS with body naming another org is blocked and triggers orgBreach
+  const optCrawler = await crawlerFor(cfg(home, allowSessions), lines);
+  assert.match(optCrawler.requestBlock(`${ORIGIN}/api/preflight`, 'OPTIONS', `active_organization_id=${OTHER}`), /^ticket mode: names org_/);
+  assert.match(optCrawler.orgBreach ?? '', new RegExp(`^org guard: a request named ${OTHER}`));
+
+  // applyPin + mode: "ticket" via loadConfig() refuses cleanly as a pin error (not an allowedOrigins error)
+  writePinRecord({
+    pinVersion: 1, name: 'preview', repo: 'acme/app', pr: 1, branch: 'feat/test',
+    commit: 'a0bafa47a7be53fe48d91a16713fb830065b365d', deploymentId: '1', environment: 'Preview',
+    url: ORIGIN, branchUrl: ORIGIN, recordedAt: '2026-12-07T00:00:00.000Z',
+  });
+  const cfgPath = join(home, 'pinned-ticket.json');
+  const pinnedRaw = raw(home);
+  delete pinnedRaw.startUrl;
+  pinnedRaw.pin = { name: 'preview', path: '/home', hostPattern: '^flayr\\.example$' };
+  writeFileSync(cfgPath, JSON.stringify(pinnedRaw));
+  assert.throws(
+    () => loadConfig(cfgPath),
+    (e: Error) => e instanceof ConfigError && /pin names a preview deployment/.test(e.message) && !/allowedOrigins is not used/.test(e.message),
+  );
+});
+
+test('Minor 7: ticketProduction with malformed orgGuard or forbiddenOrgIds throws AuthRefused, never TypeError', () => {
+  const home = tempHome();
+  for (const [label, edit] of [
+    ['non-array forbiddenOrgIds', (c: any) => { c.role.orgGuard.forbiddenOrgIds = 'org_bad'; }],
+    ['non-string element in forbiddenOrgIds', (c: any) => { c.role.orgGuard.forbiddenOrgIds = [123]; }],
+    ['non-object orgGuard', (c: any) => { c.role.orgGuard = 'bad'; }],
+    ['array orgGuard', (c: any) => { c.role.orgGuard = []; }],
+  ] as const) {
+    const c = structuredClone(cfg(home));
+    edit(c);
+    assert.throws(
+      () => ticketProduction(c),
+      (e: unknown) => e instanceof AuthRefused && !(e instanceof TypeError),
+      label,
+    );
+  }
+});
+
+test('Minor 8.7: mid-capture orgBreach drops state images and refuses to record the state', async () => {
+  const home = tempHome();
+  const lines: string[] = [];
+  const x = await crawlerFor(cfg(home, (c) => { c.screenshots = true; }), lines);
+  x.runDir = join(home, 'runs', 'mid-capture-test');
+  const screensDir = join(x.runDir, 'screens');
+  mkdirSync(screensDir, { recursive: true });
+  const rawPage = {
+    url: `${ORIGIN}/home`,
+    title: 'Home',
+    headings: ['Home'],
+    dialogs: [],
+    selectedTabs: [],
+    textLength: 100,
+    wordCount: 20,
+    sectionCount: 1,
+    pageHeight: 800,
+    controls: [],
+    navLinks: [],
+  };
+  const { id } = x.sig(rawPage);
+  const shotFile = join(screensDir, `${id}.png`);
+  x.authChecks.set(rawPage, { checked: true, signedIn: true, org: ORG });
+  x.page = {};
+  x.capture = async (stateId: string) => {
+    writeFileSync(join(screensDir, `${stateId}.png`), 'fake-png');
+    // Simulate a foreign-org request arriving while screenshot capture is in flight.
+    x.requestBlock(`${SESSION}/touch${QS}`, 'POST', `active_organization_id=${OTHER}`);
+    return { shot: { path: `screens/${stateId}.png`, width: 1440, height: 900, kind: 'viewport' }, note: null };
+  };
+  await assert.rejects(
+    x.addState(rawPage, 0, null, null, null),
+    (e: unknown) => e instanceof AuthGuardError && new RegExp(`^org guard: a request named ${OTHER}`).test((e as Error).message),
+  );
+  assert.equal(existsSync(shotFile), false, 'state screenshot written before breach must be dropped');
+  assert.equal(x.graph.states.length, 0, 'state must not be recorded');
 });

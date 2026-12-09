@@ -671,7 +671,7 @@ function ticketSignInErrors(s: Record<string, unknown>): string[] {
 export interface TicketConfigView {
   startUrl: string;
   role: { signIn?: Partial<SignInConfig> | null; orgGuard?: OrgGuardConfig | null };
-  safety: { blockMutatingRequests?: boolean; clerkDevHandshake?: unknown };
+  safety: { blockMutatingRequests?: boolean; clerkDevHandshake?: unknown; allowedOrigins?: string[] };
   pin?: unknown;
 }
 
@@ -685,16 +685,24 @@ export function isTicketMode(cfg: Pick<TicketConfigView, 'role'>): boolean {
  */
 export function ticketConfigErrors(cfg: TicketConfigView): string[] {
   const errs: string[] = [];
-  const p = cfg.role.signIn?.production;
-  const g = cfg.role.orgGuard;
-  if (!g) errs.push('role.orgGuard is required in role.signIn.mode "ticket", with expectOrgId equal to role.signIn.production.orgId');
-  else {
+  const role = cfg.role ?? {};
+  const safety = cfg.safety ?? {};
+  const p = role.signIn?.production;
+  const g = role.orgGuard;
+  if (!g || typeof g !== 'object' || Array.isArray(g)) {
+    errs.push('role.orgGuard is required in role.signIn.mode "ticket", with expectOrgId equal to role.signIn.production.orgId');
+  } else {
     if (typeof g.expectOrgId !== 'string' || g.expectOrgId !== p?.orgId) errs.push('role.orgGuard.expectOrgId must equal role.signIn.production.orgId in role.signIn.mode "ticket"');
     if (g.requireSignedIn === false) errs.push('role.orgGuard.requireSignedIn cannot be false in role.signIn.mode "ticket"');
     if (Array.isArray(g.forbiddenOrgIds) && p && g.forbiddenOrgIds.includes(p.orgId)) errs.push('role.signIn.production.orgId is in role.orgGuard.forbiddenOrgIds');
   }
-  if (cfg.safety.blockMutatingRequests !== true) errs.push('safety.blockMutatingRequests must be true in role.signIn.mode "ticket"');
-  if (cfg.safety.clerkDevHandshake !== null && cfg.safety.clerkDevHandshake !== undefined) errs.push('safety.clerkDevHandshake is for development instances: it cannot be set with role.signIn.mode "ticket"');
+  if (safety.blockMutatingRequests !== true) errs.push('safety.blockMutatingRequests must be true in role.signIn.mode "ticket"');
+  if (safety.clerkDevHandshake !== null && safety.clerkDevHandshake !== undefined) errs.push('safety.clerkDevHandshake is for development instances: it cannot be set with role.signIn.mode "ticket"');
+  if (safety.allowedOrigins !== undefined) {
+    if (!Array.isArray(safety.allowedOrigins) || safety.allowedOrigins.some((o) => typeof o !== 'string' || o !== p?.origin)) {
+      errs.push('safety.allowedOrigins may only be empty or contain role.signIn.production.origin in role.signIn.mode "ticket"');
+    }
+  }
   if (cfg.pin !== null && cfg.pin !== undefined) errs.push('pin names a preview deployment: it cannot be set with role.signIn.mode "ticket"');
   let start: string | null = null;
   try {
@@ -708,7 +716,7 @@ export function ticketConfigErrors(cfg: TicketConfigView): string[] {
 
 /** role.signIn.production of a config that passes every check of mode "ticket", else AuthRefused naming what is missing. */
 export function ticketProduction(cfg: TicketConfigView): ProductionSignIn {
-  const errs = [...signInErrors(cfg.role.signIn), ...ticketConfigErrors(cfg)];
+  const errs = [...signInErrors(cfg.role?.signIn), ...orgGuardErrors(cfg.role?.orgGuard), ...ticketConfigErrors(cfg)];
   if (!isTicketMode(cfg) || errs.length) throw new AuthRefused(`sign-in refused: ${errs.join('; ') || 'role.signIn.mode is not "ticket"'}`);
   return { ...cfg.role.signIn!.production! };
 }
@@ -780,13 +788,42 @@ export async function signInTicket(
   return body.token;
 }
 
-/** Percent escapes decoded (twice: a URL nested in another URL's query). */
-function unescapePercent(s: string): string {
-  const once = (t: string): string => t.replace(/%([0-9A-Fa-f]{2})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
-  return once(once(s));
+/** Percent escapes decoded iteratively until stable (up to `max` rounds: plain, nested, triple-encoded). */
+export function unescapePercent(s: string, max = 3): string {
+  let cur = s;
+  for (let i = 0; i < max; i++) {
+    const next = cur.replace(/%([0-9A-Fa-f]{2})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
+    if (next === cur) break;
+    cur = next;
+  }
+  return cur;
 }
 
-/** The name/value pairs of a request body: a JSON body's (at any depth), else a form body's. */
+/** Whether `body` looks like a multipart/form-data payload. */
+export function isMultipartBody(body: string): boolean {
+  return /^--[^\r\n]+\r?\n/.test(body) || /(?:^|\r?\n)content-disposition:\s*form-data\b/i.test(body);
+}
+
+/** Name/value pairs extracted from a multipart/form-data body. */
+function multipartPairs(body: string): [string, string][] {
+  const out: [string, string][] = [];
+  const m = /^--([^\r\n]+)\r?\n/.exec(body);
+  const parts = m ? body.split(new RegExp(`(?:^|\\r?\\n)--${m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:--)?(?:\\r?\\n|$)`)) : [body];
+  for (const part of parts) {
+    const sep = part.indexOf('\r\n\r\n') >= 0 ? '\r\n\r\n' : part.indexOf('\n\n') >= 0 ? '\n\n' : '';
+    if (!sep) continue;
+    const idx = part.indexOf(sep);
+    const headers = part.slice(0, idx);
+    const disp = /(?:^|\r?\n)content-disposition:[^\r\n]*/i.exec(headers)?.[0];
+    if (!disp) continue;
+    const name = /\bname=(?:"([^"]*)"|([^;\s\r\n]+))/i.exec(disp);
+    if (!name) continue;
+    out.push([name[1] ?? name[2], part.slice(idx + sep.length)]);
+  }
+  return out;
+}
+
+/** The name/value pairs of a request body: a JSON body's (at any depth), a multipart body's, else a form body's. */
 function bodyPairs(body: string): [string, string][] {
   const t = body.trimStart();
   if (t.startsWith('{') || t.startsWith('[')) {
@@ -801,34 +838,62 @@ function bodyPairs(body: string): [string, string][] {
       /* not JSON after all: read as a form */
     }
   }
+  if (isMultipartBody(body)) return multipartPairs(body);
   return [...new URLSearchParams(body)];
+}
+
+/** Whether `url` targets the Frontend API `host` directly or through a Clerk proxy path (`/__clerk/...`). */
+export function isClerkFapiUrl(url: string, host: string | null): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  return (host !== null && u.origin === frontendApiOrigin(host)) || /(?:^|\/)__clerk(?:\/|$)/i.test(unescapePercent(u.pathname));
 }
 
 /**
  * The organization other than `orgId` that a request names, or null. Every request: an
- * `active_organization_id` (a session touch, setActive) in its query or body. A request to the Frontend
- * API `host` besides: an `organization_id` or `organization_slug`, the id in an `/organizations/<id>`
- * path, and anything shaped like a Clerk organization id (`org_` and 20 or more letters and digits; a
- * page path such as `org_settings` is none) anywhere in its URL or body. An empty value (the personal
- * account) names no organization.
+ * `active_organization_id` (a session touch, setActive) in its query or body, and any configured
+ * `forbiddenOrgIds` appearing as a standalone token in its URL, query or body. A request to the Frontend
+ * API `host` (or a proxied `/__clerk/...` path) besides: an `organization_id` or `organization_slug`,
+ * the id in an `/organizations/<id>` path, and anything shaped like a Clerk organization id (`org_` and
+ * 20 or more letters and digits; a page path such as `org_settings` is none) anywhere in its URL or
+ * body. An empty value (the personal account) names no organization.
  */
-export function foreignOrgInRequest(url: string, body: string | null | undefined, host: string | null, orgId: string): string | null {
+export function foreignOrgInRequest(
+  url: string,
+  body: string | null | undefined,
+  host: string | null,
+  orgId: string,
+  forbiddenOrgIds?: readonly string[],
+): string | null {
   let u: URL;
   try {
     u = new URL(url);
   } catch {
     return null;
   }
-  const onFapi = host !== null && u.origin === frontendApiOrigin(host);
+  const decodedPath = unescapePercent(u.pathname);
+  const onFapi = (host !== null && u.origin === frontendApiOrigin(host)) || /(?:^|\/)__clerk(?:\/|$)/i.test(decodedPath);
   for (const [k, v] of [...u.searchParams, ...(body ? bodyPairs(body) : [])]) {
     const names = k === 'active_organization_id' || (onFapi && (k === 'organization_id' || k === 'organization_slug'));
     if (names && v !== '' && v !== orgId) return v;
   }
+  const haystack = unescapePercent(`${u.pathname}${u.search} ${body ?? ''}`);
+  if (forbiddenOrgIds && forbiddenOrgIds.length > 0) {
+    for (const bad of forbiddenOrgIds) {
+      if (!bad || bad === orgId) continue;
+      const re = new RegExp(`(?<![A-Za-z0-9_-])${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`);
+      if (re.test(haystack)) return bad;
+    }
+  }
   if (!onFapi) return null;
-  const inPath = /\/organizations\/(org_[A-Za-z0-9]+)/.exec(unescapePercent(u.pathname))?.[1];
+  const inPath = /\/organizations\/(org_[A-Za-z0-9]+)/i.exec(decodedPath)?.[1];
   if (inPath !== undefined && inPath !== orgId) return inPath;
   // Bounded on the left, so the inside of a base64 token is never read as an id.
-  for (const m of unescapePercent(`${u.pathname}${u.search} ${body ?? ''}`).matchAll(/(?<![A-Za-z0-9_-])org_[A-Za-z0-9]{20,}/g)) {
+  for (const m of haystack.matchAll(/(?<![A-Za-z0-9_-])org_[A-Za-z0-9]{20,}/g)) {
     if (m[0] !== orgId) return m[0];
   }
   return null;
@@ -837,7 +902,7 @@ export function foreignOrgInRequest(url: string, body: string | null | undefined
 /** A Clerk session touch (`.../v1/client/sessions/<id>/touch`, what setActive sends), on any host (a proxied Frontend API included). */
 export function isClerkSessionTouchPath(url: string): boolean {
   try {
-    return /\/v1\/client\/sessions\/[^/]+\/touch\/?$/i.test(new URL(url).pathname);
+    return /\/v1\/client\/sessions\/[^/]+\/touch\/?$/i.test(unescapePercent(new URL(url).pathname));
   } catch {
     return false;
   }

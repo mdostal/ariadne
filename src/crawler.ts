@@ -38,8 +38,8 @@ export { documentType } from './crawl/unrouted.ts';
 import { frameLabel, RelayRegistry, relaySocket, wsGuard } from './crawl/ws-relay.ts';
 import { pathPattern, requestKey, Tally } from './crawl/egress-log.ts';
 import {
-  CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, discoverClerkProductionInstance, foreignOrgInRequest, isClerkEnvironmentTouch, isClerkHandshake, isClerkOrgTouch,
-  isClerkSessionTouchPath, isTicketMode, noClerkPathRe, orgViolation, redactSecrets, resolveSignIn, ticketProduction,
+  CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, discoverClerkProductionInstance, foreignOrgInRequest, isClerkEnvironmentTouch, isClerkFapiUrl, isClerkHandshake, isClerkOrgTouch,
+  isClerkSessionTouchPath, isMultipartBody, isTicketMode, noClerkPathRe, orgViolation, redactSecrets, resolveSignIn, ticketProduction,
   SIGN_IN_DEFAULTS, type ClerkDevInstance, type ClerkLiveState, type OrgGuardConfig, type ProductionSignIn,
 } from './clerk.ts';
 import { pinCitation } from './pin.ts';
@@ -1324,27 +1324,33 @@ export class Crawler {
    * a non-GET/HEAD/OPTIONS request outside mutatingAllowPatterns. The route layer and the
    * browser-wide Fetch session apply exactly this rule.
    */
-  private requestBlock(url: string, method: string, body?: string | null): string | null {
+  private requestBlock(url: string, method: string, body?: string | null, contentType?: string): string | null {
     if (!egressAllowed(url, this.startOrigin)) return 'egress refused';
     const b = this.blockRes.find((r) => r.test(url));
     if (b) return `matches blockRequestPatterns /${b.source}/`;
-    const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
+    const upper = method.toUpperCase();
+    const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(upper);
     let orgTouch = false;
     if (this.production !== null) {
       // Before every allowance: no pattern of the config lets another organization through.
-      const other = this.otherOrganization(url, method, mutating ? body : null);
+      const other = this.otherOrganization(url, method, body);
       if (other !== null) return other;
       if (mutating) {
         if (this.prodClerk === null) return 'ticket mode: a write before the production Clerk instance was read';
-        if (body === undefined && new URL(url).host === this.prodClerk.host) return 'ticket mode: a Clerk Frontend API write whose body cannot be read, so its organization cannot be checked';
+        if (body === undefined) return 'ticket mode: a write whose body cannot be read, so its organization cannot be checked';
+        if (isClerkFapiUrl(url, this.prodClerk.host) && (isMultipartBody(body ?? '') || (contentType !== undefined && /^multipart\//i.test(contentType.trim())))) {
+          return 'ticket mode: a multipart Clerk Frontend API write is refused';
+        }
         // A session touch passes only as the one that names the configured organization, whatever the config allows.
         if (isClerkSessionTouchPath(url)) {
           if (!isClerkOrgTouch(url, method, this.prodClerk.host, body, this.production.orgId)) return 'ticket mode: a session touch that does not set exactly role.signIn.production.orgId';
           orgTouch = true;
         }
+      } else if (upper === 'OPTIONS' && body === undefined) {
+        return 'ticket mode: an OPTIONS request whose body cannot be read, so its organization cannot be checked';
       }
     }
-    if (this.cfg.safety.blockMutatingRequests && mutating && !orgTouch && !this.mutAllow.some((r) => r.test(url)) && !this.clerkEnvironmentTouch(url, method, body)) return `${method.toUpperCase()} outside mutatingAllowPatterns`;
+    if (this.cfg.safety.blockMutatingRequests && mutating && !orgTouch && !this.mutAllow.some((r) => r.test(url)) && !this.clerkEnvironmentTouch(url, method, body)) return `${upper} outside mutatingAllowPatterns`;
     return null;
   }
 
@@ -1356,7 +1362,7 @@ export class Crawler {
    */
   private otherOrganization(url: string, method: string, body: string | null | undefined): string | null {
     const p = this.production!;
-    const named = foreignOrgInRequest(url, body, this.prodClerk?.host ?? null, p.orgId);
+    const named = foreignOrgInRequest(url, body, this.prodClerk?.host ?? null, p.orgId, this.cfg.role.orgGuard?.forbiddenOrgIds);
     if (named === null) return null;
     const org = /^org_[A-Za-z0-9]+$/.test(named) ? named : 'another organization';
     if (this.orgBreach === null) {
@@ -1493,7 +1499,7 @@ export class Crawler {
       const url = req.url();
       const method = req.method().toUpperCase();
       const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
-      const why = this.requestBlock(url, method, mutating ? bodyText(req) : null);
+      const why = this.requestBlock(url, method, bodyText(req), req.headers()['content-type']);
       if (why !== null) {
         this.countRefused(`${Crawler.refusalClass(why)}: ${requestKey(method, url)}`);
         return route.abort('blockedbyclient');
@@ -2061,7 +2067,17 @@ export class Crawler {
   }
 
   /** Why safety refuses a redirect hop to `next` (blockRequestPatterns, egress, a re-sent non-GET), or null. */
-  private hopBlock(next: string, startOrigin: string, status: number, mutating: boolean): string | null {
+  private hopBlock(
+    next: string,
+    startOrigin: string,
+    status: number,
+    mutating: boolean,
+    resendReq?: { method: string; body: string | null | undefined; contentType?: string },
+  ): string | null {
+    if (this.production !== null && mutating && (status === 307 || status === 308)) {
+      if (!resendReq) return `${status} would re-send a non-GET request in ticket mode`;
+      return this.requestBlock(next, resendReq.method, resendReq.body, resendReq.contentType);
+    }
     if (!egressAllowed(next, startOrigin)) return 'egress refused';
     const b = this.blockRes.find((r) => r.test(next));
     if (b) return `matches blockRequestPatterns /${b.source}/`;
@@ -2226,7 +2242,7 @@ export class Crawler {
     try {
       this.clerk = await discoverClerkDevInstance(this.startOrigin, ch.keyPaths, {
         userAgent: this.userAgent,
-        refuse: (u) => this.requestBlock(u, 'GET') ?? this.robotsBlock(u),
+        refuse: (u) => this.requestBlock(u, 'GET', null) ?? this.robotsBlock(u),
         timeoutMs: this.cfg.politeness.navigationTimeoutMs,
       });
     } catch (e) {
@@ -2248,7 +2264,7 @@ export class Crawler {
     try {
       this.prodClerk = await discoverClerkProductionInstance(p.origin, [resolveSignIn(this.cfg.role.signIn!).signInPath], {
         userAgent: this.userAgent,
-        refuse: (u) => this.requestBlock(u, 'GET') ?? this.robotsBlock(u),
+        refuse: (u) => this.requestBlock(u, 'GET', null) ?? this.robotsBlock(u),
         timeoutMs: this.cfg.politeness.navigationTimeoutMs,
         fetchImpl: this.opts.clerkFetch,
       });
@@ -2438,7 +2454,7 @@ export class Crawler {
     const cdp = this.browserCdp;
     try {
       const r = e.request;
-      const why = this.requestBlock(r.url, r.method, r.hasPostData ? (r.postData ?? undefined) : null);
+      const why = this.requestBlock(r.url, r.method, r.hasPostData ? (r.postData ?? undefined) : null, headerValue(r.headers, 'content-type'));
       if (why !== null) {
         this.countRefused(`${Crawler.refusalClass(why)}: ${requestKey(r.method, r.url)}`);
         await cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
@@ -2492,6 +2508,8 @@ export class Crawler {
     try {
       const timeout = this.cfg.politeness.navigationTimeoutMs;
       const method = route.request().method();
+      const body = bodyText(route.request());
+      const contentType = route.request().headers()['content-type'];
       this.countEgress(method, url);
       let res = await route.fetch({ maxRedirects: 0, timeout });
       let hopUrl = url;
@@ -2507,7 +2525,9 @@ export class Crawler {
         }
         const status = res.status();
         resend &&= status === 307 || status === 308;
-        const blocked = hop >= ROBOTS_MAX_REDIRECTS ? `more than ${ROBOTS_MAX_REDIRECTS} redirects` : this.hopBlock(next, startOrigin, status, resend);
+        const blocked = hop >= ROBOTS_MAX_REDIRECTS
+          ? `more than ${ROBOTS_MAX_REDIRECTS} redirects`
+          : this.hopBlock(next, startOrigin, status, resend, resend ? { method, body, contentType } : undefined);
         if (blocked !== null) {
           await res.dispose().catch(() => {});
           return await this.blockedHopAbort(route, url, next, blocked);
@@ -3673,12 +3693,16 @@ export class Crawler {
       // Review round 2 (N6): a stop that came due while the state was being added (in the recovery
       // after a screenshot timeout, or the viewport-height shot) drops the state: it is found again
       // next session. So is any image already written for it: an image never outlives its state.
-      if (e instanceof PauseInterrupted && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
+      if ((e instanceof PauseInterrupted || this.orgBreach !== null) && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
       // Review F9: and so are the page timeouts its capture recorded against it (the state is not in the
       // snapshot; the next session records them again if they happen again).
       if (e instanceof PauseInterrupted) this.dropTimeoutsOf(id, timeoutsBefore, timeoutLogBefore);
+      if (this.orgBreach !== null) this.assertOrganizationHeld();
       throw e;
     }
+    // Mode "ticket": a request during the capture named another organization: drop images and stop before recheckAfterCapture.
+    if (this.orgBreach !== null && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
+    this.assertOrganizationHeld();
     // Review round 2 (N1): an image or null, never undefined (graph.sqlite cannot store undefined).
     const screenshot = captured.shot ?? null;
     const screenshotNote = captured.note;
@@ -3689,7 +3713,7 @@ export class Crawler {
       : this.page !== pageAtCapture ? 'its page was replaced after a page timeout'
         : (this.stats.pageReloads ?? 0) > reloadsBefore ? 'its page reloaded during the capture' : null;
     if (authCheck?.checked === true) await this.recheckAfterCapture(raw, authCheck, screenshot, noImageWhy);
-    // Mode "ticket": a request during the capture named another organization: not recorded, no image kept.
+    // Mode "ticket": a request during the recheck named another organization: not recorded, no image kept.
     if (this.orgBreach !== null && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
     this.assertOrganizationHeld();
     const st: State = {
@@ -4447,7 +4471,15 @@ export class Crawler {
 interface PausedRequest {
   requestId: string;
   /** postData: the body when Chromium has it at hand; hasPostData: there is one (empty or not is postData's). */
-  request: { url: string; method: string; postData?: string; hasPostData?: boolean };
+  request: { url: string; method: string; headers?: Record<string, string>; postData?: string; hasPostData?: boolean };
+}
+
+/** Case-insensitive lookup of a single HTTP header value. */
+function headerValue(headers: Record<string, string> | undefined, name: string): string | undefined {
+  if (!headers) return undefined;
+  const want = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() === want) return v;
+  return undefined;
 }
 
 /** A paused request's body as text: null without one, '' for an empty one, undefined when it cannot be read. */

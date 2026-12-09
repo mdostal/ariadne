@@ -27,7 +27,7 @@ import type { Page } from 'playwright';
 import { ConfigError, signInFor, type CrawlConfig } from './config.ts';
 import {
   AuthRefused, CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, discoverClerkProductionInstance, foreignOrgInRequest, frontendApiOrigin, isClerkTicketSignInWrite,
-  isSameOriginPath, orgViolation, preflight, productionSecretKey, redactAuthText, redactSecrets, signInName, signInTicket, testingToken, ticketProduction,
+  isSameOriginPath, orgViolation, preflight, productionSecretKey, redactAuthText, redactSecrets, signInName, signInTicket, testingToken, ticketProduction, unescapePercent,
   type ClerkDevInstance, type ClerkLiveState, type ProductionSignIn, type SignInConfig,
 } from './clerk.ts';
 import { boundedStep, withTimeout } from './crawl/browser-process.ts';
@@ -182,10 +182,38 @@ function secretForms(v: string): string[] {
   return [...new Set([v, enc, enc2])];
 }
 
+function hexCi(hex: string): string {
+  return hex.replace(/[a-f]/gi, (ch) => `[${ch.toLowerCase()}${ch.toUpperCase()}]`);
+}
+
+/** Matches `v` raw or with any character single/double/triple percent-encoded (upper or lower hex, unreserved chars included). */
+function secretRegex(v: string): RegExp {
+  const parts: string[] = [];
+  for (const ch of v) {
+    const bytes = Buffer.from(ch, 'utf8');
+    const enc1 = [...bytes].map((b) => `%${hexCi(b.toString(16).padStart(2, '0'))}`).join('');
+    const enc2 = [...bytes].map((b) => `%25${hexCi(b.toString(16).padStart(2, '0'))}`).join('');
+    const enc3 = [...bytes].map((b) => `%2525${hexCi(b.toString(16).padStart(2, '0'))}`).join('');
+    parts.push(`(?:${enc3}|${enc2}|${enc1}|${reEscape(ch)})`);
+  }
+  return new RegExp(parts.join(''), 'g');
+}
+
+/** Whether any text in `texts` carries any secret in `values` (raw, encoded, lowercase hex, unreserved %XX, or iteratively decoded). */
+function carriesSecret(values: readonly string[], ...texts: string[]): boolean {
+  const forms = values.flatMap(secretForms);
+  for (const x of texts) {
+    if (!x) continue;
+    if (forms.some((f) => x.includes(f))) return true;
+    const dec = unescapePercent(x);
+    if (values.some((v) => v.length > 0 && dec.includes(v))) return true;
+  }
+  return false;
+}
+
 /** `state` without any cookie or localStorage entry that carries one of `values` (an app that keeps the URL it was opened with). */
 function without(state: StorageState, values: readonly string[]): StorageState {
-  const forms = values.flatMap(secretForms);
-  const carries = (...t: string[]): boolean => forms.some((v) => t.some((x) => x.includes(v)));
+  const carries = (...t: string[]): boolean => carriesSecret(values, ...t);
   const out: StorageState = {
     cookies: state.cookies.filter((c) => !carries(c.name, c.value)),
     origins: state.origins.map((o) => ({ ...o, localStorage: o.localStorage.filter((e) => !carries(e.name, e.value)) })),
@@ -229,7 +257,7 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
   const secrets: string[] = [];
   if (production === null) preflight(cfg.startUrl, s, 'pk_test_unchecked');
   else secrets.push(productionSecretKey(env));
-  const scrub = (t: string): string => secrets.flatMap(secretForms).reduce((x, v) => x.split(v).join('…'), t);
+  const scrub = (t: string): string => secrets.reduce((x, v) => (v ? x.replace(secretRegex(v), '…') : x), t);
   const rawLog = o.log ?? console.log;
   const log = production === null ? rawLog : (m: string) => rawLog(redactSecrets(scrub(m)));
   const tierKey = s.tier ? env[s.tier.keyEnv] : undefined;
@@ -272,7 +300,12 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
     // The sign-in pages themselves may be on excludeRoutes (a crawl never visits them): this browser only
     // signs in. It starts with no session (never the old storageState): every sign-in is a fresh one.
     // `signal`: an open that is cut closes its browser (or kills it).
-    const probeCfg = { ...cfg, excludeRoutes: [], role: { ...cfg.role, storageState: null } };
+    const probeCfg = {
+      ...cfg,
+      excludeRoutes: [],
+      role: { ...cfg.role, storageState: null },
+      ...(production !== null ? { safety: { ...cfg.safety, allowedOrigins: [] } } : {}),
+    };
     const probeOpts: ProbeOptions = {
       url: new URL(s.signInPath, origin).href,
       viewport: { width: 1280, height: 800 },
@@ -466,17 +499,19 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
     const ticket = (): string | null => secrets[1] ?? null;
     return {
       allowWrite: (url, method, body) => isClerkTicketSignInWrite(url, method, host, body, p.orgId, ticket()),
-      refuseRequest: (url, _method, body) => {
-        const other = foreignOrgInRequest(url, body, host, p.orgId);
+      refuseRequest: (url, _method, body, headers) => {
+        if (body === undefined) return 'ticket mode: a request whose body cannot be read';
+        const other = foreignOrgInRequest(url, body, host, p.orgId, cfg.role.orgGuard?.forbiddenOrgIds);
         if (other !== null) {
           const org = /^org_[A-Za-z0-9]+$/.test(other) ? other : 'another organization';
           if (!named.has(org)) log(`  blocked: a request naming ${org}, not role.signIn.production.orgId ${p.orgId}`);
           named.add(org);
           return `ticket mode: names ${org}`;
         }
-        // The ticket goes to the app and its Clerk Frontend API only (an analytics pixel carrying the page's URL does not leave).
+        // The ticket goes to the app and its Clerk Frontend API only (an analytics pixel carrying the page's URL, in its URL, body or headers such as Referer, does not leave).
         const t = ticket();
-        if (t !== null && secretForms(t).some((f) => url.includes(f) || (body ?? '').includes(f))) {
+        const headerTexts = headers ? Object.entries(headers).flatMap(([k, v]) => [k, String(v)]) : [];
+        if (t !== null && carriesSecret([t], url, body ?? '', ...headerTexts)) {
           let to = '';
           try {
             to = new URL(url).origin;
