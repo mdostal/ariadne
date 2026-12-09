@@ -1333,11 +1333,11 @@ export class Crawler {
     let orgTouch = false;
     if (this.production !== null) {
       // Before every allowance: no pattern of the config lets another organization through.
+      if (body === undefined) return 'ticket mode: a request whose body cannot be read, so its organization cannot be checked';
       const other = this.otherOrganization(url, method, body);
       if (other !== null) return other;
       if (mutating) {
         if (this.prodClerk === null) return 'ticket mode: a write before the production Clerk instance was read';
-        if (body === undefined) return 'ticket mode: a write whose body cannot be read, so its organization cannot be checked';
         if (isClerkFapiUrl(url, this.prodClerk.host) && (isMultipartBody(body ?? '') || (contentType !== undefined && /^multipart\//i.test(contentType.trim())))) {
           return 'ticket mode: a multipart Clerk Frontend API write is refused';
         }
@@ -1346,8 +1346,6 @@ export class Crawler {
           if (!isClerkOrgTouch(url, method, this.prodClerk.host, body, this.production.orgId)) return 'ticket mode: a session touch that does not set exactly role.signIn.production.orgId';
           orgTouch = true;
         }
-      } else if (upper === 'OPTIONS' && body === undefined) {
-        return 'ticket mode: an OPTIONS request whose body cannot be read, so its organization cannot be checked';
       }
     }
     if (this.cfg.safety.blockMutatingRequests && mutating && !orgTouch && !this.mutAllow.some((r) => r.test(url)) && !this.clerkEnvironmentTouch(url, method, body)) return `${upper} outside mutatingAllowPatterns`;

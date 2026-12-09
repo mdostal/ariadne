@@ -182,21 +182,80 @@ function secretForms(v: string): string[] {
   return [...new Set([v, enc, enc2])];
 }
 
-function hexCi(hex: string): string {
-  return hex.replace(/[a-f]/gi, (ch) => `[${ch.toLowerCase()}${ch.toUpperCase()}]`);
-}
-
-/** Matches `v` raw or with any character single/double/triple percent-encoded (upper or lower hex, unreserved chars included). */
-function secretRegex(v: string): RegExp {
-  const parts: string[] = [];
-  for (const ch of v) {
-    const bytes = Buffer.from(ch, 'utf8');
-    const enc1 = [...bytes].map((b) => `%${hexCi(b.toString(16).padStart(2, '0'))}`).join('');
-    const enc2 = [...bytes].map((b) => `%25${hexCi(b.toString(16).padStart(2, '0'))}`).join('');
-    const enc3 = [...bytes].map((b) => `%2525${hexCi(b.toString(16).padStart(2, '0'))}`).join('');
-    parts.push(`(?:${enc3}|${enc2}|${enc1}|${reEscape(ch)})`);
+/**
+ * Replaces every occurrence of `secret` in `text` — raw or with any characters single/double/triple
+ * percent-encoded (upper or lower hex, unreserved characters included) — in O(n) time without RegExp.
+ */
+function scrubSecret(text: string, secret: string): string {
+  if (!text || !secret) return text;
+  type Span = { ch: string; start: number; end: number };
+  const isHex = (c: string): boolean => /^[0-9a-fA-F]$/.test(c);
+  const decodeOnce = (items: Span[]): Span[] => {
+    const out: Span[] = [];
+    let i = 0;
+    while (i < items.length) {
+      if (items[i].ch === '%' && i + 2 < items.length && isHex(items[i + 1].ch) && isHex(items[i + 2].ch)) {
+        const b0 = parseInt(items[i + 1].ch + items[i + 2].ch, 16);
+        if (b0 < 0x80) {
+          out.push({ ch: String.fromCharCode(b0), start: items[i].start, end: items[i + 2].end });
+          i += 3;
+          continue;
+        }
+        const need = (b0 & 0xe0) === 0xc0 ? 2 : (b0 & 0xf0) === 0xe0 ? 3 : (b0 & 0xf8) === 0xf0 ? 4 : 0;
+        if (need > 0 && i + need * 3 <= items.length) {
+          let raw = '';
+          let ok = true;
+          for (let k = 0; k < need; k++) {
+            const p = i + k * 3;
+            if (items[p].ch !== '%' || !isHex(items[p + 1].ch) || !isHex(items[p + 2].ch)) { ok = false; break; }
+            raw += `%${items[p + 1].ch}${items[p + 2].ch}`;
+          }
+          if (ok) {
+            try {
+              const dec = decodeURIComponent(raw);
+              const start = items[i].start;
+              const end = items[i + need * 3 - 1].end;
+              for (const ch of dec) out.push({ ch, start, end });
+              i += need * 3;
+              continue;
+            } catch {
+              /* invalid UTF-8 sequence: keep literal */
+            }
+          }
+        }
+      }
+      out.push(items[i]);
+      i += 1;
+    }
+    return out;
+  };
+  let cur: Span[] = [];
+  for (let idx = 0; idx < text.length; idx++) cur.push({ ch: text[idx], start: idx, end: idx + 1 });
+  const hits: [number, number][] = [];
+  for (let round = 0; round <= 3; round++) {
+    if (round > 0) cur = decodeOnce(cur);
+    const s = cur.map((x) => x.ch).join('');
+    let at = 0;
+    while ((at = s.indexOf(secret, at)) !== -1) {
+      hits.push([cur[at].start, cur[at + secret.length - 1].end]);
+      at += secret.length;
+    }
   }
-  return new RegExp(parts.join(''), 'g');
+  if (hits.length === 0) return text;
+  hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged: [number, number][] = [];
+  for (const [s, e] of hits) {
+    const prev = merged[merged.length - 1];
+    if (prev && s <= prev[1]) prev[1] = Math.max(prev[1], e);
+    else merged.push([s, e]);
+  }
+  let res = '';
+  let pos = 0;
+  for (const [s, e] of merged) {
+    res += text.slice(pos, s) + '…';
+    pos = e;
+  }
+  return res + text.slice(pos);
 }
 
 /** Whether any text in `texts` carries any secret in `values` (raw, encoded, lowercase hex, unreserved %XX, or iteratively decoded). */
@@ -257,7 +316,7 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
   const secrets: string[] = [];
   if (production === null) preflight(cfg.startUrl, s, 'pk_test_unchecked');
   else secrets.push(productionSecretKey(env));
-  const scrub = (t: string): string => secrets.reduce((x, v) => (v ? x.replace(secretRegex(v), '…') : x), t);
+  const scrub = (t: string): string => secrets.reduce((x, v) => scrubSecret(x, v), t);
   const rawLog = o.log ?? console.log;
   const log = production === null ? rawLog : (m: string) => rawLog(redactSecrets(scrub(m)));
   const tierKey = s.tier ? env[s.tier.keyEnv] : undefined;

@@ -890,8 +890,9 @@ export function foreignOrgInRequest(
     }
   }
   if (!onFapi) return null;
-  const inPath = /\/organizations\/(org_[A-Za-z0-9]+)/i.exec(decodedPath)?.[1];
-  if (inPath !== undefined && inPath !== orgId) return inPath;
+  for (const m of decodedPath.matchAll(/\/organizations\/(org_[A-Za-z0-9]+)/gi)) {
+    if (m[1] !== orgId) return m[1];
+  }
   // Bounded on the left, so the inside of a base64 token is never read as an id.
   for (const m of haystack.matchAll(/(?<![A-Za-z0-9_-])org_[A-Za-z0-9]{20,}/g)) {
     if (m[0] !== orgId) return m[0];

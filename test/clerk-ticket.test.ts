@@ -1050,3 +1050,57 @@ test('Minor 8.7: mid-capture orgBreach drops state images and refuses to record 
   assert.equal(existsSync(shotFile), false, 'state screenshot written before breach must be dropped');
   assert.equal(x.graph.states.length, 0, 'state must not be recorded');
 });
+
+test('review round-2 polish: 4000-char ticket scrubs without regex stack overflow, second /organizations/ segment is caught, and any undefined body fails closed', async () => {
+  const home = tempHome();
+  const c = cfg(home);
+
+  // Second /organizations/<id> segment in FAPI path
+  assert.equal(
+    foreignOrgInRequest(`${FAPI}/v1/organizations/${ORG}/members/organizations/org_other`, null, FAPI_HOST, ORG),
+    'org_other',
+  );
+
+  // Unconditional body === undefined refusal in Crawler.requestBlock (even on GET)
+  const cr = await crawlerFor(c, []);
+  const whyGet = cr.requestBlock(`${ORIGIN}/dashboard`, 'GET', undefined);
+  assert.match(whyGet ?? '', /cannot be read/);
+
+  // 4000-char ticket (would overflow V8 RegExp stack under per-char alternation) scrubbed cleanly across raw, %2b, %2e, and %252e
+  const longTicket = `hdr.${'A+B.C/D='.repeat(500)}.sig`;
+  assert.ok(longTicket.length > 4000);
+  const encodedMixed = longTicket.replaceAll('+', '%2b').replaceAll('.', '%252e');
+  const lines: string[] = [];
+  await assert.rejects(
+    () => signInTestUser(c, {
+      env: { ARIADNE_CLERK_SECRET_KEY: SECRET },
+      log: (m) => lines.push(m),
+      fetchImpl: (async (input: string | URL) => {
+        const u = String(input);
+        if (u === 'https://api.clerk.com/v1/sign_in_tokens') {
+          return new Response(JSON.stringify({ id: 'sit_long', user_id: USER, token: longTicket }), { status: 200 });
+        }
+        return new Response(`<script data-clerk-publishable-key="${PK}"></script>`, { status: 200, headers: { 'content-type': 'text/html' } });
+      }) as typeof fetch,
+      openProbe: (async () => ({
+        page: {
+          setDefaultTimeout: () => {},
+          on: () => {},
+          url: () => `${ORIGIN}/sign-in?__clerk_ticket=${encodedMixed}`,
+          evaluate: async () => { throw new Error('unexpected'); },
+          waitForFunction: async () => { throw new Error('unexpected'); },
+        },
+        goto: async () => { throw new Error(`boom at ${ORIGIN}/sign-in?__clerk_ticket=${encodedMixed} raw=${longTicket}`); },
+        close: async () => {},
+        clerk: { host: FAPI_HOST, publishableKey: PK, origin: ORIGIN },
+      })) as never,
+    }),
+    (e: Error) => {
+      assert.ok(!e.message.includes('A+B.C/D='), 'long ticket leaked in error');
+      assert.ok(!e.message.includes('%252e'), 'encoded long ticket leaked in error');
+      assert.ok(!e.message.includes('Invalid regular expression'), 'regex stack overflow occurred');
+      return true;
+    },
+  );
+  assert.ok(lines.every((l) => !l.includes('A+B.C/D=') && !l.includes('%252e')));
+});
