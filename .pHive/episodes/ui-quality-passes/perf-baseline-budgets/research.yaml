@@ -1,0 +1,18 @@
+step_id: research
+status: completed
+timestamp: "2026-12-08T00:56:11Z"
+artifacts: []
+notes: >-
+  Inspected scripts/perf/ (12 restored scripts + README.md; make-synth-set.mjs supports --states N),
+  scripts/ui-sandbox.sh (build 8024f66c194767671143c15539a599cc77a543bc present in sandbox root;
+  start --mode perf --data fixture / --data local-real --source <set>), frozen seed
+  (seed_id 88105fd51c50c4f3bea731cec38141bd0bb05b082609038afc00e3de7708891d, seedapp 20 states/member
+  across desktop/tablet/mobile), seed-index.json (C16), C1 view entries (states-table, app-graph,
+  progress, viewport-compare, flow-detail), manifest.ts and scorecard.ts readBudgets schema rules,
+  ui/playwright.sandbox.config.ts and ui/e2e/sandbox-state.ts (perf exemption + trace/screenshot/video
+  off), AppGraph.tsx (data-layout-runs), src/read/scores.ts and sets.ts (per-request sha256 hashing),
+  screenshot route (loadGraph per thumbnail request), and ui/lib/use-job.ts + ProgressLive.tsx
+  (POLL_MS = 1000, SLOW_POLL_MS = 10000). Checked /pantheon free space: 42 GiB (43,626,696 KiB) free.
+  Inspected leftover scratch from aborted run (/pantheon/scratch/ariadne/uq/perf-baseline-budgets/ and
+  /pantheon/scratch/ariadne/ui-quality/synthetic-5000); will remove and cleanly rebuild 10x and
+  synthetic-5000 from the frozen fixture seed after writing the disk budget and checking free space.
