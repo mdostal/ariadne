@@ -15,7 +15,8 @@
 //   node scripts/perf/cdp-profile.mjs --state <instance/state.json> \
 //     [--loads 1] [--profiles desktop,phone] [--second-visit] \
 //     --row <view>=<path> [--row <view>=<path> ...]
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import http from "node:http";
 import { loadavg } from "node:os";
 import { chromium } from "playwright";
@@ -90,8 +91,19 @@ async function loadPerfState(statePath) {
   if (state.mode !== "perf") {
     throw new Error(`${statePath}: mode is ${JSON.stringify(state.mode)}, expected "perf"`);
   }
-  if (typeof state.pid !== "number" || !Number.isInteger(state.pid)) {
-    throw new Error(`${statePath}: missing numeric pid`);
+  if (state.stub !== "deny-all") {
+    throw new Error(`${statePath}: stub is ${JSON.stringify(state.stub)}, expected "deny-all"`);
+  }
+  const instDir = dirname(statePath);
+  const hasRealDataMarker = existsSync(join(instDir, "REAL-DATA"));
+  if (state.data === "local-real" && (!hasRealDataMarker || state.content_sha256 !== null || state.seed_id !== null)) {
+    throw new Error(`${statePath}: SEC MAJ-2 check failed on local-real perf instance`);
+  }
+  if (state.data === "fixture" && (hasRealDataMarker || !state.content_sha256)) {
+    throw new Error(`${statePath}: SEC MAJ-2 check failed on fixture perf instance`);
+  }
+  if (typeof state.pid !== "number" || !Number.isInteger(state.pid) || state.pid <= 1) {
+    throw new Error(`${statePath}: missing valid pid`);
   }
   try {
     process.kill(state.pid, 0);
@@ -186,6 +198,7 @@ async function measureOne(browser, baseUrl, row, profileName, loadIndex, secondV
       }
     });
 
+    const originBefore = await page.evaluate(() => performance.timeOrigin);
     const mBefore = metricsMap(await cdp.send("Performance.getMetrics"));
     const t0 = performance.now();
     const resp = await page.goto(`${baseUrl}${row.path}`, { waitUntil: "load", timeout: 180_000 });
@@ -197,6 +210,8 @@ async function measureOne(browser, baseUrl, row, profileName, loadIndex, secondV
     await page.waitForTimeout(500);
     const wallMs = +(performance.now() - t0).toFixed(1);
     const mAfter = metricsMap(await cdp.send("Performance.getMetrics"));
+    const originAfter = await page.evaluate(() => performance.timeOrigin);
+    const navReset = originAfter !== originBefore;
 
     const dom = await page.evaluate(() => {
       const nav = performance.getEntriesByType("navigation")[0];
@@ -226,9 +241,9 @@ async function measureOne(browser, baseUrl, row, profileName, loadIndex, secondV
       requests: requestCount,
       screenshotRequests,
       distinctScreenshotSnapshots: distinctScreenshotSnapshots.size,
-      taskMs: metricDeltaMs(mBefore, mAfter, "TaskDuration"),
-      scriptMs: metricDeltaMs(mBefore, mAfter, "ScriptDuration"),
-      layoutMs: metricDeltaMs(mBefore, mAfter, "LayoutDuration"),
+      taskMs: metricDeltaMs(mBefore, mAfter, "TaskDuration", navReset),
+      scriptMs: metricDeltaMs(mBefore, mAfter, "ScriptDuration", navReset),
+      layoutMs: metricDeltaMs(mBefore, mAfter, "LayoutDuration", navReset),
       wallMs,
       dclMs: dom.dclMs,
       loadMs: dom.loadMs,

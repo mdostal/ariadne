@@ -14,7 +14,8 @@
 // Usage:
 //   node scripts/perf/task-measure.mjs --state <instance/state.json> --snapshot <snapshotId> \
 //     [--leaf items.controls] [--dir asc|desc] [--rank 15]
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import http from "node:http";
 import { loadavg } from "node:os";
 import { chromium } from "playwright";
@@ -42,6 +43,7 @@ function parseArgs(argv) {
   if (!statePath) throw new Error("--state <state.json> is required");
   if (!snapshotId) throw new Error("--snapshot <snapshotId> is required");
   if (dir !== "asc" && dir !== "desc") throw new Error("--dir must be asc or desc");
+  if (!/^[a-z0-9._-]+$/i.test(leaf)) throw new Error(`invalid --leaf identifier: ${JSON.stringify(leaf)}`);
   if (!Number.isInteger(rank) || rank < 1) throw new Error("--rank must be an integer >= 1");
   return { statePath, snapshotId, leaf, dir, rank };
 }
@@ -62,10 +64,27 @@ async function loadPerfState(statePath) {
   if (state.mode !== "perf") {
     throw new Error(`${statePath}: mode is ${JSON.stringify(state.mode)}, expected "perf"`);
   }
+  if (state.stub !== "deny-all") {
+    throw new Error(`${statePath}: stub is ${JSON.stringify(state.stub)}, expected "deny-all"`);
+  }
+  const instDir = dirname(statePath);
+  const hasRealDataMarker = existsSync(join(instDir, "REAL-DATA"));
+  if (state.data === "local-real" && (!hasRealDataMarker || state.content_sha256 !== null || state.seed_id !== null)) {
+    throw new Error(`${statePath}: SEC MAJ-2 check failed on local-real perf instance`);
+  }
+  if (state.data === "fixture" && (hasRealDataMarker || !state.content_sha256)) {
+    throw new Error(`${statePath}: SEC MAJ-2 check failed on fixture perf instance`);
+  }
+  if (typeof state.pid !== "number" || !Number.isInteger(state.pid) || state.pid <= 1) {
+    throw new Error(`${statePath}: missing valid pid`);
+  }
   try {
     process.kill(state.pid, 0);
   } catch {
     throw new Error(`${statePath}: pid ${state.pid} is not alive`);
+  }
+  if (typeof state.base_url !== "string" || !state.base_url.startsWith("http://127.0.0.1:")) {
+    throw new Error(`${statePath}: base_url must be loopback http://127.0.0.1:<port>`);
   }
   const status = await httpGetStatus(`${state.base_url}/`);
   if (status !== 200) throw new Error(`${statePath}: GET ${state.base_url}/ returned ${status}`);

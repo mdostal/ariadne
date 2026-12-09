@@ -69,19 +69,24 @@ function startPerfInstance(build, data, source) {
   const out = execFileSync(SANDBOX_SH, args, { cwd: REPO_ROOT, encoding: "utf8" });
   const lines = out.trim().split("\n").filter(Boolean);
   const statePath = lines[lines.length - 1];
-  const state = JSON.parse(readFileSync(statePath, "utf8"));
-  const instDir = dirname(statePath);
-  const hasRealDataMarker = existsSync(join(instDir, "REAL-DATA"));
-  if (state.mode !== "perf" || state.data !== data) {
-    throw new Error(`unexpected sandbox state at ${statePath}: mode=${state.mode} data=${state.data}`);
+  try {
+    const state = JSON.parse(readFileSync(statePath, "utf8"));
+    const instDir = dirname(statePath);
+    const hasRealDataMarker = existsSync(join(instDir, "REAL-DATA"));
+    if (state.mode !== "perf" || state.data !== data || state.stub !== "deny-all") {
+      throw new Error(`unexpected sandbox state at ${statePath}: mode=${state.mode} data=${state.data} stub=${state.stub}`);
+    }
+    if (data === "local-real" && (!hasRealDataMarker || state.content_sha256 !== null || state.seed_id !== null)) {
+      throw new Error(`SEC MAJ-2 check failed on local-real instance ${statePath}`);
+    }
+    if (data === "fixture" && (hasRealDataMarker || !state.content_sha256)) {
+      throw new Error(`SEC MAJ-2 check failed on fixture instance ${statePath}`);
+    }
+    return { statePath, state };
+  } catch (err) {
+    stopPerfInstance(statePath);
+    throw err;
   }
-  if (data === "local-real" && (!hasRealDataMarker || state.content_sha256 !== null || state.seed_id !== null)) {
-    throw new Error(`SEC MAJ-2 check failed on local-real instance ${statePath}`);
-  }
-  if (data === "fixture" && (hasRealDataMarker || !state.content_sha256)) {
-    throw new Error(`SEC MAJ-2 check failed on fixture instance ${statePath}`);
-  }
-  return { statePath, state };
 }
 
 function stopPerfInstance(statePath) {
@@ -156,7 +161,7 @@ async function main() {
     for (let p = 1; p <= opts.pairs; p++) {
       const a = await timedGet(instA.state.base_url, opts.reqPath);
       const b = await timedGet(instB.state.base_url, opts.reqPath);
-      const ratio = +(b.ms / a.ms).toFixed(4);
+      const ratio = a.ms > 0 ? +(b.ms / a.ms).toFixed(4) : null;
       pairResults.push({
         pair: p,
         aMs: a.ms,
