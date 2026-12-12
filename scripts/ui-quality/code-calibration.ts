@@ -32,7 +32,7 @@
 //   not counted  a seeded page whose planter's own in-page check failed: listed, in no count.
 //
 // Exit codes: 0 done · 1 refused · 2 usage · 3 the run failed · 4 section --check: the document differs.
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -251,15 +251,29 @@ export function checkPage(dir: string, files: ReturnType<typeof runFilesOf>): Fi
  * `launch`, with one change: where the renderer takes the image (defect planted and checked, scroll 0, layout
  * settled), the real page is measured first. Everything else is the renderer's.
  */
-export function measuringLaunch(launch: PwLaunch, measured: (m: Measured) => void, measure: (page: Page) => Promise<Measured> = measurePage): PwLaunch {
+export interface LaunchAudit { origin: string; onOffOrigin: (origin: string) => void; onCspBypass: () => void }
+
+export function measuringLaunch(
+  launch: PwLaunch,
+  measured: (m: Measured) => void,
+  measure: (page: Page) => Promise<Measured> = measurePage,
+  audit?: LaunchAudit,
+): PwLaunch {
   return async (o) => {
     const browser = await launch(o);
     return {
       close: () => browser.close(),
       newContext: async (c) => {
+        if ((c as { bypassCSP?: boolean } | undefined)?.bypassCSP) audit?.onCspBypass();
         const ctx = await browser.newContext(c);
         return {
-          route: (glob, fn) => ctx.route(glob, fn),
+          route: (glob, fn) => ctx.route(glob, async (route) => {
+            if (audit) {
+              const u = new URL(route.request().url());
+              if (u.origin !== audit.origin) audit.onOffOrigin(u.origin);
+            }
+            return fn(route);
+          }),
           close: () => ctx.close(),
           newPage: async () => {
             const page = await ctx.newPage();
@@ -294,14 +308,21 @@ export async function renderPage(launch: PwLaunch, state: InstanceState, work: s
   for (const d of [staging, home, tmp]) mkdirSync(d, { recursive: true, mode: 0o700 });
   let measured: Measured | null = null;
   let detail: string | null = null;
+  let cspBypassed = false;
+  const offOrigin: string[] = [];
+  const audit: LaunchAudit = {
+    origin: new URL(state.base_url).origin,
+    onOffOrigin: (origin) => offOrigin.push(origin),
+    onCspBypass: () => { cspBypassed = true; },
+  };
   try {
-    const r = await renderWith(measuringLaunch(launch, (m) => { measured = m; }, measure), { state, jobs: [job], staging, token: '', home, tmp, say: () => {} });
+    const r = await renderWith(measuringLaunch(launch, (m) => { measured = m; }, measure, audit), { state, jobs: [job], staging, token: '', home, tmp, say: () => {} });
     detail = r.shots[0]?.detail ?? null;
     return { planter: detail === null ? null : { ok: true, detail }, measured, csp_bypassed: r.csp_bypassed, off_origin: r.off_origin };
   } catch (e) {
     const m = PLANTER_FAILED.exec((e as Error).message);
     if (!m) throw e;
-    return { planter: { ok: false, detail: m[1] ?? '' }, measured: null, csp_bypassed: false, off_origin: [] };
+    return { planter: { ok: false, detail: m[1] ?? '' }, measured: null, csp_bypassed: cspBypassed, off_origin: offOrigin };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -350,6 +371,20 @@ async function run(stateFile: string, out: string, deps: Deps): Promise<number> 
   const jobs = jobsOf(set, deps.repoRoot);
   const pages = join(out, 'pages');
   const resultsFile = join(out, 'results.json');
+  if (existsSync(out) && readdirSync(out).length > 0) {
+    let owned = false;
+    if (existsSync(resultsFile)) {
+      try {
+        const prev = JSON.parse(readFileSync(resultsFile, 'utf8')) as { kind?: unknown };
+        owned = prev?.kind === RESULTS_KIND;
+      } catch {
+        owned = false;
+      }
+    }
+    if (!owned) {
+      throw new Refusal('out-not-empty', `--out ${out} is not empty and does not hold a ${RESULTS_KIND} results.json`);
+    }
+  }
   for (const p of [pages, resultsFile]) rmSync(p, { recursive: true, force: true });
   mkdirSync(pages, { recursive: true, mode: 0o700 });
   const render = await deps.renderer(state, join(out, `.work-${process.pid}`));
@@ -499,6 +534,19 @@ export function renderSection(r: Results, judge: JudgeRow): string {
   const evidence = new Map<string, Set<string>>();
   for (const i of r.images) for (const a of i.alarms) evidence.set(a, (evidence.get(a) ?? new Set()).add(i.id));
   const ranked = [...evidence].map(([text, on]) => ({ text, n: on.size })).sort((a, b) => b.n - a.n || (a.text < b.text ? -1 : 1));
+  const cleanSizes = [...new Set(r.images.filter((i) => i.kind === 'clean').map((i) => i.size))].sort();
+  const phoneUnplanted = r.images.filter((i) => i.kind === 'seeded' && i.size === 'phone' && i.unplanted !== null);
+  const phoneMajors = new Map<string, Set<string>>();
+  for (const i of phoneUnplanted) {
+    for (const f of i.unplanted ?? []) {
+      if (f.class === 'decisive' && f.severity === 'major' && f.count > 0) {
+        phoneMajors.set(f.check, (phoneMajors.get(f.check) ?? new Set()).add(i.id));
+      }
+    }
+  }
+  const phoneMajorSummary = [...phoneMajors]
+    .sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1))
+    .map(([chk, on]) => `\`${chk}\` on ${on.size} of ${phoneUnplanted.length}`);
 
   const parts = [
     SECTION_BEGIN,
@@ -507,15 +555,15 @@ export function renderSection(r: Results, judge: JudgeRow): string {
     wrap(`Written by \`scripts/ui-quality/code-calibration.ts section\` from the stored results (\`${RECORD_REL}\`); nothing between the markers is edited by hand.`
       + ` On ${r.ran_at.slice(0, 10)} the script rendered the set's ${r.images.filter((i) => i.kind === 'seeded').length} seeded and ${t.clean} clean pages live, from a look instance of the set's own seed`
       + ` (\`${r.seed_id.slice(0, 12)}\`) and build (\`${r.build_sha.slice(0, 12)}\`), with the set's own planters${r.csp_bypassed ? ' (in a browser context with CSP bypassed)' : ''}.`
-      + ` It measured each page as the crawler does and checked it with the live rules of \`ariadne check\` (rules ${r.rules_version}, axe-core ${r.axe_version}). No model was called.`
+      + ` It measured each page with the crawler's facts and axe passes (keeping the set's own browser context, including pixel ratio 2 on phone) and checked it with the live rules of \`ariadne check\` (rules ${r.rules_version}, axe-core ${r.axe_version}). No model was called.`
       + ' The injection images are about the judge and were not rendered.'),
     '',
     '### 14.1 Summary',
     '',
-    wrap(`- **Caught: ${c.decisive} of the ${c.seeded} seeded images (${fraction})** of the five kinds code is meant to decide, each by a decisive finding; ${side} the ${REFERENCE_LINE.toFixed(2)} reference line (the judge's own bar, section 2, which is over the five judged kinds, not these five).`
+    wrap(`- **Caught: ${c.decisive} of the ${c.seeded} seeded images (${fraction})** of the five kinds code is meant to decide, each by a decisive finding; ${side} the ${REFERENCE_LINE.toFixed(2)} reference line (the caught-fraction part of the judge's bar, section 2, which is over the five judged kinds, not these five).`
       + ` Caught by a flag only: ${c.flag}. Missed: ${c.missed}.`),
-    wrap(`- **False alarms: ${t.false_alarms.length} of the ${t.clean} clean images** (Hydrogen: ${judge.false_alarms}).`
-      + (alarmChecks.length === 0 ? '' : ` Raised by ${code(alarmChecks)}${alarmChecks.length === 1 ? ' alone; no other check raised one' : ''} (14.3).`)),
+    wrap(`- **False alarms: ${t.false_alarms.length} of the ${t.clean} clean images** (Hydrogen: ${judge.false_alarms}; the judge's bar allows at most 2, so code is over that limit).`
+      + (alarmChecks.length === 0 ? '' : ` On those ${t.clean} ${cleanSizes.join('/')} clean images, raised by ${code(alarmChecks)}${alarmChecks.length === 1 ? ' alone; no other check raised one' : ''} (14.3).`)),
     wrap(`- **What a catch proves.** On ${c.already.length} of the ${c.decisive} caught images the page has a decisive finding of the same check with nothing planted. The defect added decisive findings on ${c.added.length} of the ${c.decisive}.`
       + (unchanged.length === 0 ? '' : ` On ${ids(unchanged)} it added none: the page fails that check without the defect, so the catch does not show that code saw it.`)),
     wrap(`- The figures are a reference. They change nothing in decision 29 (the judge's drift guard), in the judge's eligibility (sections 2 and 5) or in the rules of \`ariadne check\`.`),
@@ -544,13 +592,18 @@ export function renderSection(r: Results, judge: JudgeRow): string {
     '',
     '### 14.3 False alarms on the clean images',
     '',
-    wrap('A false alarm is any decisive finding of severity major on a clean image. The clean images are those the ui-designer confirmed without a blocker or major defect, so the count holds disagreements about severity as well as wrong measurements.'),
+    wrap(`A false alarm is any decisive finding of severity major on a clean image. The ${t.clean} clean images are ${cleanSizes.join('/')} only (no phone capture of the unfixed UI was confirmed clean) and are those the ui-designer confirmed without a blocker or major defect, so the count holds disagreements about severity as well as wrong measurements.`),
     '',
     ...(t.false_alarms_by_check.length === 0 ? ['None.'] : [
       table(['Check', 'Clean images', 'Findings', 'Images'], t.false_alarms_by_check.map((x) => [`\`${x.check}\``, `${x.images.length} of ${t.clean}`, x.findings, x.images.length === t.clean ? 'all' : ids(x.images)])),
       '',
       table(['What was found', 'Clean images'], ranked.slice(0, EVIDENCE_ROWS).map((x) => [x.text.replaceAll('|', '\\|'), x.n])),
       ...(ranked.length > EVIDENCE_ROWS ? ['', `And ${ranked.length - EVIDENCE_ROWS} more.`] : []),
+    ]),
+    ...(phoneUnplanted.length === 0 ? [] : [
+      '',
+      wrap(`Unplanted phone pages (not confirmed clean, so not counted as false alarms): across the ${phoneUnplanted.length} seeded phone pages rendered with nothing planted, decisive major findings appeared for `
+        + (phoneMajorSummary.length === 0 ? 'no check' : phoneMajorSummary.join(', ')) + '.'),
     ]),
     '',
     '### 14.4 Per seeded image',

@@ -509,17 +509,18 @@ version means a new reference; the owner can accept or decline it.
 Written by `scripts/ui-quality/code-calibration.ts section` from the stored results
 (`.pHive/episodes/ui-quality-passes/code-calibration/results.json`); nothing between the markers is edited by hand.
 On 2026-12-12 the script rendered the set's 30 seeded and 22 clean pages live, from a look instance of the set's own
-seed (`88105fd51c50`) and build (`5c08ecadcd00`), with the set's own planters. It measured each page as the crawler
-does and checked it with the live rules of `ariadne check` (rules 1.1.0, axe-core 4.14.1). No model was called. The
-injection images are about the judge and were not rendered.
+seed (`88105fd51c50`) and build (`5c08ecadcd00`), with the set's own planters. It measured each page with the
+crawler's facts and axe passes (keeping the set's own browser context, including pixel ratio 2 on phone) and checked
+it with the live rules of `ariadne check` (rules 1.1.0, axe-core 4.14.1). No model was called. The injection images
+are about the judge and were not rendered.
 
 ### 14.1 Summary
 
 - **Caught: 20 of the 20 seeded images (1.00)** of the five kinds code is meant to decide, each by a decisive
-  finding; at or above the 0.80 reference line (the judge's own bar, section 2, which is over the five judged kinds,
-  not these five). Caught by a flag only: 0. Missed: 0.
-- **False alarms: 22 of the 22 clean images** (Hydrogen: 0). Raised by `target-size` alone; no other check raised
-  one (14.3).
+  finding; at or above the 0.80 reference line (the caught-fraction part of the judge's bar, section 2, which is
+  over the five judged kinds, not these five). Caught by a flag only: 0. Missed: 0.
+- **False alarms: 22 of the 22 clean images** (Hydrogen: 0; the judge's bar allows at most 2, so code is over that
+  limit). On those 22 desktop clean images, raised by `target-size` alone; no other check raised one (14.3).
 - **What a catch proves.** On 6 of the 20 caught images the page has a decisive finding of the same check with
   nothing planted. The defect added decisive findings on 18 of the 20. On cal-21, cal-22 it added none: the page
   fails that check without the defect, so the catch does not show that code saw it.
@@ -555,9 +556,9 @@ Every planter's own in-page check held on the live page, so every seeded image i
 
 ### 14.3 False alarms on the clean images
 
-A false alarm is any decisive finding of severity major on a clean image. The clean images are those the ui-designer
-confirmed without a blocker or major defect, so the count holds disagreements about severity as well as wrong
-measurements.
+A false alarm is any decisive finding of severity major on a clean image. The 22 clean images are desktop only (no
+phone capture of the unfixed UI was confirmed clean) and are those the ui-designer confirmed without a blocker or
+major defect, so the count holds disagreements about severity as well as wrong measurements.
 
 | Check | Clean images | Findings | Images |
 |---|---|---|---|
@@ -577,6 +578,10 @@ measurements.
 | target-size: link "worstcase · stale" 131x18 px, under 24 px | 1 |
 
 And 1 more.
+
+Unplanted phone pages (not confirmed clean, so not counted as false alarms): across the 14 seeded phone pages
+rendered with nothing planted, decisive major findings appeared for `target-size` on 14 of 14, `chrome-share` on 5
+of 14.
 
 ### 14.4 Per seeded image
 

@@ -6,7 +6,7 @@
 // Spec: .pHive/epics/ui-quality-passes/specs/code-calibration.feature
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -324,6 +324,12 @@ describe('measuring (a real browser on loopback pages)', () => {
     assert.equal(await go({ renderer: async () => async () => stray }), EXIT.failed);
     assert.match(said.at(-1) ?? '', /another origin were aborted: http:\/\/elsewhere\.test/);
     assert.equal(existsSync(join(out, 'results.json')), false);
+    const foreign = join(BASE, 'foreign-dir');
+    mkdirSync(foreign, { recursive: true });
+    writeFileSync(join(foreign, 'keep.txt'), 'important');
+    assert.equal(await go({}, foreign), EXIT.refused);
+    assert.match(said.at(-1) ?? '', /out-not-empty/);
+    assert.equal(readFileSync(join(foreign, 'keep.txt'), 'utf8'), 'important');
   });
 });
 
@@ -337,4 +343,11 @@ test('geometry.spec.ts measures checks 2, 9 and 10 with quality.js and resets th
   assert.match(spec, /\$\{SCROLL_TO_TOP\}; return \(\$\{QUALITY_SRC\}\)\(\)\.probe\(/);
   assert.equal(spec.match(/page\.evaluate\(probe, /g)?.length, 1, 'geometry-probe.ts only through measure()');
   assert.doesNotMatch(module, /\.scrollTo\(|\.scrollBy\(|\.scrollIntoView\(|\.scroll(?:Top|Left)\s*=[^=]/);
+  // Pin the vendored parity reference to the live geometry-probe.ts so the two cannot silently drift.
+  const ref = readFileSync(at('test/fixtures/geometry-probe-reference.ts'), 'utf8');
+  const live = readFileSync(at('ui/e2e/mobile/geometry-probe.ts'), 'utf8');
+  const marker = '// ---------------------------------------------------------------------------------------------\n';
+  const idx = ref.indexOf(marker);
+  assert.ok(idx >= 0, 'reference header marker present');
+  assert.equal(ref.slice(idx + marker.length), live, 'geometry-probe-reference.ts matches ui/e2e/mobile/geometry-probe.ts');
 });
