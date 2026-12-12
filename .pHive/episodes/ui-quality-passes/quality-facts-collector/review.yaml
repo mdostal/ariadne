@@ -1,0 +1,10 @@
+step_id: review
+status: passed
+timestamp: "2026-12-12T05:40:40Z"
+verdict: approved_with_minor_comments
+notes:
+  - "Round 1 (Opus 5.5, 1eb8e22): REQUEST CHANGES — B1 (axe preload cross-origin XHR), M1 (email/query in control keys), M2 (missing sandbox self-crawl cost), M3 (axe iframes 500ms waits), M4 (probe parity test & check 2/10 divergences), M5 (untrusted page window.axe), m1-m7, nits."
+  - "Fixed all round-1 findings in 47317d8 on top of rebased origin/dev (5e06d4e): isolated CDP world axe with preload:false/iframes:false, strict Node output validation, sanitizeQualityControlKey, verbatim geometry-probe-reference.ts 18-way parity test, single-pass collect, direct axe-core 4.14.1 dep, bounded axe timeout preserving state, and AC8 sandbox self-crawl (facts+axe p95 0.176 s/state, graph.json +8.34%, 5000-state 20.2%). All 89 test files (1,360 tests) passed."
+  - "Round 2 (Opus 5.5, 47317d8): APPROVE WITH MINOR COMMENTS — 0 Blockers, 0 Majors, 4 Minors, 2 Nits."
+  - "Addressed round-2 minor polish before merge: AbortSignal detaching CDP session immediately when axe bound fires (Minor 1), URL fragment & %40-encoded email pseudonymisation + accurate unsalted SHA-256 wording in docs/graph-schema.md (Minors 2 & 4), modern CSS color syntax (oklch/lab/lch/oklab/hsl/color) in COLOR validation (Nit 5), and unit tests."
+  - "Re-verified npm run typecheck, test/collector-quality-facts.test.ts + test/unbounded-calls.test.ts (25/25 pass), and scripts/check-sandbox-home.mjs via lane-env.sh ui3."

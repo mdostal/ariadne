@@ -302,9 +302,11 @@ export class QualityFactsStore {
  * `[^\s|@<>]+@[^\s|@<>]+\.[^\s|@<>]+` that matches the same span for every whole address, and also an
  * address cut before its dot (collect.js caps an accessible name at 160 characters).
  */
-const EMAIL_IN_KEY = /[^\s|@<>]+@[^\s|@<>]+/g;
+const EMAIL_IN_KEY = /[^\s|@<>]+(?:@|%40)[^\s|@<>]+/gi;
 /** A URL query string inside a Control.key (a link whose accessible name is a URL). */
 const QUERY_IN_KEY = /\?[^|\s]+/g;
+/** A URL fragment attached to a path/URL inside a Control.key (e.g. /cb#access_token=...); ignores standalone "#42" labels. */
+const FRAGMENT_IN_KEY = /(?<=[^\s|])#[^|\s]+/g;
 
 function redactKeyPart(match: string): string {
   return `<redacted:${createHash('sha256').update(match).digest('hex').slice(0, 8)}>`;
@@ -318,7 +320,7 @@ function redactKeyPart(match: string): string {
  * (`button|Save|0`) is returned unchanged.
  */
 export function sanitizeQualityControlKey(key: string): string {
-  return key.replace(EMAIL_IN_KEY, redactKeyPart).replace(QUERY_IN_KEY, redactKeyPart);
+  return key.replace(EMAIL_IN_KEY, redactKeyPart).replace(QUERY_IN_KEY, redactKeyPart).replace(FRAGMENT_IN_KEY, redactKeyPart);
 }
 
 /** The same facts with every control key passed through sanitizeQualityControlKey. */
@@ -398,8 +400,8 @@ export function safeAxeError(e: unknown): AxeErrorCode {
 
 const IMPACTS = new Set<string>(['minor', 'moderate', 'serious', 'critical']);
 const RULE_ID = /^[a-z0-9-]{1,64}$/;
-/** A colour as axe (`#rrggbb`) or getComputedStyle (`rgb(...)`, `rgba(...)`) writes it. */
-const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(\s*[0-9.]+%?\s*,?\s*[0-9.]+%?\s*,?\s*[0-9.]+%?\s*(?:[,/]\s*[0-9.]+%?\s*)?\))$/i;
+/** A colour as axe (`#rrggbb`) or getComputedStyle (`rgb(...)`, `hsl(...)`, `oklch(...)`, `color(srgb ...)`) writes it. */
+const COLOR = /^(#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\(\s*[a-z0-9.,% /+-]{1,64}\))$/i;
 
 function computeApcaLc(fg: string, bg: string): number | null {
   if (!fg || !bg) return null;
@@ -654,9 +656,13 @@ function axeRunnerScript(collectSrc: string): string {
  * it, and nothing it defines is visible to the page.
  * unbounded-ok: its one caller (runInPageAxe) runs only inside Crawler.bounded('axe'), which races it against the axe bound and the page dying.
  */
-async function evaluateInIsolatedWorld(page: Page, setup: string, script: string): Promise<unknown> {
+async function evaluateInIsolatedWorld(page: Page, setup: string, script: string, signal?: AbortSignal): Promise<unknown> {
+  if (signal?.aborted) throw new AxeRunError('timed out');
   const cdp = await page.context().newCDPSession(page);
+  const onAbort = () => { void cdp.detach().catch(() => {}); };
+  signal?.addEventListener('abort', onAbort, { once: true });
   try {
+    if (signal?.aborted) throw new AxeRunError('timed out');
     const tree = await cdp.send('Page.getFrameTree');
     const world = await cdp.send('Page.createIsolatedWorld', {
       frameId: tree.frameTree.frame.id,
@@ -670,6 +676,7 @@ async function evaluateInIsolatedWorld(page: Page, setup: string, script: string
     if (out.exceptionDetails) throw new AxeRunError('axe failed');
     return out.result.value;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     await cdp.detach().catch(() => {});
   }
 }
@@ -683,9 +690,9 @@ async function evaluateInIsolatedWorld(page: Page, setup: string, script: string
  * (fixed message) when axe fails or its output is not valid.
  * unbounded-ok: its caller bounds it (Crawler.collectAxe, bounded('axe') with min(10 s, the page-step bound)).
  */
-export async function runInPageAxe(page: Page, collectSrc: string): Promise<InPageAxeResult> {
+export async function runInPageAxe(page: Page, collectSrc: string, signal?: AbortSignal): Promise<InPageAxeResult> {
   const t0 = performance.now();
-  const raw = validateRawAxe(await evaluateInIsolatedWorld(page, getAxeSource(), axeRunnerScript(collectSrc)));
+  const raw = validateRawAxe(await evaluateInIsolatedWorld(page, getAxeSource(), axeRunnerScript(collectSrc), signal));
   const axeMs = performance.now() - t0;
 
   const { contrastSamples, contrast } = summarizeContrast(raw.samples, raw.wcag2Failures);

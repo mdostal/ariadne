@@ -1151,12 +1151,13 @@ from `State.controls`. `ms.facts` is that pass's in-page time; `ms.axe` the axe 
 
 **Privacy and security:** `quality-facts.json` holds boxes, booleans, enums and numbers, plus one
 kind of string: the `controls` keys. Those, and `ContrastSample.controlKey`, are `Control.key`
-(role, accessible name, index) with every e-mail address and every URL query string replaced,
-deterministically, by `<redacted:` + the first 8 hex digits of its SHA-256 + `>`
-(`sanitizeQualityControlKey`). A reader finds a control's facts with
-`facts.controls[sanitizeQualityControlKey(c.key)] ?? facts.controls[c.key]`; a key with neither
-(`button|Save|0`) is written unchanged. No page body text, input value, cookie,
-`localStorage`/`sessionStorage` value or query string is recorded in `quality-facts.json`,
+(role, accessible name, index) with every e-mail address (including `%40`-encoded), URL query
+string, and attached URL fragment (`/path#...`) pseudonymised deterministically as `<redacted:` +
+the first 8 hex digits of its unsalted SHA-256 + `>` (`sanitizeQualityControlKey`). A reader
+finds a control's facts with `facts.controls[sanitizeQualityControlKey(c.key)] ?? facts.controls[c.key]`;
+a key with none of those (`button|Save|0`, `button|Community #1|0`) is written unchanged. No page
+body text, input value, cookie, `localStorage`/`sessionStorage` value, URL query string or URL
+fragment is recorded in `quality-facts.json`,
 `State.styles`, `State.contrastSamples` or `State.audits` (`styles` holds computed CSS values;
 `audits` holds validated rule ids, impacts, counts and boxes; axe `error` is a fixed string). The
 in-page probe's diagnostic `sig()` text (which does read labels) is never persisted.

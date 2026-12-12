@@ -3922,12 +3922,14 @@ export class Crawler {
    */
   private async collectAxe(): Promise<{ audits: StateAudits; contrastSamples: ContrastSample[] | null; axeMs: number }> {
     const t0 = performance.now();
+    const ac = new AbortController();
     try {
-      const res = await this.bounded('axe', (p) => runInPageAxe(p, COLLECT_SRC), Math.min(this.opts.axeStepTimeoutMs ?? AXE_STEP_MS, this.stepMs));
+      const res = await this.bounded('axe', (p) => runInPageAxe(p, COLLECT_SRC, ac.signal), Math.min(this.opts.axeStepTimeoutMs ?? AXE_STEP_MS, this.stepMs));
       this.auditMs += res.axeMs;
       this.stats.auditSec = toSec(this.auditMs);
       return res;
     } catch (e) {
+      ac.abort();
       const ms = performance.now() - t0;
       this.auditMs += ms;
       this.stats.auditSec = toSec(this.auditMs);

@@ -922,3 +922,16 @@ test('M4: quality.js probe() equals the vendored geometry-probe.ts probe() on ch
     await browser.close();
   }
 });
+
+test('Round-2 polish: sanitizeQualityControlKey pseudonymises URL fragments and %40 emails while preserving standalone # labels', () => {
+  const fragKey = sanitizeQualityControlKey('link|https://app.example.com/cb#access_token=SECRET123|0');
+  assert.equal(fragKey.includes('SECRET123'), false);
+  assert.match(fragKey, /^link\|https:\/\/app\.example\.com\/cb<redacted:[0-9a-f]{8}>\|0$/);
+
+  const encEmail = sanitizeQualityControlKey('button|alice%40example.com|0');
+  assert.equal(encEmail.includes('alice'), false);
+  assert.match(encEmail, /^button\|<redacted:[0-9a-f]{8}>\|0$/);
+
+  assert.equal(sanitizeQualityControlKey('button|Community #1|0'), 'button|Community #1|0');
+  assert.equal(sanitizeQualityControlKey('button|#42|0'), 'button|#42|0');
+});
