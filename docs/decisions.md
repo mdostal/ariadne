@@ -120,7 +120,7 @@ dropped by the black hole, which any local process can reach, so its connections
 
 | Request kind | How it is closed |
 | --- | --- |
-| WebSocket from a page frame (any frame, about:blank too) | `context.routeWebSocket` closes it (1008) before it connects: nothing leaves the browser. No allowlist in Epic 1. |
+| WebSocket from a page frame (any frame, about:blank too) | `context.routeWebSocket` closes it (1008) before it connects: nothing leaves the browser. No allowlist in Epic 1. D16: a socket whose URL matches a `safety.webSocketBlock` rule is still never connected by the browser; the crawler opens it from Node (wss, port 443, public addresses only, to the address it checked) and relays only page frames that are one JSON object whose string `type` is in the rule's `allowTypes`; the Node side closes with the page's document, the page, the context and the session. |
 | WebSocket from anywhere else (dedicated worker, `WebSocketStream`) | Launch flags send every `ws://` and `wss://` connection to a SOCKS "proxy" on 127.0.0.1 that the crawler owns and that drops each connection unread (`--proxy-server=http=direct://;https=127.0.0.1:<tunnel>;socks=socks5://127.0.0.1:<black hole>`, `--proxy-bypass-list=<-loopback>`; Chromium picks the SOCKS entry for WebSocket URLs before the https one). |
 | WebTransport, from any context (page, dedicated, nested, blob: and data: workers) | The same flags send every https connection through a CONNECT tunnel on 127.0.0.1 that the crawler owns; it pipes bytes unread (TLS stays end to end), and the route layer and CDP sessions see https requests as before. Chromium's WebTransport client refuses to connect unless its proxy resolution is DIRECT, so every WebTransport session fails with `net::ERR_TUNNEL_CONNECTION_FAILED` before a single packet (tested: a worker's session to the fixture's UDP listener sends 0 datagrams, 5 to 15 without the tunnel). This holds in every worker, which an init script cannot reach. Rejected: `--disable-quic`, `--disable-features=WebTransport` and `--disable-blink-features=WebTransport` leave it working; stubbing it per worker through CDP auto-attach loses the race, because Playwright resumes each worker (`Runtime.runIfWaitingForDebugger` from any client releases it) and an http(s) worker's target only attaches after its script has loaded. The init script still removes the constructor from windows. |
 | Anything Playwright passes on unrouted: unload keepalives (`sendBeacon`, keepalive `fetch`) from any frame or worker, SharedWorker requests, a GET sub-resource's redirect hops | A browser-wide CDP Fetch session (`newBrowserCDPSession`, request stage, every target) applies the request-stage rule (`requestBlock`: egress, `blockRequestPatterns`, the mutating block) to every request and every redirect hop. A routed request gets the same verdict from both layers and is counted once, by whichever refuses it; robots.txt stays with the route layer and the page's response-stage session (D11). |
@@ -276,6 +276,72 @@ Planner ruling (same day): the name rule is kept off ordinary first presses, whe
 changes between the collect and the press would cost the control, and on retries, repeats and replays
 names are compared without their numbers ("Inbox (3)" is "Inbox (12)"). The risk check stays on
 every press.
+Dead-page triage (2026-12-03): a full-mode tablet session hung for good on flayr's /docs/ai-assistants.
+The page's renderer was gone, and the crawler waited on the screenshot's mask check, a raw DevTools
+send (DOM.getDocument) that never answers once its renderer is dead; every Playwright page call
+settles then ("Target crashed"), but a CDP session send does not. Stop, cancel and the session limit
+were flags read between steps, and the worker's own SIGTERM handler only asked for a stop, so none of
+them ended it. Every page call is now raced against the page dying, a bound (its own timeout plus
+15 s, or 60 s) and a stop; a page that dies (`crashed`), closes by itself while the browser is up
+(`closed`, which amends "a closed page stays an error" above), or wedges (`stuck`) is a page timeout
+with that `cause`, so the t-042 rules apply: the state is kept or stays queued, a fresh page is
+opened, 3 attempts then given up. A fresh page that does not open ends the session `interrupted`
+(resumable, nothing charged). A stop or the session limit during a step cuts it within 250 ms. The
+queue marks a job left `running` by a dead worker failed when a worker starts or the queue is
+listed, and logs a line for every failed cycle. SIGTERM still re-queues the job (resumable, as
+decided for the run queue): it ends `queued`, never `running`.
+Review of that change (same day, NEEDS_FIXES), amended: (1) the queue's pre-chunk version probe had
+no bound and ignored a cancel (a start page that never yields hung the worker with a fresh heartbeat):
+every probe step is now raced against its bound and the worker's stop, and a cut probe is a version
+that could not be read. Under `queue.appVersionChange: "refuse"`, with a previous version to compare,
+such a chunk is not run and the job backs off like a cycle without progress (3 in a row fail it,
+`internal`); under `warn` the chunk runs and the crawler compares what its pages report. A start page
+that reports no version is unchanged: nothing to compare. (2) The browser is launched without
+Playwright's own SIGINT/SIGTERM/SIGHUP handlers (they closed the browser under the step in flight and
+the page's close was recorded as `cause: "closed"`); the crawler, `runCrawlSet` and the queue worker
+take SIGHUP like SIGTERM, and a page that fails while a stop is due records nothing. A process killed
+outright takes its browser with it (Chromium exits when its DevTools pipe closes), checked per signal.
+(3) The 16000 px "very tall text" rule is gone: it could not be reproduced inside the crawler (27,000
+to 60,000 px pages shot in 1.4 to 4 s) and cut most of the image off pages that shot fine. Every page
+is shot full page; only a shot that times out gets a viewport-height shot after it, with a note
+(graph-schema.md, "Full-page timeout"). (4) The session-end version check runs on a fresh page when
+the limit cut a step, instead of being skipped. (5) A browser that does not close within 30 s has its
+process killed by the pid it reported (still this process's child), and that is logged. (6) "No page
+call outside a bound" is checked by test/unbounded-calls.ts, which parses src/ with the TypeScript
+checker; each Playwright call that returns a promise must be inside a bounding helper, a handler,
+`void`, or carry an `unbounded-ok:` reason. (7a) `queue list` marks a running job orphaned only when
+its pid is dead here and its heartbeat is over 30 s old (`ORPHAN_HEARTBEAT_SEC`): from another pid
+namespace a live worker's pid looks dead.
+Round 2 of that review (2026-12-04, NEEDS_FIXES), amended: (N1) the viewport-height shot after a full-page
+timeout used to run in the renderer that had just timed out; on a page that really grinds it timed out
+too and the state was stored with no `screenshot` key, which broke `graph.sqlite` at every session end and
+resume, for good. Now `screenshot` is an image or null at every layer (the capture, `graph.sqlite`
+storing a missing value as NULL, a checkpoint loaded with a missing one), and (N3) the second shot is
+taken in the fresh page the crawler opens after the timeout, with the state's URL loaded again and only
+when it shows the same state; the note says what happened. Its cost per grinding state is in
+graph-schema.md ("What a grinding page costs a chunk"). (N2) Under `queue.appVersionChange: "refuse"`, a
+version that cannot be read no longer counts as a stall (3 of which failed the job in 3 to 5 minutes
+for a late `load` event or a short outage): the probe loads the start page as the crawler does
+(`domcontentloaded`, then an optional `load` wait), and an unread version has its own counter, a backoff
+of 60 s doubling to at most 10 minutes, and a limit in time, `queue.appVersionUnknownLimitSec` (default
+4 hours), after which the job fails `internal` with "start page unreadable: ..." (JobErrorCode gains no
+member, as for the disk floor). The planner ruled on N7 that a start page that cannot be read on a
+member's first chunk is handled the same way, in either mode, rather than failing the job after about 2
+minutes in the crawler's first collect. (N4) The unbounded-call scanner checks the modules a session or
+a queue cycle can load (their import closure) instead of exempting two files, flags indirect uses of
+Playwright methods (`.bind`/`.call`/`.apply`, assignment, `page['evaluate']`), closures run outside the
+guard they were made in and promises that wait on a Playwright event, stops a function's justification
+at nested functions, and checks every caller of a function justified as a whole; its own fixtures hold
+the eight calls the review added (test/unbounded-calls.test.ts). (Round-1 point 4) A running job records
+its worker's boot id, pid start time and pid namespace: a reused pid is no longer taken for the worker,
+and a worker in another namespace or boot, which cannot be seen from here, is left to the 10-minute
+stale rule however long it is quiet. (N6) A state a stop drops while it is being added leaves no image.
+For code that runs a browser inside a queue cycle (the sign-in branch builds on this),
+src/crawl/browser-process.ts exports `launchChromium` / `OWN_SIGNALS` (Playwright's signal handlers off,
+as the crawler and the probe launch), `stopCheck` (a stop check to run before a long step, throwing
+`StepCutError('stopped')`) and `boundedStep` (a step raced against its time limit and a stop, which the
+scanner treats as a bound), next to `withTimeout`. `openProbePage`'s justification holds only while every
+caller bounds the open, so a new unbounded caller is flagged by the scanner.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs
@@ -1783,3 +1849,194 @@ non-loopback address (the UI of D8 has no such option), and the drift log is app
   path, because query strings can carry personal data.
 - **Deferred:** a step-by-step flow view in the chart, ranking with drift history, and guide
   answers across roles (for example, "sign in first"). Today each answer comes from one snapshot.
+
+## D16. Signed-in crawls on the D3 layers (2026-12-03)
+
+PR #7 (`pant-1574-flayr-signed-in-crawls`) built test-user sign-in, the org guard and a WebSocket
+block on a crawler older than D3. Its sign-in, its `role.signIn` config, its testing-token handling
+and its org-guard rule are ported as they were (`src/clerk.ts`, `src/auth.ts`, docs/auth.md). Where
+its design did not fit the dev crawler, the port chose:
+
+- **WebSockets: an allowlist relay, not a frame filter in the browser.** On dev every page socket is
+  closed (D3), so PR #7's "block frames that match" became "keep the sockets a rule names, through a
+  Node relay, and drop every frame that matches the rule's `message`, is binary, or is not JSON". The
+  browser never connects any socket. The relay connects only wss on port 443 to public addresses.
+  PR #7's built-in Convex rule is not a default (it would change every config's hash); the
+  signed-in configs name it. Default `[]`: dev's behaviour.
+- **Sign-in runs in the probe browser with every D3 layer and one narrow allowance.** PR #7 turned the
+  mutation guard off during sign-in and left WebSockets open. Its `installRequestGuards` does not
+  exist on dev. Here the only writes are non-navigation requests to `<frontend API>/v1/`, the host
+  the app's own development key decodes to, so `after` steps cannot write to the app or to Convex.
+  The sign-in browser starts without the old session every time. An app on `@clerk/nextjs`
+  finishes `setActive` with a server action (a POST to the app), which stays refused. Sign-in loads
+  the sign-in page again, which picks up the session the Frontend API already holds (found live on
+  the flayr preview). Every refused write is logged by method and path, and errors are redacted
+  (no Playwright call log, no testing token or session ids).
+- **The org guard stops the session instead of throwing.** PR #7 threw `OrgGuardError` out of the
+  crawl. On dev the guard ends the session as `interrupted` with a stop reason (`signed out:`,
+  `org guard:`, `blocked:`). The queue can then tell a session that expired (sign in again and go on)
+  from the wrong organization (fail the job). Nothing of the offending page is recorded. A role with
+  `signIn` and no `orgGuard` still checks that each page is signed in.
+- **Re-sign-in belongs to the queue worker.** Before a chunk, under the crawl lock the cycle already
+  holds, the worker signs in again when the storageState is missing or older than
+  `role.signIn.maxAgeSec` (new; default 6 h). The sign-in has a total deadline
+  (`role.signIn.totalTimeoutMs`, new; default 5 min), so a stuck sign-in fails the cycle instead of
+  hanging the queue. No new `JobErrorCode`: a refused sign-in is `invalid-config`, any other failure
+  is `internal`.
+- **The session-token refresh is the only write a signed-in crawl allows,** by URL and anchored to
+  the Frontend API host (`/v1/client/sessions/<id>/tokens`). PR #7's `(tokens|touch)` became tokens
+  only. `touch` records activity and does not renew the token, so it stays blocked.
+- **storageState lives under `$ARIADNE_HOME/auth/` only** (0700; files 0600). A signed-in role's path
+  anywhere else is a config error. `$ARIADNE_HOME` at the start of a config path is expanded.
+- **The Clerk dev-browser handshake is allowed explicitly (`safety.clerkDevHandshake`).** A fresh
+  browser on a Clerk development instance is redirected to `<frontend API>/v1/client/handshake`
+  first. The crawler reads the app's key before the first navigation (a plain GET of `keyPaths` with
+  `Accept: */*`, which Clerk answers with the page) and allows exactly that hop: decoded host,
+  handshake path, one `redirect_url` back to an allowed origin. With the setting, every other
+  off-origin hop is refused, which is stricter than dev's default (follow, record left-app). Found on
+  the way: Clerk's 307 is an HTTP/2 response with no status text and Cloudflare's Report-To and NEL
+  headers. When dev stripped those headers it continued the paused response with an empty phrase,
+  Chromium rejected that, the error was swallowed, and the navigation hung until its timeout. The
+  phrase is now the standard one (`responsePhrase`), and a response that cannot be continued fails
+  closed (crawler and probe).
+- **Not ported:** per-viewport `device` overrides (dev maps the user agent by viewport class, D9).
+  Also not ported: the production ticket sign-in, `ariadne diff`, the signed-in report and
+  `recrawl-signed-in.sh`.
+
+Review of the port (2026-12-04, `signed-in-review.md`), and the first live sessions on the pin:
+
+- **A page the guard cannot check is not recorded.** The guard waits (bounded) for Clerk to load, and
+  a page where it cannot read a signed-in user stops the session with `signed out: unverified: ...`,
+  handled as signed out by the queue. Only pages named in `role.signIn.noClerkPaths` may be recorded
+  without a check. Each state carries `authCheck`, and the snapshot counts checked states against all
+  states. Under `--repeat once` (or on a job's last chunk) a signed-out stop fails the job: no further
+  cycle can sign in again, and a `done` job must not hide it.
+- **The relay is an allow-list of frame types** (`allowTypes`, replacing `message`): a deny pattern
+  over JSON text missed equivalent spellings. Its upstream sockets close with the page's document,
+  the page, the context, the browser and the session; it connects to the checked address, gives up
+  after 10 s and buffers at most 256 frames or 1 MB.
+- **Everything sign-in adds is bounded** with the hang fix's helpers, and the queue bounds its call
+  while it holds the crawl lock. A stop during sign-in puts the job back to `queued`.
+- **No redirect is followed in Node** for the testing-token route or the tier write.
+- **clerk-js's environment touch is a second allowed write, opt-in** (`clerkDevHandshake.allowEnvironmentTouch`).
+  Refusing it made clerk-js fall back to a default environment with Organizations off and cover every
+  page with a development prompt. It is matched narrowly (POST, the decoded development host,
+  `/v1/environment`, `_method=PATCH` only), and the guard now stops on any such prompt (`blocked:`).
+- **Hosts are strict:** the Frontend API must be `*.clerk.accounts.dev` (loopback only behind a
+  test-only switch), and every sign-in path, `after.goto` and `tier.endpoint` must be a same-origin path.
+
+Round-2 review (2026-12-04):
+
+- **The guard reads Clerk twice per state:** before the capture (at the end of the settle) and once
+  after it. A state is recorded only when both agree; a page that signs out (or changes user or
+  organization) during its capture loses its image and stops the session. The first signed-in user
+  of a snapshot is pinned (`orgGuard.user`), like the organization. `noClerkPaths` entries are anchored
+  and matched against the whole path.
+- **The environment touch is a write to the development instance**, and docs/auth.md says what is
+  known of it. It is narrowed further: an empty body only, and only clerk-js's four query keys.
+- **What left the browser and what was refused is logged by method, host and path pattern** (ids as
+  `:id`, never a query), writes first, and every refusal is attributed. Log-only: no snapshot or
+  checkpoint field.
+- **Named read-only actions** (`safety.webSocketAllowActions`): exact Convex function names, each with
+  the reason it changes nothing, read from the app's source; only `Action` frames, never a mutation.
+  Frames with a key twice are dropped (parsers disagree on which one counts).
+- **The probe browser refuses signed-in configs** (contrast, breakpoints, `auto`): it has neither the
+  guard nor the relay. A signed-in crawl set lists its viewports.
+
+## D17. Pinned previews (2026-12-03)
+
+A crawl of a moving development deployment mixes builds (t-044). D17 adds pins: a record of one
+immutable preview deployment (`$ARIADNE_HOME/pins/<name>.json`: repo, PR, branch, commit, deployment
+id, URL, time), written by `ariadne pin record` from read-only `gh` calls, and a config `pin` block
+that names it.
+
+- **One place names the deployment.** A pinned config has no `startUrl`. `loadConfig` sets it from
+  the pin, adds the pin's origin to `role.signIn.allowedOrigins`, and forces
+  `queue.appVersionChange: "refuse"`. A literal start URL or `"warn"` next to a pin is a config error.
+  `ARIADNE_PIN` picks another record; `ARIADNE_PIN_URL` may only repeat the URL a record holds (review
+  of 2026-12-04: an unrecorded URL could be a production deployment).
+- **The host is checked against the config.** `pin.hostPattern` must match the pinned host, so a
+  wrong record cannot send the config, or its sign-in, to another project. Vercel production
+  deployments have immutable URLs of the same shape, so the record must also be of a **Preview**
+  deployment (its GitHub deployment environment; `pin record` skips others). This protects the
+  signed-out config as well.
+- **Every snapshot cites the pin** (`snapshot.pin`). The `pin` block is out of `configHash`: the start
+  URL it sets is in the hash, and the record's time is not what was crawled. A resume against a
+  different pinned URL is refused.
+- **The process is documented, not automated** (docs/pinned-crawls.md). Ariadne never pushes to the
+  target's repository; a person or agent with that permission opens and closes the draft PR.
+
+## D18. Crawl follow-ups: waits, sign-in retries and host pauses (2026-12-04)
+
+The follow-up findings of two passed reviews (crawl-hang-fix review 3, F1-F10; signed-in review 3, A-1
+and B-1 to B-7), fixed so a 12-hour unattended signed-in job is not ended early by something transient.
+
+- **Waits are not chunks** (F1). `repeat.maxChunks` counts the cycles that ran a chunk
+  (`JobStatus.chunksRun`); a cycle that only waited (an unreadable version, a sign-in to retry, the host
+  load) does not. Before, a 4-hour outage could use up 28 cycles and end the job `done` with work left.
+  A job file without `chunksRun` counts every cycle so far, as it did.
+- **A refusal fails at once, an outage waits** (F2, B-2). The version probe's refusals (robots.txt, a
+  refused redirect, an excluded start) fail the job `invalid-config` at once, as the member would; only
+  "robots.txt did not answer" is waited out. A sign-in that fails for any reason but a refusal (a
+  network error, a timeout, no Clerk key page answering at all: `ClerkKeyUnreachable`, new) waits with
+  the version wait's back-off and limit, for the first sign-in and the renewal alike.
+- **Their own codes** (F3). The two limits fail `app-unreachable` and `sign-in-failed`, so an outage is
+  told from a bug in the job list and the UI. JobErrorCode gains two members; the UI has designed texts
+  for both.
+- **What a queued job waits for** (F4) is `JobStatus.waitingFor`, structured (`reason`, `since`,
+  `member`, `notBefore`), at the top level so the UI's public job carries it; `backoff.waitingFor` (words)
+  is read in old files only.
+- **One transient unverified stop** (B-1). Right after a fresh sign-in, `signed out: unverified` signs in
+  again once; a second in a row, or a real sign-out, fails the job. No back-off for that one retry: the
+  sign-in itself is the pause.
+- **A host pause is paused time** (A-1). The host's pause tool freezes the agents' cgroups for minutes
+  or hours. A timer that fires far later than due (30 s), with the two clocks in step and almost no CPU
+  used, is taken as a pause (`src/crawl/host-pause.ts`): counted like a load wait (out of crawl time and
+  the time budget, in `stats.hostPausedSec`), and a page step whose own timer ran out across it is tried
+  again in a fresh page instead of recorded as a page timeout. The session limit stays wall time: a
+  session frozen past it ends as one that waited for the load would.
+- **The summaries say what is missing** (F5): states without an image, with a viewport-height image only,
+  page timeouts and paused time, at the end of each session and after each queued chunk.
+- **A viewport-height image says so** (F7): `Screenshot.kind` is `'viewport'` for it; old snapshots keep
+  `'full-page'` and are read by their note.
+- **Smaller ones.** B-3: no read after a capture that left no image on a page that reloaded under it.
+  B-4: when the queue's own sign-in bound fires, the sign-in's browser is killed by its pid before the
+  lock is released. B-5: the relay listens for its page socket's close before its DNS lookup. F6: a
+  worker seen from another pid namespace or boot is left to the 10-minute heartbeat rule (code, not
+  docs: its pid means nothing here). F8: the scanner knows guards by declaration and flags casts to
+  `any`/`unknown`; node-side waits stay out of its scope. F9: a page timeout of a state a stop dropped
+  is taken back. t-042's screenshot test is deterministic on `/v2/stuck/grind` and never skips itself.
+- **A document that is not HTML is not a page** (F11). A signed-in crawl's guard found no Clerk on a
+  linked Markdown file and signed the whole member out. The main frame's response decides, at the
+  response-headers stage where redirect hops are already judged: a Content-Type that is set and is
+  neither `text/html` nor `application/xhtml+xml` is refused before the browser loads it (failed like a
+  refused hop), in every crawl, signed in or not. No state, no guard verdict, no sign-out; the edge
+  (`non-html: <type> <path>`, `risk: 'outbound'`, activated) is recorded like `left-app`. Rejected:
+  judging by the URL's extension (a `.md` route can serve HTML), and letting the document load then
+  skipping the guard (the guard would have to trust a page it did not verify). A response without a
+  Content-Type is judged as a page, so the guard's rule (no HTML page recorded unverified) is unchanged.
+  Snapshots crawled before this keep any such state they recorded; a resume that reaches one by its URL
+  finds it blocked and falls back to its replay.
+
+## D19. Release diff (2026-12-05, PANT-1392)
+
+- **Built, per D0:** the graph diff (screens, routes and edges added or removed, controls and
+  digest score per screen, steps per declared flow) and the release report (`src/diff.ts`,
+  `ariadne diff`, [diff.md](diff.md)). Ported from PR #7's `src/diff.ts` (old types; D16 left it
+  unported) onto the dev schema, and extended with contrast, flows, dead ends and risky controls.
+- **Screens match by state id** (the signature). No fuzzy matching: a screen whose structure changed
+  shows as removed plus added, and the route lists tell a moved page from a changed one. To revisit if
+  that turns out noisy on real releases.
+- **Both sides are re-scored under one config.** The diff calls `measure()` itself and ignores stored
+  `measures.json`, so a change of weights never reads as a change in the release.
+- **Contrast compares only pairs audited `ok` on both sides.** A skipped state on either side is not a
+  fix or a regression.
+- **No new baselines of our own for pixels or aria.** Playwright `toHaveScreenshot` /
+  `toMatchAriaSnapshot` and IBM checker baselines stay the wrap option for per-screen detail when a
+  release diff points at a screen. Argos is optional. Lost Pixel and Applitools are avoided (D0).
+- **Scheduling is a board ticket per release, run by a Pantheon agent on dragon, never a cron.**
+  How flayr announces a release is not settled (no GitHub releases or tags on 2026-12-05). An
+  autopilot that opens the ticket is the operator's call; until then the ticket is opened from the
+  template in diff.md.
+- **`diff` config** (thresholds, `maxListed`, `expectRoutes`) is post-crawl, so it is left out of
+  `configHash`.

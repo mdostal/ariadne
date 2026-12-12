@@ -23,7 +23,7 @@ import { rmSync } from 'node:fs';
 import { initCrawlSet, isSetId, readCrawlSetManifest, setDirFor, type CrawlSetManifest } from '../crawl/crawl-set.ts';
 import { CrawlModeError } from '../crawl/frontier.ts';
 import {
-  addJob, listQueue, prepareCrawlSetChunk, QueueError, queueDir, removeJob, runWorker, type QueueEntry, type QueueJob,
+  addJob, listQueue, prepareCrawlSetChunk, QueueError, queueDir, removeJob, runWorker, waitingText, type QueueEntry, type QueueJob,
 } from '../crawl/queue.ts';
 import { acquireLock, LockError } from '../lock.ts';
 import { ensurePrivateDir, homePath, runsRoot } from '../paths.ts';
@@ -263,10 +263,17 @@ async function addCommand(argv: string[], o: Out): Promise<number> {
   return r.exit;
 }
 
-function entryLine(e: QueueEntry): string {
+/** One `queue list` line. Crawl follow-ups (review F4): a queued job says what it waits for and since when. */
+export function entryLine(e: QueueEntry): string {
   const s = e.status;
   const parts = [s.id, s.state, `cycle ${s.cycle}`, s.member ?? '-', e.job?.setId ?? '-'];
   if (e.job) parts.push(`repeat ${e.job.repeat.until}${e.job.repeat.maxChunks !== null ? ` max ${e.job.repeat.maxChunks}` : ''}`);
+  // Review F1: the cycles that ran a chunk, when the job counts them and some cycles only waited.
+  if (typeof s.chunksRun === 'number' && s.chunksRun !== s.cycle) parts.push(`chunks ${s.chunksRun}`);
+  if (s.state === 'queued') {
+    if (s.waitingFor) parts.push(waitingText(s.waitingFor));
+    else if (s.backoff?.waitingFor) parts.push(s.backoff.waitingFor);
+  }
   if (s.appVersion?.change) parts.push(`app version ${s.appVersion.change.member}: ${s.appVersion.change.from} -> ${s.appVersion.change.to}${s.appVersion.change.refused ? ' (refused)' : ''}`);
   if (s.error) parts.push(`${s.error.code}: ${s.error.message}`);
   if (e.problem) parts.push(`(${e.problem})`);

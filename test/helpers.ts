@@ -1,5 +1,5 @@
 import { canonicalJson, type CrawlConfig } from '../src/config.ts';
-import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../src/model.ts';
+import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage, type State } from '../src/model.ts';
 
 /**
  * The object configHash(cfg) hashes (canonicalJson, sha256), written out from the documented rule so
@@ -12,22 +12,33 @@ import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../sr
  * purpose: the oracle must not read them from the code it checks.
  */
 export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
-  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, measure: _m, contrast: _c, guide: _g, ...rest } = cfg;
+  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, quality, measure: _m, contrast: _c, guide: _g, diff: _d, pin: _p, safety: { webSocketBlock, webSocketAllowActions, clerkDevHandshake, ...safety }, ...rest } = cfg;
   // frontier.plateau (crawl-mode-flows) is left out at its default, 25.
   const weights = { ...frontierWeights, ...(plateau !== undefined && plateau !== 25 ? { plateau } : {}) };
-  // suggest (flow-suggester): each field left out at its default.
+  // suggest (flow-suggester) & quality (quality-facts-collector): each field left out at its default.
   const sg = {
     ...(suggest?.enabled !== undefined && suggest.enabled !== true ? { enabled: suggest.enabled } : {}),
     ...(suggest?.betweennessEvery !== undefined && suggest.betweennessEvery !== 25 ? { betweennessEvery: suggest.betweennessEvery } : {}),
   };
+  const qf = {
+    ...(quality?.facts !== undefined && quality.facts !== true ? { facts: quality.facts } : {}),
+    ...(quality?.axe !== undefined && quality.axe !== true ? { axe: quality.axe } : {}),
+  };
   return {
     ...rest,
+    // D16: safety.webSocketBlock, webSocketAllowActions and clerkDevHandshake are left out at their
+    // defaults ([], [] and null); D17: the pin block never counts (the start URL it sets does).
+    safety: {
+      ...safety, ...(webSocketBlock.length > 0 ? { webSocketBlock } : {}), ...((webSocketAllowActions?.length ?? 0) > 0 ? { webSocketAllowActions } : {}),
+      ...(clerkDevHandshake != null ? { clerkDevHandshake } : {}),
+    },
     role,
     budget: { ...budget, ...(replayChainLimit !== 10 ? { replayChainLimit } : {}), ...(hardMaxStates !== 5000 ? { hardMaxStates } : {}) },
     ...(measureConfig != null ? { measureConfig } : {}),
     ...(priorityRules.length > 0 ? { priorityRules } : {}),
     ...(canonicalJson(weights) !== canonicalJson({ goal: 1, novelty: 0.5, depthPenalty: 0.1 }) ? { frontier: weights } : {}),
     ...(Object.keys(sg).length > 0 ? { suggest: sg } : {}),
+    ...(Object.keys(qf).length > 0 ? { quality: qf } : {}),
   };
 }
 
@@ -81,5 +92,22 @@ export function sampleGraph(): Graph {
       { from: 'a', to: 'b', action: { type: 'click', controlKey: 'Open', value: null }, label: 'click Open', activated: true, risk: null, targetUrl: null, note: null },
       { from: 'a', to: null, action: { type: 'click', controlKey: 'Delete', value: null }, label: 'click Delete', activated: false, risk: 'destructive', targetUrl: null, note: 'test' },
     ],
+  };
+}
+
+/**
+ * A state with each audit engine's `sec` set to 0 (quality-facts-collector): `audits.engines.<engine>.sec`
+ * is how long the engine took on this run, a run statistic like discoveredAt, so two crawls of the same
+ * app compare equal only without it. Everything else in `audits` (rules, counts, boxes, contrast) stays.
+ */
+export function untimedAudits<T extends Pick<State, 'audits'>>(s: T): T {
+  if (s.audits === null) return s;
+  const { axe, ibm } = s.audits.engines;
+  return {
+    ...s,
+    audits: {
+      ...s.audits,
+      engines: { axe: axe === null ? null : { ...axe, sec: 0 }, ibm: ibm === null ? null : { ...ibm, sec: 0 } },
+    },
   };
 }

@@ -71,7 +71,12 @@ re-routes when the control is gone and reports drift and breaks. An MCP server g
 same answer. The guide never presses anything; risky final steps are left to the person. See
 [docs/guide.md](docs/guide.md).
 
-Diff comes next and reads the same snapshots.
+**Diff** is built (PANT-1392, D19). `ariadne diff --previous` compares a new snapshot (or every
+member of a crawl set) with the last earlier one of the same target, role and viewport. It reports
+screens and routes added or removed, screens that got more or less complex, main flows that got
+longer or shorter, new contrast failures, new risky controls and dead ends. It writes `diff.json`
+and a markdown report for the release ticket. The re-crawl after each flayr release is a Pantheon
+ticket per release, never a cron. See [docs/diff.md](docs/diff.md).
 
 Run summaries live in [docs/runs/](docs/runs/).
 
@@ -116,6 +121,12 @@ npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport deskt
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --resume-set flayr-signed-out-set-<stamp> --mode full --session-limit 1800
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --mode full --session-limit 1800 \
   --chunk-states 100 --total-states 3000 --total-time 36000
+
+# Signed in (docs/auth.md) and pinned to one preview deployment (docs/pinned-crawls.md): record the
+# pin, sign the Clerk dev test user in (the secret key only in this child's environment), then queue.
+npx tsx src/cli.ts pin record --name flayr --repo firefly-events/flayr --pr <n>
+npx tsx src/cli.ts auth --config configs/flayr-pin-trial.json [--if-stale]
+npx tsx src/cli.ts queue add --config configs/flayr-pin-trial.json --viewports desktop,tablet,mobile --mode full --session-limit 1800 --repeat until-empty
 
 # Summary: counts + top 20 heaviest screens by control count
 npx tsx src/cli.ts summarize runs/<snapshot-id>/graph.json --out docs/runs/<date>-<target>-<role>-<viewport>.md
@@ -302,6 +313,16 @@ the probe browser's (`src/crawl/probe-browser.ts`). It obeys the config like a c
 `safety.allowedOrigins`, `excludeRoutes`, the polite pauses), sends GET, HEAD and OPTIONS only,
 and never clicks: a state without an entry URL is skipped and counted
 ([docs/measures.md](docs/measures.md#contrast-pass)).
+
+### Release diff
+
+```sh
+# No browser, no lock. diff.json lands next to each new graph.json; exit 3 on a notable change with --fail-on-notable.
+npx tsx src/cli.ts diff --config configs/flayr-signed-out.json --previous <set-id|runs/<snapshot-id>> --md docs/runs/<date>-diff.md
+npx tsx src/cli.ts diff --config configs/flayr-signed-out.json runs/<old-id> runs/<new-id>
+```
+
+Definitions, the `diff` config key and the per-release ticket runbook: [docs/diff.md](docs/diff.md).
 
 ### Charting snapshots
 
@@ -684,20 +705,34 @@ scripts/env.sh npx ariadne jobs cancel -- <job id>              # stops the runn
 
 `queue run` without `--watch` returns when the queue is empty. A job whose member cannot start
 (robots.txt disallows it or asks for a Crawl-delay over the cap, a blocked redirect) fails instead of
-repeating, and one that makes no progress three cycles in a row although the host load allowed it (it
+repeating, at once (`invalid-config`, also when the version probe before the chunk is the first to be
+refused), and one that makes no progress three cycles in a row although the host load allowed it (it
 backs off 60 s, then 120 s, between them) fails too: raise `--session-limit`. A busy host never fails a
 job: the worker waits for the load before each cycle and backs off (up to 10 minutes) after a session
 spent waiting; only 24 hours in a row of that without progress fails it ("no progress under sustained
 load"). An unreadable `<lock>.takeover` file (`ARIADNE_HOME/crawl.lock.takeover`, or
 `ARIADNE_HOME/queue/worker.lock.takeover`) refuses every crawl (or worker) until it is deleted by hand. A second worker is refused
-(`lock-held`). A job created with `--source ui` must have `--max-chunks`. The crawl config's
+(`lock-held`). A job created with `--source ui` must have `--max-chunks`, which counts the cycles that
+ran a chunk: a cycle that only waited (for the app's version, to sign in again, for the host load) does
+not use one up. `queue list` shows what a queued job waits for and since when (`waiting for the app
+version of member desktop since <time>, next try at <time>`), and the chunks it has run when some
+cycles only waited (`chunks N`). The crawl config's
 `queue.minFreeBytes` (default 10 GiB) stops the worker, resumably, when the runs root's disk runs low,
 and `queue.appVersionChange` (`warn` or `refuse`) decides what happens when the app's version changes
 between two chunks of one member, or during a chunk: the crawler re-reads the version on every page it
 records from, on the start page every 10 states not confirmed by their own page and at session end.
 With `refuse` a change ends the session before anything of the new build is recorded and the job
 fails `stale-graph`; with `warn` the snapshot records where it happened (`snapshot.appVersionChanges`,
-docs/graph-schema.md). `jobs list` shows the version each member's last chunk saw. One page that
+docs/graph-schema.md). Before each chunk the worker reads the start page's version (loaded as the crawler
+loads it: to `domcontentloaded`, then a `load` wait that may fail). When it cannot be read (the site is
+down, a deploy window, a start page that never answers) and the chunk needs it (under `refuse` once a
+previous chunk recorded a version, and on a member's first chunk in either mode), no chunk runs: the job
+waits 60 s, doubled each time up to 10 minutes, with one line per wait in its log and `waitingFor` /
+`backoff.notBefore` in its status, and fails (`app-unreachable`, "start page unreadable: ...") only after
+`queue.appVersionUnknownLimitSec` (default 14400: 4 hours) of it in a row. A sign-in before the chunk
+that fails for another reason than a refusal waits and fails the same way (`sign-in-failed`;
+docs/auth.md). So under `refuse` a site that is
+down holds the job rather than failing it. A reading that works resets the count; a cancel ends the wait. `jobs list` shows the version each member's last chunk saw. One page that
 times out (its load, or its screenshot) costs that state or edge, recorded in
 `stats.pageTimeoutLog`, never the chunk: the crawl goes on in a fresh page, a state it could not
 reach stays queued for up to 3 attempts, spaced 3 other states apart (then `stats.givenUpStates`).
@@ -854,5 +889,12 @@ than `maxHeightPx` are clipped; the cap cannot be turned off.
   `~/.ariadne/crawl.lock`, and `ARIADNE_LOCK` overrides both), one browser, a pause of at least
   250 ms before each action and each navigation (flayr: 1 s), and a pause while the 1-minute load
   average is above `maxLoadAvg` (30 on dragon).
-- Signed-in crawls use our own test accounts only (Clerk testing tokens / the dev test users in
-  flayr's e2e fixtures), on dev.flayr.social, never prod sign-in with a real person's login.
+- Signed-in crawls use our own test accounts only: Clerk development-instance `+clerk_test` users,
+  signed in by `ariadne auth` (the app's key must be `pk_test_`, the origin allow-listed, the address a
+  test address; checked before anything is typed), never a production sign-in or a real person's
+  login. The session is 0600 under `$ARIADNE_HOME/auth/`; the queue renews it before a chunk when it
+  is old; a page that is signed out, in a forbidden organization or on another Clerk instance stops
+  the session. A signed-in role keeps `blockMutatingRequests`. See [docs/auth.md](docs/auth.md) (D16).
+- A pinned crawl loads one immutable preview deployment recorded by `ariadne pin record`
+  (`$ARIADNE_HOME/pins/`); the config names the pin, never a URL, and refuses an app-version change.
+  See [docs/pinned-crawls.md](docs/pinned-crawls.md) (D17).

@@ -10,10 +10,13 @@
 // ariadne priorities list|set|rm --target=<t> ... (the uncommitted overlay, src/cli/priorities.ts)
 // ariadne flows list|accept|reject|rename|export ... (suggestions into the overlay, src/cli/flows.ts)
 // ariadne digest --config <file> <runDir|graph.json> [--out measures.json] [--md <file>] [--top N] (src/cli/digest.ts)
+// ariadne diff --config <file> <old> <new> | --previous <new>... [--md <file>] [--fail-on-notable] (src/cli/diff.ts)
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC] (src/cli/contrast.ts)
 // ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout] (src/cli/chart.ts)
 // ariadne guide route|serve|mcp --config <file> <runDir|graph.json>... (docs/guide.md, src/cli/guide.ts)
 // ariadne check <run-dir|set-dir|set-id> (findings.json from stored data: docs/quality.md, src/quality/cli.ts)
+// ariadne auth --config <file> [--if-stale] (src/cli/auth.ts, docs/auth.md)
+// ariadne pin record|show ... (src/cli/pin.ts, docs/pinned-crawls.md)
 // ariadne ui [--port N]
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -34,10 +37,13 @@ import { breakpointsCommand, BREAKPOINTS_USAGE } from './cli/breakpoints.ts';
 import { prioritiesCommand, PRIORITIES_USAGE } from './cli/priorities.ts';
 import { flowsCommand, FLOWS_USAGE } from './cli/flows.ts';
 import { digestCommand, DIGEST_USAGE } from './cli/digest.ts';
+import { diffCommand, DIFF_USAGE } from './cli/diff.ts';
 import { contrastCommand, CONTRAST_USAGE } from './cli/contrast.ts';
 import { chartCommand, CHART_USAGE } from './cli/chart.ts';
 import { guideCommand, GUIDE_USAGE } from './cli/guide.ts';
 import { CHECK_USAGE } from './quality/usage.ts';
+import { authCommand, AUTH_USAGE } from './cli/auth.ts';
+import { pinCommand, PIN_USAGE } from './cli/pin.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
@@ -76,10 +82,13 @@ ${BREAKPOINTS_USAGE}
 ${PRIORITIES_USAGE}
 ${FLOWS_USAGE}
 ${DIGEST_USAGE}
+${DIFF_USAGE}
 ${CONTRAST_USAGE}
 ${CHART_USAGE}
 ${GUIDE_USAGE}
 ${CHECK_USAGE}
+${AUTH_USAGE}
+${PIN_USAGE}
   ariadne jobs list [--active] [--json]   (marks crashed jobs failed)
   ariadne jobs cancel [--json] [--] <job id>
 ${QUEUE_USAGE}
@@ -349,6 +358,8 @@ async function crawlCommand(rest: string[]): Promise<number> {
         if (graph.states.length === 0 && /^(robots|blocked):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
         // t-044: the app version changed under queue.appVersionChange "refuse": the member was refused.
         if (graph.snapshot.status === 'interrupted' && /^app version changed /.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
+        // D16: a signed-in crawl that found itself signed out, in the wrong org, or on another Clerk key stopped there.
+        if (graph.snapshot.status === 'interrupted' && /^(signed out|org guard|blocked|robots unavailable):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
       },
     });
   } catch (e) {
@@ -398,21 +409,38 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'priorities') return prioritiesCommand(rest);
   if (cmd === 'flows') return flowsCommand(rest, { configsDir: resolve(REPO_ROOT, 'configs') });
   if (cmd === 'digest') return digestCommand(rest);
+  if (cmd === 'diff') return diffCommand(rest);
   if (cmd === 'contrast') return contrastCommand(rest);
   if (cmd === 'chart') return chartCommand(rest);
   if (cmd === 'guide') return guideCommand(rest);
   if (cmd === 'check') return (await import('./quality/cli.ts')).checkCommand(rest);
+  if (cmd === 'auth') return authCommand(rest);
+  if (cmd === 'pin') return pinCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
   return cmd ? 2 : 0;
 }
 
+/**
+ * Exits once stdout and stderr have flushed. Writes to a pipe are asynchronous in Node, and a bare
+ * process.exit() dropped everything past the first 8,191 bytes of `ariadne queue list --json | ...`.
+ * An empty write's callback runs after every write before it.
+ */
+function exitFlushed(code: number): void {
+  let left = 2;
+  const done = (): void => {
+    if (--left === 0) process.exit(code);
+  };
+  process.stdout.write('', done);
+  process.stderr.write('', done);
+}
+
 main(process.argv.slice(2)).then(
-  (code) => process.exit(code),
+  (code) => exitFlushed(code),
   (err) => {
     console.error(err instanceof Error ? err.message : err);
     // A strict parseArgs refusal (unknown option, missing value) is a usage error: exit 2.
     const code = (err as { code?: unknown })?.code;
-    process.exit(typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS') ? 2 : 1);
+    exitFlushed(typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS') ? 2 : 1);
   },
 );

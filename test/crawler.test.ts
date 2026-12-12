@@ -15,6 +15,7 @@ import { readGraphJson } from '../src/store.ts';
 import type { Graph } from '../src/model.ts';
 import { startFixture, type Fixture, type Hit } from './fixtures/server.ts';
 import { ATLAS_PLACES, ATLAS_REGIONS } from './fixtures/pages/v2-atlas.ts';
+import { untimedAudits } from './helpers.ts';
 
 let fx: Fixture;
 before(async () => { fx = await startFixture(); });
@@ -154,7 +155,7 @@ async function recordCrawl(config: CrawlConfig, over: Partial<CrawlOptions> & { 
 
 /** The graph without timestamps and run statistics: states (minus discoveredAt) and edges. */
 const timeless = (g: Graph): unknown => ({
-  states: g.states.map(({ discoveredAt: _d, ...s }) => s),
+  states: g.states.map(({ discoveredAt: _d, ...s }) => untimedAudits(s)),
   edges: g.edges,
 });
 

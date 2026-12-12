@@ -470,8 +470,9 @@ test('AC6: a v2 crawl stores the facts on every State and Control, in graph.json
   for (const s of graph.states) {
     assert.ok(Array.isArray(s.landmarks), `${s.route} landmarks`);
     assert.ok(s.stepMarkers && typeof s.stepMarkers.ariaCurrentStep === 'boolean', `${s.route} stepMarkers`);
-    assert.equal(s.styles, null);
-    assert.equal(s.contrastSamples, null);
+    // Filled since story quality-facts-collector (default quality.facts & quality.axe = true).
+    assert.ok(s.styles !== null && typeof s.styles.sampled === 'number', `${s.route} styles`);
+    assert.ok(Array.isArray(s.contrastSamples), `${s.route} contrastSamples (audits: ${JSON.stringify(s.audits)})`);
     for (const c of s.controls) {
       assert.ok(c.required === null || typeof c.required === 'boolean', `${c.key} required`);
       assert.ok(c.groupId === null || /^(list|table|grid):\d+$/.test(c.groupId), `${c.key} groupId ${c.groupId}`);
@@ -502,8 +503,8 @@ test('AC6: a v2 crawl stores the facts on every State and Control, in graph.json
       const s = graph.states.find((x) => x.id === r.id)!;
       assert.deepEqual(JSON.parse(r.landmarks_json!), s.landmarks, `${s.route} landmarks_json`);
       assert.deepEqual(JSON.parse(r.step_markers_json!), s.stepMarkers, `${s.route} step_markers_json`);
-      assert.equal(r.styles_json, null);
-      assert.equal(r.contrast_samples_json, null);
+      assert.deepEqual(JSON.parse(r.styles_json!), s.styles, `${s.route} styles_json`);
+      assert.deepEqual(JSON.parse(r.contrast_samples_json!), s.contrastSamples, `${s.route} contrast_samples_json`);
     }
     const ctl = db.prepare('SELECT state_id, key, required, group_id, landmark, nav_landmark FROM controls').all() as Record<string, string | number | null>[];
     assert.equal(ctl.length, graph.states.reduce((n, s) => n + s.controls.length, 0));

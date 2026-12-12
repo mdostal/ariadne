@@ -6,7 +6,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { readFileSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpServer, STATUS_CODES } from 'node:http';
 import { BlockList, connect, createServer, isIP, type AddressInfo, type Server, type Socket } from 'node:net';
 
 const GUARD_SRC = readFileSync(new URL('../browser/guard.js', import.meta.url), 'utf8').trim();
@@ -342,6 +342,40 @@ export function withoutUnroutedHeaders(headers: { name: string; value: string }[
   const kept = headers.filter((h) => !UNROUTED_HEADERS.has(h.name.toLowerCase()));
   if (kept.length === headers.length) return null;
   return { kept, speculation: headers.some((h) => h.name.toLowerCase() === 'speculation-rules') };
+}
+
+/**
+ * The reason phrase to answer a paused response with (CDP Fetch.continueResponse). HTTP/2 and HTTP/3
+ * responses carry none, and Chromium refuses an empty phrase ("Invalid http status code or phrase"):
+ * the response's own text when it has one, else the standard one for the code, else "Unknown".
+ */
+export function responsePhrase(status: number, text: string | undefined): string {
+  return text || STATUS_CODES[status] || 'Unknown';
+}
+
+/** F11: the Content-Types of a document that is a page of the app; anything else is not. */
+const HTML_DOCUMENT_TYPES = new Set(['text/html', 'application/xhtml+xml']);
+
+/** F11: a response's media type (Content-Type before any `;`, trimmed, lower case), or null when it has none. */
+export function documentType(headers: { name: string; value: string }[]): string | null {
+  const v = headers.find((h) => h.name.toLowerCase() === 'content-type')?.value;
+  const type = (v ?? '').split(';')[0].trim().toLowerCase();
+  return type === '' ? null : type;
+}
+
+/**
+ * F11: the media type of a response that is not a page of the app (a Content-Type that is set and is not
+ * HTML), or null. The crawler and the run queue's version probe judge a main-frame document by it.
+ */
+export function nonHtmlDocumentType(headers: { name: string; value: string }[]): string | null {
+  const type = documentType(headers);
+  return type !== null && !HTML_DOCUMENT_TYPES.has(type) ? type : null;
+}
+
+/** Whether a response tells the browser to download it (Content-Disposition: attachment) instead of showing it. */
+export function isAttachment(headers: { name: string; value: string }[]): boolean {
+  const disposition = headers.find((h) => h.name.toLowerCase() === 'content-disposition')?.value;
+  return /^\s*attachment\s*(?:;|$)/i.test(disposition ?? '');
 }
 
 export interface GuardOptions {

@@ -21,10 +21,16 @@ export interface Box {
   height: number;
 }
 
-/** One full-page shot of a state. `path` is relative to the run directory: screens/<stateId>.webp|png. */
+/** One shot of a state. `path` is relative to the run directory: screens/<stateId>.webp|png. */
 export interface Screenshot {
   path: string;
-  kind: 'full-page';
+  /**
+   * 'full-page': the whole document (up to screenshots.maxHeightPx). 'viewport' (crawl follow-ups, review
+   * F7): the viewport-height shot taken in a fresh page after the full-page shot timed out. Snapshots
+   * from before it label that shot 'full-page' too, with a screenshotNote that starts "shot at viewport
+   * height"; read the kind with screenshotKind() (src/crawl/screenshot.ts), which says 'viewport' for those.
+   */
+  kind: 'full-page' | 'viewport';
   /** png when pageHeight > 16383 (the WebP size limit). */
   format: 'webp' | 'png';
   /** Image size in CSS px (scale: 'css'). */
@@ -220,6 +226,22 @@ export interface State {
    */
   depthCapped: boolean;
   screenshot: Screenshot | null;
+  /**
+   * Dead-page triage (2026-12-03), optional: why `screenshot` is null although screenshots are on (the
+   * route matches excludeRoutes, the capture failed, the page's renderer died or a step got stuck during
+   * it, the full-page shot timed out and the viewport-height shot after it did too), or why the image
+   * covers less than usual (the full-page shot timed out, and the image is a viewport-height shot taken
+   * in a fresh page: review round 2, N3). Absent when there is nothing to say, and in snapshots taken
+   * before it. `screenshot` itself is always an image record or null, never missing (review round 2, N1).
+   */
+  screenshotNote?: string;
+  /**
+   * D16 (review finding 1), optional: what the live Clerk guard saw on this page before it was
+   * recorded, in a crawl with a guard (role.signIn or role.orgGuard). `checked` false only for a page
+   * on role.signIn.noClerkPaths that carries no Clerk (`note` says so). Absent without a guard, and in
+   * snapshots taken before it.
+   */
+  authCheck?: { checked: boolean; signedIn: boolean | null; org: string | null; note?: string };
   landmarks: Landmark[] | null;
   stepMarkers: StepMarkers | null;
   styles: StyleSample | null;
@@ -306,6 +328,54 @@ export interface SnapshotMeta {
    * graphs written before it, and graphs that saw no change, have no such key.
    */
   appVersionChanges?: AppVersionChange[];
+  /**
+   * D17: the pinned deployment this snapshot crawls (repo, pull request, branch, commit, deployment
+   * id, URL, when it was recorded). Absent for a config without a pin.
+   */
+  pin?: PinCitation;
+  /** D16: the role's Clerk test user and when its storageState was written at the latest session start. Absent for a role without signIn. Mode "ticket" (production): `mode` and `userId` instead of `email`. */
+  signIn?: { email?: string; mode?: 'ticket'; userId?: string; storageStateAt: string | null };
+  /** D16: the Clerk development instance whose dev-browser handshake was allowed (safety.clerkDevHandshake). */
+  clerk?: { frontendApi: string; keyUrl: string };
+  /**
+   * PANT-1574 (ported): the role's live Clerk state at every settle, when role.orgGuard is set or the
+   * role signs in: organizations seen and how many checks ran.
+   */
+  orgGuard?: {
+    expectOrgId: string | null | undefined; forbiddenOrgIds: string[]; seen: (string | null)[]; checks: number;
+    /** Review finding 1: pages taken as without Clerk on role.signIn.noClerkPaths (recorded unchecked). */
+    noClerk?: number;
+    /** Review finding 1: pages that could not be verified (the session stopped `signed out: unverified`). */
+    unverified?: number;
+    /** At the end of each session: states recorded with a check, without one, and in all (State.authCheck). */
+    statesChecked?: number;
+    statesUnchecked?: number;
+    states?: number;
+    /** Round-2 review N8: the signed-in user this snapshot is crawled as (the first one the guard saw); another one stops the session. */
+    user?: string;
+    /** Round-2 review N1: states whose Clerk state was read again after their capture (each must agree with the check). */
+    afterCapture?: number;
+    /**
+     * Hang-fix rebase: states recorded on their check before the capture alone, because the capture timed
+     * out, left no image and its page was replaced by a blank fresh one (nothing to read, nothing to guard).
+     */
+    afterCaptureNoPage?: number;
+  };
+  /** D16: safety.webSocketBlock, summed over the snapshot's sessions. Absent when no rule is set. */
+  webSockets?: { closed: number; relayed: number; framesSent: number; framesDropped: number };
+}
+
+/** What a snapshot cites of its pin (src/pin.ts PinCitation). */
+export interface PinCitation {
+  name: string;
+  url: string;
+  source: 'record' | 'env';
+  repo: string | null;
+  pr: number | null;
+  branch: string | null;
+  commit: string | null;
+  deploymentId: string | null;
+  recordedAt: string | null;
 }
 
 /** One app version change seen during a session (t-044, SnapshotMeta.appVersionChanges). */
@@ -358,6 +428,12 @@ export interface PageTimeout {
    * 'page': anything else on the page timed out while a state was explored.
    */
   kind: 'navigation' | 'screenshot' | 'page';
+  /**
+   * Dead-page triage (2026-12-03), optional: set when the page could not answer rather than took too
+   * long by its own timeout. 'crashed': its renderer died; 'closed': it closed by itself; 'stuck': a
+   * page call did not settle within the crawler's step bound. Absent for a timeout or a network failure.
+   */
+  cause?: 'crashed' | 'closed' | 'stuck';
   /** The state being reached, recorded or explored (null: none yet). */
   stateId: string | null;
   /** The edge's action label when an action was being replayed or performed, else null. */
@@ -431,6 +507,12 @@ export interface CrawlStats {
   pageReloads?: number;
   /** The first PAGE_RELOAD_LOG_MAX (200) of them, in order (absent: none). */
   pageReloadLog?: PageReload[];
+  /**
+   * Crawl follow-ups (review A-1): seconds the crawler's process did not run at all (a frozen cgroup, a
+   * SIGSTOP), summed across sessions (absent: none). Counted as paused time, like a wait for the host
+   * load: never in elapsedSec, never against a time budget or a page step's bound.
+   */
+  hostPausedSec?: number;
 }
 
 /** One state the crawler gave up on after its attempts ended in page timeouts or reloads (t-042, t-056, CrawlStats.givenUpStates). */

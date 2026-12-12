@@ -10,13 +10,21 @@
 //
 // buildBands() and autoViewports() turn the widths into crawl-set members (`auto-<pick>`). The
 // crawl-set runner calls detectBreakpoints once per new `auto` set, under the set's lock.
-import { buildConfig, ConfigError, type CrawlConfig, type ResolvedViewport } from '../config.ts';
+import { buildConfig, ConfigError, signedInProbeRefusal, type CrawlConfig, type ResolvedViewport } from '../config.ts';
 import { waitForLoad } from '../lock.ts';
 import type { BreakpointReport } from './crawl-set-types.ts';
 import { openProbePage, ProbeRefusedError, type ProbePage } from './probe-browser.ts';
 import { ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_TIMEOUT_MS } from './robots.ts';
 
 export { ProbeRefusedError } from './probe-browser.ts';
+
+/**
+ * What a signed-in config does instead of `auto` (round-2 review N6): its viewports are listed. Not a
+ * signed-out probe of the same origin: on a Clerk development instance a fresh browser is sent through
+ * the dev-browser handshake (a redirect the probe refuses) and then to the sign-in page, so it would
+ * measure the sign-in page, never the signed-in app's own style sheets.
+ */
+export const AUTO_SIGNED_IN_HINT = 'List the viewports explicitly instead of auto (desktop, tablet, mobile or WxH: auto prefers 1440, 768 and 390).';
 
 /** Widths the resize probe visits, in CSS px (story design decision). */
 export const PROBE_WIDTHS: readonly number[] = [320, 360, 390, 414, 480, 600, 640, 720, 768, 820, 900, 960, 1024, 1180, 1280, 1366, 1440, 1600, 1920];
@@ -278,6 +286,7 @@ export function fingerprintOf(raw: unknown): string {
 
 const SETTLE_SCRIPT = 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))';
 
+/** unbounded-ok: runs only inside detectBreakpoints's work, raced against its deadline and abort signal (via detectOn and probeWidths). */
 async function fingerprintAt(probe: ProbePage, width: number): Promise<string> {
   await probe.page.setViewportSize({ width, height: PROBE_HEIGHT });
   await probe.page.evaluate(SETTLE_SCRIPT);
@@ -289,6 +298,7 @@ async function fingerprintAt(probe: ProbePage, width: number): Promise<string> {
  * twice, so a flicker is not a breakpoint), bisect to the first width whose fingerprint differs from
  * the lower one, in at most MAX_BISECT_STEPS resizes.
  */
+// unbounded-ok: runs only inside detectBreakpoints's work (via detectOn), raced against its deadline and abort signal.
 async function probeWidths(probe: ProbePage): Promise<number[]> {
   const fps: string[] = [];
   for (const w of PROBE_WIDTHS) fps.push(await fingerprintAt(probe, w));
@@ -330,6 +340,9 @@ export interface DetectOptions {
 export async function detectBreakpoints(url: string, cfg?: CrawlConfig, opts: DetectOptions = {}): Promise<BreakpointReport> {
   checkProbeUrl(url);
   const config = cfg ?? buildConfig({ target: 'breakpoints', startUrl: url });
+  // Round-2 review N6: never a signed-in session in the probe browser (no live guard, no relay).
+  const refusal = signedInProbeRefusal(config, 'Breakpoint detection', AUTO_SIGNED_IN_HINT);
+  if (refusal !== null) throw new ConfigError(refusal);
   const log = opts.log ?? (() => {});
   const aborted = (): BreakpointsAbortedError => new BreakpointsAbortedError(`Breakpoint detection of ${url} was stopped`);
   // D4: the host-load wait comes first and is not part of the deadline.
@@ -341,9 +354,11 @@ export async function detectBreakpoints(url: string, cfg?: CrawlConfig, opts: De
   const work = (async (): Promise<BreakpointReport> => {
     // startUrlAsRoot: `url` is a crawl's start URL (`--viewports auto`) or the one the user named, so
     // it and its redirects are judged as Crawler.root() judges them (request block and robots.txt).
+    // unbounded-ok: this work is raced against the deadline and the abort signal below (Promise.race([work, stop])).
     const p = await (opts.openProbe ?? openProbePage)(config, { url, viewport: { width: PROBE_WIDTHS.at(-1)!, height: PROBE_HEIGHT }, startUrlAsRoot: true, log });
     probe = p;
     if (closed) throw aborted(); // the deadline or the signal came while Chromium started
+    // unbounded-ok: this work is raced against the deadline and the abort signal below (Promise.race([work, stop])).
     return detectOn(p, url, config, log);
   })();
   work.catch(() => {}); // after a deadline or a stop, its late rejection is expected
@@ -366,6 +381,7 @@ export async function detectBreakpoints(url: string, cfg?: CrawlConfig, opts: De
   }
 }
 
+/** unbounded-ok: runs only inside detectBreakpoints's work, raced against its deadline and abort signal (Promise.race([work, stop])). */
 async function detectOn(probe: ProbePage, url: string, config: CrawlConfig, log: (m: string) => void): Promise<BreakpointReport> {
   let status: number | null = null;
   try {

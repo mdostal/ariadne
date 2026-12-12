@@ -194,8 +194,10 @@ CREATE INDEX IF NOT EXISTS idx_controls_risk ON controls(snapshot_id, risk);
 `;
 
 /** A nullable nested value as a *_json column: JSON text, or NULL. */
-function jsonOrNull(v: object | null): string | null {
-  return v === null ? null : JSON.stringify(v);
+function jsonOrNull(v: object | null | undefined): string | null {
+  // Review round 2 (N1): undefined (a key missing from a hand-edited or older snapshot) is stored as
+  // NULL; SQLite cannot bind undefined, and one such value failed every graph.sqlite write.
+  return v === null || v === undefined ? null : JSON.stringify(v);
 }
 
 /** A nullable boolean as an INTEGER column: 1, 0 or NULL. */

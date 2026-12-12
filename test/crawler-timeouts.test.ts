@@ -5,15 +5,15 @@
 // attempts. At MAX_CONSECUTIVE_PAGE_TIMEOUTS in a row the start page is loaded once: if it loads, only
 // a part of the app hangs, the session goes on and the attempt is charged; if not (or the browser is
 // dead) the session ends, and the attempts charged during that run are refunded. Only confirmed
-// attempts reach the checkpoint. The pages are the fixture's /v2/hang/ section
-// (test/fixtures/README.md). Its hang routes count requests per fixture, so each test starts its own.
+// attempts reach the checkpoint. The pages are the fixture's /v2/hang/ section, and /v2/stuck/grind for the
+// screenshot timeout (test/fixtures/README.md). Its hang routes count requests per fixture, so each test starts its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import { Crawler, isPageTimeout, MAX_CONSECUTIVE_PAGE_TIMEOUTS, MAX_STATE_TIMEOUT_ATTEMPTS, pickNextToExplore, TIMEOUT_RETRY_SPACING, type CrawlOptions } from '../src/crawler.ts';
 import type { CheckpointV2 } from '../src/crawl/frontier.ts';
@@ -33,8 +33,9 @@ async function fixture(t: { after(fn: () => Promise<void>): void }): Promise<Fix
   return fx;
 }
 
-function cfgFor(fx: Fixture, outDir: string, start: string, navigationTimeoutMs: number): CrawlConfig {
+function cfgFor(fx: Fixture, outDir: string, start: string, navigationTimeoutMs: number, extra: Record<string, unknown> = {}): CrawlConfig {
   return buildConfig({
+    ...extra,
     target: 'fixture',
     startUrl: `${fx.url}${start}`,
     budget: { maxStates: 30, maxDepth: 4, timeLimitSec: 600, perRouteCap: 6, maxActionsPerState: 40, maxSelectOptions: 2 },
@@ -133,67 +134,49 @@ test('t-042: pages that hang on revisit are recorded and retried, an entry URL t
   }
 });
 
-/** The calibration capture gives up here: a capture at least this slow is slow enough. */
-const CALIBRATION_CAP_MS = 30_000;
-
 /**
- * How long a full-page capture of /v2/hang/shot/long takes on this host right now (the crawler's own
- * clip: 32,000 px), in ms, at most CALIBRATION_CAP_MS. The tall-page test sets its timeouts relative to it.
+ * t-042, made deterministic (crawl follow-ups, review 3 point 6): the page is /v2/stuck/grind, whose
+ * renderer is busy for GRIND_MS from the moment a screenshot starts (test/fixtures/pages/v2-stuck.ts).
+ * Before, the test calibrated a very tall page against this host's capture time and skipped itself on a
+ * host fast enough to shoot it within the window, a green "skipped" that tested nothing.
  */
-async function captureMs(url: string): Promise<number> {
-  const browser = await chromium.launch();
-  try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
-    const t0 = Date.now();
-    try {
-      await page.screenshot({ type: 'png', scale: 'css', animations: 'disabled', fullPage: true, clip: { x: 0, y: 0, width: 16383, height: 32000 }, timeout: CALIBRATION_CAP_MS });
-    } catch (e) {
-      if ((e as Error).name !== 'TimeoutError') throw e;
-    }
-    return Math.min(Date.now() - t0, CALIBRATION_CAP_MS);
-  } finally {
-    await browser.close();
-  }
-}
+const GRIND_MS = 15_000;
+const T042_CAP_MS = 3_000;
+const T042_NAV_MS = 3_000;
 
-test('t-042: a screenshot that times out on a very tall page does not hold the next navigation: the page is replaced, and nothing else times out', async (t) => {
+test('t-042: a screenshot that times out does not hold the next navigation: the page is replaced, and nothing else times out', { timeout: 180_000 }, async (t) => {
   const fx = await fixture(t);
   const dir = out(t);
   // The cause on flayr: a timed-out capture keeps running in the renderer, and the same page's next
-  // page.goto waits for it. The timeouts are relative to this host's capture time T: the screenshot
-  // times out after CAP (long enough for Playwright's preparation, so the capture itself is under
-  // way), and a navigation after NAV, well inside what is left of T. On the old page, the next
-  // navigation (back to the reading list) would wait about T - CAP > NAV and time out.
-  const T = await captureMs(`${fx.url}v2/hang/shot/long`);
-  const CAP = Math.max(1000, Math.min(5000, Math.floor(T / 4)));
-  if (T - CAP < 3 * 1500) {
-    t.skip(`this host captures the long page in ${T} ms: too fast to hold a navigation`);
-    return;
-  }
-  const NAV = Math.max(1500, Math.min(10_000, Math.floor((T - CAP) / 3)));
-  const calibration = `T ${T} ms, CAP ${CAP} ms, NAV ${NAV} ms`;
+  // call waits for it. Here the renderer is busy for GRIND_MS after the shot
+  // starts; the shot times out after T042_CAP_MS, and a navigation on the old page would wait about
+  // GRIND_MS - T042_CAP_MS, far past T042_NAV_MS. once=1: only the first page grinds, not the fresh
+  // page the crawler loads it in again.
   const lines: string[] = [];
   const { graph } = await new Crawler({
-    ...full, config: cfgFor(fx, dir, 'v2/hang/shot/', NAV), captureTimeoutMs: CAP, log: (m) => lines.push(`${new Date().toISOString().slice(11, 23)} ${m}`),
+    ...full, config: cfgFor(fx, dir, `v2/stuck/grind?ms=${GRIND_MS}&once=1`, T042_NAV_MS, { excludeRoutes: ['^/v2/stuck/freezer$'] }), captureTimeoutMs: T042_CAP_MS,
+    browserCloseWaitMs: 5000, log: (m) => lines.push(`${new Date().toISOString().slice(11, 23)} ${m}`),
   }).run();
   const s = graph.snapshot;
-  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}`);
-  const long = byRoute(graph, '/v2/hang/shot/long');
-  const short = byRoute(graph, '/v2/hang/shot/short');
-  assert.ok(long && short);
+  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}\n${lines.join('\n')}`);
+  const grind = graph.states.find((x) => new URL(x.url).pathname === '/v2/stuck/grind');
+  const calm = byRoute(graph, '/v2/stuck/calm');
+  const hub = byRoute(graph, '/v2/stuck');
+  assert.ok(grind && calm && hub, `${graph.states.map((x) => x.url).join(', ')}\n${lines.join('\n')}`);
   const log = s.stats.pageTimeoutLog ?? [];
-  // The long page's capture timed out: recorded against it, the state kept without an image...
-  const shot = log.filter((x) => x.kind === 'screenshot' && x.stateId === long.id);
-  assert.equal(shot.length, 1, `${calibration}: ${JSON.stringify(log)}\n${lines.join('\n')}`);
-  assert.equal(shot[0].url, `${fx.url}v2/hang/shot/long`);
-  assert.equal(long.screenshot, null);
-  // ...and no navigation timed out afterwards: the fresh page loaded at once.
-  assert.deepEqual(log.filter((x) => x.kind !== 'screenshot'), [], `${calibration}: ${JSON.stringify(log)}\n${lines.join('\n')}`);
-  assert.ok(lines.some((l) => l.includes('~ fresh page (after a screenshot timeout)')));
-  // The other pages were explored. At a 1 s capture limit a busy host may time out their (small)
-  // captures too: then each is its own screenshot timeout, never a navigation one.
-  for (const st of [short, byRoute(graph, '/v2/hang/shot')!]) {
+  // The grind page's capture timed out: recorded against it, once...
+  const shot = log.filter((x) => x.kind === 'screenshot' && x.stateId === grind.id);
+  assert.equal(shot.length, 1, `${JSON.stringify(log)}\n${lines.join('\n')}`);
+  assert.equal(shot[0].url, `${fx.url}v2/stuck/grind?ms=${GRIND_MS}&once=1`);
+  // ...and it got its viewport-height shot in the fresh page (which does not grind).
+  assert.ok(grind.screenshot, lines.join('\n'));
+  assert.equal(grind.screenshot.kind, 'viewport');
+  assert.equal(grind.screenshotNote, `shot at viewport height in a fresh page: the full-page shot did not finish within ${T042_CAP_MS / 1000} s`);
+  // No navigation timed out afterwards: the fresh page loaded at once.
+  assert.deepEqual(log.filter((x) => x.kind !== 'screenshot'), [], `${JSON.stringify(log)}\n${lines.join('\n')}`);
+  assert.ok(lines.some((l) => l.includes('~ fresh page (after a screenshot timeout)')), lines.join('\n'));
+  // The other pages were explored, each with an image or its own screenshot timeout (a busy host).
+  for (const st of [calm, hub]) {
     assert.ok(st.explored, `${st.route} explored`);
     assert.ok(st.screenshot || log.some((x) => x.kind === 'screenshot' && x.stateId === st.id), `${st.route}: an image, or its own screenshot timeout`);
   }

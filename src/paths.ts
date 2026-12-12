@@ -149,6 +149,17 @@ export function ensurePrivateDir(path: string): string {
   return path;
 }
 
+/**
+ * The runs root for a crawl (runsRoot), made 0700 when the role is signed in (round-2 review N12): a
+ * signed-in run's pages, screenshots and logs show the test user's data, so no folder above them may be
+ * open to others. An existing root of ours is narrowed to 0700; a signed-out run leaves it as it is.
+ */
+export function crawlRunsRoot(cfg: { outDir?: string; role: { signIn?: unknown; storageState?: string | null } }): string {
+  const root = runsRoot(cfg.outDir);
+  if (cfg.role.signIn || cfg.role.storageState) ensurePrivateDir(root);
+  return root;
+}
+
 /** ARIADNE_HOME/secrets, created 0700 on first use. Epic 2 keeps storageState files and sign-in values only here. */
 export function secretsDir(): string {
   return ensurePrivateDir(homePath('secrets'));

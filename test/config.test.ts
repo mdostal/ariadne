@@ -227,3 +227,28 @@ test('[SEC MOD-7] hardStateCeiling: a budget without hardMaxStates (a caller tha
     assert.throws(() => hardStateCeiling({ hardMaxStates: v } as never), ConfigError, String(v));
   }
 });
+
+test('quality switches default to on, validate booleans, and keep the pinned default configHash', () => {
+  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+  const cfg = buildConfig(base);
+  assert.deepEqual(cfg.quality, { facts: true, axe: true });
+  assert.equal(configHash(cfg), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
+  assert.equal(
+    configHash(buildConfig({ ...base, quality: { facts: true, axe: true } })),
+    '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1',
+  );
+  assert.notEqual(configHash(buildConfig({ ...base, quality: { facts: false } })), configHash(cfg));
+  assert.notEqual(configHash(buildConfig({ ...base, quality: { axe: false } })), configHash(cfg));
+  assert.throws(
+    () => buildConfig({ ...base, quality: 'yes' as never }),
+    (e: unknown) => e instanceof ConfigError && /quality must be/.test(e.message),
+  );
+  assert.throws(
+    () => buildConfig({ ...base, quality: { facts: 'true' as never } }),
+    (e: unknown) => e instanceof ConfigError && /quality\.facts must be true or false/.test(e.message),
+  );
+  assert.throws(
+    () => buildConfig({ ...base, quality: { axe: 1 as never } }),
+    (e: unknown) => e instanceof ConfigError && /quality\.axe must be true or false/.test(e.message),
+  );
+});

@@ -63,21 +63,24 @@ const CRAWL_STATS_KEYS = [
   'screenshotSec', 'auditSec', 'styleSec', 'checkpointSec',
 ] as const;
 /** Optional keys, present only when there is something to say (absent from these samples): t-044, t-042 and t-056. */
-const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges', 'usedStorageState'] as const;
-const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates', 'pageReloads', 'pageReloadLog'] as const;
+// D16/D17 (signed-in crawls, pinned previews): pin, signIn, clerk, orgGuard and webSockets are written only when the config uses them.
+const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges', 'usedStorageState', 'pin', 'signIn', 'clerk', 'orgGuard', 'webSockets'] as const;
+const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates', 'pageReloads', 'pageReloadLog', 'hostPausedSec'] as const;
 /**
  * Optional State keys (PANT-1388, merged from main): the crawler writes both on every new state; a
  * snapshot taken before the merge has neither (absent from these samples), and `ariadne digest` then
- * estimates words from textLength and leaves sections out.
+ * estimates words from textLength and leaves sections out. `screenshotNote` (dead-page triage) is
+ * present only when there is something to say about a state's image. `authCheck` (D16) only in a crawl
+ * with a live Clerk guard.
  */
-const OPTIONAL_STATE_KEYS = ['wordCount', 'sectionCount'] as const;
+const OPTIONAL_STATE_KEYS = ['wordCount', 'sectionCount', 'screenshotNote', 'authCheck'] as const;
 
 export const C1_PARITY: {
   schemaVersion: Same<typeof SCHEMA_VERSION, 2>;
   riskKind: Same<RiskKind, 'destructive' | 'outbound' | 'form-submit' | 'session' | 'download' | 'robots' | 'excluded'>;
   viewportClass: Same<ViewportClass, 'desktop' | 'tablet' | 'mobile' | 'custom'>;
   crawlMode: Same<CrawlMode, 'bounded' | 'full' | 'flows'>;
-  screenshot: Same<Screenshot, { path: string; kind: 'full-page'; format: 'webp' | 'png'; width: number; height: number; scrollX: number; scrollY: number }>;
+  screenshot: Same<Screenshot, { path: string; kind: 'full-page' | 'viewport'; format: 'webp' | 'png'; width: number; height: number; scrollX: number; scrollY: number }>;
   landmark: Same<Landmark, { role: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search' | 'form' | 'region'; name: string | null; box: Box }>;
   stepMarkers: Same<StepMarkers, { ariaCurrentStep: boolean; text: string | null; current: number | null; total: number | null }>;
   styleSample: Same<StyleSample, { sampled: number; fontSizes: Record<string, number>; fontFamilies: Record<string, number>; textColors: Record<string, number>; spacing: Record<string, number> }>;
@@ -199,10 +202,11 @@ function allNullGraph(): Graph {
 
 const NULLABLE_STATE_FIELDS = ['screenshot', 'landmarks', 'stepMarkers', 'styles', 'contrastSamples', 'audits'] as const;
 /**
- * The nullable State fields no story fills yet. `screenshot` left this list with story
- * screenshot-capture; `landmarks` and `stepMarkers` with story collector-structure-facts.
+ * The nullable State fields filled by the crawler by default. `screenshot` joined with
+ * screenshot-capture; `landmarks` and `stepMarkers` with collector-structure-facts;
+ * `styles`, `contrastSamples`, and `audits` with quality-facts-collector.
  */
-const FILLED_STATE_FIELDS: readonly string[] = ['screenshot', 'landmarks', 'stepMarkers'];
+const FILLED_STATE_FIELDS: readonly string[] = ['screenshot', 'landmarks', 'stepMarkers', 'styles', 'contrastSamples', 'audits'];
 const UNFILLED_STATE_FIELDS = NULLABLE_STATE_FIELDS.filter((f) => !FILLED_STATE_FIELDS.includes(f));
 const NEW_CONTROL_FIELDS = ['required', 'groupId', 'landmark', 'navLandmark'] as const;
 
@@ -532,7 +536,10 @@ function assertV2Defaults(g: Graph, viewportClass: ViewportClass): void {
   }
   // v1's <nav> is a navigation landmark, so some control points at it.
   assert.ok(g.states.some((st) => st.controls.some((c) => c.navLandmark !== null)), 'some control has a navLandmark');
-  assert.deepEqual({ auditSec: s.stats.auditSec, styleSec: s.stats.styleSec }, { auditSec: null, styleSec: null });
+  // Filled since story quality-facts-collector (default quality.facts & quality.axe = true).
+  assert.equal(typeof s.stats.styleSec, 'number', JSON.stringify(s.stats));
+  assert.equal(typeof s.stats.auditSec, 'number', JSON.stringify(s.stats));
+  assert.ok(s.stats.styleSec! >= 0 && s.stats.auditSec! >= 0, JSON.stringify(s.stats));
   // Filled since story screenshot-capture.
   assert.ok(s.stats.screenshotSec > 0 && s.stats.checkpointSec > 0, JSON.stringify(s.stats));
 }

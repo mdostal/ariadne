@@ -24,14 +24,10 @@ export class LockError extends Error {}
 
 // ---------- process identity (SEC MIN-2: a pid can be reused) ----------
 
-/** This boot's id (/proc/sys/kernel/random/boot_id), or null where there is none. */
-export function bootId(): string | null {
-  try {
-    return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null;
-  } catch {
-    return null;
-  }
-}
+// bootId and pidNamespace live in src/proc-identity.ts (no lock code), so src/jobs.ts can use them
+// without the read library's import guards reaching this module. Re-exported for existing callers.
+import { bootId, pidNamespace } from './proc-identity.ts';
+export { bootId, pidNamespace };
 
 /** Process `pid`'s start time in clock ticks since boot (/proc/<pid>/stat field 22), or null. */
 export function processStartTime(pid: number): string | null {

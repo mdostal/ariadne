@@ -13,6 +13,7 @@ import { closeSync, constants, existsSync, fchmodSync, fstatSync, openSync, rena
 import type { CoverageCounts } from './read/index.ts';
 import { loadJobIn } from './read/queue.ts';
 import { JOB_ID_RE } from './read/validate.ts';
+import { bootId, pidNamespace } from './proc-identity.ts';
 import { ariadneHome, ensurePrivateDir, homePath, openPrivateExclusive, writePrivateAtomic } from './paths.ts';
 
 // ---------- C9 types (verbatim) ----------
@@ -20,7 +21,12 @@ import { ariadneHome, ensurePrivateDir, homePath, openPrivateExclusive, writePri
 export type JobKind = 'measure' | 'crawl-set-chunk'
   | 'exemplar-batch' | 'curves-derive' | 'curves-accept';  // last three: Epic 2 registers handlers
 export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
-  | 'running' | 'cancelled' | 'crashed' | 'internal';
+  | 'running' | 'cancelled' | 'crashed' | 'internal'
+  // Additive to C9 (crawl follow-ups, review F3 and B-2): the run queue's two wait limits, so an outage
+  // is told from a bug. 'app-unreachable': the start page's app version stayed unreadable for
+  // queue.appVersionUnknownLimitSec; 'sign-in-failed': the sign-in before a chunk kept failing (not a
+  // refusal) for as long.
+  | 'app-unreachable' | 'sign-in-failed';
 export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTABLE, rewritten atomically
   id: string; kind: JobKind;               // queued jobs share the QueueJob id
   state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; cycle: number;  // +1 per re-queue
@@ -40,6 +46,42 @@ export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTAB
    */
   appVersion?: AppVersionRecord;
   /**
+   * Additive to C9, queued kinds only (dead-page triage, review round 2): who `pid` is, recorded by the
+   * worker with it: the host's boot id, the pid's start time (clock ticks since boot) and the pid
+   * namespace the worker ran in (src/lock.ts). A reader in the same boot and namespace can then tell a
+   * reused pid from the worker, and one elsewhere knows it cannot see the worker at all (isOrphaned).
+   * Absent in older job files (their pid is judged as before).
+   */
+  pidBoot?: string | null; pidStart?: string | null; pidNs?: string | null;
+  /**
+   * Additive to C9, crawl-set-chunk jobs of a role that signs in (D16, hang-fix rebase): when the worker
+   * signed the role in, while no chunk has run on that session yet (a cycle that then backed off for an
+   * unreadable app version, or was stopped, keeps it). A chunk that finds itself signed out on such a
+   * session fails the job, as one that began with a sign-in in its own cycle does. null or absent: none.
+   */
+  signInUnused?: string | null;
+  /**
+   * Additive to C9, crawl-set-chunk jobs of a role that signs in (crawl follow-ups, review B-1): the
+   * chunks in a row that stopped "signed out: unverified:" (the guard could not check a page). The
+   * second in a row on a fresh sign-in fails the job; a chunk that did not stop signed out clears it.
+   * Absent: none.
+   */
+  unverifiedStops?: number;
+  /**
+   * Additive to C9, crawl-set-chunk jobs (crawl follow-ups, review F1): the cycles that ran a chunk. A
+   * cycle that only waited (an app version that could not be read, a sign-in to try again, a session
+   * spent waiting for the host load) is not one, so repeat.maxChunks bounds chunks, not waits. Absent in
+   * job files written before it: `cycle` stands in for it there (every cycle counted, as before).
+   */
+  chunksRun?: number;
+  /**
+   * Additive to C9, queued kinds (crawl follow-ups, review F4): what a queued job is waiting for, for
+   * `queue list` and the UI: the start page's app version ('version'), a sign-in to try again
+   * ('sign-in'), or the host load ('load'); since when (the first wait of the run), for which member,
+   * and the time it is tried again (null: as soon as the load allows). null or absent: not waiting.
+   */
+  waitingFor?: { reason: 'version' | 'sign-in' | 'load'; since: string; member: string | null; notBefore: string | null } | null;
+  /**
    * Additive to C9, crawl-set-chunk jobs only (crawl-run-queue): consecutive cycles that added no state
    * and completed no chunk although the host load let them work (`stalls`, which fail the job at 3),
    * cycles that made no progress because the session was spent waiting for the host load
@@ -47,7 +89,28 @@ export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTAB
    * `loadWaitSince`), and the time before which the worker does not run the job again (exponential
    * backoff). null or absent: none (any progress clears it).
    */
-  backoff?: { stalls: number; notBefore: string; loadWaits?: number; loadWaitSince?: string } | null;
+  backoff?: {
+    stalls: number; notBefore: string; loadWaits?: number; loadWaitSince?: string;
+    /**
+     * Review round 2 (N2): start-page app version readings that failed in a row where the chunk needed
+     * the version (queue.appVersionChange 'refuse', or a member's first chunk), and when the first of
+     * them was. They never count as stalls; queue.appVersionUnknownLimitSec of them fail the job. Absent
+     * when the last reading worked.
+     */
+    versionWaits?: number; versionWaitSince?: string;
+    /**
+     * Crawl follow-ups (review B-2): sign-ins before a chunk that failed in a row for a reason that is not
+     * a refusal (a network error, a timeout, the app unreachable), and when the first of them was. Each
+     * backs off as a version wait does; queue.appVersionUnknownLimitSec of them fail the job
+     * 'sign-in-failed'. Absent when the last sign-in worked.
+     */
+    signInWaits?: number; signInWaitSince?: string;
+    /**
+     * Review round 2 (N2): what the job was waiting for, in words. No longer written (crawl follow-ups,
+     * F4: JobStatus.waitingFor says it structured); read in older job files only.
+     */
+    waitingFor?: string;
+  } | null;
 }
 
 /** JobStatus.appVersion (additive to C9, t-031). */
@@ -64,7 +127,7 @@ export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
   error?: { code: JobErrorCode; message: string } }
 
 export const JOB_ERROR_CODES: readonly JobErrorCode[] = [
-  'stale-graph', 'lock-held', 'invalid-config', 'not-found', 'running', 'cancelled', 'crashed', 'internal',
+  'stale-graph', 'lock-held', 'invalid-config', 'not-found', 'running', 'cancelled', 'crashed', 'internal', 'app-unreachable', 'sign-in-failed',
 ];
 export const JOB_STATES: readonly JobStatus['state'][] = ['queued', 'running', 'done', 'failed', 'cancelled'];
 export const ACTIVE_STATES: readonly JobStatus['state'][] = ['queued', 'running'];
@@ -120,9 +183,16 @@ export function pidAlive(pid: number | null): boolean {
   }
 }
 
-/** Whether a running job is a ghost: its pid is dead and its heartbeat (else its start) is older than 120 s. */
+/**
+ * Whether a running job is a ghost: its pid is dead and its heartbeat (else its start) is older than 120 s.
+ * Crawl follow-ups (review F6): a job whose worker recorded its boot and pid namespace (JobStatus.pidBoot,
+ * pidNs) in another boot or namespace than this process's is never one: its pid cannot be looked up from
+ * here, so only isStale's STALE_HEARTBEAT_SEC (10 minutes) applies to it, as docs/decisions.md says.
+ */
 export function isCrashed(job: JobStatus, now = Date.now()): boolean {
-  if (job.state !== 'running' || pidAlive(job.pid)) return false;
+  if (job.state !== 'running') return false;
+  if (typeof job.pidBoot === 'string' && typeof job.pidNs === 'string' && (job.pidBoot !== bootId() || job.pidNs !== pidNamespace())) return false;
+  if (pidAlive(job.pid)) return false;
   const beat = Date.parse(job.heartbeatAt ?? job.startedAt ?? job.queuedAt);
   return !Number.isFinite(beat) || now - beat > CRASH_HEARTBEAT_SEC * 1000;
 }
@@ -149,10 +219,13 @@ export function writeJobStatus(job: JobStatus): void {
   writePrivateAtomic(jobStatusPath(job.id), `${JSON.stringify(job, null, 2)}\n`);
 }
 
-/** Marks a ghost job failed/crashed and returns the new status (the caller passes a job isCrashed() accepted). */
-export function markCrashed(job: JobStatus, now = new Date()): JobStatus {
+/**
+ * Marks a ghost job failed/crashed and returns the new status (the caller passes a job isCrashed() or
+ * isStale() accepted, or one it knows to be orphaned and says why in `message`).
+ */
+export function markCrashed(job: JobStatus, now = new Date(), message?: string): JobStatus {
   const beat = Date.parse(job.heartbeatAt ?? job.startedAt ?? job.queuedAt);
-  const message = pidAlive(job.pid) && Number.isFinite(beat)
+  message ??= pidAlive(job.pid) && Number.isFinite(beat)
     ? `process ${job.pid} sent no heartbeat for ${Math.round((now.getTime() - beat) / 1000)} s`
     : `process ${job.pid ?? '(none)'} ended without a final status`;
   const next: JobStatus = { ...job, state: 'failed', finishedAt: now.toISOString(), error: { code: 'crashed', message } };

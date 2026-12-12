@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import type { Page } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import Color from 'colorjs.io';
-import type { CrawlConfig, ThemeConfig } from './config.ts';
+import { ConfigError, signedInProbeRefusal, type CrawlConfig, type ThemeConfig } from './config.ts';
 import type { Box, Graph, RawPage, State } from './model.ts';
 import { collectPage } from './actions.ts';
 import { openProbePage, ProbeRefusedError, type ProbePage } from './crawl/probe-browser.ts';
@@ -179,6 +179,9 @@ export class ContrastPass {
   }
 
   async run(): Promise<ContrastReport> {
+    // Round-2 review N6: never a signed-in session in the probe browser (no live guard, no relay).
+    const refusal = signedInProbeRefusal(this.cfg, 'The contrast pass', 'Run it with a signed-out config of the target.');
+    if (refusal !== null) throw new ConfigError(refusal);
     this.loadOrInit();
     const max = this.opts.maxStates ?? this.cfg.contrast.maxStates;
     // The budget goes to states that can be audited: those with an entry URL first (shallowest

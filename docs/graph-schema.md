@@ -29,6 +29,11 @@ new state, a snapshot taken before the merge has neither key, and every reader m
 absence. No existing field was renamed or retyped, so the version is still 2. The owner is asked to
 confirm this in the merge PR.
 
+**A second one: `State.screenshotNote`** (dead-page triage, 2026-12-03). Optional, not nullable, and
+absent on most states: it says why a state's image is missing or covers less than the page (below).
+It is in `graph.json` and `checkpoint.json` only, not in `graph.sqlite`. Every reader must accept its
+absence. The version is still 2.
+
 ## JSON
 
 ```jsonc
@@ -101,6 +106,14 @@ unchanged and shown in the example above. Version 2 adds:
 | `robots` | `RobotsMeta \| null` | What the crawler learned from the start origin's robots.txt, or the reasoned opt-out (D11). Every crawl since `robots-txt-respect` fills it; `null` only in snapshots written before it. | `robots-txt-respect` (1b) |
 | `usedStorageState` | `boolean`, optional | Whether any chunk of the crawl loaded a configured browser storage state (`role.storageState`); the role's name does not say so. The crawler writes it on every new snapshot; it becomes `true` once a browser context has been created with a storage state, and stays so across resumes. A session that never launches a browser (a resume stopped at a cap) leaves it as it was. Absent in older snapshots, which therefore cannot prove a signed-out crawl: the signed-out eligibility class of the tiler requires `false`. | `triage-and-judge` |
 | `appVersionChanges` | `AppVersionChange[]`, optional | App version changes seen during a session, in order ([below](#app-version-during-a-session-t-044)). The key is absent when no change was seen, so older graphs and graphs without a change are unchanged. In `graph.sqlite` it is `snapshots.app_version_changes_json` (NULL when absent). | triage t-044 |
+| `pin` | `PinCitation`, optional | The pinned deployment the snapshot crawled (D17, [pinned-crawls.md](pinned-crawls.md)): `{ name, url, source: 'record' \| 'env', repo, pr, branch, commit, deploymentId, recordedAt }` (the last six `null` when the URL came from `ARIADNE_PIN_URL` and no record holds it). Absent on unpinned crawls. | D17 |
+| `signIn` | `{ email?, mode?, userId?, storageStateAt }`, optional | The signed-in role's test address and the time its storageState was written (refreshed on resume). With `role.signIn.mode: "ticket"` (the production test account, docs/auth.md): `mode: "ticket"` and the Clerk `userId` instead of `email`. Never the session itself. Absent for roles without `role.signIn`. | D16 |
+| `clerk` | `{ frontendApi, keyUrl }`, optional | The Clerk development instance whose dev-browser handshake was allowed (`safety.clerkDevHandshake`), or, with `role.signIn.mode: "ticket"`, the production instance of the signed-in crawl: the Frontend API host and the page its key was read from. | D16 |
+| `orgGuard` | `{ expectOrgId?, forbiddenOrgIds, seen, checks, noClerk?, unverified?, statesChecked?, statesUnchecked?, states?, user?, afterCapture?, afterCaptureNoPage? }`, optional | The live Clerk guard: organizations seen (in order, `null` = none) and pages checked (`checks`, this snapshot). `noClerk`: pages on `role.signIn.noClerkPaths` recorded without Clerk; `unverified`: pages the guard could not check (each stopped the session). At the end of the session, `statesChecked` / `statesUnchecked` / `states` count the graph's states by `authCheck.checked` (states of a snapshot from before the guard count unchecked). `user`: the signed-in user the snapshot is crawled as (the first the guard saw; another stops the session). `afterCapture`: states whose Clerk state was read again after their capture (it must agree with the check, docs/auth.md). `afterCaptureNoPage`: states recorded on their check before the capture alone, because the capture left no image and its page was replaced by a blank fresh one (a page timeout) or reloaded under the capture (crawl follow-ups, review B-3). The optional fields are absent in older snapshots. Present once a signed-in or org-guarded crawl checked a page. | D16 |
+| `webSockets` | `{ closed, relayed, framesSent, framesDropped }`, optional | Page sockets closed or relayed and client frames sent on (including actions `safety.webSocketAllowActions` let through) or dropped under `safety.webSocketBlock` rules. Present only when a config has a rule. | D16 |
+
+The five D16/D17 keys are in `graph.json` and `checkpoint.json` only, not in `graph.sqlite`: they
+describe how a session ran, not the graph, and an absent key leaves older graphs unchanged.
 
 On `--resume`, `budget` is refreshed from the current config. In full mode only `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`, `replayChainLimit` and `hardMaxStates` apply; `maxStates`, `maxDepth` and `timeLimitSec` are recorded but ignored (D10 part 3). `hardMaxStates` (default 5000, a positive integer up to 5000 that cannot be switched off; see [Size limit](#size-limit)) is the per-member state ceiling of full mode, and of flows mode as `min(maxStates, hardMaxStates)` (SEC MOD-7). `configHash` on the snapshot keeps its first-run value (as `measureConfigHash` does). `CheckpointV2.configHash` holds the hash of the session that wrote the checkpoint, and a resume whose config differs from it logs `warning: config changed since checkpoint (configHash <old> -> <new>)`. That happens once per change, and the crawl continues (D10).
 
@@ -119,7 +132,11 @@ The robots.txt decision per allowed origin (start origin and `safety.allowedOrig
 `<runDir>/robots.json` (0600): `{ "<origin>": { status, rules, crawlDelaySec, reason, fetchedAt } }`,
 where `rules` is the selected group's `{ allow, pattern }[]`, `"allow-all"` or `"disallow-all"`, and
 `fetchedAt` is milliseconds since the epoch. A resume reuses 2xx and 4xx (not 429) entries younger
-than 24 hours and fetches the others again. A start URL robots.txt
+than 24 hours and fetches the others again. A resume of a snapshot with states whose refetch fails for
+now (a network error, a timeout, a 429 or a 5xx), for the start origin or for an origin whose answer it
+could read before, loads no page and ends `interrupted` with `stopReason`
+`robots unavailable: <origin>: <reason> (resume to continue)`: nothing is judged by the fail-closed
+policy, the frontier is kept, and the older readable entry stays in the cache. A start URL robots.txt
 disallows gives a snapshot with zero states, `status: 'interrupted'` and `stopReason`
 `robots: start URL disallowed (<reason>)`; a resume checks again inside the same snapshot id.
 
@@ -129,11 +146,11 @@ seconds, summed across resumes:
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
 | `screenshotSec` | `number` | Time spent capturing screenshots, failed attempts included. `0` when screenshots are off. | `screenshot-capture` (1a) |
-| `auditSec` | `number \| null` | Time spent on accessibility audits. | Epic 2 (5a) |
-| `styleSec` | `number \| null` | Time spent sampling computed styles. | Epic 2 (5b) |
+| `auditSec` | `number \| null` | Time spent on in-page axe accessibility audits, failed and timed-out runs included (`null` when `quality.axe` is false or no state was audited). | `quality-facts-collector` |
+| `styleSec` | `number \| null` | Time spent in the in-page quality pass (computed-style sampling and quality facts), failed attempts included. The pass runs inside every collect that can become a new state (the start page and each collect after an action, in `settle`), not only for states that are recorded, so this is the pass's whole crawl cost. `null` when both `quality.facts` and `quality.axe` are false or no pass ran. | `quality-facts-collector` |
 | `checkpointSec` | `number` | Time spent serialising and writing `checkpoint.json`. | `screenshot-capture` (1a) |
 
-Both filled timers are kept to the microsecond and are crawl time: they are part of `elapsedSec`
+All filled timers (`screenshotSec`, `checkpointSec`, `styleSec`, `auditSec`) are kept to the microsecond and are crawl time: they are part of `elapsedSec`
 and count against `budget.timeLimitSec`, unlike a host-load pause. `checkpoint.json` cannot hold the
 time of its own write, so its `checkpointSec` is one write behind the value in `graph.json`.
 
@@ -142,7 +159,7 @@ of every other graph is unchanged):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `pageTimeouts` | `number`, optional | Page timeouts the crawler recorded and recovered from, summed across sessions. |
+| `pageTimeouts` | `number`, optional | Page timeouts the crawler recorded and recovered from, summed across sessions. A page timeout recorded against a state that a stop then drops while it is being added (found again next session) is taken back, from the count and the log (crawl follow-ups, review F9). |
 | `pageTimeoutLog` | `PageTimeout[]`, optional | The first 200 (`PAGE_TIMEOUT_LOG_MAX`) of them, in order. |
 | `givenUpStates` | `GivenUpState[]`, optional | States given up after 3 (`MAX_STATE_TIMEOUT_ATTEMPTS`) attempts ended in page timeouts, in order: `{ stateId, url, attempts, at }`, `url` being its entry URL (else its URL). Each is also counted in `unreachableStates` and marked explored. |
 
@@ -157,14 +174,26 @@ Triage t-056 adds two more, absent until a page reloaded under the crawler
 A state given up because the page kept reloading is in `givenUpStates` like one given up after page
 timeouts; its `attempts` count both.
 
-#### Page timeouts (t-042)
-
-A page that does not load, or a screenshot that does not finish, costs one state or edge, never the
-session. **PageTimeout** is `{ kind, stateId, action, url, at, message }`:
+Crawl follow-ups (review A-1) add one more, absent until the process itself was paused:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `kind` | `'navigation' \| 'screenshot' \| 'page'` | `navigation`: loading a state's entry URL, a replayed or performed `navigate` action, or the start page for a version check timed out, failed at the network level (`net::ERR_*` other than our own `ERR_BLOCKED_BY_CLIENT`, or a crashed page) or was interrupted by another navigation (Playwright's `Navigation to "<url>" is interrupted by another navigation to "<url>"`, a load the old page still had pending). `screenshot`: the state's capture timed out (30 s); the state is kept with `screenshot: null`. `page`: any other page timeout while a state was explored; its exploration ends there. |
+| `hostPausedSec` | `number`, optional | Seconds the crawling process did not run at all, summed across sessions: the host's pause tool froze its cgroup, or a SIGSTOP stopped it. Seen as a timer that fires at least 30 s (`HOST_PAUSE_MIN_MS`) later than due, with the wall clock and the monotonic clock in step and almost no CPU used over the gap (`src/crawl/host-pause.ts`). Counted as paused time, like a wait for the host load: it is not crawl time (`elapsedSec`, the time budget, `chunk.usage.timeSec`), and a page step whose own timer ran out across it is not a page timeout: the step is tried again in a fresh page (`~ host paused: the <step> ran out of time after the process was paused for N s during it: not a page timeout; ...`). The session limit (`--session-limit`) stays wall time, as with a load wait. Logged as `~ the process was paused for N s (no timer ran from <time> to <time>): counted as paused time, not crawl time`. |
+
+At the end of every session the crawler logs what it has on images, timeouts and pauses (review F5),
+and the run queue logs the same for the member after each chunk:
+`captures: 31 states: 1 without an image, 2 with a viewport-height image only; 3 page timeouts; paused
+12 s this session (the process itself 10 s)`.
+
+#### Page timeouts (t-042)
+
+A page that does not load, or a screenshot that does not finish, costs one state or edge, never the
+session. **PageTimeout** is `{ kind, cause?, stateId, action, url, at, message }`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | `'navigation' \| 'screenshot' \| 'page'` | `navigation`: loading a state's entry URL, a replayed or performed `navigate` action, or the start page for a version check timed out, failed at the network level (`net::ERR_*` other than our own `ERR_BLOCKED_BY_CLIENT`, or a crashed page) or was interrupted by another navigation (Playwright's `Navigation to "<url>" is interrupted by another navigation to "<url>"`, a load the old page still had pending). `screenshot`: the state's capture timed out (30 s), or its page died or wedged during it; the state is kept with `screenshot: null` and a `screenshotNote`, or, when only the full-page shot timed out and the viewport-height shot after it (taken in the fresh page) worked, with that image and a note saying so. That second shot, its reload of the state's URL and its settle are recorded as a page timeout of their own when they time out or the page dies (`kind: "screenshot"`, `action: "viewport-height shot in a fresh page"`). `page`: any other page timeout while a state was explored, or the page died or wedged then; its exploration ends there. |
+| `cause` | `'crashed' \| 'closed' \| 'stuck'`, optional | Set when the page itself failed, not a load: `crashed`, its renderer died; `closed`, it closed by itself; `stuck`, a page call did not settle within its bound: 60 s (`PAGE_STEP_TIMEOUT_MS`) for a call with no timeout of its own (an evaluate, a DevTools send), its own timeout plus 15 s (`PAGE_STEP_GRACE_MS`) for one that has one (a navigation, a click, a load wait). Absent for an ordinary timeout. Never recorded while a stop is due (a stop request, a signal, the session limit): a page that fails then ends the session instead, as a cut-short step. |
 | `stateId` | `string \| null` | The state being reached, recorded or explored (for a replayed action, its source state). |
 | `action` | `string \| null` | The edge's action label for a replayed or performed action (`"app version check"` for the start-page version check), else `null`. |
 | `url` | `string` | The URL being loaded, or the page's URL. |
@@ -179,6 +208,34 @@ next navigation waits for it: on flayr a 30 s capture timeout on a 54,566 px pag
 30 s `page.goto` timeout on the same page. A page still closing when the fresh one opens (after
 10 s) is left out of the popup and new-tab accounting and its events are ignored, so its aborted
 navigations never become edges.
+
+**Dead or stuck pages (dead-page triage, 2026-12-03).** Every call the crawler awaits on the page,
+an element of it or a DevTools session to it is raced against three things: the page dying (its
+renderer crashed or it closed), a bound (the call's own timeout plus 15 s, or 60 s,
+`PAGE_STEP_TIMEOUT_MS`, for a call that has none), and a stop. A raw DevTools send to a page whose
+renderer is gone never answers, and on flayr one (the screenshot's mask check) held a session for
+good, past the session limit, a cancel and SIGTERM. Now a page that dies or wedges ends that step as
+a page timeout with its `cause`: the state being recorded is kept with what was collected (a capture
+leaves `screenshot: null` and a `screenshotNote`), the state being explored stays queued, and the
+crawl goes on in a fresh page. A fresh page that cannot be opened ends the session `interrupted`
+(`page recovery failed after ...: ... (resume to continue)`) with a valid checkpoint. A stop request,
+the session limit or the time budget arriving during a step ends the session within about a second
+(`PAUSE_SLICE_MS`): the state being explored stays at the head of the frontier with its untried
+actions, the checkpoint is written, and the session-end app version check runs on a fresh page
+(the old one may be dead or wedged; only a stop request cuts that check, and each of its steps is
+bounded). A page that fails while a stop is due records nothing (no `cause: "closed"` from a page
+closing under SIGTERM): the browser is launched without Playwright's own SIGINT, SIGTERM and SIGHUP
+handlers, so the crawler owns shutdown on all three, as a stop request. A browser that does not close
+within 30 s is logged and its process killed (by the pid the browser reported at launch, only while it
+is still this process's child), so a queue worker that never exits does not collect them. The run
+queue's version probe is bounded the same way: every step of it is raced against its bound and the
+worker's stop, and a probe that is cut is a version that could not be read. It loads the start page
+as the crawler does (to `domcontentloaded`, then a `load` wait that may fail), so a page whose `load`
+comes late reads fine (review round 2, N2). A running queued job records its worker's boot id, pid start
+time and pid namespace (`JobStatus.pidBoot`, `pidStart`, `pidNs`, additive): `queue list` marks it
+orphaned only when the worker is visibly gone from here (its pid dead, or alive with another start time)
+and its heartbeat is over 30 s old; a worker in another pid namespace or boot is left to the 10-minute
+stale rule. A job file without them is judged by its pid alone, as before.
 
 Reaching a state tries its entry URL twice, then replays the action that first led to it. A replay
 that works clears the entry URL only when a try loaded another state or the URL is blocked; tries
@@ -440,11 +497,13 @@ setting.
 | `actionsCapped` | Candidate actions skipped by `maxActionsPerState`. | v1 |
 | `depthCapped` | `boolean`, never null. True when bounded mode's `maxDepth` stopped expansion of the state: the crawler reached it and recorded its controls and blocked edges, but tried none of its actions. False otherwise, and false on a state that is new or was unreachable. Set on the state's `depth` when it was explored; a later shorter path lowers `depth` but never clears `depthCapped` (the state is not re-explored, so it was never expanded). Never set in `full` or `flows` mode, where `maxDepth` is only a priority penalty. | `schema-v2-contract` (1a). `depth-semantics-best-first` (2a) keeps it correct per mode. |
 | `screenshot` | `Screenshot \| null`: the full-page shot of the state. `null` when screenshots are off, the state's route matches `excludeRoutes`, or the capture failed (the crawl goes on); then there is no image file for the state either. | `screenshot-capture` (1a) |
+| `screenshotNote` | Optional `string`: why `screenshot` is `null` or covers less than the page, when the crawler knows. The capture's first error line when it failed or was cut off (`the page's renderer died during the mask check`, `the screenshot did not settle within 35 s` (the shot's own bound: its 30 s timeout plus 5 s), `page.screenshot: Timeout 30000ms exceeded.`, ...), `its route matches excludeRoutes`, `shot at viewport height in a fresh page: the full-page shot did not finish within 30 s` (an image), or `no image: the full-page shot did not finish within 30 s, and the viewport-height shot in a fresh page failed: <why>` / `... was not taken: <why>` (none; for example the URL shows another state when loaded again). A state of a checkpoint written before review round 2 that has no `screenshot` key at all is resumed as `screenshot: null` with `no image: the capture failed (...)`. `screenshot` is never missing. Absent otherwise, and on every state of an older snapshot. Not in `graph.sqlite`. | dead-page triage (2026-12-03) |
 | `landmarks` | `Landmark[] \| null`: the ARIA landmarks on the screen, non-hidden only, in document order. `Control.landmark` and `Control.navLandmark` index into this array. Always an array (possibly `[]`) from the collector; `null` only in snapshots taken before it reported landmarks. Detection rules: [Structure facts](#structure-facts-collector-rules). | `collector-structure-facts` (1b) |
 | `stepMarkers` | `StepMarkers \| null`: signs that the screen is one step of a sequence. Always an object from the collector; `null` only in snapshots taken before it reported them. | `collector-structure-facts` (1b) |
-| `styles` | `StyleSample \| null`: computed style values in use. | Epic 2 (5b) |
-| `contrastSamples` | `ContrastSample[] \| null`: text colour pairs to check for contrast. | Epic 2 (5a) |
-| `audits` | `StateAudits \| null`: accessibility engine results and contrast failures. | Epic 2 (5a) |
+| `styles` | `StyleSample \| null`: computed style values in use. Filled, from the same collect.js pass as the state's controls, when `quality.axe` is on (default: on); `null` when `quality.axe` is off (whatever `quality.facts` says). | `quality-facts-collector` |
+| `contrastSamples` | `ContrastSample[] \| null`: text colour pairs from axe `color-contrast` (violation nodes with axe's resolved `fg`/`bg`, then needs-review nodes with `bg: ""`); see ContrastSample. Filled when `quality.axe` is on (default: on); `null` when off, when axe was skipped (the page was replaced or reloaded during capture) or when the axe run failed (`audits.engines.axe.error` says why). | `quality-facts-collector` |
+| `audits` | `StateAudits \| null`: in-page WCAG 2.2 AA axe engine results (`engines.axe`, `rawPath: null`, `engines.ibm: null`) and contrast failure summary (`contrast`). Filled after screenshot capture when `quality.axe` is on (default: on); `null` when off or skipped. A failed or timed-out axe run keeps the state: `engines.axe.error` is set, `violations` is `[]` and `contrast` is `null`. No `audits/` folder is written. | `quality-facts-collector` |
+| `authCheck` | Optional `{ checked, signedIn, org, note? }`: what the live Clerk guard saw on this state before it was recorded. `checked: true` with `signedIn` and the active `org` (`null` = none); `checked: false` only on a page of `role.signIn.noClerkPaths` without Clerk (`signedIn` and `org` null, `note` says why). Present on every state of a crawl with the guard on; absent otherwise and in older snapshots. Not in `graph.sqlite`. | D16 review (2026-12-04) |
 
 **Coverage (the one rule).** Every reader that asks "how much of this state did the crawl see?"
 uses these three cases and no other:
@@ -463,7 +522,7 @@ Without `depthCapped` it would read as complete and could be counted as a dead e
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
 | `path` | `string` | `screens/<stateId>.webp` or `screens/<stateId>.png`. | `screenshot-capture` (1a) |
-| `kind` | `'full-page'` | The whole document, not only the first viewport. | `screenshot-capture` (1a) |
+| `kind` | `'full-page' \| 'viewport'` | `full-page`: the whole document, not only the first viewport. `viewport` (crawl follow-ups, review F7): the viewport-height shot taken in a fresh page after the full-page shot timed out. Snapshots written before label that shot `full-page`, with a `screenshotNote` starting `shot at viewport height`; readers take it as `viewport` (`screenshotKind` in `src/crawl/screenshot.ts`); nothing is rewritten. | `screenshot-capture` (1a) |
 | `format` | `'webp' \| 'png'` | `png` when `pageHeight` is above 16383 px, the WebP size limit. | `screenshot-capture` (1a) |
 | `width`, `height` | `number` | Image size in CSS px (`scale: 'css'`), so boxes map onto the image 1:1. | `screenshot-capture` (1a) |
 | `scrollX`, `scrollY` | `number` | Scroll position at capture. Boxes stay in page coordinates. | `screenshot-capture` (1a) |
@@ -488,6 +547,40 @@ How a shot is taken (`src/crawl/screenshot.ts`):
   CSS animations are finished or stopped for the shot (`animations: 'disabled'`).
 - **Height cap.** The image is at most `screenshots.maxHeightPx` high (default 32000; it cannot be
   switched off) and at most 16383 px wide. A larger page is cut from the top-left corner.
+- **Full-page timeout.** Every page is shot full page first, under the 30 s timeout. A full-page
+  shot makes the browser lay out the whole document at once (`captureBeyondViewport`). Measured on
+  dragon (2026-12-03): inside the crawler's own browser context, pages of 27,000 to 60,000 px of text
+  shot full page in 1.4 to 4 s; in a plain Playwright page at 768 or 1440 px, wrapped text over about
+  45,000 px did not finish within 30 to 60 s, whatever its shape (one text node, highlighted spans,
+  `<br>` lines); flayr's 109,250 px `/docs/ai-assistants.md` (a text/plain page) took 232 s at 768 px.
+  So no rule on the page's shape is applied in advance: only a full-page shot that times out is
+  followed by one viewport-height shot (10 s timeout, `FALLBACK_SHOT_TIMEOUT_MS`), from the top of the
+  document, which gets a `screenshotNote` saying so; `kind` and `format` are unchanged and the cut is
+  derivable as above. The full-page timeout is recorded against the state (a screenshot page timeout)
+  and the crawl goes on in a fresh page, since the timed-out capture may still be running in the
+  renderer. Review round 2 (N1, N3): the viewport-height shot is taken **in that fresh page**: the
+  state's URL is loaded again (robots.txt, the polite pause, every safety layer), settled, and shot only
+  when it shows the same state (the same signature). It used to be taken in the renderer that had just
+  timed out, which on a page that really grinds (flayr: 232 s) is still busy, so that shot timed out
+  too, and the state was then stored without a `screenshot` key, which broke `graph.sqlite` at every
+  session end and every resume. A page scrolled away from its top, or one that died during the shot,
+  gets no second shot (the image must start at the document's top-left corner).
+- **What a grinding page costs a chunk** (review round 2, N3). A page whose full-page shot does not
+  finish costs, from the request for it to its state being recorded: the full-page timeout (30 s), the
+  old page's close (up to 10 s, then it is left behind and asked again later; in both runs below Chromium closed it at once),
+  the reload and settle of its URL in the fresh page, and the viewport-height shot. Measured on dragon
+  (2026-12-04, `/v2/stuck/grind`, default timeouts): 32.5 s, with a 1440×900 image, when the fresh page's renderer is
+  free (the flayr shape: only the page that took the full-page shot is busy) and 42.9 s, with no image, when the
+  page grinds on every shot (the second shot times out at 10 s and is recorded as a second page
+  timeout). Round 2 measured 40 to 55 s per such state before, ending without an image. In a 30-minute
+  chunk, five such pages cost about 3 to 3.5 minutes and fifteen (a docs section) about 8 to 11 minutes;
+  pages that shoot within the timeout cost nothing extra (27,000 to 60,000 px pages: 1.4 to 4 s).
+- **Bounded steps.** Every step of the capture is raced against the page dying and a bound (the
+  shot: its 30 s timeout plus 5 s; the viewport-height shot after a timeout: 10 s plus 5 s; every
+  other step 60 s). A capture the crawler gave up on writes
+  nothing, so a state recorded without an image never gets one later. The other way round too (review
+  round 2, N6): a state that a stop drops while it is being added (the stop came due during the
+  recovery after its shot timed out) leaves no image file behind.
 - **Masks.** These are painted over in solid `#FF00FF`, in every frame and every open shadow
   root: `input[type=password]`, `[autocomplete~=current-password]`, `[autocomplete~=new-password]`,
   `[autocomplete~=one-time-code]` and `[autocomplete^=cc-]` (always on, no config removes them);
@@ -536,27 +629,31 @@ How a shot is taken (`src/crawl/screenshot.ts`):
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
-| `sampled` | `number` | Elements sampled. | Epic 2 (5b) |
-| `fontSizes` | `Record<string, number>` | e.g. `{ "16px": 30 }`. | Epic 2 (5b) |
-| `fontFamilies` | `Record<string, number>` | Font family stacks. | Epic 2 (5b) |
-| `textColors` | `Record<string, number>` | Text colours. | Epic 2 (5b) |
-| `spacing` | `Record<string, number>` | Margin, padding and gap values. | Epic 2 (5b) |
+| `sampled` | `number` | Visible elements sampled. | `quality-facts-collector` |
+| `fontSizes` | `Record<string, number>` | e.g. `{ "16px": 30 }`. | `quality-facts-collector` |
+| `fontFamilies` | `Record<string, number>` | Font family stacks. | `quality-facts-collector` |
+| `textColors` | `Record<string, number>` | Text colours. | `quality-facts-collector` |
+| `spacing` | `Record<string, number>` | Non-zero margin, padding and gap values. | `quality-facts-collector` |
 
 **ContrastSample**
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
-| `fg`, `bg` | `string` | Text colour and effective background colour. | Epic 2 (5a) |
-| `fontSizePx`, `fontWeight` | `number` | Needed for the large-text thresholds. | Epic 2 (5a) |
-| `box` | `Box` | Where the text is, in page coordinates. | Epic 2 (5a) |
-| `controlKey` | `string \| null` | `Control.key` when the text belongs to a control. | Epic 2 (5a) |
+| `fg`, `bg` | `string` | Text colour and effective background colour, as axe resolved them (`#rrggbb`), or the computed `color` when axe gave no foreground. `bg` is `""` on every needs-review (axe `incomplete`) sample: axe could not settle one solid background (gradient, image, overlap, pseudo content). A colour that does not look like a colour is written as `""`. | `quality-facts-collector` |
+| `fontSizePx`, `fontWeight` | `number` | Needed for the large-text thresholds. | `quality-facts-collector` |
+| `box` | `Box` | Where the text is, in page coordinates. | `quality-facts-collector` |
+| `controlKey` | `string \| null` | The `Control.key` of the control the text is in, with e-mail addresses and URL query strings redacted to `<redacted:` + 8 hex digits + `>` (`sanitizeQualityControlKey` in `src/crawl/quality-facts.ts`; a key with neither is unchanged). `null` when the text is in no control. | `quality-facts-collector` |
+
+`contrastSamples` holds, in order, one sample per axe `color-contrast` violation node that has a box
+(at most 200 per state, violations first), then one per needs-review node (`bg: ""`). Which samples
+failed is told by `audits.contrast.failing[].sample`, never by the sample itself.
 
 **StateAudits**
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
-| `engines` | `{ axe: AuditEngineResult \| null; ibm: AuditEngineResult \| null }` | One result per accessibility engine. `null`: that engine did not run. | Epic 2 (5a) |
-| `contrast` | `{ wcag2Failures, apcaFailures, failing } \| null` | The crawler's own contrast pass over `contrastSamples`. `wcag2Failures` and `apcaFailures` are counts. `failing` lists `{ sample, wcag2Ratio, apcaLc }`, where `sample` is an index into `State.contrastSamples`. | Epic 2 (5a) |
+| `engines` | `{ axe: AuditEngineResult \| null; ibm: AuditEngineResult \| null }` | One result per accessibility engine. `engines.axe` is filled when `quality.axe` is on; `engines.ibm` is always `null` (IBM is not run). | `quality-facts-collector` |
+| `contrast` | `{ wcag2Failures, apcaFailures, failing } \| null` | Contrast summary of axe `color-contrast`. `wcag2Failures`: axe's violation node count (every failing node, also those past the sample cap or without a box). `apcaFailures`: violation samples whose APCA Lc (computed in Node from `fg` and `bg`) is under 60, or 45 for large text (24 px, or 18.66 px at weight 700+); a sample whose `fg` or `bg` is empty or does not parse has no Lc and is never counted. `failing` lists `{ sample, wcag2Ratio, apcaLc }` for each violation sample whose Lc and WCAG 2 ratio (axe's, else computed from `fg`/`bg`) are both known; `sample` is an index into `State.contrastSamples`. Needs-review samples are never in `failing` or `apcaFailures`. `null` when the axe run failed. | `quality-facts-collector` |
 
 **AuditEngineResult** and **AuditViolation**. How each engine's output maps to these is in
 [Audit engine mapping](#audit-engine-mapping).
@@ -567,8 +664,8 @@ How a shot is taken (`src/crawl/screenshot.ts`):
 | `version` | `string` | Engine version. | Epic 2 (5a) |
 | `sec` | `number` | Seconds the engine took on this state. | Epic 2 (5a) |
 | `violations` | `AuditViolation[]` | One entry per failed rule. | Epic 2 (5a) |
-| `rawPath` | `string \| null` | The engine's full output, relative to the run directory: `audits/<stateId>.<engine>.json`. That file is not schema: readers may ignore fields in it. | Epic 2 (5a) |
-| `error` | `string \| null` | Set when the engine failed or timed out. | Epic 2 (5a) |
+| `rawPath` | `string \| null` | Always `null` in `quality-facts-collector`: raw engine output is never written (`audits/` is not created) so page text and HTML snippets cannot leak from signed-in crawls. | `quality-facts-collector` |
+| `error` | `string \| null` | Set when the engine failed or timed out. For axe in the crawler, one fixed string, never an engine or page message: `timed out` (past its 10 s bound), `page closed`, `axe failed`, or `invalid axe output` (the run's output failed validation). | Epic 2 (5a), `quality-facts-collector` |
 | `rule` | `string` | The engine's rule id. | Epic 2 (5a) |
 | `impact` | `'minor' \| 'moderate' \| 'serious' \| 'critical' \| null` | Severity, when the engine gives one. | Epic 2 (5a) |
 | `count` | `number` | Elements that fail the rule. | Epic 2 (5a) |
@@ -673,6 +770,7 @@ The collector is read-only: it never clicks, focuses, scrolls or changes the DOM
 | `inferred-from-href` | false | A link to the entry URL of a known state. The target is certain, so it was not clicked again. |
 | `new-tab` | true | The action opened a new tab (closed at once). Since `robots-txt-respect` the popup is never loaded: `targetUrl` is the URL it tried to open. |
 | `left-app` | true | The action navigated off the allowed origins. The crawler went back. |
+| `non-html: <type> <path>` | true | `risk: 'outbound'`, `to: null`. The action led the main frame to a document that is not HTML: its response's Content-Type is set and is neither `text/html` nor `application/xhtml+xml` (a Markdown file, text, a PDF). `<type>` is that media type (lower case, without parameters), `<path>` the document's path (no query); `targetUrl` is its URL. Refused at the response-headers stage, never loaded: no state, no auth-guard verdict, the session goes on and the crawler goes back to the source state. A response without a Content-Type is judged as a page. Recorded like `left-app`: never traversable, never drawn. Since the crawl follow-ups (F11). |
 | `budget:max-states` / `budget:per-route` | true | It led to a new state that was not recorded because of a cap. |
 | `excluded: matches excludeRoutes /<pattern>/` | false | A link whose href pathname matches an `excludeRoutes` pattern (`risk: 'excluded'`, `to: null`, `targetUrl` the href; the note names the first matching pattern). Never clicked, fetched or traversed. Config wins over robots.txt: such a link gets this edge, not `robots:href`. A risky control keeps only its risky edge. Since `excluded-route-edges` (1b). |
 | `robots:href` | false | A link whose href robots.txt disallows (`risk: 'robots'`, `to: null`, `targetUrl` the href). Never clicked. |
@@ -701,7 +799,11 @@ and `navLandmark`, copied to the Control fields of the same name.
 
 Since `collector-structure-facts` (1b) the collector reports `landmarks` (always an array),
 `stepMarkers` (always an object) and the four control facts, and the crawler copies them as they
-are. `styles` and `contrastSamples` stay `null` until Epic 2 makes the collector report them.
+are. Since `quality-facts-collector`, `src/browser/collect.js` calls `src/browser/quality.js` in the
+same pass (the collects in `settle` that can become a new state) to report `styles` (when
+`quality.axe` is on) and the per-state facts for `quality-facts.json` (when `quality.facts` is on),
+before screenshot capture; `contrastSamples` and `audits` are filled after screenshot capture on the
+already-open page when `quality.axe` is on.
 
 ### Audit engine mapping
 
@@ -723,8 +825,8 @@ need (failed rules, how many elements, how severe, and where) is kept; everythin
 | `impact` | The rule's `impact` (`minor`, `moderate`, `serious` or `critical`): the highest among its nodes. | `null`. IBM has no severity scale. |
 | `count` | `nodes.length`. | Number of FAIL results for the rule (IBM reports one result per element). |
 | `boxes` | Not in axe's output. Resolve each `nodes[].target` selector in the page, straight after the run: `getBoundingClientRect()` plus the scroll offset. A node whose target is an iframe or shadow-DOM path, or is gone, has no box, so `boxes` can be shorter than `count`. | Each result's `bounds` `{ left, top, width, height }`. They are already page coordinates (checked on the scrolled page; within 1 px of `getBoundingClientRect()` plus scroll). Zero-size bounds are dropped. |
-| `rawPath` | `audits/<stateId>.axe.json`: the whole results object. | `audits/<stateId>.ibm.json`: the whole report. |
-| `error` | The thrown error or timeout message. Then `violations` is `[]` and `rawPath` is `null`. | The same. |
+| `rawPath` | Always `null` (`quality-facts-collector` keeps no raw axe file and creates no `audits/` folder). | `null` (IBM is not run). |
+| `error` | One fixed string (`timed out`, `page closed`, `axe failed`, `invalid axe output`), never the thrown message. Then `violations` is `[]`, `rawPath` is `null` and `contrast` is `null`. | The same. |
 
 **What stays only in the raw file:**
 
@@ -737,7 +839,26 @@ need (failed rules, how many elements, how severe, and where) is kept; everythin
   levels) and all `PASS` results. Per result also the `reasonId`, `message`, `messageArgs`,
   `path.dom` (XPath), `path.aria`, `snippet` and `category`, plus the report's `nls` message table.
 
-On the fixture home page axe reported 4 failed rules over 12 elements (`html-has-lang` serious,
+In `quality-facts-collector`, the crawler runs the bundled `axe-core` (the `axe-core` dependency's
+`axe.min.js`, read from Node and never fetched by the page) on the already-open page right after
+screenshot capture, using WCAG 2.0/2.1/2.2 A/AA tags (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`,
+`wcag22aa`). It runs in an isolated world (`Page.createIsolatedWorld`, world name `ariadne-axe`, no
+universal access) over a CDP session of its own that is detached afterwards: the world shares the
+page's DOM and layout but none of its JavaScript, so a `window.axe` the page defines is neither used
+nor touched, and axe is torn down and removed from the world after the run. `axe.run` gets
+`preload: false` (axe never fetches the page's stylesheets, cross-origin ones included) and
+`iframes: false` (no frame is messaged or waited on), so the step makes zero network requests. The
+reduced output is validated in Node: a rule id must match `^[a-z0-9-]{1,64}$` (else the entry is
+dropped), an impact outside `minor`/`moderate`/`serious`/`critical` becomes `null`, colours must look
+like colours, and `version` is always the bundled axe-core's (`4.14.1`). The run is bounded by
+min(10 s, the page-step bound); a run past it, or a failed one, is recorded on the kept state with a
+fixed `error`. `engines.ibm` stays `null`, `rawPath` stays `null`, and no `audits/` directory is
+created. Axe `color-contrast` violations populate `State.contrastSamples` and
+`State.audits.contrast`; `color-contrast` `incomplete` nodes are recorded in
+`State.contrastSamples` with `bg: ""` (never in `audits.contrast.failing`) so live checkers can
+inspect their boxes without adding a schema v2 field.
+
+In the original schema probe on the fixture home page axe reported 4 failed rules over 12 elements (`html-has-lang` serious,
 `landmark-one-main` moderate, `region` moderate ×4, `target-size` serious ×6) and nothing
 incomplete. IBM returned 202 results: 2 hard failures (`html_lang_exists`,
 `aria_content_in_landmark`), 2 potential violations, 1 manual check, 3 potential recommendations
@@ -883,6 +1004,7 @@ to `graph.sqlite`, see [Measures tables](#measures-tables)).
 | `features.json` | the end of every crawl session (any mode; `Feature.flows` from its walkthroughs), and `ariadne features` | below (C7) |
 | `walkthroughs.json` | the end of every `--mode flows` or `--mode full --flows-first` crawl session | below (C7) |
 | `suggestions.json` | the crawler only (the flow suggester), while the crawl runs and at the end of every session; never the CLI or the UI | below (C6) |
+| `quality-facts.json` (`schema` 1, Q2) | the crawler only, atomically at each checkpoint and at the end of every session; preserved across `--resume` | below (Q2) |
 | `measures.json` (`measuresVersion` 1) | `ariadne digest` (PANT-1388, D13; `ariadne measure` on main before the merge) | `MeasuresReport` in `src/digest.ts`: per-screen measures and score terms, per-flow measures, dead ends. [measures.md](measures.md). It also adds the [Measures tables](#measures-tables) to `graph.sqlite` |
 | `contrast.json` (`contrastVersion` 2, mode 0600) | `ariadne contrast` (D13): a read-only revisit of each state's entry URL inside the crawl safety layers | `ContrastReport` in `src/contrast.ts`: `skipped` (states per skip reason), `blockedRequests`, and `states[stateId][theme]` = status (`ok`, `skipped` with its `skip` reason, `unreachable`, `theme-not-applied`, `error`), failure count and failing elements with box, colours, WCAG ratio and APCA Lc. [measures.md](measures.md#contrast-pass) |
 
@@ -974,6 +1096,88 @@ the target overlay (`suggestionStatus`, below), keyed by the suggestion id. `fro
 string patterns only (never `{ re }`), valid FlowDecl ends under the overlay's rules. Rules, ids and
 score: [flows.md](flows.md#suggester). Types and the validating parser (`parseSuggestionsFile`):
 `src/measure/suggest.ts`.
+
+### quality-facts.json (`schema` 1, Q2)
+
+```ts
+interface QualityFactsFile {               // runs/<id>/quality-facts.json; single writer: the crawler
+  schema: 1;
+  kind: 'ariadne-quality-facts';
+  run: string;                             // snapshotId
+  crawler: string;                         // ariadneVersion
+  states: Record<string, StateQualityFacts>;
+}
+interface StateQualityFacts {
+  scroll: { x: number; y: number };        // window scroll position at measurement (never mutated)
+  doc: { scrollWidth: number; clientWidth: number; scrollHeight: number };
+  controls: Record<string, ControlQualityFacts>; // keyed by sanitizeQualityControlKey(Control.key), every stored control
+  clipped: ClippedTextFact[];              // failing clipped-text elements only (check 10 logic)
+  firstH1: Box | null;                     // first visible h1 box (chrome fallback without main)
+  ms: { facts: number; axe: number | null }; // in-page ms; axe null when axe is off or was skipped
+}
+interface ControlQualityFacts {
+  visible: Box | null;                     // rect clipped by viewport and every clipping ancestor
+  onTop: boolean | null;                   // hit-test at visible centre (true if element/descendant/label)
+  display: 'inline' | 'block' | 'other';
+  inTextBlock: boolean;                    // inline link/control inside a paragraph with sibling text
+  label: { box: Box } | null;              // clickable <label> box for native inputs/checkboxes/radios
+  position: 'static' | 'fixed' | 'sticky' | 'other';
+  fontSizePx: number;
+  tabindex: number | null;
+}
+interface ClippedTextFact {
+  box: Box;
+  axis: 'x' | 'y' | 'both';
+  truncation: 'ellipsis' | 'line-clamp' | 'none';
+  hasTitle: boolean;
+  inScroller: boolean;                     // inside an overflow-x/y scroll/auto container (e.g. carousel)
+}
+```
+
+Per-state geometry and quality facts collected in the crawler's already-open page by
+`src/browser/quality.js` (read-only DOM/CSSOM calls only: no navigation, click, focus, scroll, key
+press, or network request). The crawler is the single writer: it writes `quality-facts.json`
+atomically (`writeFileAtomic`, mode 0600) at each checkpoint and at the end of every session. On
+`--resume`, existing state entries are loaded and preserved; if the file cannot be read or fails
+validation, it is left untouched and writing is disabled for that session. When `quality.facts` is
+`false`, nothing is written.
+
+**Version rule:** A reader MUST refuse an unknown `schema` (anything other than `1`) or an unknown
+`kind` (anything other than `'ariadne-quality-facts'`). Any field added in a future revision is
+optional with a default, so older readers ignore unknown extra fields safely. Types and validating
+parser (`parseQualityFactsFile`): `src/crawl/quality-facts.ts`.
+
+The facts come from the same collect.js pass as the state's `controls` (the collect inside `settle`
+that the state was recorded from), so every stored control has an entry and the keys cannot drift
+from `State.controls`. `ms.facts` is that pass's in-page time; `ms.axe` the axe step's (`null` when
+`quality.axe` is off or axe was skipped because the page was replaced during capture).
+
+**Privacy and security:** `quality-facts.json` holds boxes, booleans, enums and numbers, plus one
+kind of string: the `controls` keys. Those, and `ContrastSample.controlKey`, are `Control.key`
+(role, accessible name, index) with every e-mail address (including `%40`-encoded), URL query
+string, and attached URL fragment (`/path#...`) pseudonymised deterministically as `<redacted:` +
+the first 8 hex digits of its unsalted SHA-256 + `>` (`sanitizeQualityControlKey`). A reader
+finds a control's facts with `facts.controls[sanitizeQualityControlKey(c.key)] ?? facts.controls[c.key]`;
+a key with none of those (`button|Save|0`, `button|Community #1|0`) is written unchanged. No page
+body text, input value, cookie, `localStorage`/`sessionStorage` value, URL query string or URL
+fragment is recorded in `quality-facts.json`,
+`State.styles`, `State.contrastSamples` or `State.audits` (`styles` holds computed CSS values;
+`audits` holds validated rule ids, impacts, counts and boxes; axe `error` is a fixed string). The
+in-page probe's diagnostic `sig()` text (which does read labels) is never persisted.
+
+#### What is not recorded (and why)
+
+- **Keyboard Tab walk:** Pressing Tab moves focus and fires focus/blur handlers that can mutate page
+  state or issue network requests; it stays sandbox-only outside the crawler.
+- **Motion / animations and layout shift (CLS):** Cut from this plan; measuring motion or CLS
+  requires multi-frame observation across interactions rather than a single read-only DOM snapshot.
+- **Page weight / network transfer sizes:** Cut from this plan; requires network response-size
+  instrumentation outside the DOM collect step.
+- **ARIA snapshots:** Not recorded; they embed page text content (privacy risk on signed-in crawls)
+  and duplicate control metadata at high byte cost.
+- **Raw axe output (`audits/<stateId>.axe.json`) and IBM engine:** Raw axe results embed DOM HTML
+  snippets and text content that could leak signed-in data, so `rawPath` is always `null` and no
+  `audits/` folder is created. IBM accessibility-checker-engine is not run (`engines.ibm: null`).
 
 ## Checkpoint v2 (`checkpoint.json`, C8)
 
@@ -1212,9 +1416,15 @@ mutable status file. The UI polls it through the read library (`loadJob`, `listJ
 | `error` | `{ code: JobErrorCode, message }` or null | the UI shows only the designed text for `code`, never `message` |
 | `progress` | `{ phase, done, total \| null, frontier?, states?, coverage? }` or null | |
 | `checkpointSec` | number or null | last chunk's checkpoint time |
+| `chunksRun` | number, optional | run-queue jobs (crawl follow-ups, review F1): the cycles that ran a chunk, which `repeat.maxChunks` counts; a cycle that only waited (an app version that could not be read, a sign-in to retry, the host load) is not one. Written from the job's first wait or chunk on; a job file without it counts every cycle so far |
+| `waitingFor` | `{ reason: 'version' \| 'sign-in' \| 'load', since, member, notBefore }` or null, optional | run-queue jobs (review F4): what a queued job waits for, since when (the first wait of the run, ISO), for which member, and the next try (ISO, or null before the lock: the host load is polled). `queue list` prints it in words (`waiting for the app version of member desktop since <time>, next try at <time>`); the UI shows its own words. null once the job runs a chunk or ends |
+| `unverifiedStops` | number, optional | run-queue jobs of a role that signs in (review B-1): `signed out: unverified` stops in a row; written once one happened, 0 after any other chunk end |
 
 `JobErrorCode` is one of `stale-graph`, `lock-held`, `invalid-config`, `not-found`, `running`,
-`cancelled`, `crashed` and `internal`.
+`cancelled`, `crashed`, `app-unreachable`, `sign-in-failed` and `internal`. `app-unreachable`: the run
+queue could not read the app's version for `queue.appVersionUnknownLimitSec` in a row, so no chunk ran;
+`sign-in-failed`: the sign-in before the chunk failed (for another reason than a refusal) for that long
+in a row (crawl follow-ups, review F3; both were `internal` before).
 
 **Measure jobs** (`kind: 'measure'`, ui-measure-action). `ariadne measure --background <run-dir|set>`
 registers one with `state: 'queued'`, `cycle: 0`, `member: null` and `lastRunDir` set to the measured
@@ -1311,12 +1521,13 @@ it is still the stale one. A live lock is never renamed or removed (SEC MIN-2).
 | `createdAt` | ISO string | |
 | `createdBy` | `cli` \| `ui` | `ui` jobs always carry `repeat.maxChunks` (SEC MOD-7) |
 | `args` | string[] | the validated `crawl` argv, canonical: one `--name=value` per option, paths absolute; holds the job's caps (`--mode`, `--session-limit`, `--chunk-states`, `--total-states`, `--total-time`) |
-| `repeat` | `{ until: 'frontier-empty' \| 'once', maxChunks: number \| null }` | `maxChunks` bounds status cycles; it is not a chunk counter |
+| `repeat` | `{ until: 'frontier-empty' \| 'once', maxChunks: number \| null }` | `maxChunks` bounds the cycles that ran a chunk (`JobStatus.chunksRun`); cycles that only waited do not count (crawl follow-ups, review F1; before, it bounded every cycle, so an outage used it up) |
 
 A cycle runs the next member (the one after `JobStatus.member` in the set's viewport order, skipping
 `complete` and `budget-exhausted` members) for one session, under one crawl-lock acquisition. After it:
-a `once` job, a job whose members are all finished, or one whose `cycle + 1` reached `maxChunks` is
-`done`; otherwise the job is re-queued as `cycle + 1`, `state: 'queued'`, a new `queuedAt`. A cancel
+a `once` job, a job whose members are all finished, or one whose `chunksRun` reached `maxChunks` is
+`done` (when work is left, the log says `repeat.maxChunks N reached after N chunks in C cycles (W of
+them only waited)`); otherwise the job is re-queued as `cycle + 1`, `state: 'queued'`, a new `queuedAt`. A cancel
 (the sentinel, polled every 5 s) stops the crawler resumably and ends `cancelled`; a free-space floor
 (`queue.minFreeBytes` in the crawl config, default 10 GiB, checked before each cycle and every 50 new
 states) ends `failed` with `error: { code: 'internal', message: 'disk floor' }`; a worker SIGTERM puts
@@ -1326,7 +1537,9 @@ the member's `stats.checkpointSec`.
 No unattended loops. A member that ends `interrupted` for any reason but the end of its session
 (robots.txt disallows the start URL or its Crawl-delay is over the cap, a start redirect is blocked,
 ...) fails the job at once: `invalid-config` for robots (a disallowed start, a Crawl-delay over the
-cap) and blocked starts, `stale-graph` for an app version change during the session under
+cap) and blocked starts (the version probe before the chunk fails the job the same way at once, `the
+start page of member X was refused: ...`, when robots.txt disallows the start page, a redirect from it
+is refused or the config excludes it; review F2: before, that waited out the version limit), `stale-graph` for an app version change during the session under
 `queue.appVersionChange: 'refuse'` (t-044), else `internal` (page timeouts in a row among them,
 t-042), with the crawler's stop reason as the message (as a manual crawl reports it). Known limit
 (t-042): a timeout on the start page in a member's first session, before any state exists, is still an
@@ -1343,7 +1556,22 @@ stalls; with neither signal the cycle is a stall), `loadWaits` rises and the
 wait doubles from 60 s up to 10 minutes; only 24 hours of such cycles in a row (from `loadWaitSince`)
 fail the job `internal` ("no progress under sustained load"). Otherwise `stalls` rises
 (60 s, then 120 s) and the third stall in a row fails it `internal`, with a message saying that no
-state finished within the session limit and to raise `--session-limit`. Progress is read from the
+state finished within the session limit and to raise `--session-limit`. A cycle whose start-page app
+version could not be read where the chunk needs it (`queue.appVersionChange: "refuse"` with a previous
+version, or the member's first chunk), or at all because robots.txt cannot be read for now (or whose
+session ended `robots unavailable:`, having loaded no page), runs no chunk and is never a stall (review
+round 2, N2): it sets
+`backoff.versionWaits` (readings that failed in a row) and `versionWaitSince` (the first of them), and
+`JobStatus.waitingFor` (`reason: 'version'`), waits 60 s doubling up to 10 minutes, and fails the job
+`app-unreachable` ("start page unreadable: ...") once `queue.appVersionUnknownLimitSec` (default 4 hours)
+has passed since `versionWaitSince`; a reading that works removes them. (`backoff.waitingFor`, the
+same in words, is read in older job files and no longer written; `queue list` and the UI show it while a
+queued job has no `waitingFor`.) A sign-in before the chunk that fails
+for another reason than a refusal waits the same way (`backoff.signInWaits`, `signInWaitSince`,
+`waitingFor.reason: 'sign-in'`) and fails `sign-in-failed` at the same limit (docs/auth.md); a job held
+before the lock by the host load has `waitingFor.reason: 'load'` meanwhile. A job of a role that
+signs in (D16) also keeps `signInUnused` (additive): when the worker signed the role in, while no chunk
+has run on that session yet; a chunk that stops signed out on it fails the job (docs/auth.md). Progress is read from the
 member's checkpoint (`totals.states`: the last 64 KiB, then 1 MiB, then the whole file), never from
 log text. A wait for a crawl lock held by another crawl is logged once.
 
