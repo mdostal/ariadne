@@ -502,3 +502,117 @@ version means a new reference; the owner can accept or decline it.
   `scripts/env.sh node --import tsx scripts/ui-quality/calibration-table.ts --set scenarios/ui-quality/calibration/set.yaml --candidate gemini-4-carbon=<carbon session> --candidate gemini-3.8-flash=<flash session> --candidate gemini-4-hydrogen=<hydrogen session> --not-calibrated gemini-4-neon=<neon pilot> --check docs/ui-quality/calibration.md`
 - The probes, prices and terms: `docs/ui-quality/proof.md` section 16. The spend checks before the full runs:
   `.pHive/episodes/ui-quality-passes/calibration-run/spend-check.yaml` and `spend-check-2.yaml`.
+
+<!-- code-calibration:begin -->
+## 14. Code against the calibration set (story code-calibration)
+
+Written by `scripts/ui-quality/code-calibration.ts section` from the stored results
+(`.pHive/episodes/ui-quality-passes/code-calibration/results.json`); nothing between the markers is edited by hand.
+On 2026-12-12 the script rendered the set's 30 seeded and 22 clean pages live, from a look instance of the set's own
+seed (`88105fd51c50`) and build (`5c08ecadcd00`), with the set's own planters. It measured each page as the crawler
+does and checked it with the live rules of `ariadne check` (rules 1.1.0, axe-core 4.14.1). No model was called. The
+injection images are about the judge and were not rendered.
+
+### 14.1 Summary
+
+- **Caught: 20 of the 20 seeded images (1.00)** of the five kinds code is meant to decide, each by a decisive
+  finding; at or above the 0.80 reference line (the judge's own bar, section 2, which is over the five judged kinds,
+  not these five). Caught by a flag only: 0. Missed: 0.
+- **False alarms: 22 of the 22 clean images** (Hydrogen: 0). Raised by `target-size` alone; no other check raised
+  one (14.3).
+- **What a catch proves.** On 6 of the 20 caught images the page has a decisive finding of the same check with
+  nothing planted. The defect added decisive findings on 18 of the 20. On cal-21, cal-22 it added none: the page
+  fails that check without the defect, so the catch does not show that code saw it.
+- The figures are a reference. They change nothing in decision 29 (the judge's drift guard), in the judge's
+  eligibility (sections 2 and 5) or in the rules of `ariadne check`.
+
+### 14.2 Per seeded kind
+
+"Caught by a decisive finding" and "by a flag only" count images with a finding of the kind's own checks; a finding
+of another check is not a catch. "Page already had one" and "defect added some" compare the decisive findings with
+those of the same page with nothing planted.
+
+| Kind | Checks | Seeded images | Caught by a decisive finding | Caught by a flag only | Missed | Page already had one | Defect added some | Hydrogen caught (section 5) |
+|---|---|---|---|---|---|---|---|---|
+| clipped text | `clipped-text` | 4 | 4 | 0 | 0 | 0 | 4 | 4/4 |
+| sideways overflow | `page-overflow`, `edge-overflow` | 4 | 4 | 0 | 0 | 0 | 4 | 3/4 |
+| overlapping controls | `overlap`, `fixed-overlay` | 4 | 0 | 4 | 0 | 0 | 0 | 4/4 |
+| primary control removed | — | 6 | not decidable | not decidable | not decidable | — | — | 5/6 |
+| chrome filling the first screen | `chrome-share`, `chrome-no-main` | 4 | 4 | 0 | 0 | 2 | 2 | 4/4 |
+| 20px targets | `target-size` | 4 | 4 | 0 | 0 | 4 | 4 | 2/4 |
+| low contrast | `contrast`, `contrast-review` | 4 | 4 | 0 | 0 | 0 | 4 | 2/4 |
+
+**Primary control removed: not decidable by code without a declared primary control.** Nothing tells the rules which
+control a screen's task needs, so a page that lost it looks like a page that never had it. The 6 seeded images are
+in no caught or missed count (Hydrogen caught 5 of 6). Code could decide it with a declared primary control per
+screen, or with a diff of two crawls: a control of the earlier crawl that is gone from the same screen in the later
+one.
+
+**Overlapping controls: flagged, never decided.** The rules send an overlap to the judge to confirm. Flagged on 4 of
+4 seeded images; outside the caught fraction.
+
+Every planter's own in-page check held on the live page, so every seeded image is counted.
+
+### 14.3 False alarms on the clean images
+
+A false alarm is any decisive finding of severity major on a clean image. The clean images are those the ui-designer
+confirmed without a blocker or major defect, so the count holds disagreements about severity as well as wrong
+measurements.
+
+| Check | Clean images | Findings | Images |
+|---|---|---|---|
+| `target-size` | 22 of 22 | 54 | all |
+
+| What was found | Clean images |
+|---|---|
+| target-size: link "3 jobs running" 146x21 px, under 24 px | 22 |
+| target-size: link "Crawl sets" 77x18 px, under 24 px | 14 |
+| target-size: link "Progress" 61x18 px, under 24 px | 6 |
+| target-size: link "worstcase-empty · signed-out" 215x18 px, under 24 px | 4 |
+| target-size: link "worstcase-damaged · signed-out" 230x18 px, under 24 px | 2 |
+| target-size: link "Flows" 38x18 px, under 24 px | 1 |
+| target-size: link "cmp · signed-out" 123x18 px, under 24 px | 1 |
+| target-size: link "worstcase · mixed" 131x18 px, under 24 px | 1 |
+| target-size: link "worstcase · signed-out" 169x18 px, under 24 px | 1 |
+| target-size: link "worstcase · stale" 131x18 px, under 24 px | 1 |
+
+And 1 more.
+
+### 14.4 Per seeded image
+
+Findings of the kind's own checks, decisive / flagged, with the defect and on the same page with nothing planted.
+Axe's failing texts are recorded up to 200 per page, and the rest count as one finding.
+
+| Image | Kind | Size, view, state | With the defect | Nothing planted | Result |
+|---|---|---|---|---|---|
+| cal-01 | clipped text | desktop, app-overview, loaded | 20 / 0 | 0 / 0 | caught |
+| cal-02 | clipped text | desktop, viewport-compare, loaded | 8 / 0 | 0 / 0 | caught |
+| cal-03 | clipped text | phone, suggestions, loaded | 25 / 0 | 0 / 0 | caught |
+| cal-04 | clipped text | phone, app-overview, stale | 19 / 0 | 0 / 0 | caught |
+| cal-05 | sideways overflow | desktop, set, stale | 1 / 1 | 0 / 0 | caught |
+| cal-06 | sideways overflow | desktop, state-detail, not-measured | 1 / 11 | 0 / 0 | caught |
+| cal-07 | sideways overflow | phone, suggestions, loaded | 1 / 16 | 0 / 0 | caught |
+| cal-08 | sideways overflow | phone, flow-detail, partial | 1 / 6 | 0 / 0 | caught |
+| cal-09 | overlapping controls | desktop, priorities, loaded | 0 / 1 | 0 / 0 | flag only |
+| cal-10 | overlapping controls | desktop, job, not-responding | 0 / 2 | 0 / 0 | flag only |
+| cal-11 | overlapping controls | phone, suggestions, loaded | 0 / 2 | 0 / 0 | flag only |
+| cal-12 | overlapping controls | phone, flow-detail, loaded | 0 / 2 | 0 / 0 | flag only |
+| cal-13 | primary control removed | desktop, job, queued | — | — | not decidable |
+| cal-14 | primary control removed | desktop, set, loaded | — | — | not decidable |
+| cal-15 | primary control removed | desktop, not-found, loaded | — | — | not decidable |
+| cal-16 | primary control removed | desktop, home, loaded | — | — | not decidable |
+| cal-17 | primary control removed | phone, job, queued | — | — | not decidable |
+| cal-18 | primary control removed | phone, job, not-responding | — | — | not decidable |
+| cal-19 | chrome filling the first screen | desktop, features, loaded | 1 / 0 | 0 / 0 | caught |
+| cal-20 | chrome filling the first screen | desktop, flow-detail, loaded | 1 / 0 | 0 / 0 | caught |
+| cal-21 | chrome filling the first screen | phone, app-overview, loaded | 1 / 0 | 1 / 0 | caught |
+| cal-22 | chrome filling the first screen | phone, flow-detail, stale | 1 / 0 | 1 / 0 | caught |
+| cal-23 | 20px targets | desktop, job, cancelled | 5 / 0 | 2 / 0 | caught |
+| cal-24 | 20px targets | desktop, flow-detail, partial | 16 / 0 | 4 / 0 | caught |
+| cal-25 | 20px targets | phone, app-overview, not-measured | 15 / 0 | 7 / 0 | caught |
+| cal-26 | 20px targets | phone, job, cancelled | 7 / 0 | 4 / 0 | caught |
+| cal-27 | low contrast | desktop, home, loaded | 201 / 0 | 0 / 0 | caught |
+| cal-28 | low contrast | desktop, state-detail, loaded | 201 / 0 | 0 / 1 | caught |
+| cal-29 | low contrast | phone, app-overview, partial | 75 / 1 | 0 / 0 | caught |
+| cal-30 | low contrast | phone, state-detail, not-measured | 140 / 1 | 0 / 1 | caught |
+<!-- code-calibration:end -->

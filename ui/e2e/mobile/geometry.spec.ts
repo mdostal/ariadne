@@ -37,6 +37,10 @@
 // ui/e2e/known-failures/geometry/; a stale or malformed file there fails this file at load, under any
 // filter. Nothing is retried.
 //
+// Checks 2, 9 and 10 are measured by src/browser/quality.js, the in-page module the crawler injects and
+// `ariadne check` decides from (story code-calibration); checks 3, 4 and 11 by geometry-probe.ts. The module
+// never scrolls, so this file puts the page at scroll position 0 (SCROLL_TO_TOP) before it calls it.
+//
 // Last, page-less unit tests of the probe on planted markup (desktop project only).
 import fs from "node:fs";
 import path from "node:path";
@@ -95,10 +99,36 @@ function thresholdNames(n: GeometryCheck, size: string): string[] {
   }
 }
 
-// ---------- the probe: ui/e2e/mobile/geometry-probe.ts (shared with the viewer and guide checks) ----------
+// ---------- the probe: src/browser/quality.js (checks 2, 9, 10) and geometry-probe.ts (3, 4, 11) ----------
 
 export { probe, type ProbeArgs, type ProbeResult };
 
+/** The checks measured by the crawler's own in-page module. */
+const SHARED_MODULE_CHECKS: readonly number[] = [2, 9, 10];
+
+/**
+ * src/browser/quality.js, read as text as src/crawl/quality-facts.ts (QUALITY_SRC) reads it: that loader is an
+ * ES module, and Playwright loads this spec as CommonJS.
+ */
+const QUALITY_SRC = fs.readFileSync(path.join(__dirname, "..", "..", "..", "src", "browser", "quality.js"), "utf8").trim();
+
+/**
+ * The scroll reset, kept out of the module (the crawler must not move the page): the window and every scroll
+ * container at position 0, so a sticky header is measured in its flow position. Plain JavaScript text.
+ */
+const SCROLL_TO_TOP = `(function () {
+  window.scrollTo(0, 0);
+  document.querySelectorAll("body *").forEach(function (el) {
+    if (el.scrollTop !== 0) el.scrollTop = 0;
+    if (el.scrollLeft !== 0) el.scrollLeft = 0;
+  });
+})()`;
+
+/** Measures one check on the loaded page, at scroll position 0. Reset and measurement are one evaluate, so nothing runs between them. */
+function measure(page: Page, args: ProbeArgs): Promise<ProbeResult> {
+  if (!SHARED_MODULE_CHECKS.includes(args.check)) return page.evaluate(probe, args);
+  return page.evaluate<ProbeResult>(`(function () { ${SCROLL_TO_TOP}; return (${QUALITY_SRC})().probe(${JSON.stringify(args)}); })()`);
+}
 
 /** The probe's arguments for one check at one size, every number from C9. */
 function argsFor(view: View, n: GeometryCheck, size: string): ProbeArgs {
@@ -162,7 +192,7 @@ for (const view of inputs.views.filter((v) => v.kind === "route")) {
           const problems: string[] = [];
           for (const ps of states) {
             await open(page, base, ps);
-            const res = await page.evaluate(probe, args);
+            const res = await measure(page, args);
             if (res.broken) throw new Error(`${view.id} ${check} at ${size}, ${ps.name}: ${res.broken}`);
             for (const note of res.notes) testInfo.annotations.push({ type: "measured", description: `${ps.name}: ${note}` });
             problems.push(...res.problems.map((p) => `${ps.name}: ${p}`));
@@ -229,18 +259,18 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     const g = GAP();
     await plant(page, `.b{display:block;width:${m}px;height:${m}px;margin:0 0 ${g}px;padding:0;border:0}.s{display:block;width:${m - 1}px;height:${m}px;padding:0;border:0}`,
       `<button class="b">A</button><button class="b">B</button>`);
-    expect((await page.evaluate(probe, page2())).problems).toEqual([]);
+    expect((await measure(page, page2())).problems).toEqual([]);
     await plant(page, `.b{display:block;width:${m}px;height:${m}px;margin:0;padding:0;border:0}`, `<button class="b">A</button><button class="b">B</button>`);
-    expect((await page.evaluate(probe, page2())).problems).toEqual([expect.stringMatching(/1 pair\(s\) of neighbouring controls under target_gap_px: button\.b and button\.b 0px apart/)]);
+    expect((await measure(page, page2())).problems).toEqual([expect.stringMatching(/1 pair\(s\) of neighbouring controls under target_gap_px: button\.b and button\.b 0px apart/)]);
     await plant(page, `.s{display:block;width:${m - 1}px;height:${m}px;padding:0;border:0}`, `<button class="s">A</button>`);
-    expect((await page.evaluate(probe, page2())).problems).toEqual([expect.stringMatching(/1 control\(s\) under the minimum: button\.s/)]);
+    expect((await measure(page, page2())).problems).toEqual([expect.stringMatching(/1 control\(s\) under the minimum: button\.s/)]);
     // Sub-pixel tolerance is one layout unit (1/64 px), so 0.4 px under the minimum or gap fails.
     await plant(page, `.s{display:block;width:${m - 0.4}px;height:${m}px;padding:0;border:0}`, `<button class="s">A</button>`);
-    expect((await page.evaluate(probe, page2())).problems, "0.4 px under target_min_px width").toEqual([expect.stringMatching(/1 control\(s\) under the minimum: button\.s/)]);
+    expect((await measure(page, page2())).problems, "0.4 px under target_min_px width").toEqual([expect.stringMatching(/1 control\(s\) under the minimum: button\.s/)]);
     await plant(page, `.s{display:block;width:${m}px;height:${m - 0.4}px;padding:0;border:0}`, `<button class="s">A</button>`);
-    expect((await page.evaluate(probe, page2())).problems, "0.4 px under target_min_px height").toEqual([expect.stringMatching(/1 control\(s\) under the minimum: button\.s/)]);
+    expect((await measure(page, page2())).problems, "0.4 px under target_min_px height").toEqual([expect.stringMatching(/1 control\(s\) under the minimum: button\.s/)]);
     await plant(page, `.b{display:block;width:${m}px;height:${m}px;margin:0 0 ${g - 0.4}px;padding:0;border:0}`, `<button class="b">A</button><button class="b">B</button>`);
-    expect((await page.evaluate(probe, page2())).problems, "0.4 px under target_gap_px").toEqual([expect.stringMatching(/1 pair\(s\) of neighbouring controls under target_gap_px/)]);
+    expect((await measure(page, page2())).problems, "0.4 px under target_gap_px").toEqual([expect.stringMatching(/1 pair\(s\) of neighbouring controls under target_gap_px/)]);
   });
 
   test("check 2, inline-link rule: a link inside a sentence takes the inline minimum; a link alone in its block is standalone", async ({ page }) => {
@@ -248,15 +278,15 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     // Line height of the inline minimum: the link's box is its font's content area, under the line box.
     await plant(page, `p{font-size:${i}px;line-height:${i * 2}px;margin:0}a{font-size:${i}px}`,
       `<p>Read <a href="#x">the whole record of this snapshot</a> before you act.</p>`);
-    const inSentence = await page.evaluate(probe, page2());
+    const inSentence = await measure(page, page2());
     expect(inSentence.notes).toContainEqual(expect.stringMatching(/0 standalone control\(s\) at target_min_px, 1 inline link\(s\)/));
     await plant(page, `td{font-size:${i}px}`, `<table><tr><td><a href="#x">Open</a></td></tr></table>`);
-    const alone = await page.evaluate(probe, page2());
+    const alone = await measure(page, page2());
     expect(alone.notes).toContainEqual(expect.stringMatching(/1 standalone control\(s\) at target_min_px, 0 inline link\(s\)/));
     expect(alone.problems).toEqual([expect.stringMatching(/1 control\(s\) under the minimum: a /)]);
     // Separators are not a sentence: links divided by a middle dot stay standalone.
     await plant(page, "", `<p><a href="#a">One</a> · <a href="#b">Two</a></p>`);
-    expect((await page.evaluate(probe, page2())).notes).toContainEqual(expect.stringMatching(/2 standalone control\(s\) at target_min_px, 0 inline link\(s\)/));
+    expect((await measure(page, page2())).notes).toContainEqual(expect.stringMatching(/2 standalone control\(s\) at target_min_px, 0 inline link\(s\)/));
     // A multi-line wrapped inline link is measured per getClientRects() fragment, not by its taller union box.
     await plant(page, `p{width:${i * 6}px;font-size:${Math.floor(i * 0.58)}px;line-height:${Math.floor(i * 0.7)}px;margin:0}a{font-size:inherit}`,
       `<p>Read <a href="#x">the full record of this snapshot across several wrapped lines</a> before acting.</p>`);
@@ -264,13 +294,13 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     expect(wrappedRect.n, "wrapped over multiple lines").toBeGreaterThan(1);
     expect(wrappedRect.w, "union box width is over inlineMin").toBeGreaterThanOrEqual(i);
     expect(wrappedRect.h, "union box height is over inlineMin").toBeGreaterThanOrEqual(i);
-    expect((await page.evaluate(probe, page2())).problems, "short line fragments fail").toEqual([expect.stringMatching(/1 control\(s\) under the minimum: inline link a /)]);
+    expect((await measure(page, page2())).problems, "short line fragments fail").toEqual([expect.stringMatching(/1 control\(s\) under the minimum: inline link a /)]);
     // A wrapped inline link whose every fragment meets inlineMin holds.
     await plant(page, `p{width:${i * 10}px;font-size:${i}px;line-height:${i * 2}px;margin:0}a{font-size:${i}px}`,
       `<p>Read <a href="#x">the whole record of this snapshot</a> before acting.</p>`);
     const tallWrapped = await page.locator("a").evaluate((el) => el.getClientRects().length);
     expect(tallWrapped, "tall inline link wraps").toBeGreaterThan(1);
-    expect((await page.evaluate(probe, page2())).problems, "every fragment meets inlineMin").toEqual([]);
+    expect((await measure(page, page2())).problems, "every fragment meets inlineMin").toEqual([]);
   });
 
   test("check 2, equivalent: the excepted targets are not measured, the mirror is measured at the minimum, and a missing mirror fails", async ({ page }) => {
@@ -279,14 +309,14 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     const css = `.ov-box{position:absolute;width:4px;height:4px;padding:0;border:0}.ov{position:relative;height:${m}px}.items-scroll{margin-top:${g * 2}px}.item-ref{display:block;width:${m}px;height:${m}px;padding:0;border:0}.item-ref.small{height:${m / 2}px}`;
     const eq = [{ selector: ".ov-box", mirror: ".items-scroll .item-ref" }];
     await plant(page, css, `<div class="ov"><button class="ov-box">1</button><button class="ov-box">2</button></div><div class="items-scroll"><button class="item-ref">C1</button></div>`);
-    const held = await page.evaluate(probe, page2(eq));
+    const held = await measure(page, page2(eq));
     expect(held.problems).toEqual([]);
     expect(held.notes).toContainEqual(expect.stringMatching(/equivalent \.ov-box: on the page; mirror \.items-scroll \.item-ref: 1 measured/));
-    expect((await page.evaluate(probe, page2())).problems, "without the exception the tiny overlay boxes fail").toContainEqual(expect.stringMatching(/under the minimum: .*button\.ov-box/));
+    expect((await measure(page, page2())).problems, "without the exception the tiny overlay boxes fail").toContainEqual(expect.stringMatching(/under the minimum: .*button\.ov-box/));
     await plant(page, css, `<div class="ov"><button class="ov-box">1</button></div><div class="items-scroll"><button class="item-ref small">C1</button></div>`);
-    expect((await page.evaluate(probe, page2(eq))).problems).toEqual([expect.stringMatching(/under the minimum: mirror button\.item-ref\.small/)]);
+    expect((await measure(page, page2(eq))).problems).toEqual([expect.stringMatching(/under the minimum: mirror button\.item-ref\.small/)]);
     await plant(page, css, `<div class="ov"><button class="ov-box">1</button></div>`);
-    expect((await page.evaluate(probe, page2(eq))).problems).toEqual([expect.stringMatching(/\.ov-box is excepted as equivalent, but its mirror \.items-scroll \.item-ref matches no rendered control/)]);
+    expect((await measure(page, page2(eq))).problems).toEqual([expect.stringMatching(/\.ov-box is excepted as equivalent, but its mirror \.items-scroll \.item-ref matches no rendered control/)]);
   });
 
   test("check 3: text under text_min_rem fails; a small text field fails on touch only", async ({ page }) => {
@@ -294,12 +324,12 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     const field = threshold("control_text_min_px_touch") as number;
     const args = (touch: boolean): ProbeArgs => ({ check: 3, touch, textMinRem: rem, controlMinPx: field });
     await plant(page, `.ok{font-size:${rem}rem}input{font-size:${field}px}`, `<p class="ok">Fine print</p><input aria-label="Search">`);
-    expect((await page.evaluate(probe, args(true))).problems).toEqual([]);
+    expect((await measure(page, args(true))).problems).toEqual([]);
     await plant(page, `.tiny{font-size:${rem * 0.9}rem}`, `<p class="tiny">Too small</p>`);
-    expect((await page.evaluate(probe, args(false))).problems).toEqual([expect.stringMatching(/1 text run\(s\) under text_min_rem .*p\.tiny/)]);
+    expect((await measure(page, args(false))).problems).toEqual([expect.stringMatching(/1 text run\(s\) under text_min_rem .*p\.tiny/)]);
     await plant(page, `input{font-size:${field - 1}px}`, `<input aria-label="Search">`);
-    expect((await page.evaluate(probe, args(true))).problems).toEqual([expect.stringMatching(/1 form control\(s\) under control_text_min_px_touch/)]);
-    expect((await page.evaluate(probe, args(false))).problems).toEqual([]);
+    expect((await measure(page, args(true))).problems).toEqual([expect.stringMatching(/1 form control\(s\) under control_text_min_px_touch/)]);
+    expect((await measure(page, args(false))).problems).toEqual([]);
   });
 
   test("check 4: a sticky column fails at a zero fraction and is bounded by the tablet fraction", async ({ page }) => {
@@ -310,45 +340,52 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     const css = (w: number) => `th{position:sticky;left:0;width:${w}px;min-width:${w}px;max-width:${w}px;padding:0;box-sizing:border-box}table{border-collapse:collapse}td{padding:0}`;
     const html = `<table><tr><th scope="row">Row</th><td>Cell</td></tr></table>`;
     await plant(page, css(Math.floor(vw * tablet) - 2), html);
-    expect((await page.evaluate(probe, typed({ check: 4, touch: true, stickyMax: tablet, viewport }))).problems).toEqual([]);
-    expect((await page.evaluate(probe, typed({ check: 4, touch: true, stickyMax: phone, viewport }))).problems).toEqual([expect.stringMatching(/table has a sticky column \(th, 1 cell\(s\)\)/)]);
+    expect((await measure(page, typed({ check: 4, touch: true, stickyMax: tablet, viewport }))).problems).toEqual([]);
+    expect((await measure(page, typed({ check: 4, touch: true, stickyMax: phone, viewport }))).problems).toEqual([expect.stringMatching(/table has a sticky column \(th, 1 cell\(s\)\)/)]);
     await plant(page, css(Math.ceil(vw * tablet) + 2), html);
-    expect((await page.evaluate(probe, typed({ check: 4, touch: true, stickyMax: tablet, viewport }))).problems).toEqual([expect.stringMatching(/over sticky_max_fraction/)]);
+    expect((await measure(page, typed({ check: 4, touch: true, stickyMax: tablet, viewport }))).problems).toEqual([expect.stringMatching(/over sticky_max_fraction/)]);
   });
 
   test("check 9: overlapping controls fail; nested ones, .ov-box and controls clipped out of view do not; it measures at scroll position 0", async ({ page }) => {
     const args: ProbeArgs = { check: 9, touch: true, overlapExempt: ".ov-box" };
     await plant(page, ".w{position:relative;height:60px}.a,.b{position:absolute;top:0;width:30px;height:30px;padding:0;border:0}.a{left:0}.b{left:15px}", `<div class="w"><button class="a">A</button><button class="b">B</button></div>`);
-    expect((await page.evaluate(probe, args)).problems).toEqual([expect.stringMatching(/1 overlapping pair\(s\): button\.a "A" and button\.b "B" overlap by 15x30/)]);
+    expect((await measure(page, args)).problems).toEqual([expect.stringMatching(/1 overlapping pair\(s\): button\.a "A" and button\.b "B" overlap by 15x30/)]);
     await plant(page, ".w{position:relative;height:60px}.ov-box{position:absolute;top:0;width:30px;height:30px}.ov-box+.ov-box{left:15px}", `<div class="w"><button class="ov-box">1</button><button class="ov-box">2</button></div>`);
-    expect((await page.evaluate(probe, args)).problems).toEqual([]);
+    expect((await measure(page, args)).problems).toEqual([]);
     await plant(page, "", `<a href="#x"><span role="button">Inner</span> card</a>`);
-    expect((await page.evaluate(probe, args)).problems).toEqual([]);
+    expect((await measure(page, args)).problems).toEqual([]);
     // A control scrolled out of its container is clipped away, not compared with what lies beside it.
     await plant(page, ".row{display:flex;align-items:flex-start}.sc{flex:none;width:100px;overflow-x:auto;white-space:nowrap}.wide{display:inline-block;width:100px;height:10px}.side{flex:none}",
       `<div class="row"><div class="sc"><span class="wide"></span><button class="hid">Far</button></div><button class="side">Side</button></div>`);
-    expect((await page.evaluate(probe, args)).problems).toEqual([]);
+    expect((await measure(page, args)).problems).toEqual([]);
     // A sticky header over content: measured with the page at the top, where it covers nothing.
     await plant(page, "header{position:sticky;top:0;height:50px}header a{display:block;height:50px}main{padding-top:270px;height:3000px}main a{display:block;height:20px}",
       `<header><a href="#top">Top</a></header><main><a href="#x">First</a></main>`);
     await page.evaluate(() => window.scrollTo(0, 300));
-    expect((await page.evaluate(probe, args)).problems).toEqual([]);
+    const atTop = await measure(page, args);
+    expect(atTop.problems).toEqual([]);
+    expect(atTop.notes).toEqual([expect.stringMatching(/at scroll position 0 /)]);
+    // The reset is this spec's: the module alone measures where the page is, under the stuck header.
+    await page.evaluate(() => window.scrollTo(0, 300));
+    const moduleAlone = await page.evaluate<ProbeResult>(`(${QUALITY_SRC})().probe(${JSON.stringify(args)})`);
+    expect(moduleAlone.notes).toEqual([expect.stringMatching(/at scroll position 300 /)]);
+    expect(await page.evaluate(() => window.scrollY), "the module does not scroll").toBe(300);
   });
 
   test("check 10: clipped text fails on touch; at a fine pointer a title with the full text makes it pass", async ({ page }) => {
     const css = ".c{width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}";
     await plant(page, css, `<div class="c" title="A very long route name">A very long route name</div>`);
-    expect((await page.evaluate(probe, typed({ check: 10, touch: true }))).problems).toEqual([expect.stringMatching(/1 clipped text\(s\) with no way to read them \(a title does not count/)]);
-    expect((await page.evaluate(probe, typed({ check: 10, touch: false }))).problems).toEqual([]);
+    expect((await measure(page, typed({ check: 10, touch: true }))).problems).toEqual([expect.stringMatching(/1 clipped text\(s\) with no way to read them \(a title does not count/)]);
+    expect((await measure(page, typed({ check: 10, touch: false }))).problems).toEqual([]);
     await plant(page, css, `<div class="c" title="A very long">A very long route name</div>`);
-    expect((await page.evaluate(probe, typed({ check: 10, touch: false }))).problems, "a title without the full text").toHaveLength(1);
+    expect((await measure(page, typed({ check: 10, touch: false }))).problems, "a title without the full text").toHaveLength(1);
     await plant(page, css, `<div class="c">A very long route name</div>`);
-    expect((await page.evaluate(probe, typed({ check: 10, touch: false }))).problems).toHaveLength(1);
+    expect((await measure(page, typed({ check: 10, touch: false }))).problems).toHaveLength(1);
     await plant(page, css, `<p>Short <span class="sr">screen reader text that is long</span></p>`);
-    expect((await page.evaluate(probe, typed({ check: 10, touch: true }))).problems, "visually hidden text").toEqual([]);
+    expect((await measure(page, typed({ check: 10, touch: true }))).problems, "visually hidden text").toEqual([]);
     // The app's .sr-only on a table caption: a caption's box ignores the one-pixel width, so the clip is what hides it.
     await plant(page, css, `<table><caption class="sr">Members of crawl set worstcase signed out</caption><tr><td>x</td></tr></table>`);
-    expect((await page.evaluate(probe, typed({ check: 10, touch: true }))).problems, "a visually hidden caption").toEqual([]);
+    expect((await measure(page, typed({ check: 10, touch: true }))).problems, "a visually hidden caption").toEqual([]);
   });
 
   test("check 11: the chrome above the primary content is bounded by chrome_max_fraction_phone; the fallback is used when primary is absent", async ({ page }) => {
@@ -357,13 +394,13 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     const vh = viewport.height;
     const args: ProbeArgs = { check: 11, touch: true, chromeMax: f, primary: ".primary", fallback: PRIMARY_FALLBACK, viewport };
     await plant(page, `header{height:${Math.floor(vh * f) - 2}px}.primary{height:10px}`, `<header>Chrome</header><main id="main"><div class="primary">P</div></main>`);
-    expect((await page.evaluate(probe, args)).problems).toEqual([]);
+    expect((await measure(page, args)).problems).toEqual([]);
     await plant(page, `header{height:${Math.ceil(vh * f) + 2}px}.primary{height:10px}`, `<header>Chrome</header><main id="main"><div class="primary">P</div></main>`);
-    expect((await page.evaluate(probe, args)).problems).toEqual([expect.stringMatching(/the chrome above \.primary takes/)]);
+    expect((await measure(page, args)).problems).toEqual([expect.stringMatching(/the chrome above \.primary takes/)]);
     await plant(page, `header{height:10px}`, `<header>Chrome</header><main id="main"><p>Empty</p></main>`);
-    expect((await page.evaluate(probe, args)).notes).toEqual([expect.stringMatching(new RegExp(`primary ${PRIMARY_FALLBACK} at`))]);
+    expect((await measure(page, args)).notes).toEqual([expect.stringMatching(new RegExp(`primary ${PRIMARY_FALLBACK} at`))]);
     await plant(page, "", `<p>Nothing</p>`);
-    expect((await page.evaluate(probe, args)).broken).toMatch(/neither the primary selector/);
+    expect((await measure(page, args)).broken).toMatch(/neither the primary selector/);
   });
 
   test("the geometry file rules (judged at load): a stale size, a check geometry does not run, a scheme and an unnamed story are each named", ({}, testInfo) => {

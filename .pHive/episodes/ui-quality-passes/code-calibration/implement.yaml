@@ -1,0 +1,17 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-12T09:52:00Z"
+artifacts:
+  - scripts/ui-quality/code-calibration.ts
+  - docs/ui-quality/calibration.md
+  - ui/e2e/mobile/geometry.spec.ts
+  - test/ui-quality-code-calibration.test.ts
+  - .pHive/episodes/ui-quality-passes/code-calibration/results.json
+notes: >-
+  code-calibration.ts has two verbs. `run` renders the 52 seeded and clean pages one job at a time, measures each, and
+  writes results.json and one run folder per page under /pantheon/scratch. `section` builds section 14 of calibration.md
+  from a results.json, and with --check only compares. Beyond the story, each seeded page is also rendered with nothing
+  planted, because a page can fail the kind's check without the defect; the section reports that beside the caught
+  count and does not change the count. results.json is committed here so the section can be rebuilt and tested from the
+  repository. geometry.spec.ts measures checks 2, 9 and 10 with quality.js and resets the scroll itself before the call;
+  the other checks still use geometry-probe.ts.
