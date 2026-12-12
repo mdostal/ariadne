@@ -1,0 +1,18 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-12T06:07:15Z"
+artifacts: [src/quality/facts.ts, src/quality/rules.ts, src/quality/findings.ts, src/quality/cli.ts, src/quality/usage.ts, ui/lib/overlay-layers.ts, docs/quality.md]
+notes:
+  - "src/quality/facts.ts: reads <run>/quality-facts.json with the writer's own validating parser (schema, kind, run, shape), refuses a file that is not a regular one, returns null when there is none; control lookup by the pseudonymised key, then the raw one."
+  - "src/quality/rules.ts: runRules takes the facts as an optional third argument. Per state and control the facts cover, the live form replaces the stored one; anything uncovered keeps the stored form and its undecided count."
+  - "rules_version stays 1.0.0 (RULES_VERSION) without facts, so those files are byte-identical; a run with facts writes LIVE_RULES_VERSION 1.1.0."
+  - "Finding ids: clipped-text, designed-truncation and contrast can find several things under the same controls or none, so their box goes into the id hash after the control keys. Every other id is computed as before."
+  - "contrast-review is one flag per state with every box and no controls, so the triage adds at most one extra state per screen group for it, not one per box."
+  - "missing-h1 and page-overflow also use the facts (firstH1, doc), so heading-level and screenshot drop out of undecided. New undecided facts where axe or the style pass gave nothing: contrast/axe, text-size/styles."
+  - "fixed-overlay needs exactly one fixed or sticky side; two of them over each other are an overlap. Pairs whose stored boxes overlap but whose visible parts do not are listed as excluded (clipped)."
+  - "With facts, names, keys and link paths in findings carry the collector's pseudonyms. Otherwise one small mailto link, undecided before, would make the writer refuse the whole run."
+  - "The viewer's six new check marks reuse the outlines of the six checks that never draw a box, so no two drawn outlines look alike; existing marks are unchanged."
+  - "No change to the collector, the crawler or a stored rule."
+known_limits:
+  - "Q2 does not say which controls have a scrolling ancestor. edge-overflow infers it from a visible box cut short, so a scroller that itself runs past the edge is flagged, and a control cut by a body that hides its overflow is missed."
+  - "clipped[].inScroller is true for every element under a scrolling main pane, so clipped text in such an app is excluded."
