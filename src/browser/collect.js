@@ -1,7 +1,7 @@
 // In-page collector. Plain JavaScript on purpose: it is injected into the page as a
 // string, so it must not depend on any transpiler helpers.
 //
-// Called as `(collect)(opts)`. Returns a page snapshot:
+// Called as `(collect)(opts, quality)`. Returns a page snapshot:
 //   { url, title, headings[], dialogs[], selectedTabs[], textLength, wordCount, sectionCount,
 //     pageHeight, controls[], landmarks[], stepMarkers }
 // or, when opts.findKey is set, { el, control, how }: the DOM element whose control key matches (for
@@ -10,12 +10,16 @@
 // record describes the element as it is now, so the caller can judge it before pressing it.
 // or, when opts.resolve is set, { element, via } for the guide client (src/guide-client/guide.js):
 // the live control for a recorded step, and which rung of the fallback ladder found it.
+// or, when opts.controlMap is set, a Map from control element to control key (the in-page axe runner).
+// or, when opts.quality is set and `quality` is src/browser/quality.js's module, { page, facts,
+// qualityMs, qualityError }: the snapshot (with page.styles) and the per-state quality facts of the
+// same pass, so their control keys are those of page.controls.
 //
 // Read-only: it never clicks, focuses, scrolls or changes the DOM. The structure facts (landmarks,
 // step markers, and per control required / groupId / landmark / navLandmark) are raw facts; every
 // count or grouping built on them is derived later, in src/measure. docs/graph-schema.md has the
 // detection rules.
-(function collect(opts) {
+(function collect(opts, quality) {
   opts = opts || {};
   var INTERACTIVE = [
     'a[href]', 'button', 'input:not([type="hidden"])', 'select', 'textarea', 'summary',
@@ -226,6 +230,8 @@
   var vw = window.innerWidth, vh = window.innerHeight;
   var counts = {};
   var controls = [];
+  var controlEntries = opts.quality ? [] : null;
+  var controlMap = opts.controlMap ? new Map() : null;
   var found = null, byBase = null, byCss = null, byHref = null;
   var rv = opts.resolve || null;
   var hits = rv ? {} : null;
@@ -236,7 +242,7 @@
   var landmarks = [];
   var landmarkIndex = new Map();
   var groupIds = new Map();
-  if (!opts.findKey && !rv) {
+  if (!opts.findKey && !rv && !opts.controlMap) {
     Array.prototype.forEach.call(document.querySelectorAll('header,nav,main,aside,footer,search,form,section,[role]'), function (el) {
       var lr = landmarkRole(el);
       if (!lr || isHidden(el)) return;
@@ -258,6 +264,7 @@
     var nth = counts[base] || 0;
     counts[base] = nth + 1;
     var key = base + '|' + nth;
+    if (controlMap) { controlMap.set(el, key); return; }
     if (rv) {
       // Only visible (rendered) controls count: the guide highlights what a person can press.
       if (isHidden(el)) return;
@@ -298,6 +305,7 @@
         if (navLandmark === null && landmarks[li].role === 'navigation') navLandmark = li;
       }
     }
+    if (controlEntries) controlEntries.push({ el: el, key: key });
     controls.push({
       key: key,
       role: r,
@@ -342,6 +350,7 @@
     for (var i = 0; i < order.length; i++) if (hits[order[i]]) return { element: hits[order[i]], via: order[i] };
     return null;
   }
+  if (controlMap) return controlMap;
 
   var dialogs = Array.prototype.slice.call(document.querySelectorAll('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]'))
     .filter(function (d) { return !isHidden(d); })
@@ -367,7 +376,7 @@
   // Step markers: any aria-current="step", and the first "Step n of m" in the rendered text.
   var step = /Step\s+(\d+)\s+of\s+(\d+)/i.exec(bodyText);
 
-  return {
+  var snapshot = {
     url: location.href,
     title: document.title,
     headings: headings,
@@ -386,4 +395,14 @@
       total: step ? parseInt(step[2], 10) : null
     }
   };
+  if (opts.quality && quality && typeof quality.collectFacts === 'function') {
+    // Same pass, same control keys as snapshot.controls (quality-facts-collector, review m6). A
+    // failure here never fails the collect: the page snapshot is returned with facts null.
+    var qt0 = performance.now();
+    var q = null, qErr = false;
+    try { q = quality.collectFacts(controlEntries, opts.quality); } catch (_) { q = null; qErr = true; }
+    snapshot.styles = q ? q.styles : null;
+    return { page: snapshot, facts: q ? q.facts : null, qualityMs: performance.now() - qt0, qualityError: qErr };
+  }
+  return snapshot;
 })

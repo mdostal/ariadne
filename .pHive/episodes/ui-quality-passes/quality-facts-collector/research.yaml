@@ -1,0 +1,28 @@
+step_id: research
+status: completed
+timestamp: "2026-12-09T14:50:00Z"
+artifacts:
+  - src/crawler.ts
+  - src/browser/collect.js
+  - src/config.ts
+  - src/contrast.ts
+  - src/model.ts
+  - src/store.ts
+  - docs/graph-schema.md
+  - test/schema-v2.test.ts
+  - test/config.test.ts
+  - test/collector-facts.test.ts
+  - test/fixture-app.test.ts
+notes: >-
+  Branch uq/quality-facts-collector is cut from origin/dev at 66cf8e1 (after fix/crawl-followups and
+  feat/clerk-ticket-sign-in landed). Verified src/crawler.ts collect() (:3077), shoot() (:3575),
+  addState() (:3674), checkpoint() (:2883), finish() (:2962), and suggestions.json single-writer
+  pattern. Verified src/config.ts pins default configHash at 888a02c1... by omitting new config
+  sections at their defaults (pattern: suggest). Verified src/model.ts already declares StyleSample,
+  ContrastSample, AuditViolation, AuditEngineResult, StateAudits, and stats.styleSec / stats.auditSec,
+  pinned by C1_PARITY in test/schema-v2.test.ts (no new v2 fields). Read geometry-probe.ts probe()
+  on plan-ui-quality-passes (checks 2, 3, 4, 9, 10, 11) and audit.md axe/string-limit figures
+  (321 MB / 59% at 5k states; 80% string-limit stop). Fixture app lacks lesson pages for off-canvas
+  drawer hidden by transform, inner horizontal scroller, modal over content, fixed floating button,
+  inline link in sentence, labelled checkbox, overflow hidden/clip, text-overflow ellipsis with/without
+  title, -webkit-line-clamp, carousel slide in scroller, and SEC account-menu/input/cookie/query page.

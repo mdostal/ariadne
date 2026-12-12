@@ -14,7 +14,7 @@ import {
   type Route,
 } from 'playwright';
 import {
-  ConfigError, configHash, DEFAULT_PLATEAU, DEFAULTS, hardStateCeiling, resolveViewport, type CrawlConfig, type ResolvedViewport, type SuggestConfig,
+  ConfigError, configHash, DEFAULT_PLATEAU, DEFAULTS, hardStateCeiling, resolveViewport, type CrawlConfig, type QualityConfig, type ResolvedViewport, type SuggestConfig,
 } from './config.ts';
 import { addTraversable, effectiveReplayChainLimit, isTraversable, relaxDepths } from './crawl/depth.ts';
 import {
@@ -49,8 +49,8 @@ import {
 } from './crawl/robots.ts';
 import {
   SCHEMA_VERSION,
-  type ActionRef, type AppVersionChange, type Control, type CrawlMode, type CrawlStats, type Edge, type Graph, type PageReload, type PageTimeout, type RawControl, type RawPage,
-  type Screenshot, type SnapshotMeta, type State,
+  type ActionRef, type AppVersionChange, type ContrastSample, type Control, type CrawlMode, type CrawlStats, type Edge, type Graph, type PageReload, type PageTimeout, type RawControl, type RawPage,
+  type Screenshot, type SnapshotMeta, type State, type StateAudits, type StyleSample,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
 import { hashMeasureConfig, isJoinedFlow, type FlowDecl, type FlowId } from './measure/config.ts';
@@ -63,6 +63,9 @@ import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } fro
 import { encodeJsonWithin, JsonSizeError, MAX_JSON_CHARS, SIZE_CEILING_FRACTION, writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
 import { HostPauseClock } from './crawl/host-pause.ts';
+import {
+  failedAxeAudits, QUALITY_FACTS_FILE, QUALITY_SRC, QualityFactsStore, runInPageAxe, safeAxeError, sanitizeStateFacts, type StateQualityFacts,
+} from './crawl/quality-facts.ts';
 import { confine, crawlRunsRoot, ensurePrivateDir, runsRoot } from './paths.ts';
 
 const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
@@ -70,6 +73,15 @@ const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 
 /** The flow suggester's file in the run directory (C6 SuggestionsFile). The crawler is its single writer. */
 export const SUGGESTIONS_FILE = 'suggestions.json';
+export { QUALITY_FACTS_FILE };
+
+/**
+ * The in-page axe step's own bound (review m2), shorter than a page step's: an axe run past it is
+ * recorded as `error: 'timed out'` on a state that is kept. AXE_LIVENESS_MS bounds the one-line
+ * evaluate that then tells a slow axe from a stuck page.
+ */
+const AXE_STEP_MS = 10_000;
+const AXE_LIVENESS_MS = 5_000;
 
 /** checkpoint.json: CheckpointV2 (C8, src/crawl/frontier.ts). A v1 checkpoint ({ graph, queue, sigParts }) is refused on --resume. */
 export type Checkpoint = CheckpointV2;
@@ -115,6 +127,8 @@ export interface CrawlOptions {
   captureTimeoutMs?: number;
   /** Override PAGE_STEP_TIMEOUT_MS, the bound on a page call that has no timeout of its own (tests). */
   pageStepTimeoutMs?: number;
+  /** Override AXE_STEP_MS, the in-page axe step's own bound (tests). */
+  axeStepTimeoutMs?: number;
   /** Override BROWSER_CLOSE_WAIT_MS, after which a browser that has not closed is killed (tests). */
   browserCloseWaitMs?: number;
   /** Override HOST_PAUSE_MIN_MS and HOST_PAUSE_TICK_MS, what counts as the process having been paused (tests; src/crawl/host-pause.ts). */
@@ -633,6 +647,8 @@ export class Crawler {
   /** stats.screenshotSec and stats.checkpointSec in ms. Crawl time, never a pause: both count against the budget. */
   private screenshotMs = 0;
   private checkpointMs = 0;
+  private styleMs = 0;
+  private auditMs = 0;
   /**
    * Size-ceiling guard (performance audit, Epic 1): the size of the last checkpoint.json written, as
    * max(characters, UTF-8 bytes) (its byte size when read on resume), and whether a write would have
@@ -709,6 +725,16 @@ export class Crawler {
   private goalHitMap = new Map<FlowId, string>();
   /** suggest.enabled and suggest.betweennessEvery in force (the defaults for a config that skipped validate()). */
   private readonly suggestCfg: SuggestConfig;
+  /** quality.facts and quality.axe in force (the defaults for a config that skipped validate()). */
+  private readonly qualityCfg: QualityConfig;
+  /** Contract Q2 per-state quality facts (single writer); null when quality.facts is off or unreadable on --resume. */
+  private qualityFacts: QualityFactsStore | null = null;
+  /**
+   * The quality pass of the collect that returned a RawPage (review m6: one collect.js pass gives the
+   * page, its styles and its facts, so the facts' control keys are the state's). Keyed by the RawPage
+   * object, like authChecks; a RawPage from a collect without the pass has no entry.
+   */
+  private readonly qualityByRaw = new WeakMap<RawPage, { facts: StateQualityFacts | null; ms: number; error: boolean }>();
   /**
    * What this crawl has suggested (C6), in first-seen order; null while the suggester is off:
    * suggest.enabled false, or a suggestions.json that could not be read on --resume (kept as it is).
@@ -864,6 +890,8 @@ export class Crawler {
     this.frontier = new Frontier(this.frontierOptions());
     this.suggestCfg = { ...DEFAULTS.suggest, ...(this.cfg.suggest ?? {}) };
     if (this.suggestCfg.enabled) this.suggestions = new SuggestionSet();
+    this.qualityCfg = { ...DEFAULTS.quality, ...(this.cfg.quality ?? {}) };
+    if (this.qualityCfg.facts) this.qualityFacts = new QualityFactsStore();
     this.cfgHash = configHash(this.cfg);
     this.mcHash = this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null;
     this.versionBaseline = opts.expectedAppVersion ?? null;
@@ -2600,7 +2628,7 @@ export class Crawler {
       }
     }
     if (why === null) {
-      const raw = await this.settle();
+      const raw = await this.settle({ quality: true });
       // The start URL may redirect: robots.txt is checked where it landed too.
       why = this.robotsBlock(raw.url);
       if (why === null) {
@@ -2796,6 +2824,8 @@ export class Crawler {
     this.hostPausedBefore = this.graph.snapshot.stats.hostPausedSec ?? 0;
     this.screenshotMs = this.graph.snapshot.stats.screenshotSec * 1000;
     this.checkpointMs = this.graph.snapshot.stats.checkpointSec * 1000;
+    this.styleMs = (this.graph.snapshot.stats.styleSec ?? 0) * 1000;
+    this.auditMs = (this.graph.snapshot.stats.auditSec ?? 0) * 1000;
     // Stored entries keep the parts they were scored with; the rules in force now score what is queued from here on.
     this.frontier = Frontier.fromJSON(cp.frontier, this.frontierOptions());
     this.sigParts = cp.sigParts;
@@ -2822,6 +2852,7 @@ export class Crawler {
     this.runDir = dir;
     // Every earlier suggestion stays, with its firstSeenAt and evidence: entries are never removed.
     if (this.suggestions !== null) this.loadSuggestions();
+    if (this.qualityFacts !== null) this.loadQualityFacts();
     for (const s of this.graph.states) {
       this.states.set(s.id, s);
       this.routeCounts.set(s.route, (this.routeCounts.get(s.route) ?? 0) + 1);
@@ -2938,6 +2969,7 @@ export class Crawler {
       writeFileAtomic(join(this.runDir, 'checkpoint.json'), enc.bytes);
       this.lastCheckpointSize = enc.size;
     }
+    this.writeQualityFacts();
     this.checkpointMs += performance.now() - t0;
     this.stats.checkpointSec = toSec(this.checkpointMs);
   }
@@ -3074,9 +3106,29 @@ export class Crawler {
     return (timeout ?? this.cfg.politeness.settleTimeoutMs + 2000) + PAGE_STEP_GRACE_MS;
   }
 
-  private async collect(): Promise<RawPage> {
-    const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors };
-    return (await this.bounded('collect', (p) => p.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)})`))) as RawPage;
+  /**
+   * `quality` (and quality.facts or quality.axe on): the same collect.js pass also runs
+   * src/browser/quality.js, and the facts are kept for the returned RawPage (qualityByRaw).
+   */
+  private async collect(quality = false): Promise<RawPage> {
+    if (!quality || !(this.qualityCfg.facts || this.qualityCfg.axe)) {
+      const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors };
+      return (await this.bounded('collect', (p) => p.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)})`))) as RawPage;
+    }
+    const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors, quality: this.qualityOpts() };
+    const out = (await this.bounded('collect', (p) => p.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)}, (${QUALITY_SRC})())`))) as {
+      page: RawPage; facts: StateQualityFacts | null; qualityMs: number; qualityError: boolean;
+    };
+    const ms = typeof out.qualityMs === 'number' && Number.isFinite(out.qualityMs) ? out.qualityMs : 0;
+    this.styleMs += ms;
+    this.stats.styleSec = toSec(this.styleMs);
+    this.qualityByRaw.set(out.page, { facts: out.facts ?? null, ms, error: out.qualityError === true });
+    return out.page;
+  }
+
+  /** What the quality pass collects: facts for quality-facts.json (quality.facts), State.styles only with quality.axe (review m4). */
+  private qualityOpts(): { facts: boolean; styles: boolean } {
+    return { facts: this.qualityCfg.facts, styles: this.qualityCfg.axe };
   }
 
   private sig(raw: RawPage): { id: string; parts: SignatureParts } {
@@ -3095,15 +3147,18 @@ export class Crawler {
    * the browser's error page for a document the crawler refused itself: returned without the auth
    * guard's verdict, and explore records nothing of it (nonHtmlHit).
    */
-  private async settle(opts: { afterAction?: boolean } = {}): Promise<RawPage> {
+  private async settle(opts: { afterAction?: boolean; quality?: boolean } = {}): Promise<RawPage> {
     const deadline = this.now() + this.cfg.politeness.settleTimeoutMs;
     await this.loadState('domcontentloaded');
     await this.loadState('networkidle', this.cfg.politeness.settleTimeoutMs);
-    let raw = await this.collectSafe();
+    // quality (a settle whose page may become a new state): the collect that can be returned carries
+    // the quality pass. The first collect only does when no second one is due (the deadline is near).
+    const quality = opts.quality === true && (this.qualityCfg.facts || this.qualityCfg.axe);
+    let raw = await this.collectSafe(quality && this.now() + 250 >= deadline);
     let last = this.sig(raw).id;
     while (this.now() < deadline) {
       await sleep(250);
-      const next = await this.collectSafe();
+      const next = await this.collectSafe(quality);
       const id = this.sig(next).id;
       raw = next;
       if (id === last) break;
@@ -3115,10 +3170,10 @@ export class Crawler {
     return raw;
   }
 
-  private async collectSafe(): Promise<RawPage> {
+  private async collectSafe(quality = false): Promise<RawPage> {
     for (let i = 0; i < 3; i++) {
       try {
-        return await this.collect();
+        return await this.collect(quality);
       } catch (e) {
         // A dead or stuck page, or a stop, is not retried here (dead-page triage).
         if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
@@ -3127,7 +3182,7 @@ export class Crawler {
         await sleep(300);
       }
     }
-    return await this.collect();
+    return await this.collect(quality);
   }
 
   /**
@@ -3678,6 +3733,29 @@ export class Crawler {
     if (this.authGuard() !== null && authCheck === undefined) {
       throw new AuthGuardError(`signed out: unverified: the page was about to be recorded without a check by the live guard (at ${raw.url})`);
     }
+    // Story quality-facts-collector (Decision 32, ruling 5): read-only in-page facts + StyleSample,
+    // from the same collect.js pass as `raw` (settle with quality) on the already-open page, before
+    // capture (zero scroll, zero focus, zero requests). A RawPage collected without the pass (rare: the
+    // settle deadline passed before its confirming collect) gets a separate pass here.
+    let stateStyles: StyleSample | null = null;
+    let stateFacts: StateQualityFacts | null = null;
+    if (this.qualityCfg.facts || this.qualityCfg.axe) {
+      const kept = this.qualityByRaw.get(raw);
+      if (kept !== undefined) {
+        stateStyles = this.qualityCfg.axe ? (raw.styles ?? null) : null;
+        stateFacts = kept.facts;
+        if (kept.error) this.log('warning: quality facts failed in the page; continuing');
+      } else {
+        const qRes = await this.collectQuality();
+        stateStyles = this.qualityCfg.axe ? qRes.styles : null;
+        stateFacts = qRes.facts;
+      }
+      if (!this.qualityCfg.facts) stateFacts = null;
+      if (stateFacts !== null) {
+        stateFacts = sanitizeStateFacts(stateFacts);
+        stateFacts.ms = { facts: Math.round((kept?.ms ?? stateFacts.ms.facts) * 100) / 100, axe: null };
+      }
+    }
     let captured: { shot: Screenshot | null; note: string | null };
     /** The page the state was collected (and guard-checked) in: a capture that timed out replaces it (pageTimeout, freshPage). */
     const pageAtCapture = this.page;
@@ -3714,6 +3792,20 @@ export class Crawler {
     // Mode "ticket": a request during the recheck named another organization: not recorded, no image kept.
     if (this.orgBreach !== null && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
     this.assertOrganizationHeld();
+    // In-page axe runs AFTER screenshot capture (and auth recheck) on the exact same open page,
+    // evaluated from Node with zero network requests and no raw axe file written.
+    let stateContrastSamples: ContrastSample[] | null = null;
+    let stateAudits: StateAudits | null = null;
+    // unbounded-ok: a typeof check of the method (a page stand-in in unit tests has none), never a call.
+    const sameOpenPage = this.page === pageAtCapture && typeof this.page?.evaluate === 'function' && (this.stats.pageReloads ?? 0) === reloadsBefore;
+    if (this.qualityCfg.axe && sameOpenPage) {
+      const aRes = await this.collectAxe();
+      stateContrastSamples = aRes.contrastSamples;
+      stateAudits = aRes.audits;
+      if (stateFacts !== null) stateFacts.ms.axe = Math.round(aRes.axeMs * 100) / 100;
+      if (this.orgBreach !== null && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
+      this.assertOrganizationHeld();
+    }
     const st: State = {
       id,
       url: raw.url,
@@ -3742,14 +3834,15 @@ export class Crawler {
       // The collector reports landmarks and stepMarkers on every page (collector-structure-facts).
       landmarks: raw.landmarks,
       stepMarkers: raw.stepMarkers,
-      // Null until Epic 2 collects them.
-      styles: raw.styles ?? null,
-      contrastSamples: raw.contrastSamples ?? null,
-      audits: null,
+      // Filled by quality-facts-collector when quality.facts / quality.axe are enabled.
+      styles: stateStyles,
+      contrastSamples: stateContrastSamples,
+      audits: stateAudits,
     };
     this.states.set(id, st);
     this.sigParts[id] = parts;
     this.graph.states.push(st);
+    if (this.qualityFacts !== null && stateFacts !== null) this.qualityFacts.set(id, stateFacts);
     this.routeCounts.set(st.route, (this.routeCounts.get(st.route) ?? 0) + 1);
     this.log(`  + state ${id} d${depth} ${parts.route}${raw.dialogs.length ? ` [dialog: ${raw.dialogs.join(', ')}]` : ''} (${st.controls.length} controls)`);
     // C4 live hook: read-only. It looks at the collected page and changes no queue, edge or field.
@@ -3769,6 +3862,87 @@ export class Crawler {
     // state and its collected page; it never presses, types, navigates or touches the frontier.
     this.suggestFor(st, raw);
     return st;
+  }
+
+  // ---------- quality facts & in-page axe (quality-facts-collector, Q2) ----------
+
+  private loadQualityFacts(): void {
+    try {
+      const loaded = QualityFactsStore.loadIfExists(this.runDir, this.graph.snapshot.id);
+      if (loaded !== null) {
+        this.qualityFacts = loaded;
+        this.log(`quality-facts: resumed ${loaded.size} state${loaded.size === 1 ? "" : "s"} from ${QUALITY_FACTS_FILE}`);
+      }
+    } catch (e) {
+      this.qualityFacts = null;
+      this.log(`warning: ${QUALITY_FACTS_FILE} not read (${(e as Error).message.split("\n")[0]}); quality-facts writing is off for this session and the file is kept`);
+    }
+  }
+
+  private writeQualityFacts(): void {
+    if (this.qualityFacts === null) return;
+    try {
+      this.qualityFacts.writeAtomic(this.runDir, this.graph.snapshot.id, this.graph.snapshot.ariadneVersion);
+    } catch (e) {
+      this.log(`warning: ${QUALITY_FACTS_FILE} not written: ${(e as Error).message.split("\n")[0]}`);
+    }
+  }
+
+  /** The separate quality pass (fallback when the RawPage came from a collect without it). */
+  private async collectQuality(): Promise<{ styles: StyleSample | null; facts: StateQualityFacts | null }> {
+    // unbounded-ok: a typeof check of the method (a page stand-in in unit tests has none), never a call.
+    if (!this.page || typeof this.page.evaluate !== 'function') return { styles: null, facts: null };
+    const t0 = performance.now();
+    try {
+      const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors, quality: this.qualityOpts() };
+      const out = (await this.bounded('quality-facts', (p) =>
+        p.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)}, (${QUALITY_SRC})())`),
+      )) as { page: RawPage; facts: StateQualityFacts | null; qualityMs: number };
+      const ms = typeof out.qualityMs === 'number' && Number.isFinite(out.qualityMs) ? out.qualityMs : performance.now() - t0;
+      this.styleMs += performance.now() - t0;
+      this.stats.styleSec = toSec(this.styleMs);
+      if (out.facts) out.facts.ms.facts = ms;
+      return { styles: out.page?.styles ?? null, facts: out.facts ?? null };
+    } catch (e) {
+      // A failed attempt is crawl time too (review nit): counted in stats.styleSec.
+      this.styleMs += performance.now() - t0;
+      this.stats.styleSec = toSec(this.styleMs);
+      if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
+      this.log('warning: quality facts failed; continuing');
+      return { styles: null, facts: null };
+    }
+  }
+
+  /**
+   * The in-page axe step, bounded by its own shorter limit (review m2: min(10 s, the page-step bound)).
+   * A timeout or failure of axe records the state with `audits.engines.axe.error` set to a fixed string
+   * (never the error's text) instead of dropping a state already collected and shot. A page that died
+   * (crashed or closed), or that does not answer a one-line evaluate after an axe timeout (stuck), still
+   * throws, so the usual dead/stuck-page recovery runs.
+   */
+  private async collectAxe(): Promise<{ audits: StateAudits; contrastSamples: ContrastSample[] | null; axeMs: number }> {
+    const t0 = performance.now();
+    const ac = new AbortController();
+    try {
+      const res = await this.bounded('axe', (p) => runInPageAxe(p, COLLECT_SRC, ac.signal), Math.min(this.opts.axeStepTimeoutMs ?? AXE_STEP_MS, this.stepMs));
+      this.auditMs += res.axeMs;
+      this.stats.auditSec = toSec(this.auditMs);
+      return res;
+    } catch (e) {
+      ac.abort();
+      const ms = performance.now() - t0;
+      this.auditMs += ms;
+      this.stats.auditSec = toSec(this.auditMs);
+      if (e instanceof PauseInterrupted) throw e;
+      if (e instanceof PageStepError) {
+        if (e.why !== 'stuck') throw e;
+        // Axe ran past its bound: is the page itself stuck? One trivial evaluate decides.
+        await this.bounded('axe recovery check', (p) => p.evaluate('1'), Math.min(AXE_LIVENESS_MS, this.stepMs));
+      }
+      const code = safeAxeError(e);
+      this.log(`warning: in-page axe ${code === 'timed out' ? 'timed out' : `failed (${code})`}; the state is recorded without axe results`);
+      return { audits: failedAxeAudits(code, ms), contrastSamples: null, axeMs: ms };
+    }
   }
 
   // ---------- flow suggester (flow-suggester, C6) ----------
@@ -4351,7 +4525,7 @@ export class Crawler {
         }
         if (!hit) {
           try {
-            after = await this.settle({ afterAction: true });
+            after = await this.settle({ afterAction: true, quality: true });
           } catch (e) {
             if (!isPageReloaded(e)) throw e;
             // t-056: the page the action led to kept reloading while it was collected. Nothing of it

@@ -26,6 +26,7 @@ import type { FeaturesFile } from '../src/measure/features.ts';
 import type { Graph, State } from '../src/model.ts';
 import { readGraphJson } from '../src/store.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
+import { untimedAudits } from './helpers.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -135,7 +136,7 @@ function chainTo(g: Graph, id: string): unknown[] {
 }
 
 /** The graph without timestamps: states (minus discoveredAt) and edges. */
-const timeless = (g: Graph): unknown => ({ states: g.states.map(({ discoveredAt: _d, ...s }) => s), edges: g.edges });
+const timeless = (g: Graph): unknown => ({ states: g.states.map(({ discoveredAt: _d, ...s }) => untimedAudits(s)), edges: g.edges });
 
 interface CliRun { code: number | null; out: string }
 
