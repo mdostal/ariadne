@@ -28,5 +28,5 @@ meta_team:
   github_forwarding: false
 
 task_tracking:
-  adapter: null               # issues are tracked as PANT-* in Linear; no Linear adapter wired yet
+  adapter: multica
   gate_mode: warning
