@@ -208,6 +208,12 @@ test('overlap: an unknown hit test (below the fold) excludes nothing; same-layer
   assert.deepEqual(of(fixedPanelCovering, 'fixed-overlay').map((x) => [x.class, x.severity, x.evidence]), [
     ['judge-confirms', 'minor', 'fixed button "Panel" and button "Edit" overlap by 100% of the smaller visible box'],
   ]);
+  const backdrop = one([item({ name: 'Close menu', box: box(0, 0, 1440, 900) }, { position: 'fixed' }), item({ name: 'Edit', box: box(20, 20, 60, 40) })]);
+  assert.equal(of(backdrop, 'fixed-overlay').length + of(backdrop, 'overlap').length, 0);
+  assert.deepEqual(reasons(backdrop, 'overlap'), ['backdrop']);
+  const stickyVsFixed = one([item({ name: 'Bar', box: box(0, 0, 300, 60) }, { position: 'sticky' }), item({ name: 'Fab', box: box(20, 10, 40, 40) }, { position: 'fixed' })]);
+  assert.equal(of(stickyVsFixed, 'overlap').length, 1);
+  assert.equal(of(stickyVsFixed, 'fixed-overlay').length, 0);
 });
 
 test('fixed-overlay: one fixed or sticky control over content is a minor judge-confirms flag; two fixed ones are an overlap', () => {
@@ -251,6 +257,15 @@ test('edge-overflow: fixed controls cut at the viewport right edge are flagged; 
     ['judge-confirms', 'minor', [box(1390, 40, 50, 40)], 'button "FixedCut" runs past the right edge (x 1390 to 1490 on a 1440 px viewport)'],
   ]);
   assert.deepEqual(reasons(out, 'edge-overflow'), ['clipped', 'no-visible-box', 'no-visible-box', 'clipped', 'clipped']);
+  // Evenly spaced horizontal tab strip inside a fixed bar on phone is excluded as an inner scroller.
+  const fixedStrip = one([
+    item({ name: 'Tab 0', box: box(0, 10, 100, 40) }, { position: 'fixed', visible: box(0, 10, 100, 40) }),
+    item({ name: 'Tab 1', box: box(100, 10, 100, 40) }, { position: 'fixed', visible: box(100, 10, 100, 40) }),
+    item({ name: 'Tab 2', box: box(200, 10, 100, 40) }, { position: 'fixed', visible: box(200, 10, 100, 40) }),
+    item({ name: 'Tab 3', box: box(300, 10, 100, 40) }, { position: 'fixed', visible: box(300, 10, 90, 40) }),
+  ], PHONE);
+  assert.equal(of(fixedStrip, 'edge-overflow').length, 0);
+  assert.deepEqual(reasons(fixedStrip, 'edge-overflow'), ['inner-scroller']);
 });
 
 // ---------- target size ----------

@@ -38,11 +38,6 @@ export function controlFacts(facts: StateQualityFacts, key: string): QualityCont
   return undefined;
 }
 
-/**
- * The text with every e-mail address, URL query and URL fragment replaced by the collector's pseudonym.
- */
-export const pseudonymised = sanitizeQualityControlKey;
-
 function redactToken(match: string): string {
   return `<redacted:${createHash('sha256').update(match).digest('hex').slice(0, 8)}>`;
 }

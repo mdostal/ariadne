@@ -49,6 +49,8 @@ export const CHROME_MAX_FRACTION = 0.4;
 export const OVERLAP_MIN_FRACTION = 0.2;
 /** Overlap: one box contains the other within this tolerance (a nested pair is not an overlap). */
 export const CONTAIN_TOLERANCE_PX = 0.5;
+/** A fixed control covering at least this share of the viewport in both axes is a full-screen backdrop. */
+export const BACKDROP_MIN_FRACTION = 0.9;
 /** Edge overflow: a box may run this far past the left or right viewport edge. */
 export const EDGE_TOLERANCE_PX = 1;
 /** Inner scroller: same top, same height and an equal horizontal step, each within this tolerance. */
@@ -419,7 +421,7 @@ function textFlags(s: State, add: Add): void {
   }
 }
 
-function overlaps(s: State, live: StateQualityFacts | undefined, factOf: FactLookup, vw: number, add: Add, out: Collector): void {
+function overlaps(s: State, live: StateQualityFacts | undefined, factOf: FactLookup, vw: number, vh: number, add: Add, out: Collector): void {
   const cs = s.controls.filter((c) => isRendered(c) && c.box.width > 0 && c.box.height > 0);
   const facts = cs.map((c) => live && factOf(live, c));
   for (let i = 0; i < cs.length; i++) {
@@ -427,7 +429,7 @@ function overlaps(s: State, live: StateQualityFacts | undefined, factOf: FactLoo
       const [A, B] = [cs[i], cs[j]];
       const [fa, fb] = [facts[i], facts[j]];
       if (fa && fb) {
-        liveOverlap(s, A, fa, B, fb, vw, add, out);
+        liveOverlap(s, A, fa, B, fb, vw, vh, add, out);
         continue;
       }
       const ov = intersection(A.box, B.box);
@@ -450,12 +452,18 @@ function overlaps(s: State, live: StateQualityFacts | undefined, factOf: FactLoo
 
 function edgeOverflow(s: State, live: StateQualityFacts | undefined, factOf: FactLookup, vw: number, add: Add, out: Collector): void {
   const content: Control[] = [];
+  const liveEntries: { c: Control; f: QualityControlFacts }[] = [];
+  const fixedLive: Control[] = [];
   for (const c of s.controls) {
     if (!isRendered(c)) continue;
     const f = live && factOf(live, c);
-    if (f) liveEdgeOverflow(s, c, f, vw, add, out);
-    else if (c.navLandmark === null) content.push(c);
+    if (f) {
+      liveEntries.push({ c, f });
+      if (f.position === 'fixed') fixedLive.push(c);
+    } else if (c.navLandmark === null) content.push(c);
   }
+  const fixedRows = fixedLive.length >= ROW_MIN_CONTROLS ? innerScrollerControls(fixedLive) : new Set<Control>();
+  for (const { c, f } of liveEntries) liveEdgeOverflow(s, c, f, vw, fixedRows.has(c), add, out);
   const past = content.filter((c) => c.box.x + c.box.width > vw + EDGE_TOLERANCE_PX || c.box.x < -EDGE_TOLERANCE_PX);
   if (past.length === 0) return;
   const rows = innerScrollerControls(content);
@@ -568,12 +576,18 @@ function sharedFraction(a: Box, b: Box): number {
 }
 
 /** Never decisive: after clipping and the hit test, designed overlays (carousel arrows, badges) remain. */
-function liveOverlap(s: State, A: Control, fa: QualityControlFacts, B: Control, fb: QualityControlFacts, vw: number, add: Add, out: Collector): void {
+function liveOverlap(s: State, A: Control, fa: QualityControlFacts, B: Control, fb: QualityControlFacts, vw: number, vh: number, add: Add, out: Collector): void {
   // Position is inherited in the facts, so a fixed control and a non-fixed one are on separate layers (a fixed
   // panel covering a button, or a fixed floating button over a card); same-layer containment stays treated as nested.
   const fixedVsOther = (fa.position === 'fixed') !== (fb.position === 'fixed');
-  if (!fixedVsOther && (contains(A.box, B.box) || contains(B.box, A.box))) return;
+  const nested = contains(A.box, B.box) || contains(B.box, A.box);
+  if (!fixedVsOther && nested) return;
   const exclude = (reason: string): void => void out.excluded.push({ state: s.id, check: 'overlap', reason });
+  if (fixedVsOther && nested) {
+    const [fixed, fixedFacts] = fa.position === 'fixed' ? [A, fa] : [B, fb];
+    const fbBox = fixedFacts.visible ?? fixed.box;
+    if (fbBox.width >= vw * BACKDROP_MIN_FRACTION && fbBox.height >= vh * BACKDROP_MIN_FRACTION) return exclude('backdrop');
+  }
   const [va, vb] = [fa.visible, fb.visible];
   const shared = va && vb ? sharedFraction(va, vb) : 0;
   if (shared < OVERLAP_MIN_FRACTION) {
@@ -596,13 +610,17 @@ function liveOverlap(s: State, A: Control, fa: QualityControlFacts, B: Control, 
  * A visible box is already cut by every clipping ancestor, scroll containers included, so one that reaches
  * past the edge uncut sits in neither.
  */
-function liveEdgeOverflow(s: State, c: Control, f: QualityControlFacts, vw: number, add: Add, out: Collector): void {
+function liveEdgeOverflow(s: State, c: Control, f: QualityControlFacts, vw: number, inFixedScroller: boolean, add: Add, out: Collector): void {
   const past = (b: Box): boolean => b.x + b.width > vw + EDGE_TOLERANCE_PX;
   if (!past(c.box)) return;
   const v = f.visible;
   // The collector clips fixed chains to the viewport width, so a fixed control whose visible box ends at the
-  // viewport right edge is cut by the viewport edge rather than by an inner container.
+  // viewport right edge may be overflowing the viewport (unless it sits in a fixed horizontal scroller strip).
   const fixedCutAtEdge = f.position === 'fixed' && v !== null && Math.abs((v.x + v.width) - vw) <= EDGE_TOLERANCE_PX;
+  if (fixedCutAtEdge && inFixedScroller) {
+    out.excluded.push({ state: s.id, check: 'edge-overflow', reason: 'inner-scroller' });
+    return;
+  }
   const cut = v !== null && v.x + v.width < c.box.x + c.box.width - EDGE_TOLERANCE_PX;
   if (v === null || (!fixedCutAtEdge && (cut || !past(v)))) {
     out.excluded.push({ state: s.id, check: 'edge-overflow', reason: v === null ? 'no-visible-box' : 'clipped' });
@@ -766,7 +784,7 @@ export function runRules(graph: Graph, facts: MeasureFacts, live: QualityFactsFi
     ambiguousLinks(s, show, add);
     landmarksAndHeadings(s, lf, add, out);
     textFlags(s, add);
-    overlaps(s, lf, factOf, vw, add, out);
+    overlaps(s, lf, factOf, vw, vh, add, out);
     edgeOverflow(s, lf, factOf, vw, add, out);
     if (lf) {
       clippedText(s, lf, vw, add, out);
