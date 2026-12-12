@@ -1,8 +1,9 @@
 // The quality rules of `ariadne check`: the stored-data rules (story check-stored-rules, planner decision 32
 // ruling 1a) and the live rules that replace some of them where the run has live facts (story check-live-rules,
 // ruling 2: quality-facts.json and State.styles, contrastSamples and audits). Pure functions over a parsed graph,
-// the measure facts of the same graph and the parsed facts: no file, no browser, no network. Every threshold is a named constant below and documented in docs/quality.md; where Ariadne's
-// sandbox has the same rule (C9, scenarios/ui-quality/thresholds.yaml) the value is the same, and
+// the measure facts of the same graph and the parsed facts: no file, no browser, no network. Every threshold is
+// a named constant below and documented in docs/quality.md; where Ariadne's sandbox has the same rule
+// (C9, scenarios/ui-quality/thresholds.yaml) the value is the same, and
 // test/quality-findings.test.ts pins the two together.
 //
 // Two classes of finding: `decisive` (code alone decides) and `judge-confirms` (code suspects; the triage
@@ -15,7 +16,7 @@ import type { Box, ContrastSample, Control, Graph, Landmark, State } from '../mo
 import { structuralContext } from '../measure/graph.ts';
 import { measureConnectivity, REACH_FAILED_NOTE } from '../measure/leaves/connectivity.ts';
 import {
-  controlFacts, pseudonymised, stateFacts,
+  controlFacts, safeControlKey, safeControlName, safeRoutePath, stateFacts,
   type ClippedTextFact, type QualityControlFacts, type QualityFactsFile, type StateQualityFacts,
 } from './facts.ts';
 import { FORBIDDEN_CHAR_GLOBAL } from './findings.ts';
@@ -319,11 +320,13 @@ function pageOverflow(s: State, live: StateQualityFacts | undefined, vw: number,
   });
 }
 
-function targetSize(s: State, live: StateQualityFacts | undefined, vw: number, add: Add, out: Collector): void {
+type FactLookup = (live: StateQualityFacts, c: Control) => QualityControlFacts | undefined;
+
+function targetSize(s: State, live: StateQualityFacts | undefined, factOf: FactLookup, vw: number, add: Add, out: Collector): void {
   const narrow = isTouch(vw);
   for (const c of s.controls) {
     if (!isRendered(c) || c.disabled) continue;
-    const f = live && controlFacts(live, c.key);
+    const f = live && factOf(live, c);
     if (f) {
       liveTargetSize(c, f, narrow, add);
       continue;
@@ -416,9 +419,9 @@ function textFlags(s: State, add: Add): void {
   }
 }
 
-function overlaps(s: State, live: StateQualityFacts | undefined, vw: number, add: Add, out: Collector): void {
+function overlaps(s: State, live: StateQualityFacts | undefined, factOf: FactLookup, vw: number, add: Add, out: Collector): void {
   const cs = s.controls.filter((c) => isRendered(c) && c.box.width > 0 && c.box.height > 0);
-  const facts = cs.map((c) => live && controlFacts(live, c.key));
+  const facts = cs.map((c) => live && factOf(live, c));
   for (let i = 0; i < cs.length; i++) {
     for (let j = i + 1; j < cs.length; j++) {
       const [A, B] = [cs[i], cs[j]];
@@ -445,11 +448,11 @@ function overlaps(s: State, live: StateQualityFacts | undefined, vw: number, add
   }
 }
 
-function edgeOverflow(s: State, live: StateQualityFacts | undefined, vw: number, add: Add, out: Collector): void {
+function edgeOverflow(s: State, live: StateQualityFacts | undefined, factOf: FactLookup, vw: number, add: Add, out: Collector): void {
   const content: Control[] = [];
   for (const c of s.controls) {
     if (!isRendered(c)) continue;
-    const f = live && controlFacts(live, c.key);
+    const f = live && factOf(live, c);
     if (f) liveEdgeOverflow(s, c, f, vw, add, out);
     else if (c.navLandmark === null) content.push(c);
   }
@@ -525,9 +528,10 @@ function measureFindings(s: State, facts: MeasureFacts, add: Add, out: Collector
 
 const underEither = (b: Box, min: number): boolean => b.width < min || b.height < min;
 
-/** The box of the label that takes the click of a native checkbox or radio, or null for any other control. */
+/** The box of the label that takes the click of a native checkbox, radio or switch input, or null for any other control. */
 function clickLabel(c: Control, f: QualityControlFacts): Box | null {
-  return c.tag.toLowerCase() === 'input' && (c.role === 'checkbox' || c.role === 'radio') ? f.label?.box ?? null : null;
+  return c.tag.toLowerCase() === 'input' && (c.role === 'checkbox' || c.role === 'radio' || c.role === 'switch')
+    ? f.label?.box ?? null : null;
 }
 
 function liveTargetSize(c: Control, f: QualityControlFacts, touch: boolean, add: Add): void {
@@ -565,7 +569,10 @@ function sharedFraction(a: Box, b: Box): number {
 
 /** Never decisive: after clipping and the hit test, designed overlays (carousel arrows, badges) remain. */
 function liveOverlap(s: State, A: Control, fa: QualityControlFacts, B: Control, fb: QualityControlFacts, vw: number, add: Add, out: Collector): void {
-  if (contains(A.box, B.box) || contains(B.box, A.box)) return;
+  // Position is inherited in the facts, so a fixed control and a non-fixed one are on separate layers (a fixed
+  // panel covering a button, or a fixed floating button over a card); same-layer containment stays treated as nested.
+  const fixedVsOther = (fa.position === 'fixed') !== (fb.position === 'fixed');
+  if (!fixedVsOther && (contains(A.box, B.box) || contains(B.box, A.box))) return;
   const exclude = (reason: string): void => void out.excluded.push({ state: s.id, check: 'overlap', reason });
   const [va, vb] = [fa.visible, fb.visible];
   const shared = va && vb ? sharedFraction(va, vb) : 0;
@@ -593,14 +600,18 @@ function liveEdgeOverflow(s: State, c: Control, f: QualityControlFacts, vw: numb
   const past = (b: Box): boolean => b.x + b.width > vw + EDGE_TOLERANCE_PX;
   if (!past(c.box)) return;
   const v = f.visible;
+  // The collector clips fixed chains to the viewport width, so a fixed control whose visible box ends at the
+  // viewport right edge is cut by the viewport edge rather than by an inner container.
+  const fixedCutAtEdge = f.position === 'fixed' && v !== null && Math.abs((v.x + v.width) - vw) <= EDGE_TOLERANCE_PX;
   const cut = v !== null && v.x + v.width < c.box.x + c.box.width - EDGE_TOLERANCE_PX;
-  if (v === null || cut || !past(v)) {
+  if (v === null || (!fixedCutAtEdge && (cut || !past(v)))) {
     out.excluded.push({ state: s.id, check: 'edge-overflow', reason: v === null ? 'no-visible-box' : 'clipped' });
     return;
   }
+  const extent = fixedCutAtEdge ? c.box : v;
   add({
     check: 'edge-overflow', class: 'judge-confirms', severity: 'minor', boxes: [v], controls: [c.key],
-    evidence: `${c.role} ${quoted(c.name)} runs past the right edge (x ${px(v.x)} to ${px(v.x + v.width)} on a ${px(vw)} px viewport)`,
+    evidence: `${c.role} ${quoted(c.name)} runs past the right edge (x ${px(extent.x)} to ${px(extent.x + extent.width)} on a ${px(vw)} px viewport)`,
   });
 }
 
@@ -644,11 +655,11 @@ const NOT_TEXT_FIELD_ROLES = new Set(['checkbox', 'radio', 'switch', 'slider', '
 const smallText = (fontPx: number, min: number): boolean => fontPx > 0 && fontPx + FONT_TOLERANCE_PX < min;
 const oneDecimal = (n: number): string => String(Math.round(n * 10) / 10);
 
-function textSize(s: State, live: StateQualityFacts, vw: number, add: Add, out: Collector): void {
+function textSize(s: State, live: StateQualityFacts, factOf: FactLookup, vw: number, add: Add, out: Collector): void {
   const touch = isTouch(vw);
   for (const c of s.controls) {
     if (!isRendered(c)) continue;
-    const size = controlFacts(live, c.key)?.fontSizePx;
+    const size = factOf(live, c)?.fontSizePx;
     if (size === undefined) continue;
     const field = touch && FIELD_TAGS.has(c.tag.toLowerCase()) && !NOT_TEXT_FIELD_ROLES.has(c.role);
     const why = smallText(size, TEXT_MIN_PX) ? `under ${TEXT_MIN_REM} rem (${TEXT_MIN_PX} px)`
@@ -679,7 +690,7 @@ function contrast(s: State, add: Add, out: Collector): void {
   const samples = s.contrastSamples ?? [];
   const disabled = new Set(s.controls.filter((c) => c.disabled).map((c) => c.key));
   const exempt = (x: ContrastSample | undefined): boolean => {
-    if (!x || x.controlKey === null || !disabled.has(pseudonymised(x.controlKey))) return false;
+    if (!x || x.controlKey === null || !disabled.has(safeControlKey(x.controlKey))) return false;
     out.excluded.push({ state: s.id, check: x.bg === '' ? 'contrast-review' : 'contrast', reason: 'disabled' });
     return true;
   };
@@ -695,7 +706,7 @@ function contrast(s: State, add: Add, out: Collector): void {
       if (exempt(hit?.sample)) continue;
       const ratio = hit && ratioOf.get(hit.index);
       add({
-        ...common, boxes: [box], controls: hit && hit.sample.controlKey !== null ? [pseudonymised(hit.sample.controlKey)] : [], at: at(box),
+        ...common, boxes: [box], controls: hit && hit.sample.controlKey !== null ? [safeControlKey(hit.sample.controlKey)] : [], at: at(box),
         evidence: `text contrast ${ratio === undefined ? '' : `${ratio.toFixed(2)}:1 `}under WCAG AA at ${px(box.x)},${px(box.y)}`
           + (hit ? ` (${hit.sample.fg || 'unknown'} on ${hit.sample.bg}, ${oneDecimal(hit.sample.fontSizePx)} px)` : ''),
       });
@@ -711,17 +722,24 @@ function contrast(s: State, add: Add, out: Collector): void {
   });
 }
 
-/** A path with an address in one of its segments pseudonymised; any other path is unchanged. */
-function safePath(path: string): string {
-  return path.split('/').map(pseudonymised).join('/');
-}
-
-/** The same states with every control name and key pseudonymised as the collector does. Other names are unchanged. */
-function withPseudonyms(g: Graph): Graph {
-  return {
+/**
+ * The same states with every control name and key redacted for live findings, plus a map back to each
+ * control's original key so facts lookup stays on the collector's own form of the key.
+ */
+function withPseudonyms(g: Graph): { graph: Graph; rawKeys: WeakMap<Control, string> } {
+  const rawKeys = new WeakMap<Control, string>();
+  const graph: Graph = {
     ...g,
-    states: g.states.map((s) => ({ ...s, controls: s.controls.map((c) => ({ ...c, key: pseudonymised(c.key), name: pseudonymised(c.name) })) })),
+    states: g.states.map((s) => ({
+      ...s,
+      controls: s.controls.map((c) => {
+        const next: Control = { ...c, key: safeControlKey(c.key), name: safeControlName(c.name) };
+        rawKeys.set(next, c.key);
+        return next;
+      }),
+    })),
   };
+  return { graph, rawKeys };
 }
 
 /**
@@ -730,27 +748,29 @@ function withPseudonyms(g: Graph): Graph {
  * the writer sorts them.
  */
 export function runRules(graph: Graph, facts: MeasureFacts, live: QualityFactsFile | null = null): RuleOutput {
-  const g = live ? withPseudonyms(graph) : graph;
+  const prepared = live ? withPseudonyms(graph) : null;
+  const g = prepared ? prepared.graph : graph;
+  const factOf: FactLookup = (lf, c) => controlFacts(lf, prepared?.rawKeys.get(c) ?? c.key);
   const out = new Collector();
   const { width: vw, height: vh } = g.snapshot.viewport;
-  const show = live ? safePath : (path: string): string => path;
+  const show = live ? safeRoutePath : (path: string): string => path;
   const addFor = (s: State): Add => (f) => out.findings.push({ state: s.id, path: show(routePath(s.route)), ...f, boxes: [...f.boxes], controls: [...f.controls] });
   for (const s of g.states) {
     const add = addFor(s);
     const lf = live ? stateFacts(live, s.id) : undefined;
     pageOverflow(s, lf, vw, add, out);
-    targetSize(s, lf, vw, add, out);
+    targetSize(s, lf, factOf, vw, add, out);
     if (s.landmarks === null) out.undecide('chrome-share', 'landmarks');
     else chromeShare(s.landmarks, lf, vw, vh, add);
     unnamedControls(s, add);
     ambiguousLinks(s, show, add);
     landmarksAndHeadings(s, lf, add, out);
     textFlags(s, add);
-    overlaps(s, lf, vw, add, out);
-    edgeOverflow(s, lf, vw, add, out);
+    overlaps(s, lf, factOf, vw, add, out);
+    edgeOverflow(s, lf, factOf, vw, add, out);
     if (lf) {
       clippedText(s, lf, vw, add, out);
-      textSize(s, lf, vw, add, out);
+      textSize(s, lf, factOf, vw, add, out);
     }
     if (live) contrast(s, add, out);
     measureFindings(s, facts, add, out);

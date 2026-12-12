@@ -2,12 +2,14 @@
 // (story check-live-rules). The shape and the version rule (an unknown schema or kind is refused) are the
 // writer's own parser's, src/crawl/quality-facts.ts; this module adds the file handling and the lookup.
 // It reads one file: no browser, no network.
+import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   parseQualityFactsFile, QUALITY_FACTS_FILE, QualityFactsError, sanitizeQualityControlKey,
   type QualityControlFacts, type QualityFactsFile, type StateQualityFacts,
 } from '../crawl/quality-facts.ts';
+import { EMAIL_PATTERN } from './findings-format.ts';
 
 export { QUALITY_FACTS_FILE, QualityFactsError };
 export type { ClippedTextFact, QualityControlFacts, QualityFactsFile, StateQualityFacts } from '../crawl/quality-facts.ts';
@@ -38,6 +40,35 @@ export function controlFacts(facts: StateQualityFacts, key: string): QualityCont
 
 /**
  * The text with every e-mail address, URL query and URL fragment replaced by the collector's pseudonym.
- * Live findings carry names and keys in this form, so one link named by an address does not stop the run.
  */
 export const pseudonymised = sanitizeQualityControlKey;
+
+function redactToken(match: string): string {
+  return `<redacted:${createHash('sha256').update(match).digest('hex').slice(0, 8)}>`;
+}
+
+/**
+ * After collector redaction, a dotted handle right after `|` or `/` (such as `link|@acme.studio|0` or
+ * `/u/@jane.doe`) still matches the writer's EMAIL_PATTERN. Redact each matching segment so the writer's
+ * scan does not refuse the run, without loosening the scan itself.
+ */
+function redactRemainingEmail(text: string, sep: '|' | '/'): string {
+  if (!EMAIL_PATTERN.test(text)) return text;
+  const partPattern = sep === '|' ? /[^\s|@"'<>()]*@[^\s|@"'<>()]*/g : /[^\s/@"'<>()]*@[^\s/@"'<>()]*/g;
+  return text.split(sep).map((part) => part.replace(partPattern, redactToken)).join(sep);
+}
+
+/** Live-finding form of a Control.key: collector pseudonyms, plus any handle that EMAIL_PATTERN still matches. */
+export function safeControlKey(key: string): string {
+  return redactRemainingEmail(sanitizeQualityControlKey(key), '|');
+}
+
+/** Live-finding form of a Control.name: collector pseudonyms, plus any handle that EMAIL_PATTERN still matches. */
+export function safeControlName(name: string): string {
+  return redactRemainingEmail(sanitizeQualityControlKey(name), '|');
+}
+
+/** Live-finding form of a route path: collector pseudonyms per segment, plus any handle EMAIL_PATTERN matches. */
+export function safeRoutePath(path: string): string {
+  return redactRemainingEmail(path.split('/').map(sanitizeQualityControlKey).join('/'), '/');
+}

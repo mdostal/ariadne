@@ -13,6 +13,7 @@ notes:
   - "With facts, names, keys and link paths in findings carry the collector's pseudonyms. Otherwise one small mailto link, undecided before, would make the writer refuse the whole run."
   - "The viewer's six new check marks reuse the outlines of the six checks that never draw a box, so no two drawn outlines look alike; existing marks are unchanged."
   - "No change to the collector, the crawler or a stored rule."
+  - "Round-1 review fixes: redact remaining EMAIL_PATTERN-matching handles per key part and path segment (safeControlKey/safeControlName/safeRoutePath) while keeping controlFacts lookup on raw/collector keys; flag fixed controls cut at the viewport right edge in edge-overflow; allow input[role=switch] labels in target-size; flag fixed-vs-non-fixed containment as fixed-overlay; document WCAG 2.5.8 spacing exemption difference, same-layer containment limit, and header h1."
 known_limits:
   - "Q2 does not say which controls have a scrolling ancestor. edge-overflow infers it from a visible box cut short, so a scroller that itself runs past the edge is flagged, and a control cut by a body that hides its overflow is missed."
   - "clipped[].inScroller is true for every element under a scrolling main pane, so clipped text in such an app is excluded."

@@ -193,11 +193,21 @@ test('overlap: excluded with the reason when a side has no visible box, neither 
   }
 });
 
-test('overlap: an unknown hit test (below the fold) excludes nothing; a nested pair is no overlap', () => {
+test('overlap: an unknown hit test (below the fold) excludes nothing; same-layer nested pairs are skipped, fixed-vs-flow containment is flagged', () => {
   assert.equal(of(one(pair({ onTop: null }, { onTop: null })), 'overlap').length, 1);
   assert.equal(of(one(pair({ onTop: false }, { onTop: null })), 'overlap').length, 1);
-  const nested = one([item({ box: box(0, 0, 100, 100) }), item({ box: box(10, 10, 50, 50) }, { position: 'fixed' })]);
-  assert.equal(of(nested, 'overlap').length + of(nested, 'fixed-overlay').length, 0);
+  const sameStatic = one([item({ box: box(0, 0, 100, 100) }), item({ box: box(10, 10, 50, 50) })]);
+  assert.equal(of(sameStatic, 'overlap').length + of(sameStatic, 'fixed-overlay').length, 0);
+  const sameFixed = one([item({ box: box(0, 0, 100, 100) }, { position: 'fixed' }), item({ box: box(10, 10, 50, 50) }, { position: 'fixed' })]);
+  assert.equal(of(sameFixed, 'overlap').length + of(sameFixed, 'fixed-overlay').length, 0);
+  const fixedOverCard = one([item({ name: 'Card', box: box(0, 0, 200, 200) }), item({ name: 'Ask', box: box(140, 140, 48, 48) }, { position: 'fixed' })]);
+  assert.deepEqual(of(fixedOverCard, 'fixed-overlay').map((x) => [x.class, x.severity, x.evidence]), [
+    ['judge-confirms', 'minor', 'fixed button "Ask" and button "Card" overlap by 100% of the smaller visible box'],
+  ]);
+  const fixedPanelCovering = one([item({ name: 'Panel', box: box(0, 0, 300, 200) }, { position: 'fixed' }), item({ name: 'Edit', box: box(20, 20, 60, 40) })]);
+  assert.deepEqual(of(fixedPanelCovering, 'fixed-overlay').map((x) => [x.class, x.severity, x.evidence]), [
+    ['judge-confirms', 'minor', 'fixed button "Panel" and button "Edit" overlap by 100% of the smaller visible box'],
+  ]);
 });
 
 test('fixed-overlay: one fixed or sticky control over content is a minor judge-confirms flag; two fixed ones are an overlap', () => {
@@ -227,15 +237,20 @@ test('edge-overflow: a visible box more than 1 px past the right edge is a judge
   ]);
 });
 
-test('edge-overflow: off-canvas controls and those clipped by an ancestor or an inner scroller give no flag', () => {
+test('edge-overflow: fixed controls cut at the viewport right edge are flagged; inner-clipped or off-canvas ones are excluded', () => {
   const b = box(1400, 100, 100, 40);
   const out = one([
+    item({ name: 'FixedCut', box: box(1390, 40, 100, 40) }, { position: 'fixed', visible: box(1390, 40, 50, 40) }),
+    item({ name: 'FixedInnerClip', box: box(1390, 90, 100, 40) }, { position: 'fixed', visible: box(1390, 90, 30, 40) }),
+    item({ name: 'FixedOff', box: box(1450, 140, 100, 40) }, { position: 'fixed', visible: null, onTop: null }),
     item({ box: b }, { visible: null, onTop: null }), // a closed drawer
     item({ box: box(1400, 200, 100, 40) }, { visible: box(1400, 200, 20, 40) }), // a carousel slide cut inside the page
     item({ box: box(1400, 300, 100, 40) }, { visible: box(1400, 300, 60, 40) }), // cut past the edge
   ]);
-  assert.equal(of(out, 'edge-overflow').length, 0);
-  assert.deepEqual(reasons(out, 'edge-overflow'), ['no-visible-box', 'clipped', 'clipped']);
+  assert.deepEqual(of(out, 'edge-overflow').map((f) => [f.class, f.severity, f.boxes, f.evidence]), [
+    ['judge-confirms', 'minor', [box(1390, 40, 50, 40)], 'button "FixedCut" runs past the right edge (x 1390 to 1490 on a 1440 px viewport)'],
+  ]);
+  assert.deepEqual(reasons(out, 'edge-overflow'), ['clipped', 'no-visible-box', 'no-visible-box', 'clipped', 'clipped']);
 });
 
 // ---------- target size ----------
@@ -249,6 +264,7 @@ test("target-size: the signed-in sample's classes report only the 3 icon buttons
     item({ role: 'link', name: 'Terms', box: box(10, 110, 40, 18) }, inline),
     item({ role: 'checkbox', tag: 'input', name: 'Read scope', box: box(10, 140, 13, 13) }, label(160, 24)),
     item({ role: 'radio', tag: 'input', name: 'Every brand', box: box(10, 170, 13, 13) }, label(120, 40)),
+    item({ role: 'switch', tag: 'input', name: 'Auto publish', box: box(10, 200, 18, 18) }, label(200, 48)),
     item({ name: 'Edit', box: box(300, 80, 23, 20) }),
     item({ name: 'Hide drafts panel', box: box(340, 80, 22, 22) }),
     item({ name: 'Show posting health', box: box(380, 80, 22, 22) }),
@@ -269,12 +285,13 @@ test('target-size: under 24 px in one dimension is major; half an inline exempti
     item({ role: 'checkbox', tag: 'input', name: 'Short label', box: box(10, 70, 13, 13) }, label(160, 20)),
     item({ role: 'checkbox', tag: 'input', name: 'No label', box: box(10, 100, 13, 13) }),
     item({ role: 'checkbox', tag: 'div', name: 'Not native', box: box(10, 130, 13, 13) }, label(160, 40)),
+    item({ role: 'switch', tag: 'div', name: 'Div switch', box: box(10, 145, 18, 18) }, label(200, 48)),
     item({ role: 'textbox', tag: 'input', name: 'Field', box: box(10, 160, 160, 20) }, label(160, 40)),
     item({ name: 'Off', box: box(10, 190, 10, 10), disabled: true }),
     item({ name: 'Gone', box: box(10, 190, 10, 10), visibility: 'hidden' }),
   ]);
   assert.deepEqual(of(out, 'target-size').map((f) => [f.severity, f.controls[0].split('|')[1]]),
-    ['Block link', 'Alone', 'Short label', 'No label', 'Not native', 'Field'].map((n) => ['major', n]));
+    ['Block link', 'Alone', 'Short label', 'No label', 'Not native', 'Div switch', 'Field'].map((n) => ['major', n]));
 });
 
 test('target-size: on touch an inline link needs 24 px, not 44; a standalone target under 44 px is minor; desktop has no 44 px rule', () => {
@@ -554,6 +571,50 @@ test('SEC: names that hold an address, a query or a fragment come out as pseudon
   assert.match(refused.err, /a cookie name/);
   assert.ok(!readdirSync(cookie).includes('findings.json'));
   clean(cookie);
+});
+
+test('SEC: dotted handles in control names (@acme.studio) and routes (/u/@jane.doe) pass the scan while keeping collector facts lookup', () => {
+  const handleBox = box(10, 300, 60, 16);
+  const inlineBox = box(10, 340, 60, 16);
+  const contrastBox = box(10, 380, 80, 20);
+  const { g, live: f } = build([
+    {
+      id: 'a1a1a1a1a1a1a1a1',
+      state: {
+        route: '/u/@jane.doe',
+        contrastSamples: [sample(contrastBox, '#fff', 'link|@acme.studio|0')],
+        audits: audits({ boxes: [contrastBox] }),
+      },
+      items: [
+        item({ role: 'link', name: '@acme.studio', key: 'link|@acme.studio|0', box: handleBox }),
+        item({ role: 'link', name: '@inline.studio', key: 'link|@inline.studio|0', box: inlineBox }, inline),
+        item({ role: 'link', name: 'pipe|@bar.baz', key: 'link|pipe|@bar.baz|0', box: box(10, 420, 60, 16) }),
+      ],
+    },
+    {
+      id: 'b2b2b2b2b2b2b2b2',
+      state: { route: '/u/@jane/photo.png', landmarks: NO_MAIN },
+      items: [],
+    },
+  ]);
+  const dir = fixture(false);
+  writeFileSync(join(dir, 'graph.json'), JSON.stringify(g, null, 2));
+  writeFileSync(join(dir, 'quality-facts.json'), JSON.stringify(f, null, 2));
+  const r = check([dir]);
+  assert.equal(r.code, 0, r.err);
+  const parsed = parseFindingsFile(text(dir));
+  for (const x of parsed.findings) {
+    for (const t of [x.evidence, x.path, ...x.controls]) assert.equal(secretIn(t, null), null, t);
+  }
+  // Collector facts lookup still hit for @inline.studio (exempted as inline on desktop), while standalone @acme.studio is reported.
+  const sizes = parsed.findings.filter((x) => x.check === 'target-size');
+  assert.equal(sizes.length, 2);
+  assert.ok(sizes.every((x) => /^link\|.*<redacted:[0-9a-f]{8}>.*\|0$/.test(x.controls[0])));
+  assert.ok(parsed.findings.some((x) => x.state === 'a1a1a1a1a1a1a1a1' && /^\/u\/<redacted:[0-9a-f]{8}>$/.test(x.path)));
+  assert.ok(parsed.findings.some((x) => x.state === 'b2b2b2b2b2b2b2b2' && /^\/u\/<redacted:[0-9a-f]{8}>\/photo\.png$/.test(x.path)));
+  const cf = parsed.findings.find((x) => x.check === 'contrast')!;
+  assert.match(cf.controls[0], /^link\|<redacted:[0-9a-f]{8}>\|0$/);
+  clean(dir);
 });
 
 test('SEC: the live rules make no network request and start no browser (fetch, http, https, net, tls and child_process stubbed to throw)', () => {
