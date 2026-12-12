@@ -63,7 +63,9 @@ import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } fro
 import { encodeJsonWithin, JsonSizeError, MAX_JSON_CHARS, SIZE_CEILING_FRACTION, writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
 import { HostPauseClock } from './crawl/host-pause.ts';
-import { QUALITY_FACTS_FILE, QUALITY_SRC, QualityFactsStore, runInPageAxe, type StateQualityFacts } from './crawl/quality-facts.ts';
+import {
+  failedAxeAudits, QUALITY_FACTS_FILE, QUALITY_SRC, QualityFactsStore, runInPageAxe, safeAxeError, sanitizeStateFacts, type StateQualityFacts,
+} from './crawl/quality-facts.ts';
 import { confine, crawlRunsRoot, ensurePrivateDir, runsRoot } from './paths.ts';
 
 const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
@@ -72,6 +74,14 @@ const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 /** The flow suggester's file in the run directory (C6 SuggestionsFile). The crawler is its single writer. */
 export const SUGGESTIONS_FILE = 'suggestions.json';
 export { QUALITY_FACTS_FILE };
+
+/**
+ * The in-page axe step's own bound (review m2), shorter than a page step's: an axe run past it is
+ * recorded as `error: 'timed out'` on a state that is kept. AXE_LIVENESS_MS bounds the one-line
+ * evaluate that then tells a slow axe from a stuck page.
+ */
+const AXE_STEP_MS = 10_000;
+const AXE_LIVENESS_MS = 5_000;
 
 /** checkpoint.json: CheckpointV2 (C8, src/crawl/frontier.ts). A v1 checkpoint ({ graph, queue, sigParts }) is refused on --resume. */
 export type Checkpoint = CheckpointV2;
@@ -117,6 +127,8 @@ export interface CrawlOptions {
   captureTimeoutMs?: number;
   /** Override PAGE_STEP_TIMEOUT_MS, the bound on a page call that has no timeout of its own (tests). */
   pageStepTimeoutMs?: number;
+  /** Override AXE_STEP_MS, the in-page axe step's own bound (tests). */
+  axeStepTimeoutMs?: number;
   /** Override BROWSER_CLOSE_WAIT_MS, after which a browser that has not closed is killed (tests). */
   browserCloseWaitMs?: number;
   /** Override HOST_PAUSE_MIN_MS and HOST_PAUSE_TICK_MS, what counts as the process having been paused (tests; src/crawl/host-pause.ts). */
@@ -717,6 +729,12 @@ export class Crawler {
   private readonly qualityCfg: QualityConfig;
   /** Contract Q2 per-state quality facts (single writer); null when quality.facts is off or unreadable on --resume. */
   private qualityFacts: QualityFactsStore | null = null;
+  /**
+   * The quality pass of the collect that returned a RawPage (review m6: one collect.js pass gives the
+   * page, its styles and its facts, so the facts' control keys are the state's). Keyed by the RawPage
+   * object, like authChecks; a RawPage from a collect without the pass has no entry.
+   */
+  private readonly qualityByRaw = new WeakMap<RawPage, { facts: StateQualityFacts | null; ms: number; error: boolean }>();
   /**
    * What this crawl has suggested (C6), in first-seen order; null while the suggester is off:
    * suggest.enabled false, or a suggestions.json that could not be read on --resume (kept as it is).
@@ -2610,7 +2628,7 @@ export class Crawler {
       }
     }
     if (why === null) {
-      const raw = await this.settle();
+      const raw = await this.settle({ quality: true });
       // The start URL may redirect: robots.txt is checked where it landed too.
       why = this.robotsBlock(raw.url);
       if (why === null) {
@@ -3088,9 +3106,29 @@ export class Crawler {
     return (timeout ?? this.cfg.politeness.settleTimeoutMs + 2000) + PAGE_STEP_GRACE_MS;
   }
 
-  private async collect(): Promise<RawPage> {
-    const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors };
-    return (await this.bounded('collect', (p) => p.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)})`))) as RawPage;
+  /**
+   * `quality` (and quality.facts or quality.axe on): the same collect.js pass also runs
+   * src/browser/quality.js, and the facts are kept for the returned RawPage (qualityByRaw).
+   */
+  private async collect(quality = false): Promise<RawPage> {
+    if (!quality || !(this.qualityCfg.facts || this.qualityCfg.axe)) {
+      const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors };
+      return (await this.bounded('collect', (p) => p.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)})`))) as RawPage;
+    }
+    const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors, quality: this.qualityOpts() };
+    const out = (await this.bounded('collect', (p) => p.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)}, (${QUALITY_SRC})())`))) as {
+      page: RawPage; facts: StateQualityFacts | null; qualityMs: number; qualityError: boolean;
+    };
+    const ms = typeof out.qualityMs === 'number' && Number.isFinite(out.qualityMs) ? out.qualityMs : 0;
+    this.styleMs += ms;
+    this.stats.styleSec = toSec(this.styleMs);
+    this.qualityByRaw.set(out.page, { facts: out.facts ?? null, ms, error: out.qualityError === true });
+    return out.page;
+  }
+
+  /** What the quality pass collects: facts for quality-facts.json (quality.facts), State.styles only with quality.axe (review m4). */
+  private qualityOpts(): { facts: boolean; styles: boolean } {
+    return { facts: this.qualityCfg.facts, styles: this.qualityCfg.axe };
   }
 
   private sig(raw: RawPage): { id: string; parts: SignatureParts } {
@@ -3109,15 +3147,18 @@ export class Crawler {
    * the browser's error page for a document the crawler refused itself: returned without the auth
    * guard's verdict, and explore records nothing of it (nonHtmlHit).
    */
-  private async settle(opts: { afterAction?: boolean } = {}): Promise<RawPage> {
+  private async settle(opts: { afterAction?: boolean; quality?: boolean } = {}): Promise<RawPage> {
     const deadline = this.now() + this.cfg.politeness.settleTimeoutMs;
     await this.loadState('domcontentloaded');
     await this.loadState('networkidle', this.cfg.politeness.settleTimeoutMs);
-    let raw = await this.collectSafe();
+    // quality (a settle whose page may become a new state): the collect that can be returned carries
+    // the quality pass. The first collect only does when no second one is due (the deadline is near).
+    const quality = opts.quality === true && (this.qualityCfg.facts || this.qualityCfg.axe);
+    let raw = await this.collectSafe(quality && this.now() + 250 >= deadline);
     let last = this.sig(raw).id;
     while (this.now() < deadline) {
       await sleep(250);
-      const next = await this.collectSafe();
+      const next = await this.collectSafe(quality);
       const id = this.sig(next).id;
       raw = next;
       if (id === last) break;
@@ -3129,10 +3170,10 @@ export class Crawler {
     return raw;
   }
 
-  private async collectSafe(): Promise<RawPage> {
+  private async collectSafe(quality = false): Promise<RawPage> {
     for (let i = 0; i < 3; i++) {
       try {
-        return await this.collect();
+        return await this.collect(quality);
       } catch (e) {
         // A dead or stuck page, or a stop, is not retried here (dead-page triage).
         if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
@@ -3141,7 +3182,7 @@ export class Crawler {
         await sleep(300);
       }
     }
-    return await this.collect();
+    return await this.collect(quality);
   }
 
   /**
@@ -3692,14 +3733,28 @@ export class Crawler {
     if (this.authGuard() !== null && authCheck === undefined) {
       throw new AuthGuardError(`signed out: unverified: the page was about to be recorded without a check by the live guard (at ${raw.url})`);
     }
-    // Story quality-facts-collector (Decision 32, ruling 5): read-only in-page facts + StyleSample
-    // collected on the already-open page before capture (zero scroll, zero focus, zero requests).
-    let stateStyles: StyleSample | null = raw.styles ?? null;
+    // Story quality-facts-collector (Decision 32, ruling 5): read-only in-page facts + StyleSample,
+    // from the same collect.js pass as `raw` (settle with quality) on the already-open page, before
+    // capture (zero scroll, zero focus, zero requests). A RawPage collected without the pass (rare: the
+    // settle deadline passed before its confirming collect) gets a separate pass here.
+    let stateStyles: StyleSample | null = null;
     let stateFacts: StateQualityFacts | null = null;
     if (this.qualityCfg.facts || this.qualityCfg.axe) {
-      const qRes = await this.collectQuality();
-      stateStyles = qRes.styles ?? stateStyles;
-      stateFacts = qRes.facts;
+      const kept = this.qualityByRaw.get(raw);
+      if (kept !== undefined) {
+        stateStyles = this.qualityCfg.axe ? (raw.styles ?? null) : null;
+        stateFacts = kept.facts;
+        if (kept.error) this.log('warning: quality facts failed in the page; continuing');
+      } else {
+        const qRes = await this.collectQuality();
+        stateStyles = this.qualityCfg.axe ? qRes.styles : null;
+        stateFacts = qRes.facts;
+      }
+      if (!this.qualityCfg.facts) stateFacts = null;
+      if (stateFacts !== null) {
+        stateFacts = sanitizeStateFacts(stateFacts);
+        stateFacts.ms = { facts: Math.round((kept?.ms ?? stateFacts.ms.facts) * 100) / 100, axe: null };
+      }
     }
     let captured: { shot: Screenshot | null; note: string | null };
     /** The page the state was collected (and guard-checked) in: a capture that timed out replaces it (pageTimeout, freshPage). */
@@ -3739,8 +3794,9 @@ export class Crawler {
     this.assertOrganizationHeld();
     // In-page axe runs AFTER screenshot capture (and auth recheck) on the exact same open page,
     // evaluated from Node with zero network requests and no raw axe file written.
-    let stateContrastSamples: ContrastSample[] | null = raw.contrastSamples ?? null;
+    let stateContrastSamples: ContrastSample[] | null = null;
     let stateAudits: StateAudits | null = null;
+    // unbounded-ok: a typeof check of the method (a page stand-in in unit tests has none), never a call.
     const sameOpenPage = this.page === pageAtCapture && typeof this.page?.evaluate === 'function' && (this.stats.pageReloads ?? 0) === reloadsBefore;
     if (this.qualityCfg.axe && sameOpenPage) {
       const aRes = await this.collectAxe();
@@ -3832,54 +3888,58 @@ export class Crawler {
     }
   }
 
+  /** The separate quality pass (fallback when the RawPage came from a collect without it). */
   private async collectQuality(): Promise<{ styles: StyleSample | null; facts: StateQualityFacts | null }> {
+    // unbounded-ok: a typeof check of the method (a page stand-in in unit tests has none), never a call.
     if (!this.page || typeof this.page.evaluate !== 'function') return { styles: null, facts: null };
     const t0 = performance.now();
     try {
-      const opts = {
-        ignoreSelectors: this.cfg.signature.ignoreSelectors,
-        quality: { facts: this.qualityCfg.facts, styles: true },
-      };
+      const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors, quality: this.qualityOpts() };
       const out = (await this.bounded('quality-facts', (p) =>
         p.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)}, (${QUALITY_SRC})())`),
-      )) as { page: RawPage; facts: StateQualityFacts | null };
-      const ms = performance.now() - t0;
-      this.styleMs += ms;
+      )) as { page: RawPage; facts: StateQualityFacts | null; qualityMs: number };
+      const ms = typeof out.qualityMs === 'number' && Number.isFinite(out.qualityMs) ? out.qualityMs : performance.now() - t0;
+      this.styleMs += performance.now() - t0;
       this.stats.styleSec = toSec(this.styleMs);
-      if (out.facts !== null) out.facts.ms.facts = Math.round(ms * 100) / 100;
+      if (out.facts) out.facts.ms.facts = ms;
       return { styles: out.page?.styles ?? null, facts: out.facts ?? null };
     } catch (e) {
+      // A failed attempt is crawl time too (review nit): counted in stats.styleSec.
+      this.styleMs += performance.now() - t0;
+      this.stats.styleSec = toSec(this.styleMs);
       if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
-      this.log(`warning: quality facts failed (${((e as Error)?.message ?? String(e)).split("\n")[0]}); continuing`);
+      this.log('warning: quality facts failed; continuing');
       return { styles: null, facts: null };
     }
   }
 
-  private async collectAxe(): Promise<{ audits: StateAudits; contrastSamples: ContrastSample[]; axeMs: number }> {
+  /**
+   * The in-page axe step, bounded by its own shorter limit (review m2: min(10 s, the page-step bound)).
+   * A timeout or failure of axe records the state with `audits.engines.axe.error` set to a fixed string
+   * (never the error's text) instead of dropping a state already collected and shot. A page that died
+   * (crashed or closed), or that does not answer a one-line evaluate after an axe timeout (stuck), still
+   * throws, so the usual dead/stuck-page recovery runs.
+   */
+  private async collectAxe(): Promise<{ audits: StateAudits; contrastSamples: ContrastSample[] | null; axeMs: number }> {
     const t0 = performance.now();
     try {
-      const res = await this.bounded('axe', (p) => runInPageAxe(p, COLLECT_SRC));
+      const res = await this.bounded('axe', (p) => runInPageAxe(p, COLLECT_SRC), Math.min(this.opts.axeStepTimeoutMs ?? AXE_STEP_MS, this.stepMs));
       this.auditMs += res.axeMs;
       this.stats.auditSec = toSec(this.auditMs);
       return res;
     } catch (e) {
-      if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
       const ms = performance.now() - t0;
       this.auditMs += ms;
       this.stats.auditSec = toSec(this.auditMs);
-      const msg = ((e as Error)?.message ?? String(e)).split("\n")[0].slice(0, 300);
-      this.log(`warning: in-page axe failed (${msg}); continuing`);
-      return {
-        audits: {
-          engines: {
-            axe: { engine: 'axe', version: '', sec: toSec(ms), violations: [], rawPath: null, error: msg },
-            ibm: null,
-          },
-          contrast: null,
-        },
-        contrastSamples: [],
-        axeMs: ms,
-      };
+      if (e instanceof PauseInterrupted) throw e;
+      if (e instanceof PageStepError) {
+        if (e.why !== 'stuck') throw e;
+        // Axe ran past its bound: is the page itself stuck? One trivial evaluate decides.
+        await this.bounded('axe recovery check', (p) => p.evaluate('1'), Math.min(AXE_LIVENESS_MS, this.stepMs));
+      }
+      const code = safeAxeError(e);
+      this.log(`warning: in-page axe ${code === 'timed out' ? 'timed out' : `failed (${code})`}; the state is recorded without axe results`);
+      return { audits: failedAxeAudits(code, ms), contrastSamples: null, axeMs: ms };
     }
   }
 
@@ -4463,7 +4523,7 @@ export class Crawler {
         }
         if (!hit) {
           try {
-            after = await this.settle({ afterAction: true });
+            after = await this.settle({ afterAction: true, quality: true });
           } catch (e) {
             if (!isPageReloaded(e)) throw e;
             // t-056: the page the action led to kept reloading while it was collected. Nothing of it

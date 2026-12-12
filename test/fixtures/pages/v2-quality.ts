@@ -133,6 +133,16 @@ export const qualityPages: HtmlRoutes = {
       .pp-ellip { width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 12px; }
       .pp-clamp { width: 140px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 12px; }
       .pp-label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; margin-top: 12px; box-sizing: border-box; }
+      .pp-scroller { display: flex; gap: 2px; width: 150px; overflow-x: auto; margin-top: 12px; white-space: nowrap; }
+      .pp-scroller button { flex: 0 0 60px; height: 44px; padding: 0; }
+      .pp-clamp2 { width: 160px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 12px; line-height: 18px; }
+      .pp-ellip-t { width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 12px; }
+      .pp-drawer { position: fixed; top: 0; left: 0; width: 220px; height: 300px; background: #222; transform: translateX(-400px); }
+      .pp-drawer button { width: 120px; height: 44px; }
+      .pp-stage { position: relative; height: 90px; margin-top: 12px; }
+      .pp-under { position: absolute; top: 10px; left: 10px; width: 120px; height: 44px; }
+      .pp-modal { position: absolute; top: 0; left: 0; width: 240px; height: 80px; background: rgba(15, 23, 42, 0.92); z-index: 5; }
+      .pp-modal button { position: absolute; top: 18px; left: 120px; width: 100px; height: 44px; }
     </style>
     <main>
       <h1>Probe parity fixture</h1>
@@ -146,6 +156,22 @@ export const qualityPages: HtmlRoutes = {
       <div id="pp-clip" class="pp-clip">Overflowing text clipped horizontally here</div>
       <div id="pp-ellip" class="pp-ellip">Ellipsis without title attribute text</div>
       <div id="pp-clamp" class="pp-clamp">Clamped preview text that wraps onto three or more lines inside a narrow container.</div>
+      <div class="pp-scroller" aria-label="Tight tabs">
+        <button id="pp-t1" class="pp-tab" type="button">One</button>
+        <button id="pp-t2" class="pp-tab" type="button">Two</button>
+        <button id="pp-t3" class="pp-tab" type="button">Three</button>
+        <button id="pp-t4" class="pp-tab" type="button">Four</button>
+      </div>
+      <div id="pp-clamp2" class="pp-clamp2"><b>Bold lead</b> and then a long tail of ordinary text that keeps going well past the second line of the clamp so it is cut.</div>
+      <div id="pp-ellip-t" class="pp-ellip-t" title="Ellipsis with a full title text">Ellipsis with a full title text</div>
+      <aside class="pp-drawer" aria-label="Drawer"><button id="pp-drawer-btn" type="button">Drawer</button></aside>
+      <div class="pp-stage">
+        <button id="pp-under" class="pp-under" type="button">Under</button>
+        <div class="pp-modal" role="dialog" aria-label="Modal"><button id="pp-modal-btn" type="button">Modal</button></div>
+      </div>
+      <p>Two <a id="pp-inline2" href="/v2/quality/controls">inline</a> links in <a id="pp-inline3" href="/v2/quality/sec">one sentence</a> here.</p>
+      <label class="pp-label"><input id="pp-cb2" type="checkbox"> Second</label>
+      <input id="pp-cb3" type="checkbox" aria-label="Bare checkbox">
     </main>
   `,
 
@@ -155,6 +181,8 @@ export const qualityPages: HtmlRoutes = {
         width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         color: #aaaaaa; background: #ffffff; padding: 4px;
       }
+      .sec-email-btn { color: #b0b0b0; background: #ffffff; border: 1px solid #ddd; padding: 4px 8px; margin-top: 8px; }
+      .sec-url-link { color: #c0c0c0; }
       .sec-gradient {
         background: linear-gradient(90deg, #ffffff 0%, #cccccc 100%);
         color: #777777; padding: 6px; margin-top: 12px; width: 240px;
@@ -163,6 +191,8 @@ export const qualityPages: HtmlRoutes = {
     <main>
       <h1>Account security fixture</h1>
       <div id="account-menu" class="sec-account" title="alice+clerk_test@example.com">alice+clerk_test@example.com</div>
+      <button id="account-btn" class="sec-email-btn" type="button">alice+clerk_test@example.com</button>
+      <p><a id="reset-link" class="sec-url-link" href="/reset?token=query-secret-666">https://example.com/reset?token=query-secret-666</a></p>
       <label for="api-key-input">API Key</label>
       <input id="api-key-input" type="text" value="secret-input-val-42">
       <div id="gradient-note" class="sec-gradient">Gradient background status label</div>

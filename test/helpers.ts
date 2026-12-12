@@ -1,5 +1,5 @@
 import { canonicalJson, type CrawlConfig } from '../src/config.ts';
-import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../src/model.ts';
+import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage, type State } from '../src/model.ts';
 
 /**
  * The object configHash(cfg) hashes (canonicalJson, sha256), written out from the documented rule so
@@ -92,5 +92,22 @@ export function sampleGraph(): Graph {
       { from: 'a', to: 'b', action: { type: 'click', controlKey: 'Open', value: null }, label: 'click Open', activated: true, risk: null, targetUrl: null, note: null },
       { from: 'a', to: null, action: { type: 'click', controlKey: 'Delete', value: null }, label: 'click Delete', activated: false, risk: 'destructive', targetUrl: null, note: 'test' },
     ],
+  };
+}
+
+/**
+ * A state with each audit engine's `sec` set to 0 (quality-facts-collector): `audits.engines.<engine>.sec`
+ * is how long the engine took on this run, a run statistic like discoveredAt, so two crawls of the same
+ * app compare equal only without it. Everything else in `audits` (rules, counts, boxes, contrast) stays.
+ */
+export function untimedAudits<T extends Pick<State, 'audits'>>(s: T): T {
+  if (s.audits === null) return s;
+  const { axe, ibm } = s.audits.engines;
+  return {
+    ...s,
+    audits: {
+      ...s.audits,
+      engines: { axe: axe === null ? null : { ...axe, sec: 0 }, ibm: ibm === null ? null : { ...ibm, sec: 0 } },
+    },
   };
 }

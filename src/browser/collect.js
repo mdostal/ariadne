@@ -10,6 +10,10 @@
 // record describes the element as it is now, so the caller can judge it before pressing it.
 // or, when opts.resolve is set, { element, via } for the guide client (src/guide-client/guide.js):
 // the live control for a recorded step, and which rung of the fallback ladder found it.
+// or, when opts.controlMap is set, a Map from control element to control key (the in-page axe runner).
+// or, when opts.quality is set and `quality` is src/browser/quality.js's module, { page, facts,
+// qualityMs, qualityError }: the snapshot (with page.styles) and the per-state quality facts of the
+// same pass, so their control keys are those of page.controls.
 //
 // Read-only: it never clicks, focuses, scrolls or changes the DOM. The structure facts (landmarks,
 // step markers, and per control required / groupId / landmark / navLandmark) are raw facts; every
@@ -276,8 +280,7 @@
       }
       return;
     }
-    if (controlMap) return controlMap;
-  if (opts.findKey) {
+    if (opts.findKey) {
       if (key === opts.findKey) found = el;
       if (!byBase && opts.findBase && base === opts.findBase && !isHidden(el)) byBase = el;
       if (!byCss && opts.findCss && r === opts.findBase.split('|')[0] && cssPath(el) === opts.findCss) byCss = el;
@@ -393,9 +396,13 @@
     }
   };
   if (opts.quality && quality && typeof quality.collectFacts === 'function') {
-    var q = quality.collectFacts(controlEntries, opts.quality);
-    snapshot.styles = q.styles;
-    return { page: snapshot, facts: q.facts };
+    // Same pass, same control keys as snapshot.controls (quality-facts-collector, review m6). A
+    // failure here never fails the collect: the page snapshot is returned with facts null.
+    var qt0 = performance.now();
+    var q = null, qErr = false;
+    try { q = quality.collectFacts(controlEntries, opts.quality); } catch (_) { q = null; qErr = true; }
+    snapshot.styles = q ? q.styles : null;
+    return { page: snapshot, facts: q ? q.facts : null, qualityMs: performance.now() - qt0, qualityError: qErr };
   }
   return snapshot;
 })

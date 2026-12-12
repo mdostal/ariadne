@@ -23,6 +23,7 @@ import { validateMeasureConfig, type MeasureConfig } from '../src/measure/config
 import type { Graph } from '../src/model.ts';
 import { MAX_JSON_CHARS, readGraphJson } from '../src/store.ts';
 import { closeServer, listen, startFixture, type Fixture } from './fixtures/server.ts';
+import { untimedAudits } from './helpers.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ROBOTS = ['User-agent: Ariadne-crawler', 'Disallow: /about?from=', ''].join('\n');
@@ -100,7 +101,7 @@ async function recordCrawl(config: CrawlConfig, over: Partial<CrawlOptions> & { 
 
 /** The graph without timestamps and run statistics: states (minus discoveredAt) and edges. */
 const timeless = (g: Graph): unknown => ({
-  states: g.states.map(({ discoveredAt: _d, ...s }) => s),
+  states: g.states.map(({ discoveredAt: _d, ...s }) => untimedAudits(s)),
   edges: g.edges,
 });
 

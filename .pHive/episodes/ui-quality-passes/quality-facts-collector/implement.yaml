@@ -28,3 +28,36 @@ notes: >-
   pinned hash holds), updated docs/graph-schema.md (v2 fields, Q2 contract + version rule, what is
   not recorded and why), added fixture pages for all lessons and SEC checks, and updated existing
   tests for the newly filled v2 fields and sibling quality-facts.json file.
+round_2:
+  timestamp: "2026-12-12T02:00:00Z"
+  artifacts:
+    - src/crawl/quality-facts.ts
+    - src/browser/quality.js
+    - src/browser/collect.js
+    - src/crawler.ts
+    - docs/graph-schema.md
+    - package.json
+    - package-lock.json
+    - test/collector-quality-facts.test.ts
+    - test/fixtures/pages/v2-quality.ts
+    - test/fixtures/geometry-probe-reference.ts
+    - test/helpers.ts
+    - test/crawler.test.ts
+    - test/modes.test.ts
+    - test/flows-mode.test.ts
+    - test/collector-facts.test.ts
+    - .pHive/epics/ui-quality-passes/specs/quality-facts-collector.feature
+  notes: >-
+    Round-1 review fixes. B1/M3: axe.run gets preload: false and iframes: false. M5: the bundled
+    axe-core runs in a Page.createIsolatedWorld world ('ariadne-axe', no universal access) over its own
+    CDP session (detached in finally), is torn down after the run, and its output is validated in Node
+    (rule id regex, impact enum, colour shape, version = bundled 4.14.1). M1: sanitizeQualityControlKey
+    redacts e-mail addresses and query strings in quality-facts.json control keys and
+    ContrastSample.controlKey. M4: probe() check 2 measures gaps between visible boxes; check 10 has no
+    line-clamp cut shortcut, no noscript/template skip and geometry-probe.ts's hasTitle rule. m1: no
+    APCA failure without parseable colours; bg "" on every needs-review sample. m2: axe bound
+    min(10 s, step bound), timeout/failure keeps the state with a fixed error string. m3: ms.axe null
+    when off or skipped. m4: State.styles only with quality.axe. m5: axe-core 4.14.1 a direct
+    dependency. m6: facts from the same collect.js pass as State.controls (settle collects). Nits: dead
+    controlMap return removed, sig() comment, fixed axe error strings, every scroll container asserted,
+    failed facts attempts counted in styleSec.

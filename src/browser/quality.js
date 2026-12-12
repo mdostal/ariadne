@@ -248,8 +248,15 @@
     // Shared check-10 clipped text evaluation for a single element.
     // Returns null if the element does not clip any rendered text, else an internal descriptor
     // { el, cut, overX, overY, truncation, hasTitle, inScroller, box }.
-    function evaluateClipped(el, includeScrollers) {
-      if (el.matches('input, select, textarea, option, optgroup, script, style, noscript, template')) return null;
+    // `forProbe` true: exactly geometry-probe.ts check 10 (hidden/clip overflow only, no
+    // noscript/template skip, no line-clamp shortcut when picking the cut text node, and its hasTitle
+    // rule). false (facts): scroll containers count too, and a line-clamp element reports its first
+    // rendered text node as cut, since `truncation: 'line-clamp'` is what the facts record.
+    function evaluateClipped(el, forProbe) {
+      var includeScrollers = !forProbe;
+      if (el.matches(forProbe
+        ? 'input, select, textarea, option, optgroup, script, style'
+        : 'input, select, textarea, option, optgroup, script, style, noscript, template')) return null;
       var cs = csOf(el);
       var hx = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
       var hy = cs.overflowY === 'hidden' || cs.overflowY === 'clip';
@@ -275,7 +282,7 @@
         var n = nodes[i];
         if (!n.parentElement || !rendered(n.parentElement)) continue;
         if (overX && hx && n.parentElement === el && cs.textOverflow !== 'clip') { cut = n; break; }
-        if (isLineClamp) { cut = n; break; }
+        if (isLineClamp && !forProbe) { cut = n; break; }
         var range = document.createRange();
         range.selectNodeContents(n);
         var rects = range.getClientRects();
@@ -293,7 +300,9 @@
       if (!cut) return null;
       var full = norm(el.innerText || el.textContent || '');
       var holder = cut.parentElement ? cut.parentElement.closest('[title]') : null;
-      var hasTitle = !!(holder && full.length > 0 && norm(holder.getAttribute('title') || '').indexOf(full) >= 0);
+      // geometry-probe.ts: a title holder counts when its title includes the full text (an empty
+      // text is included in any title). The facts require some text to be included.
+      var hasTitle = !!(holder && (forProbe || full.length > 0) && norm(holder.getAttribute('title') || '').indexOf(full) >= 0);
       var truncation = isLineClamp ? 'line-clamp'
         : (overX && hx && cs.textOverflow && cs.textOverflow !== 'clip') ? 'ellipsis'
         : 'none';
@@ -335,7 +344,10 @@
   /**
    * Collects Contract Q2 per-state facts + StyleSample for the current page at its current scroll.
    * `controlEntries`: array of `{ el, key }` produced by collect.js.
+   * `opts.facts` false: `facts` is null; `opts.styles` false: `styles` is null (no style sampling).
    * Returns `{ facts, styles }` — never any text content, input value, cookie, storage, or query.
+   * Control keys are passed through as collect.js made them; the Node side redacts e-mail addresses
+   * and query strings in them (sanitizeQualityControlKey) before anything is written.
    */
   function collectFacts(controlEntries, opts) {
     opts = opts || {};
@@ -403,19 +415,21 @@
     var clipped = [];
     var firstH1 = null;
     var firstH1Top = Infinity;
-    var styles = {
+    var wantFacts = opts.facts !== false;
+    var wantStyles = opts.styles !== false;
+    var styles = wantStyles ? {
       sampled: 0,
       fontSizes: {},
       fontFamilies: {},
       textColors: {},
       spacing: {}
-    };
+    } : null;
 
-    var allEls = document.querySelectorAll('body *');
+    var allEls = (wantFacts || wantStyles) ? document.querySelectorAll('body *') : [];
     for (var j = 0; j < allEls.length; j++) {
       var node = allEls[j];
       var tag = node.tagName;
-      if (opts.facts !== false) {
+      if (wantFacts) {
         if ((tag === 'H1' || (node.getAttribute('role') === 'heading' && node.getAttribute('aria-level') === '1')) && h.rendered(node)) {
           var hr = node.getBoundingClientRect();
           var topY = hr.top + window.scrollY;
@@ -424,7 +438,7 @@
             firstH1 = pageBox(hr);
           }
         }
-        var clipInfo = h.evaluateClipped(node, true);
+        var clipInfo = h.evaluateClipped(node, false);
         if (clipInfo !== null) {
           clipped.push({
             box: clipInfo.box,
@@ -435,7 +449,7 @@
           });
         }
       }
-      if (!STYLE_SKIP_TAGS[tag] && h.rendered(node)) {
+      if (wantStyles && !STYLE_SKIP_TAGS[tag] && h.rendered(node)) {
         var ncs = h.csOf(node);
         styles.sampled++;
         if (hasDirectText(node) || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
@@ -451,14 +465,14 @@
     }
 
     return {
-      facts: opts.facts === false ? null : {
+      facts: wantFacts ? {
         scroll: scroll,
         doc: doc,
         controls: controls,
         clipped: clipped,
         firstH1: firstH1,
-        ms: { facts: 0, axe: 0 }
-      },
+        ms: { facts: 0, axe: null }
+      } : null,
       styles: styles
     };
   }
@@ -472,6 +486,9 @@
     var notes = [];
     var h = createHelpers();
 
+    // sig() reads the control's aria-label / text content: it is for the live sandbox probe's
+    // diagnostics only (problems and notes shown to a person running the probe) and must NEVER be
+    // persisted to quality-facts.json or any State field. collectFacts() never calls it.
     function sig(el) {
       var cls = Array.prototype.slice.call(el.classList, 0, 2).map(function (c) { return '.' + c; }).join('');
       var label = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ');
@@ -556,7 +573,11 @@
       }
       notes.push(standalone.length + ' standalone control(s) at target_min_px, ' + inlineCount + ' inline link(s) at inline-link.min_px');
       if (small.length > 0) problems.push(small.length + ' control(s) under the minimum: ' + listed(small).join('; '));
-      var boxes = standalone.map(function (el) { return { el: el, box: boxOf(el) }; });
+      // geometry-probe.ts: gaps are measured between the visible (ancestor-clipped) boxes, and a
+      // control with nothing visible is left out.
+      var boxes = standalone
+        .map(function (el) { return { el: el, box: h.visibleBox(el, false) }; })
+        .filter(function (x) { return x.box !== null; });
       var close = [];
       for (var bi = 0; bi < boxes.length; bi++) {
         for (var bj = bi + 1; bj < boxes.length; bj++) {
@@ -648,7 +669,7 @@
       var readable = 0;
       var all10 = document.querySelectorAll('body *');
       for (var i10 = 0; i10 < all10.length; i10++) {
-        var info = h.evaluateClipped(all10[i10], false);
+        var info = h.evaluateClipped(all10[i10], true);
         if (info === null) continue;
         if (!a.touch && info.hasTitle) { readable++; continue; }
         clipped10.push(sig(info.el) + ' cuts off "' + norm(info.cut.data).slice(0, 30) + '" (' + (info.overX ? 'sideways' : '') + (info.overX && info.overY ? ', ' : '') + (info.overY ? 'below' : '') + ')');

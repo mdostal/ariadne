@@ -1,48 +1,144 @@
 step_id: test
 status: completed
-timestamp: "2026-12-09T15:28:30Z"
+timestamp: "2026-12-12T02:00:00Z"
+round: 2 (fixes for round-1 review B1, M1-M5, m1-m7, nits)
 artifacts:
   - test/collector-quality-facts.test.ts
   - test/fixtures/pages/v2-quality.ts
-metrics:
-  crawl.quality_facts.facts_ms_p50: 8.4
-  crawl.quality_facts.facts_ms_p95: 20.0
-  crawl.quality_facts.axe_ms_p50: 58.6
-  crawl.quality_facts.axe_ms_p95: 171.1
-  crawl.quality_facts.combined_ms_p50: 66.8
-  crawl.quality_facts.seconds_per_state_p95: 0.191
-  crawl.quality_facts.graph_json_bytes_on: 154198
-  crawl.quality_facts.graph_json_bytes_off: 134976
-  crawl.quality_facts.graph_json_added_bytes_per_state: 1922
-  crawl.quality_facts.graph_json_growth_pct_fixture: 14.24
-  crawl.quality_facts.graph_json_growth_pct_desktop_audit_baseline: 2.99
-  crawl.quality_facts.quality_facts_json_bytes: 21830
-  crawl.quality_facts.quality_facts_bytes_per_state: 2183
-  crawl.quality_facts.projected_5000_states_v8_limit_pct_bytes_delta: 61.6
-  crawl.quality_facts.projected_5000_states_v8_limit_pct_ratio_scaled: 68.3
+  - test/fixtures/geometry-probe-reference.ts
+cost_measurement:
+  method: >-
+    Two identical bounded crawls of each target from the lane-ui3 checkout (desktop 1280x800,
+    signed out, actionDelayMs 250, settleTimeoutMs 1500, maxDepth 3, maxActionsPerState 15), one with
+    quality { facts: true, axe: true } and one with quality { facts: false, axe: false }. Per-state
+    seconds come from quality-facts.json ms.facts / ms.axe (in-page time of the quality pass and of the
+    isolated-world axe run). graph.json growth uses the AC denominator on the same crawl:
+    (bytes with - bytes without) / bytes without, where "without" is the ON crawl's graph.json with the
+    three quality fields and styleSec/auditSec nulled; the OFF crawl's graph.json had exactly that size
+    on both targets (identical crawls), so on-vs-off gives the same percentage. Projection: graph.json
+    bytes/state (ON) x 5000 against MAX_JSON_CHARS (V8 string limit, 536,870,888).
+    Scratch script (not committed): /pantheon/scratch/ariadne/qfc-fix/measure.mts.
+  fixture_app:
+    target: local fixture app /v2/ (test/fixtures/server.ts), maxStates 10
+    states_on: 10
+    states_off: 10
+    facts_s_per_state_p50: 0.001
+    facts_s_per_state_p95: 0.003
+    axe_s_per_state_p50: 0.076
+    axe_s_per_state_p95: 0.204
+    facts_plus_axe_s_per_state_p50: 0.077
+    facts_plus_axe_s_per_state_p95: 0.207
+    stop_limit_facts_plus_axe_p95_s: 1.0
+    styleSec_total_s: 0.0228
+    auditSec_total_s: 0.893
+    crawl_elapsed_s_on: 45
+    crawl_elapsed_s_off: 42
+    axe_errors: 0
+    graph_json_bytes_with: 154219
+    graph_json_bytes_without: 134994
+    graph_json_growth_pct: 14.24
+    stop_limit_graph_json_growth_pct: 15.0
+    graph_json_added_bytes_per_state: 1923
+    quality_facts_json_bytes: 21827
+    quality_facts_json_bytes_per_state: 2183
+    graph_json_bytes_per_state_with: 15422
+    projected_5000_states_graph_json_pct_of_v8_limit: 14.4
+    projected_5000_states_quality_facts_json_pct_of_v8_limit: 2.0
+    stop_limit_projection_pct: 80.0
+    stop_rule_triggered: false
+    note: >-
+      graph.json growth 14.24% is under the 15% limit by only 0.76 points: the fixture's states are
+      small (13.5 KB/state without quality), so the ~1.9 KB/state the three fields add is a large share.
+  sandbox_self_crawl:
+    target: >-
+      signed-out look sandbox instance started with plan-ui-quality-passes/scripts/ui-sandbox.sh start
+      --mode look --port 3341 in an isolated test root /pantheon/scratch/ariadne/qfc-fix/sbx
+      (UIQ_SANDBOX_BUILD = builds/0791d9d43882723c78bf603f6531d2d9514fa7e9/standalone/ui, deny-all stub,
+      runs populated by ui/e2e/fixtures/make-runs.ts; never port 3200, never /pantheon/shared/ariadne/runs,
+      never the shared sandbox root). Stopped with ui-sandbox.sh stop right after the crawls: state.json
+      removed, port 3341 free, zero processes left with the instance's UIQ_SANDBOX_INSTANCE environment.
+    max_states: 20
+    states_on: 20
+    states_off: 20
+    facts_s_per_state_p50: 0.002
+    facts_s_per_state_p95: 0.007
+    axe_s_per_state_p50: 0.082
+    axe_s_per_state_p95: 0.170
+    facts_plus_axe_s_per_state_p50: 0.084
+    facts_plus_axe_s_per_state_p95: 0.176
+    stop_limit_facts_plus_axe_p95_s: 1.0
+    styleSec_total_s: 0.154
+    auditSec_total_s: 2.039
+    crawl_elapsed_s_on: 88
+    crawl_elapsed_s_off: 86
+    axe_errors: 0
+    graph_json_bytes_with: 433563
+    graph_json_bytes_without: 400198
+    graph_json_growth_pct: 8.34
+    stop_limit_graph_json_growth_pct: 15.0
+    graph_json_added_bytes_per_state: 1668
+    quality_facts_json_bytes: 66929
+    quality_facts_json_bytes_per_state: 3346
+    graph_json_bytes_per_state_with: 21678
+    projected_5000_states_graph_json_pct_of_v8_limit: 20.2
+    projected_5000_states_quality_facts_json_pct_of_v8_limit: 3.1
+    stop_limit_projection_pct: 80.0
+    stop_rule_triggered: false
   stop_rule_triggered: false
-  stop_rule_limits:
-    seconds_per_state_p95_max: 1.0
-    graph_json_growth_pct_max: 15.0
-    projected_5000_states_v8_limit_pct_max: 80.0
 verification:
-  typecheck: pass
-  check_sandbox_home: pass
-  probe_parity_against_geometry_probe_ts: "pass (deep-equal on /v2/quality/probe-parity, /v2/quality/controls, /v2/quality/clipped across checks 2, 9, 10[desktop], 10[touch])"
-  suites:
-    - { file: test/collector-quality-facts.test.ts, pass: 9, fail: 0 }
+  environment: >-
+    Every command through /pantheon/scratch/ariadne/execute/lane-env.sh ui3 (TMPDIR, ARIADNE_HOME and the
+    sandbox HOME under /pantheon/scratch/ariadne/lanes/ui3). The host ran at load average 40-88 for much of
+    the first pass (another checkout's release-train gate); the files that failed under it were rerun at
+    lower load and are listed under reruns.
+  typecheck:
+    command: lane-env.sh ui3 npm run typecheck
+    result: pass (tsc --noEmit, exit 0, on the committed tree)
+  check_sandbox_home:
+    command: lane-env.sh ui3 node scripts/check-sandbox-home.mjs
+    result: pass (sandbox-home is empty, exit 0)
+  full_unit_suite:
+    command: >-
+      each test/*.test.ts in its own process: lane-env.sh ui3 node --import tsx --test
+      --test-concurrency=1 <file> (scratch runners fullsuite.sh / runlist.sh; per-file timeout 900-3000 s)
+    files: 89
+    result: "89/89 files pass: 1360 tests, 0 failed (the per-file results below are the last run of each file)"
+  named_suites:
+    - { file: test/collector-quality-facts.test.ts, pass: 20, fail: 0 }
+    - { file: test/clerk-ticket.test.ts, pass: 27, fail: 0 }
     - { file: test/config.test.ts, pass: 19, fail: 0 }
     - { file: test/collector-facts.test.ts, pass: 29, fail: 0 }
-    - { file: test/clerk-ticket.test.ts, pass: 27, fail: 0 }
     - { file: test/schema-v2.test.ts, pass: 17, fail: 0 }
-    - { file: test/store.test.ts, pass: 7, fail: 0 }
-    - { file: test/fixture-app.test.ts, pass: 21, fail: 0 }
-    - { file: test/screenshot.test.ts, pass: 31, fail: 0 }
-    - { file: test/host-rule.test.ts, pass: 24, fail: 0 }
+  first_pass_failures_and_reruns:
+    - file: test/crawler-dead-page.test.ts
+      first: "2 failed: the no-unbounded-call guard flagged the isolated-world CDP calls and two typeof page.evaluate references (the references were already in 6af39c7); a cancel-timing assertion (5.2 s) under load"
+      fix: "unbounded-ok justifications (runInPageAxe and evaluateInIsolatedWorld run only inside bounded('axe'); the typeof checks never call)"
+      rerun: { pass: 37, fail: 0 }
+    - file: test/crawler.test.ts
+      first: "resume-equality failed on audits.engines.axe.sec (a per-run timing, also broken at 6af39c7) and the file hit the 900 s cap under load"
+      fix: "test/helpers.ts untimedAudits() zeroes engine sec in the timeless() comparisons of crawler, modes and flows-mode tests"
+      rerun: { pass: 26, fail: 0, sec: 1423 }
+    - file: test/collector-quality-facts.test.ts
+      first: "AC3 on/off request logs diverged once at load ~88 (crawl took 234 s vs ~65 s; 120 s time budget)"
+      rerun: { pass: 20, fail: 0 }
+    - file: test/collector-facts.test.ts
+      first: "one state had contrastSamples null at load ~88 (axe past its 10 s bound or skipped; the assertion message now prints audits)"
+      rerun: { pass: 29, fail: 0 }
+    - file: test/auth.test.ts
+      first: "sign-in trial page.goto 15 s timeout at load ~86 (no code in this change)"
+      rerun: { pass: 22, fail: 0 }
+    - file: test/clerk-ticket.test.ts
+      first: "after a mid-run edit dropped the typeof page.evaluate guard, the Minor 8.7 stand-in page reached bounded(); guard restored"
+      rerun: { pass: 27, fail: 0 }
+  mutation_checks:
+    - "AXE_RUN_OPTIONS.preload true: B1 test fails (the cross-origin stylesheet server is hit)"
+    - "AXE_RUN_OPTIONS.iframes true: M3 test fails (axe posts to the same-origin frame)"
+    - "probe() check 2 back on boxOf and line-clamp shortcut back in probe(): M4 parity test fails"
+  final_fixture_diagnostic: "fixture /v2/ (10 states): facts p50=1.5ms p95=3.5ms | axe p50=85.6ms p95=230.1ms | combined p95=233.6ms | graph.json +1923B/state | quality-facts.json 2182B/state"
 notes: >-
-  All fixture-app acceptance criteria verified. Cost measurement on fixture /v2/ (10 states)
-  shows combined p95 = 0.191 s/state (limit 1.0 s/state), graph.json growth = +1,922 B/state
-  (+14.24% on tiny fixture; +2.99% against the 64.2 KB/state desktop audit baseline, limit 15%),
-  quality-facts.json = 2,183 B/state (10.9 MB at 5,000 states), and 5,000-state projection =
-  61.6% (bytes-delta) / 68.3% (ratio-scaled) of V8's string limit (limit 80%). No stop limit
-  was breached. Note: look sandbox self-crawl was not run (local fixture only per builder brief).
+  Round 2. Every round-1 finding is fixed and has a test. axe runs from the bundled axe-core in an
+  isolated CDP world with preload and iframes off; the B1 test proves zero requests to a
+  cross-origin stylesheet server (it fails with preload: true) and the M3 test proves no frame is
+  messaged (it fails with iframes: true). Probe parity is a committed deep-equal test against a
+  verbatim vendored copy of geometry-probe.ts (it fails with the old check-2 boxOf or the old
+  line-clamp shortcut). Quality facts now come from the same collect.js pass as State.controls.

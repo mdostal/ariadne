@@ -472,7 +472,7 @@ test('AC6: a v2 crawl stores the facts on every State and Control, in graph.json
     assert.ok(s.stepMarkers && typeof s.stepMarkers.ariaCurrentStep === 'boolean', `${s.route} stepMarkers`);
     // Filled since story quality-facts-collector (default quality.facts & quality.axe = true).
     assert.ok(s.styles !== null && typeof s.styles.sampled === 'number', `${s.route} styles`);
-    assert.ok(Array.isArray(s.contrastSamples), `${s.route} contrastSamples`);
+    assert.ok(Array.isArray(s.contrastSamples), `${s.route} contrastSamples (audits: ${JSON.stringify(s.audits)})`);
     for (const c of s.controls) {
       assert.ok(c.required === null || typeof c.required === 'boolean', `${c.key} required`);
       assert.ok(c.groupId === null || /^(list|table|grid):\d+$/.test(c.groupId), `${c.key} groupId ${c.groupId}`);

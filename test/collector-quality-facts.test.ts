@@ -1,6 +1,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,14 +11,23 @@ import { startFixture, type Fixture } from './fixtures/server.ts';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import { Crawler } from '../src/crawler.ts';
 import {
+  AXE_RUN_OPTIONS,
+  AXE_VERSION,
+  AxeRunError,
+  failedAxeAudits,
   parseQualityFactsFile,
   QUALITY_FACTS_FILE,
   QUALITY_SRC,
   QualityFactsStore,
   runInPageAxe,
+  safeAxeError,
+  sanitizeQualityControlKey,
+  summarizeContrast,
+  validateRawAxe,
   QualityFactsError,
 } from '../src/crawl/quality-facts.ts';
-import type { Graph, State } from '../src/model.ts';
+import { probe as referenceProbe, type ProbeArgs } from './fixtures/geometry-probe-reference.ts';
+import type { State } from '../src/model.ts';
 
 const COLLECT_SRC = readFileSync(new URL('../src/browser/collect.js', import.meta.url), 'utf8');
 
@@ -127,6 +138,12 @@ test('Contract Q2: parser refuses unknown schema/kind, tolerates future optional
   assert.throws(() => parseQualityFactsFile(JSON.stringify({ ...valid, schema: 2 })), QualityFactsError);
   assert.throws(() => parseQualityFactsFile(JSON.stringify({ ...valid, schema: '1' })), QualityFactsError);
   assert.throws(() => parseQualityFactsFile(JSON.stringify({ ...valid, kind: 'wrong-kind' })), QualityFactsError);
+  // ms.axe is null when axe was off or skipped (review m3); anything else non-numeric is refused.
+  const axeOff = structuredClone(valid);
+  (axeOff.states.s1.ms as { axe: number | null }).axe = null;
+  assert.equal(parseQualityFactsFile(JSON.stringify(axeOff)).states.s1.ms.axe, null);
+  (axeOff.states.s1.ms as { axe: unknown }).axe = 'x';
+  assert.throws(() => parseQualityFactsFile(JSON.stringify(axeOff)), QualityFactsError);
 
   const dir = mkdtempSync(join(rootDir, 'q2-store-'));
   const store = new QualityFactsStore();
@@ -209,7 +226,7 @@ test('AC1+AC2+AC3+AC8: default crawl fills Q2, v2 fields, SQLite parity, zero au
 
       // Every stored control has per-control facts
       for (const c of s.controls) {
-        const cf = sf.controls[c.key];
+        const cf = sf.controls[sanitizeQualityControlKey(c.key)];
         assert.ok(cf, `state ${s.id} control ${c.key} missing from quality-facts.json`);
         assert.ok(['inline', 'block', 'other'].includes(cf.display));
         assert.equal(typeof cf.inTextBlock, 'boolean');
@@ -225,7 +242,7 @@ test('AC1+AC2+AC3+AC8: default crawl fills Q2, v2 fields, SQLite parity, zero au
       const axe = s.audits!.engines.axe;
       assert.ok(axe !== null, `state ${s.id} axe`);
       assert.equal(axe!.engine, 'axe');
-      assert.ok(axe!.version.length > 0, 'axe version');
+      assert.equal(axe!.version, AXE_VERSION, 'axe version is the bundled axe-core version');
       assert.equal(axe!.rawPath, null, 'rawPath must be null');
       assert.equal(axe!.error, null, `axe error on ${s.id}: ${axe!.error}`);
       assert.ok(s.audits!.contrast !== null, `state ${s.id} audits.contrast`);
@@ -275,29 +292,36 @@ test('AC3+AC4: facts and axe steps make zero requests and leave URL, scroll, inn
     const page = await context.newPage();
     await page.goto(`${fx.url}v2/quality/controls`, { waitUntil: 'networkidle' });
 
-    // Create a non-zero page scroll, inner container scroll, and focused control
+    // Create a non-zero page scroll, two scrolled inner containers (x and y), and a focused control
     await page.evaluate(() => {
       document.body.style.minHeight = '1600px';
+      const v = document.createElement('div');
+      v.id = 'qf-vscroller';
+      v.style.cssText = 'height: 60px; width: 200px; overflow-y: auto;';
+      v.innerHTML = '<div style="height: 300px">tall content</div>';
+      document.querySelector('main')!.appendChild(v);
       window.scrollTo(0, 120);
       const scroller = document.querySelector('.qf-scroller') as HTMLElement;
       if (scroller) scroller.scrollLeft = 60;
+      v.scrollTop = 40;
       const btn = document.getElementById('tab-btn') as HTMLElement;
       if (btn) btn.focus();
     });
 
+    // Every element's scroll offsets (every scroll container on the page, not just .qf-scroller).
     const snapshotState = () =>
       page.evaluate(() => ({
         href: window.location.href,
         scrollX: window.scrollX,
         scrollY: window.scrollY,
-        innerLeft: (document.querySelector('.qf-scroller') as HTMLElement)?.scrollLeft ?? -1,
-        innerTop: (document.querySelector('.qf-scroller') as HTMLElement)?.scrollTop ?? -1,
+        containers: Array.from(document.querySelectorAll('*')).map((el, i) => `${i}:${el.scrollLeft},${el.scrollTop}`),
         activeId: (document.activeElement as HTMLElement)?.id ?? '',
       }));
 
     const beforeState = await snapshotState();
     assert.equal(beforeState.scrollY, 120);
-    assert.equal(beforeState.innerLeft, 60);
+    const scrolled = beforeState.containers.filter((c) => !c.endsWith(':0,0'));
+    assert.ok(scrolled.length >= 3, `html plus two inner containers are scrolled: ${scrolled.join(' ')}`);
     assert.equal(beforeState.activeId, 'tab-btn');
 
     const shotBefore = await page.screenshot({ fullPage: true, animations: 'disabled' });
@@ -320,7 +344,8 @@ test('AC3+AC4: facts and axe steps make zero requests and leave URL, scroll, inn
 
     assert.deepEqual(requestsDuring, [], 'zero network requests may start during facts or axe steps');
     const afterState = await snapshotState();
-    assert.deepEqual(afterState, beforeState, 'URL, window scroll, inner scroll, and activeElement must be unchanged');
+    assert.deepEqual(afterState, beforeState, 'URL, window scroll, every scroll container, and activeElement must be unchanged');
+    assert.equal(await page.evaluate(() => typeof (window as unknown as { axe?: unknown }).axe), 'undefined', 'axe is never left on the page main world');
 
     const shotAfter = await page.screenshot({ fullPage: true, animations: 'disabled' });
     assert.equal(Buffer.compare(shotBefore, shotAfter), 0, 'screenshot bytes before and after must be identical');
@@ -435,7 +460,9 @@ test('AC7: quality.js probe() runs check 2 (targets), check 9 (overlaps), and ch
     assert.equal(c2.broken, null);
     assert.ok(c2.problems.some((p) => p.includes('button.pp-small')), JSON.stringify(c2));
     assert.equal(c2.problems.some((p) => p.includes('inline link')), false, 'inline link must use inlineMin');
-    assert.equal(c2.problems.some((p) => p.includes('label.pp-label') || p.includes('input')), false, 'labelled checkbox must use 44px label box');
+    assert.equal(c2.problems.some((p) => p.includes('label.pp-label')), false, 'labelled checkbox must use 44px label box');
+    assert.ok(c2.problems.some((p) => / input \d/.test(p) || p.includes('; input ') || p.includes(': input ')), `a bare 13px checkbox is under the minimum: ${JSON.stringify(c2)}`);
+    assert.ok(c2.problems.some((p) => p.includes('button.pp-tab and button.pp-tab 2px apart')), `tabs 2px apart in a scroller: ${JSON.stringify(c2)}`);
 
     // Check 9: overlapping Alpha / Beta buttons caught
     const c9 = await runProbe({ check: 9 });
@@ -522,12 +549,33 @@ test('AC9 [SEC]: quality-facts.json and the three State fields leak no page text
   assert.equal(st.audits!.engines.axe?.rawPath, null);
   assert.equal(existsSync(join(runDir, 'audits')), false, 'no audits/ folder may be written');
 
+  // The sign-in address as a control's accessible name, and a URL with a query as a link's name:
+  // both are stored controls, so their facts exist, under redacted keys.
+  const emailBtn = st.controls.find((c) => c.role === 'button' && c.name.includes('@'));
+  const urlLink = st.controls.find((c) => c.role === 'link' && c.name.includes('?token='));
+  assert.ok(emailBtn && urlLink, 'the e-mail button and the URL link are stored controls');
+  for (const c of [emailBtn!, urlLink!]) {
+    const k = sanitizeQualityControlKey(c.key);
+    assert.notEqual(k, c.key, `key ${k} is redacted`);
+    assert.match(k, /<redacted:[0-9a-f]{8}>/);
+    assert.ok(qf.states[st.id].controls[k], `facts are found under the redacted key ${k}`);
+  }
+  assert.ok(
+    st.contrastSamples!.some((c) => c.controlKey !== null && c.controlKey.includes('<redacted:')),
+    `a low-contrast control with an e-mail or query in its name keeps a redacted controlKey: ${JSON.stringify(st.contrastSamples)}`,
+  );
+  // Every stored control's facts are found under sanitizeQualityControlKey(c.key).
+  for (const c of st.controls) assert.ok(qf.states[st.id].controls[sanitizeQualityControlKey(c.key)], c.key);
+
   const surface = JSON.stringify({
     qf,
     styles: st.styles,
     contrastSamples: st.contrastSamples,
     audits: st.audits,
   });
+  // The written file itself, byte for byte, too.
+  assert.equal(qfRaw.includes('alice'), false, 'quality-facts.json bytes hold no part of the sign-in address');
+  assert.equal(qfRaw.includes('query-secret-666'), false, 'quality-facts.json bytes hold no query text');
 
   const secrets = [
     'alice+clerk_test@example.com',
@@ -542,5 +590,335 @@ test('AC9 [SEC]: quality-facts.json and the three State fields leak no page text
   ];
   for (const secret of secrets) {
     assert.equal(surface.includes(secret), false, `secret "${secret}" leaked into quality facts or v2 audit fields`);
+  }
+});
+
+// ---------- Review round 1: B1 + M3 (zero requests, no iframe waits) ----------
+
+function listen(server: Server): Promise<number> {
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));
+}
+
+function closeServer(server: Server): Promise<void> {
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+async function runFactsAndAxe(page: import('playwright').Page) {
+  const opts = { ignoreSelectors: [], quality: { facts: true, styles: true } };
+  await page.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)}, (${QUALITY_SRC})())`);
+  return runInPageAxe(page, COLLECT_SRC);
+}
+
+test('B1/AC3: axe runs with preload and iframes off, and a cross-origin stylesheet is never fetched by the facts or axe step', async () => {
+  assert.equal(AXE_RUN_OPTIONS.preload, false);
+  assert.equal(AXE_RUN_OPTIONS.iframes, false);
+  const hitsB: string[] = [];
+  const serverB = createServer((req, res) => {
+    hitsB.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { 'content-type': 'text/css', 'access-control-allow-origin': '*' });
+    res.end('body { color: #222; } .faint { color: #c8c8c8; } @media (orientation: portrait) { body { transform: rotate(90deg); } }');
+  });
+  const portB = await listen(serverB);
+  const serverA = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><html lang="en"><head><title>xo</title><link rel="stylesheet" href="http://127.0.0.1:${portB}/x.css"></head>
+      <body><main><h1>Cross-origin sheet</h1><p class="faint">Faint text</p><button type="button">Go</button></main></body></html>`);
+  });
+  const portA = await listen(serverA);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    await page.goto(`http://127.0.0.1:${portA}/`, { waitUntil: 'networkidle' });
+    assert.deepEqual(hitsB, ['GET /x.css'], 'the page itself loaded the sheet once');
+    hitsB.length = 0;
+    const requests: string[] = [];
+    const onReq = (r: { url(): string }) => requests.push(r.url());
+    page.on('request', onReq);
+    let out;
+    try {
+      out = await runFactsAndAxe(page);
+    } finally {
+      page.off('request', onReq);
+    }
+    assert.deepEqual(hitsB, [], 'zero requests reached the cross-origin stylesheet server during facts + axe');
+    assert.deepEqual(requests, [], 'zero page requests during facts + axe');
+    assert.equal(out.audits.engines.axe?.error, null);
+    assert.ok(out.audits.contrast!.wcag2Failures >= 1, 'the cross-origin sheet styles were still seen by axe (computed style, not a fetch)');
+  } finally {
+    await browser.close();
+    await closeServer(serverA);
+    await closeServer(serverB);
+  }
+});
+
+test('M3/AC3: a page with same- and cross-origin iframes costs axe no frame waits and zero requests', async () => {
+  const hitsB: string[] = [];
+  const serverB = createServer((req, res) => {
+    hitsB.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html lang="en"><title>b</title><body><p>Cross-origin frame</p></body></html>');
+  });
+  const portB = await listen(serverB);
+  const hitsA: string[] = [];
+  const serverA = createServer((req, res) => {
+    hitsA.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    // The same-origin frame counts every message posted to it (axe's frame ping is a postMessage).
+    if (req.url === '/inner') {
+      return res.end('<!doctype html><html lang="en"><title>i</title><body><p>Same-origin frame</p>' +
+        '<script>addEventListener("message", function () { parent.__frameMessages = (parent.__frameMessages || 0) + 1; });</script></body></html>');
+    }
+    res.end(`<!doctype html><html lang="en"><head><title>frames</title></head><body><main><h1>Frames</h1>
+      <iframe title="same" src="/inner"></iframe><iframe title="cross" src="http://127.0.0.1:${portB}/frame"></iframe>
+      <iframe title="cross2" src="http://127.0.0.1:${portB}/frame2"></iframe><button type="button">Go</button></main></body></html>`);
+  });
+  const portA = await listen(serverA);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    await page.goto(`http://127.0.0.1:${portA}/`, { waitUntil: 'networkidle' });
+    hitsA.length = 0;
+    hitsB.length = 0;
+    const requests: string[] = [];
+    const onReq = (r: { url(): string }) => requests.push(r.url());
+    page.on('request', onReq);
+    let out;
+    try {
+      out = await runFactsAndAxe(page);
+    } finally {
+      page.off('request', onReq);
+    }
+    assert.deepEqual([...hitsA, ...hitsB, ...requests], [], 'zero requests during facts + axe');
+    assert.equal(out.audits.engines.axe?.error, null);
+    // With iframes on, axe posts a ping into every frame and waits for frames that never answer (no
+    // axe inside). With iframes off no frame is messaged, so there is nothing to wait for.
+    assert.equal(await page.evaluate('window.__frameMessages || 0'), 0, 'axe posted no message to any frame');
+    assert.ok(out.axeMs < 3000, `axe on a three-frame page took ${out.axeMs.toFixed(0)} ms`);
+  } finally {
+    await browser.close();
+    await closeServer(serverA);
+    await closeServer(serverB);
+  }
+});
+
+// ---------- Review round 1: M5 (isolated bundled axe, strict validation) ----------
+
+test('M5: a fake window.axe on the page is never used or touched; the bundled axe runs in an isolated world and its output is validated', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    await page.goto(`${fx.url}v2/quality/sec`, { waitUntil: 'networkidle' });
+    await page.evaluate(`window.axe = {
+      __fake: true,
+      run: async function () {
+        return { violations: [{ id: 'PII alice@example.com', impact: 'secret-token-xyz', nodes: [{}] }], testEngine: { version: 'FAKE' } };
+      }
+    };`);
+    const out = await runInPageAxe(page, COLLECT_SRC);
+    const json = JSON.stringify(out);
+    for (const bad of ['PII', 'alice@example.com', 'secret-token-xyz', 'FAKE']) {
+      assert.equal(json.includes(bad), false, `fake axe output "${bad}" must not reach State.audits`);
+    }
+    assert.equal(out.audits.engines.axe?.version, AXE_VERSION);
+    assert.ok(out.audits.engines.axe!.violations.length > 0, 'the bundled axe found the real violations on the page');
+    for (const v of out.audits.engines.axe!.violations) {
+      assert.match(v.rule, /^[a-z0-9-]{1,64}$/);
+      assert.ok(v.impact === null || ['minor', 'moderate', 'serious', 'critical'].includes(v.impact));
+    }
+    const after = await page.evaluate(`({ fake: window.axe.__fake === true, keys: Object.keys(window.axe).sort().join(','), configure: typeof window.axe.configure })`);
+    assert.deepEqual(after, { fake: true, keys: '__fake,run', configure: 'undefined' }, "the page's own window.axe is untouched");
+
+    // The isolated world shares the DOM: a control key found there is the collect.js key.
+    const keys = (await page.evaluate(`(${COLLECT_SRC})({})`) as { controls: { key: string }[] }).controls.map((c) => sanitizeQualityControlKey(c.key));
+    for (const c of out.contrastSamples) if (c.controlKey !== null) assert.ok(keys.includes(c.controlKey), `controlKey ${c.controlKey} is a collect.js key`);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('M5: validateRawAxe refuses a foreign version and drops invalid rule ids, impacts, boxes and colours', () => {
+  const box = { x: 1, y: 2, width: 3, height: 4 };
+  assert.throws(() => validateRawAxe({ version: 'FAKE', violations: [], samples: [], wcag2Failures: 0 }), AxeRunError);
+  assert.throws(() => validateRawAxe(null), AxeRunError);
+  assert.throws(() => validateRawAxe({ version: AXE_VERSION, violations: 'x', samples: [] }), AxeRunError);
+  const v = validateRawAxe({
+    version: AXE_VERSION,
+    wcag2Failures: 2,
+    violations: [
+      { rule: 'PII alice@example.com', impact: 'serious', count: 1, boxes: [box] },
+      { rule: 'color-contrast', impact: 'secret-token-xyz', count: 2, boxes: [box, { x: 'a' }, { x: 0, y: 0, width: 0, height: 5 }] },
+      { rule: 'x'.repeat(65), impact: 'minor', count: 1, boxes: [] },
+    ],
+    samples: [
+      { fg: 'javascript:alert(1)', bg: '#ffffff', fontSizePx: 16, fontWeight: 400, box, controlKey: 'button|alice@example.com|0', failing: true, wcag2Ratio: 2.1 },
+      { fg: '#777', bg: 'rgb(255, 255, 255)', fontSizePx: 16, fontWeight: 400, box: { x: 1 }, controlKey: null, failing: true, wcag2Ratio: 2 },
+    ],
+  });
+  assert.deepEqual(v.violations, [{ rule: 'color-contrast', impact: null, count: 2, boxes: [box] }]);
+  assert.equal(v.samples.length, 1);
+  assert.equal(v.samples[0].fg, '');
+  assert.equal(v.samples[0].bg, '#ffffff');
+  assert.match(v.samples[0].controlKey!, /^button\|<redacted:[0-9a-f]{8}>\|0$/);
+});
+
+// ---------- Review round 1: M1 (control-key redaction), m1 (APCA), m2 (safe errors) ----------
+
+test('M1: sanitizeQualityControlKey redacts e-mail addresses and query strings deterministically and leaves plain keys alone', () => {
+  assert.equal(sanitizeQualityControlKey('button|Save|0'), 'button|Save|0');
+  assert.equal(sanitizeQualityControlKey('link|Read the policy details|2'), 'link|Read the policy details|2');
+  const a = sanitizeQualityControlKey('button|alice+clerk_test@example.com|0');
+  assert.match(a, /^button\|<redacted:[0-9a-f]{8}>\|0$/);
+  assert.equal(sanitizeQualityControlKey('button|alice+clerk_test@example.com|0'), a, 'deterministic');
+  assert.notEqual(sanitizeQualityControlKey('button|bob@example.com|0'), a, 'distinct addresses give distinct keys');
+  const q = sanitizeQualityControlKey('link|https://example.com/reset?token=query-secret-666|0');
+  assert.match(q, /^link\|https:\/\/example\.com\/reset<redacted:[0-9a-f]{8}>\|0$/);
+  assert.equal(q.includes('query-secret-666'), false);
+  const cut = sanitizeQualityControlKey('button|Signed in as alice+clerk_test@exam|0');
+  assert.equal(cut.includes('alice'), false, 'an address cut before its dot (160-char name cap) is still redacted');
+  assert.equal(sanitizeQualityControlKey('button|Why? Because|0'), 'button|Why? Because|0', 'a question mark in prose is not a query');
+});
+
+test('m1: summarizeContrast never counts a sample without a parseable colour as an APCA failure', () => {
+  const box = { x: 0, y: 0, width: 10, height: 10 };
+  const base = { fontSizePx: 16, fontWeight: 400, box, controlKey: null };
+  const { contrastSamples, contrast } = summarizeContrast([
+    { ...base, fg: '#aaaaaa', bg: '#ffffff', failing: true, wcag2Ratio: 2.32 },
+    { ...base, fg: '#aaaaaa', bg: '', failing: true, wcag2Ratio: null },
+    { ...base, fg: '#777777', bg: '', failing: false, wcag2Ratio: null },
+    { ...base, fg: '#999999', bg: '#ffffff', failing: true, wcag2Ratio: null },
+  ], 3);
+  assert.equal(contrastSamples.length, 4);
+  assert.equal(contrast.wcag2Failures, 3);
+  assert.equal(contrast.apcaFailures, 2, 'only the two samples with both colours count');
+  assert.deepEqual(contrast.failing.map((f) => f.sample), [0, 3]);
+  assert.equal(contrast.failing[1].wcag2Ratio > 1, true, 'a missing axe ratio is computed from fg/bg');
+  assert.ok(contrast.failing.every((f) => f.apcaLc !== 0));
+});
+
+test('m2/nit: axe errors map to fixed strings, never the error text', () => {
+  assert.equal(safeAxeError(new AxeRunError('invalid axe output')), 'invalid axe output');
+  assert.equal(safeAxeError({ why: 'stuck' }), 'timed out');
+  assert.equal(safeAxeError({ why: 'crashed' }), 'page closed');
+  assert.equal(safeAxeError(new Error('evaluate failed: token=secret alice@example.com')), 'axe failed');
+  const a = failedAxeAudits('timed out', 12.5);
+  assert.deepEqual(a.engines.axe, { engine: 'axe', version: AXE_VERSION, sec: 0.0125, violations: [], rawPath: null, error: 'timed out' });
+  assert.equal(a.engines.ibm, null);
+  assert.equal(a.contrast, null);
+});
+
+test('m2: an axe step past its bound keeps the state, with audits.engines.axe.error "timed out"', async () => {
+  const dir = mkdtempSync(join(rootDir, 'axe-timeout-'));
+  const logs: string[] = [];
+  const crawler = new Crawler({
+    config: makeConfig(`${fx.url}v2/quality/sec`, dir, { budget: { maxStates: 1, maxDepth: 0, maxActionsPerState: 1, timeLimitSec: 60 } }),
+    viewport: 'desktop',
+    axeStepTimeoutMs: 1,
+    log: (m) => logs.push(m),
+  });
+  const { runDir, graph } = await crawler.run();
+  assert.equal(graph.states.length, 1, 'the state is recorded');
+  const st = graph.states[0];
+  assert.equal(st.audits?.engines.axe?.error, 'timed out');
+  assert.deepEqual(st.audits?.engines.axe?.violations, []);
+  assert.equal(st.audits?.contrast, null);
+  assert.equal(st.contrastSamples, null);
+  assert.ok(st.styles !== null, 'styles from the facts pass are kept');
+  assert.equal(graph.snapshot.stats.pageTimeouts ?? 0, 0, 'no page timeout or recovery for a slow axe');
+  assert.ok(logs.some((m) => m.includes('in-page axe timed out')));
+  assert.ok(readQualityFacts(runDir).states[st.id], 'quality facts are kept');
+});
+
+// ---------- Review round 1: m3 + m4 (facts-only and axe-only) ----------
+
+test('m3+m4: quality.facts true, quality.axe false writes quality-facts.json (ms.axe null) and leaves styles, contrastSamples, audits null', async () => {
+  const dir = mkdtempSync(join(rootDir, 'facts-only-'));
+  const crawler = new Crawler({
+    config: makeConfig(`${fx.url}v2/quality/controls`, dir, {
+      budget: { maxStates: 1, maxDepth: 0, maxActionsPerState: 1, timeLimitSec: 60 },
+      quality: { facts: true, axe: false },
+    }),
+    viewport: 'desktop',
+    log: () => {},
+  });
+  const { runDir, graph } = await crawler.run();
+  const st = graph.states[0];
+  const sf = readQualityFacts(runDir).states[st.id];
+  assert.ok(sf, 'quality-facts.json has the state');
+  assert.equal(sf.ms.axe, null, 'ms.axe is null when axe is off');
+  assert.ok(Object.keys(sf.controls).length > 0);
+  assert.equal(st.styles, null);
+  assert.equal(st.contrastSamples, null);
+  assert.equal(st.audits, null);
+  assert.equal(graph.snapshot.stats.auditSec, null);
+  assert.equal(typeof graph.snapshot.stats.styleSec, 'number');
+});
+
+test('m4: quality.facts false, quality.axe true writes no quality-facts.json and fills styles, contrastSamples, audits', async () => {
+  const dir = mkdtempSync(join(rootDir, 'axe-only-'));
+  const crawler = new Crawler({
+    config: makeConfig(`${fx.url}v2/quality/sec`, dir, {
+      budget: { maxStates: 1, maxDepth: 0, maxActionsPerState: 1, timeLimitSec: 60 },
+      quality: { facts: false, axe: true },
+    }),
+    viewport: 'desktop',
+    log: () => {},
+  });
+  const { runDir, graph } = await crawler.run();
+  const st = graph.states[0];
+  assert.equal(existsSync(join(runDir, QUALITY_FACTS_FILE)), false, 'no quality-facts.json');
+  assert.ok(st.styles !== null && st.styles.sampled > 0);
+  assert.ok(Array.isArray(st.contrastSamples) && st.contrastSamples.length > 0);
+  assert.equal(st.audits?.engines.axe?.error, null);
+  assert.equal(typeof graph.snapshot.stats.auditSec, 'number');
+});
+
+// ---------- Review round 1: M4 (probe parity with the vendored geometry-probe.ts) ----------
+
+test('M4: quality.js probe() equals the vendored geometry-probe.ts probe() on checks 2, 9 and 10 at scroll 0', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    // tsx keeps function names with an `__name` helper; the serialised reference needs it in the page.
+    await context.addInitScript('globalThis.__name = globalThis.__name || function (f) { return f; };');
+    const page = await context.newPage();
+    type ProbeOut = { problems: string[]; notes: string[]; broken: string | null };
+    const argsList: ProbeArgs[] = [
+      { check: 2, touch: false, targetMin: 44, gapMin: 8, inlineMin: 16, equivalent: [] },
+      { check: 2, touch: true, targetMin: 48, gapMin: 12, inlineMin: 24, equivalent: [] },
+      { check: 9, touch: false, overlapExempt: '[data-overlap-exempt]' },
+      { check: 9, touch: false, overlapExempt: '.qf-fab' },
+      { check: 10, touch: false },
+      { check: 10, touch: true },
+    ];
+    let compared = 0;
+    let withProblems = 0;
+    for (const path of ['v2/quality/probe-parity', 'v2/quality/controls', 'v2/quality/clipped']) {
+      await page.goto(`${fx.url}${path}`, { waitUntil: 'networkidle' });
+      assert.deepEqual(await page.evaluate(() => [window.scrollX, window.scrollY]), [0, 0]);
+      for (const args of argsList) {
+        const ours = (await page.evaluate(`(${QUALITY_SRC})().probe(${JSON.stringify(args)})`)) as ProbeOut;
+        const ref = (await page.evaluate(referenceProbe, args)) as ProbeOut;
+        assert.deepEqual(ours.problems, ref.problems, `${path} check ${args.check} ${JSON.stringify(args)}: problems`);
+        assert.deepEqual(ours.notes, ref.notes, `${path} check ${args.check} ${JSON.stringify(args)}: notes`);
+        assert.equal(ours.broken, ref.broken);
+        compared++;
+        if (ref.problems.length > 0) withProblems++;
+        if (path === 'v2/quality/probe-parity' && args.check === 10 && !args.touch) {
+          assert.ok(ref.problems.some((p) => p.includes('div#pp-clamp2') && p.includes('cuts off "and then a long tail')), JSON.stringify(ref));
+          assert.ok(ref.problems.some((p) => p.includes('div#pp-ellip.pp-ellip "')), 'untitled ellipsis is flagged');
+          assert.equal(ref.problems.some((p) => p.includes('div#pp-ellip-t')), false, 'titled ellipsis is readable');
+        }
+        if (path === 'v2/quality/probe-parity' && args.check === 2 && !args.touch) {
+          assert.ok(ref.problems.some((p) => p.includes('button.pp-tab and button.pp-tab 2px apart (x2)')), JSON.stringify(ref));
+        }
+        if (path === 'v2/quality/probe-parity' && args.check === 9) {
+          assert.ok(ref.problems.some((p) => p.includes('#pp-ov-a') && p.includes('#pp-ov-b')), JSON.stringify(ref));
+        }
+      }
+    }
+    assert.equal(compared, 18);
+    assert.ok(withProblems >= 6, `parity is checked on pages that do have problems (${withProblems})`);
+  } finally {
+    await browser.close();
   }
 });

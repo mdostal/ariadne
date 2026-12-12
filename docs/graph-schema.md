@@ -145,8 +145,8 @@ seconds, summed across resumes:
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
 | `screenshotSec` | `number` | Time spent capturing screenshots, failed attempts included. `0` when screenshots are off. | `screenshot-capture` (1a) |
-| `auditSec` | `number \| null` | Time spent on in-page axe accessibility audits (`null` when `quality.axe` is false or no state was audited). | `quality-facts-collector` |
-| `styleSec` | `number \| null` | Time spent sampling computed styles and quality facts (`null` when both `quality.facts` and `quality.axe` are false or no state was collected). | `quality-facts-collector` |
+| `auditSec` | `number \| null` | Time spent on in-page axe accessibility audits, failed and timed-out runs included (`null` when `quality.axe` is false or no state was audited). | `quality-facts-collector` |
+| `styleSec` | `number \| null` | Time spent in the in-page quality pass (computed-style sampling and quality facts), failed attempts included. The pass runs inside every collect that can become a new state (the start page and each collect after an action, in `settle`), not only for states that are recorded, so this is the pass's whole crawl cost. `null` when both `quality.facts` and `quality.axe` are false or no pass ran. | `quality-facts-collector` |
 | `checkpointSec` | `number` | Time spent serialising and writing `checkpoint.json`. | `screenshot-capture` (1a) |
 
 All filled timers (`screenshotSec`, `checkpointSec`, `styleSec`, `auditSec`) are kept to the microsecond and are crawl time: they are part of `elapsedSec`
@@ -499,9 +499,9 @@ setting.
 | `screenshotNote` | Optional `string`: why `screenshot` is `null` or covers less than the page, when the crawler knows. The capture's first error line when it failed or was cut off (`the page's renderer died during the mask check`, `the screenshot did not settle within 35 s` (the shot's own bound: its 30 s timeout plus 5 s), `page.screenshot: Timeout 30000ms exceeded.`, ...), `its route matches excludeRoutes`, `shot at viewport height in a fresh page: the full-page shot did not finish within 30 s` (an image), or `no image: the full-page shot did not finish within 30 s, and the viewport-height shot in a fresh page failed: <why>` / `... was not taken: <why>` (none; for example the URL shows another state when loaded again). A state of a checkpoint written before review round 2 that has no `screenshot` key at all is resumed as `screenshot: null` with `no image: the capture failed (...)`. `screenshot` is never missing. Absent otherwise, and on every state of an older snapshot. Not in `graph.sqlite`. | dead-page triage (2026-12-03) |
 | `landmarks` | `Landmark[] \| null`: the ARIA landmarks on the screen, non-hidden only, in document order. `Control.landmark` and `Control.navLandmark` index into this array. Always an array (possibly `[]`) from the collector; `null` only in snapshots taken before it reported landmarks. Detection rules: [Structure facts](#structure-facts-collector-rules). | `collector-structure-facts` (1b) |
 | `stepMarkers` | `StepMarkers \| null`: signs that the screen is one step of a sequence. Always an object from the collector; `null` only in snapshots taken before it reported them. | `collector-structure-facts` (1b) |
-| `styles` | `StyleSample \| null`: computed style values in use. Filled during state collection when `quality.facts` or `quality.axe` is on (default: on); `null` when both are off. | `quality-facts-collector` |
-| `contrastSamples` | `ContrastSample[] \| null`: text colour pairs from axe `color-contrast` (violations with resolved `fg`/`bg`, plus incomplete/needs-review boxes with `bg: ""`). Filled when `quality.axe` is on (default: on); `null` when off. | `quality-facts-collector` |
-| `audits` | `StateAudits \| null`: in-page WCAG 2.2 AA axe engine results (`engines.axe`, `rawPath: null`, `engines.ibm: null`) and contrast failure summary (`contrast`). Filled after screenshot capture when `quality.axe` is on (default: on); `null` when off. No `audits/` folder is written. | `quality-facts-collector` |
+| `styles` | `StyleSample \| null`: computed style values in use. Filled, from the same collect.js pass as the state's controls, when `quality.axe` is on (default: on); `null` when `quality.axe` is off (whatever `quality.facts` says). | `quality-facts-collector` |
+| `contrastSamples` | `ContrastSample[] \| null`: text colour pairs from axe `color-contrast` (violation nodes with axe's resolved `fg`/`bg`, then needs-review nodes with `bg: ""`); see ContrastSample. Filled when `quality.axe` is on (default: on); `null` when off, when axe was skipped (the page was replaced or reloaded during capture) or when the axe run failed (`audits.engines.axe.error` says why). | `quality-facts-collector` |
+| `audits` | `StateAudits \| null`: in-page WCAG 2.2 AA axe engine results (`engines.axe`, `rawPath: null`, `engines.ibm: null`) and contrast failure summary (`contrast`). Filled after screenshot capture when `quality.axe` is on (default: on); `null` when off or skipped. A failed or timed-out axe run keeps the state: `engines.axe.error` is set, `violations` is `[]` and `contrast` is `null`. No `audits/` folder is written. | `quality-facts-collector` |
 | `authCheck` | Optional `{ checked, signedIn, org, note? }`: what the live Clerk guard saw on this state before it was recorded. `checked: true` with `signedIn` and the active `org` (`null` = none); `checked: false` only on a page of `role.signIn.noClerkPaths` without Clerk (`signedIn` and `org` null, `note` says why). Present on every state of a crawl with the guard on; absent otherwise and in older snapshots. Not in `graph.sqlite`. | D16 review (2026-12-04) |
 
 **Coverage (the one rule).** Every reader that asks "how much of this state did the crawl see?"
@@ -638,17 +638,21 @@ How a shot is taken (`src/crawl/screenshot.ts`):
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
-| `fg`, `bg` | `string` | Text colour and effective background colour (`bg` is `""` for axe `color-contrast` incomplete/needs-review items where a gradient/image prevented resolution). | `quality-facts-collector` |
+| `fg`, `bg` | `string` | Text colour and effective background colour, as axe resolved them (`#rrggbb`), or the computed `color` when axe gave no foreground. `bg` is `""` on every needs-review (axe `incomplete`) sample: axe could not settle one solid background (gradient, image, overlap, pseudo content). A colour that does not look like a colour is written as `""`. | `quality-facts-collector` |
 | `fontSizePx`, `fontWeight` | `number` | Needed for the large-text thresholds. | `quality-facts-collector` |
 | `box` | `Box` | Where the text is, in page coordinates. | `quality-facts-collector` |
-| `controlKey` | `string \| null` | `Control.key` when the text belongs to a control. | `quality-facts-collector` |
+| `controlKey` | `string \| null` | The `Control.key` of the control the text is in, with e-mail addresses and URL query strings redacted to `<redacted:` + 8 hex digits + `>` (`sanitizeQualityControlKey` in `src/crawl/quality-facts.ts`; a key with neither is unchanged). `null` when the text is in no control. | `quality-facts-collector` |
+
+`contrastSamples` holds, in order, one sample per axe `color-contrast` violation node that has a box
+(at most 200 per state, violations first), then one per needs-review node (`bg: ""`). Which samples
+failed is told by `audits.contrast.failing[].sample`, never by the sample itself.
 
 **StateAudits**
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
 | `engines` | `{ axe: AuditEngineResult \| null; ibm: AuditEngineResult \| null }` | One result per accessibility engine. `engines.axe` is filled when `quality.axe` is on; `engines.ibm` is always `null` (IBM is not run). | `quality-facts-collector` |
-| `contrast` | `{ wcag2Failures, apcaFailures, failing } \| null` | Contrast summary computed from axe `color-contrast` violations in `contrastSamples`. `wcag2Failures` and `apcaFailures` are counts. `failing` lists `{ sample, wcag2Ratio, apcaLc }`, where `sample` is an index into `State.contrastSamples`. | `quality-facts-collector` |
+| `contrast` | `{ wcag2Failures, apcaFailures, failing } \| null` | Contrast summary of axe `color-contrast`. `wcag2Failures`: axe's violation node count (every failing node, also those past the sample cap or without a box). `apcaFailures`: violation samples whose APCA Lc (computed in Node from `fg` and `bg`) is under 60, or 45 for large text (24 px, or 18.66 px at weight 700+); a sample whose `fg` or `bg` is empty or does not parse has no Lc and is never counted. `failing` lists `{ sample, wcag2Ratio, apcaLc }` for each violation sample whose Lc and WCAG 2 ratio (axe's, else computed from `fg`/`bg`) are both known; `sample` is an index into `State.contrastSamples`. Needs-review samples are never in `failing` or `apcaFailures`. `null` when the axe run failed. | `quality-facts-collector` |
 
 **AuditEngineResult** and **AuditViolation**. How each engine's output maps to these is in
 [Audit engine mapping](#audit-engine-mapping).
@@ -660,7 +664,7 @@ How a shot is taken (`src/crawl/screenshot.ts`):
 | `sec` | `number` | Seconds the engine took on this state. | Epic 2 (5a) |
 | `violations` | `AuditViolation[]` | One entry per failed rule. | Epic 2 (5a) |
 | `rawPath` | `string \| null` | Always `null` in `quality-facts-collector`: raw engine output is never written (`audits/` is not created) so page text and HTML snippets cannot leak from signed-in crawls. | `quality-facts-collector` |
-| `error` | `string \| null` | Set when the engine failed or timed out. | Epic 2 (5a) |
+| `error` | `string \| null` | Set when the engine failed or timed out. For axe in the crawler, one fixed string, never an engine or page message: `timed out` (past its 10 s bound), `page closed`, `axe failed`, or `invalid axe output` (the run's output failed validation). | Epic 2 (5a), `quality-facts-collector` |
 | `rule` | `string` | The engine's rule id. | Epic 2 (5a) |
 | `impact` | `'minor' \| 'moderate' \| 'serious' \| 'critical' \| null` | Severity, when the engine gives one. | Epic 2 (5a) |
 | `count` | `number` | Elements that fail the rule. | Epic 2 (5a) |
@@ -794,7 +798,11 @@ and `navLandmark`, copied to the Control fields of the same name.
 
 Since `collector-structure-facts` (1b) the collector reports `landmarks` (always an array),
 `stepMarkers` (always an object) and the four control facts, and the crawler copies them as they
-are. Since `quality-facts-collector`, `src/browser/collect.js` calls `src/browser/quality.js` to populate `styles` (and per-state facts for `quality-facts.json`) before screenshot capture when `quality.facts` or `quality.axe` is on; `contrastSamples` and `audits` are populated after screenshot capture on the already-open page when `quality.axe` is on.
+are. Since `quality-facts-collector`, `src/browser/collect.js` calls `src/browser/quality.js` in the
+same pass (the collects in `settle` that can become a new state) to report `styles` (when
+`quality.axe` is on) and the per-state facts for `quality-facts.json` (when `quality.facts` is on),
+before screenshot capture; `contrastSamples` and `audits` are filled after screenshot capture on the
+already-open page when `quality.axe` is on.
 
 ### Audit engine mapping
 
@@ -817,7 +825,7 @@ need (failed rules, how many elements, how severe, and where) is kept; everythin
 | `count` | `nodes.length`. | Number of FAIL results for the rule (IBM reports one result per element). |
 | `boxes` | Not in axe's output. Resolve each `nodes[].target` selector in the page, straight after the run: `getBoundingClientRect()` plus the scroll offset. A node whose target is an iframe or shadow-DOM path, or is gone, has no box, so `boxes` can be shorter than `count`. | Each result's `bounds` `{ left, top, width, height }`. They are already page coordinates (checked on the scrolled page; within 1 px of `getBoundingClientRect()` plus scroll). Zero-size bounds are dropped. |
 | `rawPath` | Always `null` (`quality-facts-collector` keeps no raw axe file and creates no `audits/` folder). | `null` (IBM is not run). |
-| `error` | The thrown error or timeout message. Then `violations` is `[]` and `rawPath` is `null`. | The same. |
+| `error` | One fixed string (`timed out`, `page closed`, `axe failed`, `invalid axe output`), never the thrown message. Then `violations` is `[]`, `rawPath` is `null` and `contrast` is `null`. | The same. |
 
 **What stays only in the raw file:**
 
@@ -830,7 +838,24 @@ need (failed rules, how many elements, how severe, and where) is kept; everythin
   levels) and all `PASS` results. Per result also the `reasonId`, `message`, `messageArgs`,
   `path.dom` (XPath), `path.aria`, `snippet` and `category`, plus the report's `nls` message table.
 
-In `quality-facts-collector`, the crawler evaluates `axe-core` directly from Node (never fetched by the page, zero network requests) on the already-open page right after screenshot capture, using WCAG 2.0/2.1/2.2 A/AA tags (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`). `engines.ibm` stays `null`, `rawPath` stays `null`, and no `audits/` directory is created. Axe `color-contrast` violations populate `State.contrastSamples` and `State.audits.contrast`; `color-contrast` `incomplete` nodes (e.g. gradient/image backgrounds) are recorded in `State.contrastSamples` with `bg: ""` (excluded from `audits.contrast.failing`) so live checkers can inspect their boxes without adding a schema v2 field.
+In `quality-facts-collector`, the crawler runs the bundled `axe-core` (the `axe-core` dependency's
+`axe.min.js`, read from Node and never fetched by the page) on the already-open page right after
+screenshot capture, using WCAG 2.0/2.1/2.2 A/AA tags (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`,
+`wcag22aa`). It runs in an isolated world (`Page.createIsolatedWorld`, world name `ariadne-axe`, no
+universal access) over a CDP session of its own that is detached afterwards: the world shares the
+page's DOM and layout but none of its JavaScript, so a `window.axe` the page defines is neither used
+nor touched, and axe is torn down and removed from the world after the run. `axe.run` gets
+`preload: false` (axe never fetches the page's stylesheets, cross-origin ones included) and
+`iframes: false` (no frame is messaged or waited on), so the step makes zero network requests. The
+reduced output is validated in Node: a rule id must match `^[a-z0-9-]{1,64}$` (else the entry is
+dropped), an impact outside `minor`/`moderate`/`serious`/`critical` becomes `null`, colours must look
+like colours, and `version` is always the bundled axe-core's (`4.14.1`). The run is bounded by
+min(10 s, the page-step bound); a run past it, or a failed one, is recorded on the kept state with a
+fixed `error`. `engines.ibm` stays `null`, `rawPath` stays `null`, and no `audits/` directory is
+created. Axe `color-contrast` violations populate `State.contrastSamples` and
+`State.audits.contrast`; `color-contrast` `incomplete` nodes are recorded in
+`State.contrastSamples` with `bg: ""` (never in `audits.contrast.failing`) so live checkers can
+inspect their boxes without adding a schema v2 field.
 
 In the original schema probe on the fixture home page axe reported 4 failed rules over 12 elements (`html-has-lang` serious,
 `landmark-one-main` moderate, `region` moderate ×4, `target-size` serious ×6) and nothing
@@ -1082,10 +1107,10 @@ interface QualityFactsFile {               // runs/<id>/quality-facts.json; sing
 interface StateQualityFacts {
   scroll: { x: number; y: number };        // window scroll position at measurement (never mutated)
   doc: { scrollWidth: number; clientWidth: number; scrollHeight: number };
-  controls: Record<string, ControlQualityFacts>; // keyed by Control.key for every stored control
+  controls: Record<string, ControlQualityFacts>; // keyed by sanitizeQualityControlKey(Control.key), every stored control
   clipped: ClippedTextFact[];              // failing clipped-text elements only (check 10 logic)
   firstH1: Box | null;                     // first visible h1 box (chrome fallback without main)
-  ms: { facts: number; axe: number | null };
+  ms: { facts: number; axe: number | null }; // in-page ms; axe null when axe is off or was skipped
 }
 interface ControlQualityFacts {
   visible: Box | null;                     // rect clipped by viewport and every clipping ancestor
@@ -1119,9 +1144,22 @@ validation, it is left untouched and writing is disabled for that session. When 
 optional with a default, so older readers ignore unknown extra fields safely. Types and validating
 parser (`parseQualityFactsFile`): `src/crawl/quality-facts.ts`.
 
-**Privacy and security:** No fact in `quality-facts.json` or in `State.styles`,
-`State.contrastSamples`, or `State.audits` may contain page text content, input values, cookies,
-`localStorage`/`sessionStorage` values, sign-in email addresses, or URLs with query text.
+The facts come from the same collect.js pass as the state's `controls` (the collect inside `settle`
+that the state was recorded from), so every stored control has an entry and the keys cannot drift
+from `State.controls`. `ms.facts` is that pass's in-page time; `ms.axe` the axe step's (`null` when
+`quality.axe` is off or axe was skipped because the page was replaced during capture).
+
+**Privacy and security:** `quality-facts.json` holds boxes, booleans, enums and numbers, plus one
+kind of string: the `controls` keys. Those, and `ContrastSample.controlKey`, are `Control.key`
+(role, accessible name, index) with every e-mail address and every URL query string replaced,
+deterministically, by `<redacted:` + the first 8 hex digits of its SHA-256 + `>`
+(`sanitizeQualityControlKey`). A reader finds a control's facts with
+`facts.controls[sanitizeQualityControlKey(c.key)] ?? facts.controls[c.key]`; a key with neither
+(`button|Save|0`) is written unchanged. No page body text, input value, cookie,
+`localStorage`/`sessionStorage` value or query string is recorded in `quality-facts.json`,
+`State.styles`, `State.contrastSamples` or `State.audits` (`styles` holds computed CSS values;
+`audits` holds validated rule ids, impacts, counts and boxes; axe `error` is a fixed string). The
+in-page probe's diagnostic `sig()` text (which does read labels) is never persisted.
 
 #### What is not recorded (and why)
 

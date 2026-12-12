@@ -75,8 +75,14 @@ Feature: Quality facts and in-page axe collector
     Then existing pin, +clerk_test, ticket, orgGuard, and mutating-request guard behavior and tests remain unchanged
     And no raw axe output file is written
 
-  Scenario: Cost measurement and stop rule
-    Given the fixture app crawl
+  Scenario Outline: Cost measurement and stop rule on the fixture app and on the look sandbox self-crawl
+    Given <target>
+    And two identical bounded crawls of it, one with quality.facts and quality.axe on and one with both off
     When facts and axe timings and byte sizes per state are measured
-    Then p50 and p95 of facts and axe seconds, bytes/state added to graph.json, bytes/state of quality-facts.json, and 5000-state projection against the 80% string-limit stop are recorded
-    And if p95(facts + axe) > 1.0 s, or graph.json growth > 15% per state, or 5000-state projection exceeds 80%, the report flags the stop options for the planner
+    Then p50 and p95 of facts and axe seconds per state, p95 of facts + axe seconds per state, graph.json growth as (bytes with - bytes without) / bytes without on the same crawl, bytes/state of quality-facts.json, and the 5000-state projection against the V8 string limit are recorded in the test episode
+    And if p95(facts + axe) > 1.0 s/state, or graph.json growth > 15%, or the 5000-state projection exceeds 80% of the string limit, the report states the exact numbers and flags the stop options for the planner
+
+    Examples:
+      | target                                                                                   |
+      | the local fixture app (/v2/)                                                             |
+      | a signed-out look sandbox instance (scripts/ui-sandbox.sh) crawled from the lane checkout |
