@@ -1,0 +1,23 @@
+step_id: test
+status: completed
+timestamp: "2026-12-12T12:53:00Z"
+metric:
+  name: ui_quality.code_calibration.caught_fraction_code_kinds
+  value: 1.00
+  target: 0.80
+  counted: "20 of 20 seeded images of the five kinds code decides, each by a decisive finding"
+artifacts:
+  - docs/ui-quality/calibration.md
+  - .pHive/episodes/ui-quality-passes/code-calibration/results.json
+  - test/ui-quality-code-calibration.test.ts
+notes:
+  - "Instance: look mode, data fixture, port 3391, seed 88105fd5, build 5c08eca. Three runs of the script, exit 0 each: 52 pages plus the 30 seeded pages with nothing planted, all 30 planter checks held, no request to another origin. The third run used the committed script; its results.json equals the record except ran_at."
+  - "Caught, code / Hydrogen: clipped text 4/4 / 4/4; sideways overflow 4/4 / 3/4; chrome filling the first screen 4/4 / 4/4; 20px targets 4/4 / 2/4; low contrast 4/4 / 2/4. Overlapping controls: 4/4 flagged for the judge, none decided (Hydrogen 4/4). Primary control removed: not decidable, 6 images (Hydrogen 5/6)."
+  - "False alarms: 22 of 22 clean images (Hydrogen 0), 54 findings, all target-size: header and breadcrumb links 18 to 21 px high, for example '3 jobs running' 146x21 on all 22. The measurements are right; the clean label came from a design review, which did not count them as major. As the rules stand, target-size does not tell a clean page of this UI from a defective one."
+  - "The 1.00 needs care: 6 of the 20 caught pages fail the kind's check with nothing planted (the four 20px-target pages, cal-21, cal-22). On cal-21 and cal-22 the defect added no finding, so 18 of 20 is the count where the defect itself shows."
+  - "Section 14 written again from the record: same bytes (SHA-256 82afa745...); section --check exit 0."
+  - "Geometry project before and after the spec change, on one instance (build 9597715): exit 0, 226 passed both times; 226 of 226 tests have the same status and annotations. No file under ui/e2e/known-failures changed."
+  - "test/ui-quality-code-calibration.test.ts 21/21. npm run typecheck and npm --prefix ui run typecheck exit 0."
+  - "Shards: 1/3 exit 1 the first time, 696 of 698; 2/3 exit 0, 888/888; 3/3 exit 0, 615/615; 1/3 run again in full, exit 0, 698/698. The two failures were in test/crawler-dead-page.test.ts: a wedged session ended 5853 ms and 5599 ms after the limit or the stop request, against a 5000 ms bound. The file then passed 37/37 twice alone. This story changes nothing under src/ or in that test; quality-facts-collector recorded the same kind of miss (5.2 s)."
+  - "set.yaml, reference.json, judge-settings.yaml, make-calibration.ts and the C8 files are unchanged. Sandbox home empty; the instance was stopped."
+  - "The script and the shards ran with the model key variables unset. No model or API call; spend 0."

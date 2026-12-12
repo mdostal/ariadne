@@ -1,0 +1,15 @@
+step_id: review
+status: passed
+timestamp: "2026-12-12T13:04:00Z"
+verdict: approved
+notes: >-
+  Independent Opus 5.5 review returned APPROVE WITH MINOR COMMENTS (0 Blockers, 0 Majors) after re-running
+  code-calibration.ts end-to-end on a fresh look instance (byte-identical results.json except ran_at),
+  re-verifying phone renders at deviceScaleFactor 1 (0 differences across 28 renders), and re-running the
+  full 226-test sandbox geometry suite (226/226 identical, zero C8 diffs). Final polish commit resolves
+  Minor 1 (desktop-only clean set note + generated unplanted phone majors summary in section 14.3),
+  Minor 2 (clarified 0.80 is the caught-fraction part of the judge bar and 22 false alarms exceed the limit
+  of 2), Minor 3 (pinned test/fixtures/geometry-probe-reference.ts verbatim to ui/e2e/mobile/geometry-probe.ts),
+  Minor 4 (preserve off_origin and csp_bypassed in measuringLaunch even if a planter check fails),
+  Nit 5 (refuse non-empty --out lacking code-calibration results.json), and Nit 6 (noted pixel ratio 2 on
+  phone in section 14 intro). All protected files untouched; $0 spend.
