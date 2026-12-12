@@ -171,10 +171,13 @@ export function inFold(box: Box, foldY: number, foldX: number): boolean {
   return box.y < foldY && box.x < foldX;
 }
 
+// 5 styles x 3 weights give 15 outlines. The last row reuses those of the six checks that never draw a box
+// (missing-main, missing-h1, error-page, empty-state, dead-end, heavy-screen), so no two outlines look alike.
 const CHECK_MARKS = {
   "page-overflow": 0, "target-size": 1, "chrome-share": 2, "chrome-no-main": 3, "unnamed-control": 4,
   "ambiguous-link": 5, "missing-main": 6, "missing-h1": 7, "nav-drift": 8, "error-page": 9,
   "empty-state": 10, overlap: 11, "edge-overflow": 12, "dead-end": 13, "heavy-screen": 14,
+  "clipped-text": 6, "designed-truncation": 7, "fixed-overlay": 9, "text-size": 10, contrast: 13, "contrast-review": 14,
 } satisfies Record<CheckId, number>;
 
 export const FINDING_CHECKS = Object.keys(CHECK_MARKS);

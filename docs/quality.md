@@ -2,14 +2,15 @@
 
 `ariadne check` decides by code what a finished crawl's stored files can decide about UI quality, and marks
 for the judge what code can only suspect. It is the first step of planner decision 32 ("heuristics and code
-first, the judge last"). Code: `src/quality/rules.ts` (the rules), `src/quality/findings.ts` (the file
-format), `src/quality/cli.ts` (the verb).
+first, the judge last"). Code: `src/quality/rules.ts` (the rules), `src/quality/facts.ts` (the reader of the live
+facts), `src/quality/findings.ts` (the file format), `src/quality/cli.ts` (the verb).
 
 ```
 ariadne check <run-dir|set-dir|set-id>
 ```
 
-- A run folder: reads `graph.json` and, when `ariadne digest` has run, `measures.json`; writes `findings.json`
+- A run folder: reads `graph.json`, `quality-facts.json` when the crawl recorded it (see "Live facts" below) and,
+  when `ariadne digest` has run, `measures.json`; writes `findings.json`
   beside them by an atomic rename (a temp file in the same folder, then a rename; mode 0600).
 - A crawl set (its directory `<runs root>/sets/<set id>`, or the set id under the runs root): the same for each
   member run folder. A member with no snapshot yet, or no `graph.json` yet, is listed on stderr as `skipped`.
@@ -17,6 +18,7 @@ ariadne check <run-dir|set-dir|set-id>
   exclusions, and where the file went.
 - Exit 0 when every member was written. Exit 1, with nothing written for any member, when a folder has no
   `graph.json`, holds a graph of a schema other than 2, holds a `measures.json` of another snapshot or version,
+  holds a `quality-facts.json` that cannot be used (another schema, kind or run, a bad shape, not a regular file),
   or a finding was refused by the writer's scan (below). Exit 2 on a usage error.
 
 It reads stored files only. It starts no browser, opens no network connection, calls no model and spends
@@ -48,12 +50,15 @@ is pending. A judging or skipping reason the viewer does not know is shown as st
 | `judge-confirms` | Code suspects. | The triage step (story `triage-and-judge`) sends the state's tile to the judge. Code never grades it. |
 
 A rule that cannot decide on stored data counts the case under `undecided` with the missing fact named
-(`label`, `inline`, `heading-level`, `landmarks`, `screenshot`, `coverage`, `reach`) and reports nothing. Story
-`check-live-rules` turns most of these into decisions once `quality-facts-collector` records the live facts.
+(`label`, `inline`, `heading-level`, `landmarks`, `screenshot`, `coverage`, `reach`; with live facts also `axe` and
+`styles`) and reports nothing. Live facts turn `label`, `inline`, `heading-level` and `screenshot` into decisions.
 
 Severities: `major`, `minor`, `info`.
 
-## The rules
+## The stored rules
+
+These run on every crawl. With live facts, `page-overflow`, `target-size`, `chrome-no-main`, `missing-h1`, `overlap`
+and `edge-overflow` are replaced by their live forms (next section).
 
 "Rendered" means `visibility` is not `hidden` and the box is not the visually-hidden pattern (at most
 `VISUALLY_HIDDEN_MAX_PX` both ways, as skip links are). "Enabled" means `disabled` is false. Boxes are page
@@ -76,26 +81,64 @@ coordinates as stored (`docs/graph-schema.md`, Control).
 | `dead-end` | decisive, minor | The measure's `connectivity.deadEnd` is 1 (`src/measure/leaves/connectivity.ts`, the function `ariadne measure` runs): a complete-coverage state with no exit. Not complete: undecided (`coverage`). A state the measure leaves `n/a` because the crawl logged unreachable states and the state recorded no edge: undecided (`reach`). | |
 | `heavy-screen` | decisive, info | A heavy screen of the digest: from `measures.json` when present (the target's own digest settings), else `measureScreens` with the default digest settings (`DEFAULTS.measure`). Evidence gives the source and the heavy reasons. | |
 
+## Live facts
+
+A crawl with `quality.facts` on (the default) writes `quality-facts.json` (contract Q2, `docs/graph-schema.md`)
+beside `graph.json`, and with `quality.axe` on it fills `State.styles`, `State.contrastSamples` and `State.audits`.
+When a run folder holds `quality-facts.json`, `ariadne check` writes `facts: "stored+live"` and uses the rules below.
+Without the file the output is byte for byte what the stored rules write, `rules_version` included.
+
+A state or control the facts do not cover (a resumed run whose first session had no collector, a failed pass) is
+checked by its stored rule, undecided counts included.
+
+The facts hold boxes, numbers and flags, no page text. Their control keys are pseudonymised, and so are the control
+names, keys and link paths of every finding of such a run: an e-mail address, a URL query, a URL fragment, or a
+dotted handle in a key or path that matches the writer's email scan becomes `<redacted:XXXXXXXX>`
+(`sanitizeQualityControlKey` plus per-segment handle redaction). Other names are unchanged.
+
+"Touch" means a member at most `NARROW_MEMBER_MAX_WIDTH_PX` (720) wide. "Visible box" is the control's box cut by
+every clipping ancestor, or null when nothing of it can be seen.
+
+| Check | Class, severity | Rule | Exclusions, known false alarms and limits |
+|---|---|---|---|
+| `clipped-text` | decisive, major | Text cut off by its box, on either axis. One finding per element. | Accepted on desktop: an ellipsis whose `title` holds the text. Any other cut with a title is still a finding. In `excluded` with reason `inner-scroller`: an element that scrolls or has a scrolling ancestor. That includes every element of an app whose main pane scrolls, so real cuts there are missed. |
+| `designed-truncation` | decisive, minor | Text cut by `-webkit-line-clamp`, on any member, title or not. Never major. | As `clipped-text` for scrollers. |
+| `overlap` | judge-confirms, minor | Two rendered controls whose visible boxes meet by at least `OVERLAP_MIN_FRACTION` (20%) of the smaller, neither stored box containing the other (unless one is `fixed` and the other is not). Never decisive: carousel arrows and badges on cards remain. | In `excluded`: `no-visible-box` (an off-canvas drawer, a closed menu), `not-on-top` (the hit test finds neither on top: under a modal), `clipped` (the stored boxes overlap, what can be seen of them does not), `off-canvas` (a visible box wholly beside the viewport), `backdrop` (a full-screen fixed control covering at least `BACKDROP_MIN_FRACTION` of the viewport in both axes). Because DOM ancestry is not recorded, same-layer box containment (two non-fixed or two fixed controls where one fully contains the other) is skipped as nested, which can miss a non-fixed or sticky overlay that completely covers a smaller control. The crawl measures without scrolling, so below the first screen the hit test is unknown and excludes nothing. |
+| `fixed-overlay` | judge-confirms, minor | As `overlap`, when exactly one of the two is `fixed` or `sticky` (itself or by an ancestor). A `fixed` control covering or floating inside a non-`fixed` one is flagged even when one box contains the other. | Two fixed or sticky controls over each other are an `overlap`. |
+| `edge-overflow` | judge-confirms, minor | A rendered control whose visible box runs past the right edge by more than `EDGE_TOLERANCE_PX`, or a `fixed` control whose stored box runs past the right edge and whose visible box is cut at the viewport right edge. | In `excluded`: `no-visible-box` (off-canvas), `clipped` (cut by an ancestor such as an inner scroller or `overflow-x: hidden` on the body; `page-overflow` still checks `scrollWidth` in the body case), and `inner-scroller` (an evenly spaced row of `ROW_MIN_CONTROLS` or more fixed controls cut at the viewport edge). The facts do not name scroll containers, so a non-uniform full-width scroller inside a fixed bar, or a scroller that itself runs past the edge, can still be flagged. The left edge is not checked. |
+| `target-size` | decisive, major / minor | A rendered, enabled control under `TARGET_MIN_WCAG_PX` (24) in either dimension is `major`. On touch, one under `TARGET_MIN_TOUCH_PX` (44) is `minor`. | A link in a sentence (`display: inline` and other text in its block) is exempt on desktop (WCAG 2.5.8); on touch it needs 24 px (C9 `inline-link`), and less is `minor`. A native checkbox, radio or `role="switch"` input counts as large as its label when the label takes the click. Stricter than WCAG 2.5.8: the spacing exemption for small isolated targets is not applied, so standalone links or icon buttons under 24 px with space around them are still flagged. |
+| `text-size` | decisive, minor | A rendered control whose text is under `TEXT_MIN_REM` (0.75 rem, 12 px at `ROOT_FONT_PX`), one finding each; and one finding per state, without a box, listing the sampled sizes under it (`State.styles`), which counts the controls' text again. On touch, an `input`, `select` or `textarea` under `CONTROL_TEXT_MIN_TOUCH_PX` (16) that is not a checkbox, radio, switch, slider or button. | A size of 0 hides the text and is not counted. An icon button with a small font size and no text is reported. The root font size is not recorded: a page with another root size is measured against 16 px. No styles recorded: undecided (`styles`). |
+| `contrast` | decisive, major | Each `color-contrast` violation axe found (WCAG AA), with its box, ratio and colours. Violations without a box are one finding with their number. | Disabled controls are exempt (`excluded`, reason `disabled`). axe did not run or failed on the state: undecided (`axe`). |
+| `contrast-review` | judge-confirms, minor | The texts axe could not settle (over an image, a gradient or another element), one flag per state with every box. | Disabled controls as above. At most 200 samples per state are recorded, failures first. |
+| `chrome-no-main` | judge-confirms, info | No `main` landmark, and the first level-1 heading starts under more than `CHROME_MAX_FRACTION` (0.40) of the viewport height, or there is no visible level-1 heading (the evidence says which). | A heading at or above 0.40 gives nothing, including a visible `h1` placed in a site header (such as a logo). |
+| `missing-h1` | decisive, info | No visible level-1 heading. | An h1 that only a screen reader gets is not visible and counts as missing. |
+| `page-overflow` | decisive, major | The document is wider than the client area or the viewport, the narrower of the two, by more than `PAGE_OVERFLOW_TOLERANCE_PX`. Needs no screenshot. | `non-html-document`, as in the stored rule. |
+
 ## Constants
 
 Every threshold is a named constant in `src/quality/rules.ts`. Where Ariadne's sandbox has the same rule
-(C9, `scenarios/ui-quality/thresholds.yaml`) the value is the same, and `test/quality-findings.test.ts`
-fails when 44, 24 or 0.40 differ from the YAML.
+(C9, `scenarios/ui-quality/thresholds.yaml`) the value is the same, and `test/quality-findings.test.ts` and
+`test/quality-live-rules.test.ts` fail when 44, 24, 0.40, 0.75 rem or 16 differ from the YAML.
 
 | Constant | Value | Used by | C9 |
 |---|---|---|---|
 | `VISUALLY_HIDDEN_MAX_PX` | 2 px | "rendered" (every control rule) | |
 | `PAGE_OVERFLOW_TOLERANCE_PX` | 1 px | `page-overflow` (check 1's tolerance) | |
 | `NON_HTML_EXTENSIONS` | `.md .txt .json .xml .csv .yaml .yml .pdf` | `page-overflow` exclusion | |
-| `TARGET_MIN_WCAG_PX` | 24 px | `target-size` (major, undecided) | `exception_rules.inline-link.min_px` |
+| `TARGET_MIN_WCAG_PX` | 24 px | `target-size` (major, undecided, inline links on touch) | `exception_rules.inline-link.min_px` |
 | `TARGET_MIN_TOUCH_PX` | 44 px | `target-size` (minor) | `target_min_px` |
-| `NARROW_MEMBER_MAX_WIDTH_PX` | 720 px | `target-size` (which members get the touch rule) | |
-| `CHROME_MAX_FRACTION` | 0.40 | `chrome-share` | `chrome_max_fraction_phone` |
-| `OVERLAP_MIN_FRACTION` | 0.20 (20%) | `overlap` | |
+| `NARROW_MEMBER_MAX_WIDTH_PX` | 720 px | `target-size`, `clipped-text`, `text-size` (which members are touch) | |
+| `CHROME_MAX_FRACTION` | 0.40 | `chrome-share`, `chrome-no-main` (live) | `chrome_max_fraction_phone` |
+| `OVERLAP_MIN_FRACTION` | 0.20 (20%) | `overlap`, `fixed-overlay` | |
 | `CONTAIN_TOLERANCE_PX` | 0.5 px | `overlap` (nested pairs) | |
+| `BACKDROP_MIN_FRACTION` | 0.90 | `overlap` (full-screen fixed backdrop exclusion) | |
 | `EDGE_TOLERANCE_PX` | 1 px | `edge-overflow` | |
 | `ROW_TOLERANCE_PX` | 2 px | `edge-overflow` (inner scroller: top, height, step) | |
 | `ROW_MIN_CONTROLS` | 3 | `edge-overflow` (inner scroller) | |
+| `TEXT_MIN_REM` | 0.75 rem | `text-size` | `text_min_rem` |
+| `ROOT_FONT_PX` | 16 px | `text-size` (the root size the 0.75 rem is taken of) | |
+| `CONTROL_TEXT_MIN_TOUCH_PX` | 16 px | `text-size` (text fields on touch) | `control_text_min_px_touch` |
+| `FONT_TOLERANCE_PX` | 0.01 px | `text-size` (check 3's rounding tolerance) | |
 | `ERROR_PATTERN`, `EMPTY_PATTERN` | see the table above | `error-page`, `empty-state` | |
 | `QUOTE_MAX_CHARS`, `LIST_MAX_ITEMS` | 60 characters, 5 items | evidence text only | |
 
@@ -117,16 +160,18 @@ control keys and evidence, and `undecided` keys are sorted.
   excluded: [ { state, check, reason } ] }
 ```
 
+- `rules_version`: `RULES_VERSION` for a run without live facts, `LIVE_RULES_VERSION` for one with them.
+- `id`: for `clipped-text`, `designed-truncation` and `contrast`, which can find several things on one state under
+  the same controls or none, the box is hashed after the control keys.
 - `path`: the state's route with its query (and fragment) dropped.
 - `tiles`: per box, the viewport tile that holds its top, `floor(box.y / viewport height)` (never below 0).
 - `controls`: the `Control.key`s the finding is about, sorted.
 - `signed_in`: the snapshot records a sign-in (`snapshot.signIn`). The address itself is read in memory only.
-- `facts`: `stored` here; `check-live-rules` writes `stored+live` with the same shape.
+- `facts`: `stored+live` when the run's `quality-facts.json` was used, else `stored`; the shape is the same.
 - `excluded`: one entry per excluded case (per state for `non-html-document`, per control for
-  `inner-scroller`, per pair for `off-canvas`).
+  `inner-scroller`, per pair for `off-canvas`; the live reasons per pair, control, element or text).
 - Version rule: a reader refuses an unknown `schema` or `kind` (`parseFindingsFile`); a field added later is
-  optional with a default. Readers: `viewer-findings` (`src/read/findings.ts`), `triage-and-judge`,
-  `check-live-rules`.
+  optional with a default. Readers: `viewer-findings` (`src/read/findings.ts`), `triage-and-judge`.
 
 ## What a finding may hold (SEC)
 

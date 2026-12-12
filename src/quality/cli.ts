@@ -1,5 +1,6 @@
 // `ariadne check <run-dir|set-dir|set-id>` (story check-stored-rules): reads what a crawl stores
-// (graph.json, and measures.json when `ariadne digest` has run) and writes findings.json (contract Q1)
+// (graph.json, quality-facts.json when the crawl recorded live facts (story check-live-rules), and
+// measures.json when `ariadne digest` has run) and writes findings.json (contract Q1)
 // into each member's run folder by an atomic rename. No browser, no network, no model call, no lock:
 // like `measure` and `features`, it only reads files and writes one derived sibling file. Every member
 // is checked before anything is written, so a refusal (a folder with no graph.json, another schema, a
@@ -20,7 +21,8 @@ import { parseGraphJson } from '../read/graph-json.ts';
 import { readCrawlSetManifest } from '../read/sets.ts';
 import { NotFoundError, resolveIn } from '../read/validate.ts';
 import { buildFindingsFile, FINDINGS_FILE, FindingsRefused, findingsJson, signInAddress, type FindingsFile } from './findings.ts';
-import { measureFacts, measuresFromJson, RULES_VERSION, runRules } from './rules.ts';
+import { QUALITY_FACTS_FILE, readQualityFacts, type QualityFactsFile } from './facts.ts';
+import { LIVE_RULES_VERSION, measureFacts, measuresFromJson, RULES_VERSION, runRules } from './rules.ts';
 import {
   readOverlaysTriageOptions,
   triageCaptureIndex,
@@ -87,8 +89,16 @@ export function checkRunDir(runDir: string): CheckedRun {
       throw new CheckError(`${measuresFile}: ${(e as Error).message}`);
     }
   }
-  const out = runRules(graph, measureFacts(graph, measures));
-  const file = buildFindingsFile(graph, out, RULES_VERSION);
+  let live: QualityFactsFile | null;
+  try {
+    live = readQualityFacts(runDir, graph.snapshot.id);
+  } catch (e) {
+    throw new CheckError(`${join(runDir, QUALITY_FACTS_FILE)}: ${(e as Error).message}`);
+  }
+  const out = runRules(graph, measureFacts(graph, measures), live);
+  const file = live
+    ? buildFindingsFile(graph, out, LIVE_RULES_VERSION, 'stored+live')
+    : buildFindingsFile(graph, out, RULES_VERSION);
   return { runDir, file, text: findingsJson(file, signInAddress(graph)), states: graph.states.length };
 }
 

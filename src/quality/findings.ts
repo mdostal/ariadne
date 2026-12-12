@@ -5,8 +5,8 @@
 // CLI (src/quality/cli.ts) reads and writes the files.
 //
 // Version rule (Q1): a reader refuses an unknown schema or kind; a field added later is optional with a
-// default. Readers: viewer-findings, triage-and-judge, check-live-rules (which writes facts
-// "stored+live" with the same shape).
+// default. Readers: viewer-findings, triage-and-judge. `facts` is "stored+live" when the run's
+// quality-facts.json was used (story check-live-rules), else "stored"; the shape is the same.
 import { createHash } from 'node:crypto';
 import type { Box, Graph } from '../model.ts';
 import type { CheckId, FindingClass, FindingSeverity, RuleOutput } from './rules.ts';
@@ -46,9 +46,9 @@ export interface FindingsFile {
 /** A finding the writer will not write. Nothing is written for the run (the CLI exits non-zero). */
 export class FindingsRefused extends Error {}
 
-/** q-<12 hex of sha256(target, run, state, check, sorted control keys)>. */
-export function findingId(target: string, run: string, state: string, check: string, controls: readonly string[]): string {
-  const h = createHash('sha256').update(JSON.stringify([target, run, state, check, [...controls].sort()])).digest('hex');
+/** q-<12 hex of sha256(target, run, state, check, sorted control keys)>, with the rule's `at` after them when it gives one. */
+export function findingId(target: string, run: string, state: string, check: string, controls: readonly string[], at?: string): string {
+  const h = createHash('sha256').update(JSON.stringify([target, run, state, check, [...controls].sort(), ...(at === undefined ? [] : [at])])).digest('hex');
   return `q-${h.slice(0, 12)}`;
 }
 
@@ -76,7 +76,7 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * control keys and evidence, so the same run always gives the same bytes. Throws FindingsRefused when a
  * finding carries a secret (SEC) or breaks the C12 character rule.
  */
-export function buildFindingsFile(g: Graph, out: RuleOutput, rulesVersion: string): FindingsFile {
+export function buildFindingsFile(g: Graph, out: RuleOutput, rulesVersion: string, facts: FindingsFile['facts'] = 'stored'): FindingsFile {
   const { id: run, target, viewport } = g.snapshot;
   const order = new Map(g.states.map((s, i) => [s.id, i]));
   const address = signInAddress(g);
@@ -92,7 +92,7 @@ export function buildFindingsFile(g: Graph, out: RuleOutput, rulesVersion: strin
       }
       const evidence = clip(f.evidence);
       if (FORBIDDEN_CHAR.test(evidence)) throw new FindingsRefused(`a finding (${where}) breaks the C12 character rule; nothing written`);
-      const id = findingId(target, run, f.state, f.check, f.controls);
+      const id = findingId(target, run, f.state, f.check, f.controls, f.at);
       if (ids.has(id)) throw new FindingsRefused(`two findings share the id ${id} (${where}); nothing written`);
       ids.add(id);
       const boxes = f.boxes.map(({ x, y, width, height }) => ({ x, y, width, height }));
@@ -103,8 +103,8 @@ export function buildFindingsFile(g: Graph, out: RuleOutput, rulesVersion: strin
     });
   const undecided: FindingsFile['undecided'] = {};
   for (const check of Object.keys(out.undecided).sort()) {
-    const facts = out.undecided[check as CheckId]!;
-    undecided[check] = Object.fromEntries(Object.keys(facts).sort().map((k) => [k, facts[k]]));
+    const missing = out.undecided[check as CheckId]!;
+    undecided[check] = Object.fromEntries(Object.keys(missing).sort().map((k) => [k, missing[k]]));
   }
   const excluded = [...out.excluded]
     .sort((a, b) => (order.get(a.state) ?? 0) - (order.get(b.state) ?? 0) || cmp(a.check, b.check) || cmp(a.reason, b.reason))
@@ -112,7 +112,7 @@ export function buildFindingsFile(g: Graph, out: RuleOutput, rulesVersion: strin
   return {
     schema: FINDINGS_SCHEMA, kind: FINDINGS_KIND, rules_version: rulesVersion, run, target,
     member: { name: viewport.name, width: viewport.width, height: viewport.height },
-    signed_in: address !== null, facts: 'stored', findings, undecided, excluded,
+    signed_in: address !== null, facts, findings, undecided, excluded,
   };
 }
 
