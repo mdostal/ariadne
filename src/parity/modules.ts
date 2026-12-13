@@ -167,6 +167,8 @@ export function references(node: ts.Node, into: Set<string>, dynamic?: DynamicIm
       if (ts.isPropertyAccessExpression(p) && p.name === n) return;
       if ((ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isPropertyDeclaration(p)) && p.name === n) return;
       if (ts.isJsxAttribute(p)) return;
+      // `<nav>` is an element, not the constant `nav`.
+      if ((ts.isJsxOpeningLikeElement(p) || ts.isJsxClosingElement(p)) && /^[a-z]/.test(n.text)) return;
       if (ts.isBindingElement(p) && p.propertyName === n) return;
       into.add(n.text);
       return;
