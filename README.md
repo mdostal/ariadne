@@ -78,6 +78,11 @@ longer or shorter, new contrast failures, new risky controls and dead ends. It w
 and a markdown report for the release ticket. The re-crawl after each flayr release is a Pantheon
 ticket per release, never a cron. See [docs/diff.md](docs/diff.md).
 
+**Parity** is built (D20). `ariadne parity` reads an app's source, gives every page, way in, server
+call, control and list of choices a permanent id, and checks after a refactor that each one is still
+reachable, has moved, or was signed off. It needs no browser and no model. See
+[docs/parity.md](docs/parity.md).
+
 Run summaries live in [docs/runs/](docs/runs/).
 
 ## Using the crawler
