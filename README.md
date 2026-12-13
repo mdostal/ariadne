@@ -83,6 +83,10 @@ call, control and list of choices a permanent id, and checks after a refactor th
 reachable, has moved, or was signed off. It needs no browser and no model. See
 [docs/parity.md](docs/parity.md).
 
+**Forecast** is built (D21). `ariadne forecast` says what the complexity scores should be after a
+planned change, from the counts the plan expects, and marks each screen of the new run better, as
+expected or worse: [docs/forecast.md](docs/forecast.md).
+
 Run summaries live in [docs/runs/](docs/runs/).
 
 ## Using the crawler

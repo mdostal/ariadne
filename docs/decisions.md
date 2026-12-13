@@ -2060,3 +2060,19 @@ and B-1 to B-7), fixed so a 12-hour unattended signed-in job is not ended early 
   it needs the app's dependencies installed.
 - **Scope:** Next.js App Router with Convex or HTTP calls. Another router needs its own entry points in
   `scan.ts`; the rest is React in general.
+
+## D21. Forecast scores before a change is built (2026-12-13)
+
+`ariadne forecast` states the complexity scores a planned change should lead to, and compares the
+new run with them afterwards ([forecast.md](forecast.md)).
+
+- **Counts are planned, scores are computed.** A plan changes measures (controls, words, sections,
+  fields) and the digest's `scoreTerms` and `heavyFor` do the rest. Nobody writes down a score, so a
+  forecast and a measurement cannot drift apart.
+- **Ranges and a basis, not one number.** Each change says whether it was counted, measured on a
+  sample or estimated, and a screen shows the weakest of them.
+- **Gaps are listed.** Screens without a usable baseline are named in the report, not scored.
+- **A page that looks empty is not an improvement.** Under 75% of the fewest expected controls, the
+  new run's screen is marked `looks empty` and left out of the average. The 13 December crawl of
+  flayr captured four pages before they had loaded, and each would have passed as better.
+- **Only worse fails.** Exit 1 is for a screen above its range. Better than expected is reported.

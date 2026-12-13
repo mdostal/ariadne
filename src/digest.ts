@@ -186,6 +186,18 @@ export function scoreTerms(values: Partial<Record<ScreenMeasureKey, number | nul
   return { score: Math.round(score * 10) / 10, terms: terms.sort((a, b) => b.points - a.points) };
 }
 
+/** Why a screen counts as heavy: its score or one of its measures is at or over a threshold. */
+export function heavyFor(values: Partial<Record<ScreenMeasureKey, number | null>>, score: number, cfg: DigestConfig): string[] {
+  const th = cfg.thresholds.screen;
+  const reasons = score >= th.score ? [`score ${score} >= ${th.score}`] : [];
+  for (const k of SCREEN_MEASURE_KEYS) {
+    const limit = th[k];
+    const v = values[k];
+    if (limit !== undefined && v !== null && v !== undefined && v >= limit) reasons.push(`${k} ${v} >= ${limit}`);
+  }
+  return reasons;
+}
+
 export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastReport | null, allowedOrigins: string[] = []): ScreenMeasures[] {
   const byId = new Map(g.states.map((s) => [s.id, s]));
   const origins = new Set([originOf(g.snapshot.startUrl), ...allowedOrigins.map(originOf)].filter(Boolean));
@@ -223,14 +235,7 @@ export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastR
       contrastFailures,
     };
     const { score, terms } = scoreTerms(values, cfg);
-    const heavyReasons: string[] = [];
-    const th = cfg.thresholds.screen;
-    if (score >= th.score) heavyReasons.push(`score ${score} >= ${th.score}`);
-    for (const k of SCREEN_MEASURE_KEYS) {
-      const limit = th[k];
-      const v = values[k];
-      if (limit !== undefined && v !== null && v >= limit) heavyReasons.push(`${k} ${v} >= ${limit}`);
-    }
+    const heavyReasons = heavyFor(values, score, cfg);
     return {
       stateId: s.id,
       route: s.route,
