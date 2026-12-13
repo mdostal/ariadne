@@ -1,0 +1,3044 @@
+{
+ "option": "E",
+ "entries": [
+  {
+   "label": "Home",
+   "path": "Home",
+   "blocks": [
+    "home",
+    "setup",
+    "old-dashboard"
+   ],
+   "alias": false,
+   "what": [
+    "Home: what to do next",
+    "First-time setup",
+    "Old dashboard cards (streak, level, weekly challenge)"
+   ],
+   "routes_today": [
+    "/home",
+    "/home?setup=<start|brand|drafts|kit|connect|post|confirm>",
+    "/onboard",
+    "/join?token=<token>",
+    "/dashboard"
+   ],
+   "features": {
+    "control": 133,
+    "call": 47,
+    "choices": 10,
+    "door": 7,
+    "page": 4
+   },
+   "main_files": 66,
+   "footer": false,
+   "children": []
+  },
+  {
+   "label": "Create",
+   "path": "Create",
+   "blocks": [
+    "studio-hub"
+   ],
+   "alias": false,
+   "what": [
+    "Studio hub"
+   ],
+   "routes_today": [
+    "/studio"
+   ],
+   "features": {
+    "door": 9,
+    "control": 49,
+    "choices": 1,
+    "page": 1
+   },
+   "main_files": 8,
+   "footer": false,
+   "children": [
+    {
+     "label": "Ask flayr (chat)",
+     "path": "Create > Ask flayr (chat)",
+     "blocks": [
+      "chat"
+     ],
+     "alias": false,
+     "what": [
+      "Chat with flayr"
+     ],
+     "routes_today": [
+      "/chat",
+      "/create/chat",
+      "/create/chat?entry=product-post",
+      "/create/chat?prompt=<text>",
+      "/create/chat?starter=<id>",
+      "/create/chat?template=<text>"
+     ],
+     "features": {
+      "call": 51,
+      "choices": 5,
+      "control": 365,
+      "door": 12,
+      "page": 2
+     },
+     "main_files": 133,
+     "footer": false,
+     "children": [
+      {
+       "label": "Past chats",
+       "path": "Create > Ask flayr (chat) > Past chats",
+       "blocks": [
+        "chats"
+       ],
+       "alias": false,
+       "what": [
+        "Past chats"
+       ],
+       "routes_today": [
+        "/sessions",
+        "/library?tab=sessions",
+        "/library?tab=sessions&filter=archived",
+        "/sessions/<id>"
+       ],
+       "features": {
+        "control": 36,
+        "call": 1,
+        "choices": 5,
+        "door": 2,
+        "page": 2
+       },
+       "main_files": 11,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Post",
+     "path": "Create > Post",
+     "blocks": [
+      "post"
+     ],
+     "alias": false,
+     "what": [
+      "Make a post"
+     ],
+     "routes_today": [
+      "/create/post",
+      "/create/post?guide=first-post"
+     ],
+     "features": {
+      "door": 1,
+      "control": 288,
+      "call": 55,
+      "choices": 24,
+      "page": 1
+     },
+     "main_files": 79,
+     "footer": false,
+     "children": [
+      {
+       "label": "Carousel",
+       "path": "Create > Post > Carousel",
+       "blocks": [
+        "carousel"
+       ],
+       "alias": false,
+       "what": [
+        "Make a carousel"
+       ],
+       "routes_today": [
+        "/create/carousel"
+       ],
+       "features": {
+        "call": 8,
+        "door": 1,
+        "control": 47,
+        "choices": 1,
+        "page": 1
+       },
+       "main_files": 21,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Story",
+       "path": "Create > Post > Story",
+       "blocks": [
+        "story"
+       ],
+       "alias": false,
+       "what": [
+        "Make a story"
+       ],
+       "routes_today": [
+        "/create/story"
+       ],
+       "features": {
+        "control": 29,
+        "call": 2,
+        "choices": 4,
+        "page": 1
+       },
+       "main_files": 5,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "From a template",
+       "path": "Create > Post > From a template",
+       "blocks": [
+        "templates"
+       ],
+       "alias": false,
+       "what": [
+        "Post templates"
+       ],
+       "routes_today": [
+        "/library?tab=templates",
+        "/studio/templates",
+        "/templates",
+        "/create",
+        "/create/[templateId]"
+       ],
+       "features": {
+        "call": 4,
+        "control": 35,
+        "choices": 9,
+        "door": 4,
+        "page": 4
+       },
+       "main_files": 13,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "From a format",
+       "path": "Create > Post > From a format",
+       "blocks": [
+        "formats"
+       ],
+       "alias": false,
+       "what": [
+        "Formats: reusable shapes for text posts"
+       ],
+       "routes_today": [
+        "/brand?tab=formats",
+        "/library/formats"
+       ],
+       "features": {
+        "control": 69,
+        "call": 10,
+        "choices": 2,
+        "page": 1
+       },
+       "main_files": 8,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Video",
+     "path": "Create > Video",
+     "blocks": [
+      "video-studio"
+     ],
+     "alias": false,
+     "what": [
+      "Record and edit video"
+     ],
+     "routes_today": [
+      "/studio/video",
+      "/studio/video/record",
+      "/studio/video/upload",
+      "/studio/video/projects",
+      "/studio/video/projects/[id]",
+      "/studio/video/projects/[id]/board"
+     ],
+     "features": {
+      "call": 90,
+      "control": 229,
+      "choices": 11,
+      "door": 6,
+      "page": 10
+     },
+     "main_files": 68,
+     "footer": false,
+     "children": [
+      {
+       "label": "Record or upload",
+       "path": "Create > Video > Record or upload",
+       "blocks": [
+        "video-studio"
+       ],
+       "alias": true,
+       "what": [
+        "Record and edit video"
+       ],
+       "routes_today": [
+        "/studio/video",
+        "/studio/video/record",
+        "/studio/video/upload",
+        "/studio/video/projects",
+        "/studio/video/projects/[id]",
+        "/studio/video/projects/[id]/board"
+       ],
+       "features": {},
+       "main_files": 0,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "AI clip",
+       "path": "Create > Video > AI clip",
+       "blocks": [
+        "video-ai"
+       ],
+       "alias": false,
+       "what": [
+        "Make an AI video clip"
+       ],
+       "routes_today": [
+        "/compose"
+       ],
+       "features": {
+        "control": 32,
+        "call": 6,
+        "choices": 2,
+        "page": 1
+       },
+       "main_files": 12,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Text video",
+       "path": "Create > Video > Text video",
+       "blocks": [
+        "video-creator"
+       ],
+       "alias": false,
+       "what": [
+        "Text video in five steps"
+       ],
+       "routes_today": [
+        "/video-creator"
+       ],
+       "features": {
+        "call": 7,
+        "control": 42,
+        "choices": 5,
+        "page": 1
+       },
+       "main_files": 13,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Shot list",
+       "path": "Create > Video > Shot list",
+       "blocks": [
+        "shots"
+       ],
+       "alias": false,
+       "what": [
+        "Shot lists"
+       ],
+       "routes_today": [
+        "/video-creator/shots",
+        "/video-creator/shots/[id]"
+       ],
+       "features": {
+        "call": 23,
+        "control": 77,
+        "choices": 13,
+        "door": 3,
+        "page": 2
+       },
+       "main_files": 21,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Short clips from a long video",
+       "path": "Create > Video > Short clips from a long video",
+       "blocks": [
+        "clip"
+       ],
+       "alias": false,
+       "what": [
+        "Cut clips from a long video"
+       ],
+       "routes_today": [
+        "/library?tab=opus",
+        "/studio/clip"
+       ],
+       "features": {
+        "control": 35,
+        "call": 13,
+        "choices": 2,
+        "door": 1,
+        "page": 1
+       },
+       "main_files": 12,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Join recordings",
+       "path": "Create > Video > Join recordings",
+       "blocks": [
+        "takes"
+       ],
+       "alias": false,
+       "what": [
+        "Join takes"
+       ],
+       "routes_today": [
+        "/studio/video/takes",
+        "/studio/video/takes/[id]"
+       ],
+       "features": {
+        "control": 24,
+        "call": 13,
+        "door": 2,
+        "page": 1
+       },
+       "main_files": 7,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Series",
+       "path": "Create > Video > Series",
+       "blocks": [
+        "series"
+       ],
+       "alias": false,
+       "what": [
+        "Series"
+       ],
+       "routes_today": [
+        "/library/series",
+        "/library/series?id="
+       ],
+       "features": {
+        "control": 49,
+        "call": 14,
+        "choices": 2,
+        "page": 1
+       },
+       "main_files": 12,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Video templates",
+       "path": "Create > Video > Video templates",
+       "blocks": [
+        "video-templates"
+       ],
+       "alias": false,
+       "what": [
+        "Video templates"
+       ],
+       "routes_today": [
+        "/library?tab=hyperframes",
+        "/studio/video/templates",
+        "/studio/video/templates/record-room",
+        "/studio/video/templates/poem",
+        "/studio/video/templates/segment-ad",
+        "/create/chat"
+       ],
+       "features": {
+        "call": 18,
+        "control": 69,
+        "door": 4,
+        "choices": 7,
+        "page": 4
+       },
+       "main_files": 14,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Voices and characters",
+     "path": "Create > Voices and characters",
+     "blocks": [],
+     "alias": false,
+     "what": [],
+     "routes_today": [],
+     "features": {},
+     "main_files": 0,
+     "footer": false,
+     "children": [
+      {
+       "label": "Voice clones and speech",
+       "path": "Create > Voices and characters > Voice clones and speech",
+       "blocks": [
+        "voice"
+       ],
+       "alias": false,
+       "what": [
+        "Voice studio and voice clones"
+       ],
+       "routes_today": [
+        "/voice",
+        "/voices",
+        "/voice/train?clone=<id>&line=<text>",
+        "/voice/train/rate?round=<id>"
+       ],
+       "features": {
+        "call": 84,
+        "choices": 8,
+        "control": 255,
+        "door": 1,
+        "page": 4
+       },
+       "main_files": 76,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Record a voice-over",
+       "path": "Create > Voices and characters > Record a voice-over",
+       "blocks": [
+        "booth"
+       ],
+       "alias": false,
+       "what": [
+        "Voice-over booth"
+       ],
+       "routes_today": [
+        "/studio/booth?contentId=<id>"
+       ],
+       "features": {
+        "control": 19,
+        "call": 3,
+        "page": 1
+       },
+       "main_files": 7,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Characters",
+       "path": "Create > Voices and characters > Characters",
+       "blocks": [
+        "characters"
+       ],
+       "alias": false,
+       "what": [
+        "Characters"
+       ],
+       "routes_today": [
+        "/character",
+        "/character/new",
+        "/character/<id>/setup?step=concept|look|voice|personality|motion|keyframes|library|test|activate",
+        "/character/<id>/setup?step=concept",
+        "/character/<id>/setup?step=look",
+        "/character/<id>/setup?step=voice"
+       ],
+       "features": {
+        "control": 519,
+        "call": 114,
+        "choices": 33,
+        "door": 6,
+        "page": 6
+       },
+       "main_files": 136,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Ideas",
+     "path": "Create > Ideas",
+     "blocks": [],
+     "alias": false,
+     "what": [],
+     "routes_today": [],
+     "features": {},
+     "main_files": 0,
+     "footer": false,
+     "children": [
+      {
+       "label": "Opening lines (Hook Studio)",
+       "path": "Create > Ideas > Opening lines (Hook Studio)",
+       "blocks": [
+        "hooks"
+       ],
+       "alias": false,
+       "what": [
+        "Hook Studio"
+       ],
+       "routes_today": [
+        "/create/chat?entry=hook-studio",
+        "/studio/hook-studio",
+        "/studio/hook-studio?tab=start",
+        "/studio/hook-studio?tab=bank",
+        "/studio/hook-studio?tab=bank&kind=hooks",
+        "/studio/hook-studio?tab=bank&kind=bodies"
+       ],
+       "features": {
+        "call": 6,
+        "choices": 3,
+        "control": 27,
+        "page": 1
+       },
+       "main_files": 9,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Hashtags",
+       "path": "Create > Ideas > Hashtags",
+       "blocks": [
+        "hashtags"
+       ],
+       "alias": false,
+       "what": [
+        "Hashtag generator"
+       ],
+       "routes_today": [
+        "/create/hashtags"
+       ],
+       "features": {
+        "control": 6,
+        "page": 1
+       },
+       "main_files": 4,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Storyboard (image set)",
+       "path": "Create > Ideas > Storyboard (image set)",
+       "blocks": [
+        "storyboard"
+       ],
+       "alias": false,
+       "what": [
+        "Storyboard"
+       ],
+       "routes_today": [
+        "/create/chat?entry=storyboard"
+       ],
+       "features": {
+        "control": 141,
+        "call": 45,
+        "choices": 18,
+        "door": 1,
+        "page": 2
+       },
+       "main_files": 25,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Mix variations",
+       "path": "Create > Ideas > Mix variations",
+       "blocks": [
+        "mixer"
+       ],
+       "alias": false,
+       "what": [
+        "Mixer: combine variations"
+       ],
+       "routes_today": [
+        "/create/mixer",
+        "/create/mixer?run=<id>&tab=results"
+       ],
+       "features": {
+        "control": 55,
+        "call": 26,
+        "choices": 1,
+        "door": 3,
+        "page": 1
+       },
+       "main_files": 14,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Swipe decks",
+       "path": "Create > Ideas > Swipe decks",
+       "blocks": [
+        "decks"
+       ],
+       "alias": false,
+       "what": [
+        "Swipe decks: sort ideas and drafts"
+       ],
+       "routes_today": [
+        "/library/decks",
+        "/library/decks/[deckId]"
+       ],
+       "features": {
+        "control": 28,
+        "call": 10,
+        "choices": 3,
+        "door": 1,
+        "page": 2
+       },
+       "main_files": 10,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Break down a video",
+       "path": "Create > Ideas > Break down a video",
+       "blocks": [
+        "teardown"
+       ],
+       "alias": false,
+       "what": [
+        "Teardown Studio: study a video"
+       ],
+       "routes_today": [
+        "/studio/video/teardown"
+       ],
+       "features": {
+        "control": 50,
+        "call": 9,
+        "choices": 1,
+        "page": 1
+       },
+       "main_files": 14,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Import a side project",
+       "path": "Create > Ideas > Import a side project",
+       "blocks": [
+        "brag"
+       ],
+       "alias": false,
+       "what": [
+        "Import a side project"
+       ],
+       "routes_today": [
+        "/create/brag"
+       ],
+       "features": {
+        "call": 7,
+        "control": 34,
+        "choices": 3,
+        "page": 1
+       },
+       "main_files": 7,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Check my profile",
+       "path": "Create > Ideas > Check my profile",
+       "blocks": [
+        "profile-check"
+       ],
+       "alias": false,
+       "what": [
+        "Profile check"
+       ],
+       "routes_today": [
+        "/studio/profile-check"
+       ],
+       "features": {
+        "call": 4,
+        "control": 4,
+        "page": 1
+       },
+       "main_files": 3,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Library",
+     "path": "Create > Library",
+     "blocks": [
+      "generated"
+     ],
+     "alias": false,
+     "what": [
+      "Generated images and videos"
+     ],
+     "routes_today": [
+      "/library",
+      "/assets",
+      "/media",
+      "/library?intent=publish",
+      "/export"
+     ],
+     "features": {
+      "call": 47,
+      "choices": 8,
+      "control": 139,
+      "door": 8,
+      "page": 4
+     },
+     "main_files": 50,
+     "footer": false,
+     "children": [
+      {
+       "label": "Uploads",
+       "path": "Create > Library > Uploads",
+       "blocks": [
+        "uploads"
+       ],
+       "alias": false,
+       "what": [
+        "Uploaded files"
+       ],
+       "routes_today": [
+        "/library?tab=uploaded",
+        "/library?tab=uploaded&upload=1"
+       ],
+       "features": {
+        "call": 26,
+        "control": 83,
+        "choices": 3,
+        "door": 5
+       },
+       "main_files": 32,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Stock",
+       "path": "Create > Library > Stock",
+       "blocks": [
+        "stock"
+       ],
+       "alias": false,
+       "what": [
+        "Stock photos and video"
+       ],
+       "routes_today": [
+        "/library?tab=stock",
+        "/content/stock-media"
+       ],
+       "features": {
+        "door": 1,
+        "control": 13,
+        "call": 4,
+        "choices": 3,
+        "page": 1
+       },
+       "main_files": 5,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Music",
+       "path": "Create > Library > Music",
+       "blocks": [
+        "music"
+       ],
+       "alias": false,
+       "what": [
+        "Music"
+       ],
+       "routes_today": [
+        "/library/music"
+       ],
+       "features": {
+        "control": 47,
+        "call": 10,
+        "page": 1
+       },
+       "main_files": 9,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Screen packs",
+       "path": "Create > Library > Screen packs",
+       "blocks": [
+        "screen-packs"
+       ],
+       "alias": false,
+       "what": [
+        "Screen packs"
+       ],
+       "routes_today": [
+        "/library/screen-packs"
+       ],
+       "features": {
+        "control": 25,
+        "call": 7,
+        "choices": 1,
+        "page": 1
+       },
+       "main_files": 6,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "(opening an item)",
+       "path": "Create > Library > (opening an item)",
+       "blocks": [
+        "post-page"
+       ],
+       "alias": false,
+       "what": [
+        "One post or video: details and tools"
+       ],
+       "routes_today": [
+        "/content/<id>",
+        "/content/[id]",
+        "/content/[id]#content-results",
+        "/content/[id]?more=1",
+        "/content/<id>?more=1",
+        "/content/<id>?cutFor=<platform>&cutMaxSec=<seconds>#auto-clips"
+       ],
+       "features": {
+        "door": 3,
+        "call": 52,
+        "control": 242,
+        "choices": 18,
+        "page": 1
+       },
+       "main_files": 49,
+       "footer": false,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Publish",
+   "path": "Publish",
+   "blocks": [
+    "calendar"
+   ],
+   "alias": false,
+   "what": [
+    "Calendar of posts"
+   ],
+   "routes_today": [
+    "/schedule",
+    "/schedule?scope=<all|personal|client:id>",
+    "/schedule?tab=calendar",
+    "/schedule?tab=calendar&mode=week",
+    "/schedule?tab=calendar&review=<state>&area=<slug>",
+    "/schedule/calendar"
+   ],
+   "features": {
+    "call": 59,
+    "control": 215,
+    "choices": 10,
+    "page": 3,
+    "door": 2
+   },
+   "main_files": 63,
+   "footer": false,
+   "children": [
+    {
+     "label": "Calendar",
+     "path": "Publish > Calendar",
+     "blocks": [
+      "calendar"
+     ],
+     "alias": true,
+     "what": [
+      "Calendar of posts"
+     ],
+     "routes_today": [
+      "/schedule",
+      "/schedule?scope=<all|personal|client:id>",
+      "/schedule?tab=calendar",
+      "/schedule?tab=calendar&mode=week",
+      "/schedule?tab=calendar&review=<state>&area=<slug>",
+      "/schedule/calendar"
+     ],
+     "features": {},
+     "main_files": 0,
+     "footer": false,
+     "children": [
+      {
+       "label": "Upcoming list",
+       "path": "Publish > Calendar > Upcoming list",
+       "blocks": [
+        "upcoming"
+       ],
+       "alias": false,
+       "what": [
+        "Upcoming and published list"
+       ],
+       "routes_today": [
+        "/schedule?tab=upcoming",
+        "/schedule?tab=upcoming&review=<state>",
+        "/schedule?tab=upcoming&mode=log"
+       ],
+       "features": {
+        "call": 3,
+        "control": 15,
+        "choices": 1
+       },
+       "main_files": 7,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Reminders",
+       "path": "Publish > Calendar > Reminders",
+       "blocks": [
+        "reminders"
+       ],
+       "alias": false,
+       "what": [
+        "Reminders to post by hand"
+       ],
+       "routes_today": [
+        "/schedule?tab=reminders"
+       ],
+       "features": {
+        "control": 19,
+        "call": 4,
+        "choices": 1
+       },
+       "main_files": 3,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Failed posts",
+       "path": "Publish > Calendar > Failed posts",
+       "blocks": [
+        "failed"
+       ],
+       "alias": false,
+       "what": [
+        "Failed posts and posting health"
+       ],
+       "routes_today": [
+        "/schedule?tab=failed",
+        "/schedule?tab=failed&post=<id>",
+        "/schedule?tab=failed&retry=<id>"
+       ],
+       "features": {
+        "control": 46,
+        "call": 11
+       },
+       "main_files": 8,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Needs approval",
+     "path": "Publish > Needs approval",
+     "blocks": [
+      "review"
+     ],
+     "alias": false,
+     "what": [
+      "Approve or reject posts"
+     ],
+     "routes_today": [
+      "/dashboard/approvals",
+      "/dashboard/approval-jobs",
+      "/dashboard/approval-jobs/<id>",
+      "/publish?tab=review",
+      "/publish?tab=review&filter=rejected",
+      "/publish?tab=review&label=<label>"
+     ],
+     "features": {
+      "call": 199,
+      "control": 235,
+      "page": 8,
+      "choices": 23,
+      "door": 10
+     },
+     "main_files": 147,
+     "footer": false,
+     "children": [
+      {
+       "label": "Campaign videos",
+       "path": "Publish > Needs approval > Campaign videos",
+       "blocks": [
+        "video-review"
+       ],
+       "alias": false,
+       "what": [
+        "Video review page"
+       ],
+       "routes_today": [
+        "/video-review/[brandId]/[campaign]"
+       ],
+       "features": {
+        "control": 3,
+        "call": 1,
+        "page": 1
+       },
+       "main_files": 4,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Drafts",
+     "path": "Publish > Drafts",
+     "blocks": [
+      "publish-one"
+     ],
+     "alias": false,
+     "what": [
+      "Check and send one post"
+     ],
+     "routes_today": [
+      "/publish",
+      "/publish?tab=calendar",
+      "/publish?contentId=<id>",
+      "/create/multi-platform",
+      "/social",
+      "/social?handoff=1&…"
+     ],
+     "features": {
+      "page": 5,
+      "call": 37,
+      "control": 202,
+      "choices": 19,
+      "door": 2
+     },
+     "main_files": 77,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "All posts",
+     "path": "Publish > All posts",
+     "blocks": [
+      "all-content"
+     ],
+     "alias": false,
+     "what": [
+      "All posts, any status"
+     ],
+     "routes_today": [
+      "/content",
+      "/publish?tab=content&intent=publish"
+     ],
+     "features": {
+      "page": 1,
+      "choices": 1
+     },
+     "main_files": 2,
+     "footer": false,
+     "children": [
+      {
+       "label": "Post is live",
+       "path": "Publish > All posts > Post is live",
+       "blocks": [
+        "post-live"
+       ],
+       "alias": false,
+       "what": [
+        "Post is live page"
+       ],
+       "routes_today": [
+        "/publish/live/{postId}",
+        "/publish/live/<postId>"
+       ],
+       "features": {
+        "control": 28,
+        "call": 18,
+        "choices": 3,
+        "page": 1,
+        "door": 1
+       },
+       "main_files": 19,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Queues",
+     "path": "Publish > Queues",
+     "blocks": [
+      "queues"
+     ],
+     "alias": false,
+     "what": [
+      "Posting queues"
+     ],
+     "routes_today": [
+      "/schedule/queue",
+      "/schedule?tab=queues",
+      "/schedule?tab=queues&queue=<id>",
+      "/schedule?tab=queues&review=<state>",
+      "/schedule?tab=queues&subview=runway"
+     ],
+     "features": {
+      "choices": 9,
+      "control": 82,
+      "call": 13,
+      "door": 1,
+      "page": 1
+     },
+     "main_files": 22,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Posting rules",
+     "path": "Publish > Posting rules",
+     "blocks": [],
+     "alias": false,
+     "what": [],
+     "routes_today": [],
+     "features": {},
+     "main_files": 0,
+     "footer": false,
+     "children": [
+      {
+       "label": "Posting times",
+       "path": "Publish > Posting rules > Posting times",
+       "blocks": [
+        "posting-times"
+       ],
+       "alias": false,
+       "what": [
+        "Best posting times"
+       ],
+       "routes_today": [
+        "/brand?tab=posting-times"
+       ],
+       "features": {
+        "control": 6,
+        "choices": 5
+       },
+       "main_files": 4,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Who approves posts",
+       "path": "Publish > Posting rules > Who approves posts",
+       "blocks": [
+        "post-review-rules"
+       ],
+       "alias": false,
+       "what": [
+        "Who must approve posts"
+       ],
+       "routes_today": [
+        "/brand?tab=post-review",
+        "/settings/approvals"
+       ],
+       "features": {
+        "call": 44,
+        "control": 119,
+        "choices": 18,
+        "door": 1,
+        "page": 1
+       },
+       "main_files": 27,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Defaults for each network",
+       "path": "Publish > Posting rules > Defaults for each network",
+       "blocks": [
+        "platform-defaults"
+       ],
+       "alias": false,
+       "what": [
+        "Defaults per platform"
+       ],
+       "routes_today": [
+        "/brand?tab=voice-defaults"
+       ],
+       "features": {
+        "control": 7,
+        "call": 2,
+        "choices": 1
+       },
+       "main_files": 5,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Automatic first comment",
+       "path": "Publish > Posting rules > Automatic first comment",
+       "blocks": [
+        "first-comment"
+       ],
+       "alias": false,
+       "what": [
+        "Automatic first comment"
+       ],
+       "routes_today": [
+        "/brand?tab=first-comment"
+       ],
+       "features": {
+        "door": 1,
+        "control": 15,
+        "call": 3
+       },
+       "main_files": 2,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Comments and reshares after posting",
+       "path": "Publish > Posting rules > Comments and reshares after posting",
+       "blocks": [
+        "share-automations"
+       ],
+       "alias": false,
+       "what": [
+        "Comments and reshares after a post goes live"
+       ],
+       "routes_today": [
+        "/brand?tab=share-automations"
+       ],
+       "features": {
+        "control": 36,
+        "call": 13,
+        "choices": 2
+       },
+       "main_files": 7,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Watermark",
+       "path": "Publish > Posting rules > Watermark",
+       "blocks": [
+        "watermark"
+       ],
+       "alias": false,
+       "what": [
+        "Watermark"
+       ],
+       "routes_today": [
+        "/brand?tab=watermark",
+        "/settings/account"
+       ],
+       "features": {
+        "control": 3,
+        "call": 5,
+        "choices": 1
+       },
+       "main_files": 3,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Credit lines",
+       "path": "Publish > Posting rules > Credit lines",
+       "blocks": [
+        "credit-rules"
+       ],
+       "alias": false,
+       "what": [
+        "Credit lines on posts"
+       ],
+       "routes_today": [
+        "/brand?tab=credits"
+       ],
+       "features": {
+        "control": 17,
+        "call": 5,
+        "choices": 2
+       },
+       "main_files": 1,
+       "footer": false,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Promote",
+   "path": "Promote",
+   "blocks": [
+    "campaigns"
+   ],
+   "alias": false,
+   "what": [
+    "Campaigns"
+   ],
+   "routes_today": [
+    "/campaigns",
+    "/campaigns?create=1",
+    "/campaigns/new",
+    "/campaigns/[id]",
+    "/campaigns/<id>",
+    "/schedule?tab=campaigns"
+   ],
+   "features": {
+    "control": 121,
+    "call": 48,
+    "choices": 6,
+    "door": 2,
+    "page": 3
+   },
+   "main_files": 45,
+   "footer": false,
+   "children": [
+    {
+     "label": "Campaigns",
+     "path": "Promote > Campaigns",
+     "blocks": [
+      "campaigns"
+     ],
+     "alias": true,
+     "what": [
+      "Campaigns"
+     ],
+     "routes_today": [
+      "/campaigns",
+      "/campaigns?create=1",
+      "/campaigns/new",
+      "/campaigns/[id]",
+      "/campaigns/<id>",
+      "/schedule?tab=campaigns"
+     ],
+     "features": {},
+     "main_files": 0,
+     "footer": false,
+     "children": [
+      {
+       "label": "Build a campaign",
+       "path": "Promote > Campaigns > Build a campaign",
+       "blocks": [
+        "campaign-new"
+       ],
+       "alias": false,
+       "what": [
+        "Build a campaign"
+       ],
+       "routes_today": [
+        "/create/campaign",
+        "/create/campaign?more=1",
+        "/create/campaign?libraryItems=<ids>",
+        "/create/campaign?insight=<id>",
+        "/create/campaign?goal=<goal>&startDay=<day>",
+        "/create/campaign?source=store"
+       ],
+       "features": {
+        "call": 6,
+        "control": 54,
+        "door": 1,
+        "page": 1
+       },
+       "main_files": 14,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Review a campaign",
+       "path": "Promote > Campaigns > Review a campaign",
+       "blocks": [
+        "campaign-review"
+       ],
+       "alias": false,
+       "what": [
+        "Review a campaign's posts"
+       ],
+       "routes_today": [
+        "/campaigns/[id]/review",
+        "/campaigns/[id]/review?look=weeks|sections|sets",
+        "/campaigns/[id]/review?look=weeks",
+        "/campaigns/[id]/review?look=sections",
+        "/campaigns/[id]/review?look=sets"
+       ],
+       "features": {
+        "call": 13,
+        "control": 86,
+        "choices": 2,
+        "page": 1
+       },
+       "main_files": 29,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Compare campaigns",
+       "path": "Promote > Campaigns > Compare campaigns",
+       "blocks": [
+        "campaign-compare"
+       ],
+       "alias": false,
+       "what": [
+        "Compare campaigns"
+       ],
+       "routes_today": [
+        "/campaigns/compare?ids=a,b",
+        "/campaigns/compare?ids=<id,id,...>"
+       ],
+       "features": {
+        "call": 2,
+        "control": 3,
+        "choices": 1,
+        "page": 1
+       },
+       "main_files": 2,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Ads",
+     "path": "Promote > Ads",
+     "blocks": [
+      "ads"
+     ],
+     "alias": false,
+     "what": [
+      "Ad campaigns"
+     ],
+     "routes_today": [
+      "/ads",
+      "/ads?tab=setup#lead-pipeline-check",
+      "/ads?tab=campaigns",
+      "/ads/<campaign id>"
+     ],
+     "features": {
+      "control": 155,
+      "call": 69,
+      "choices": 18,
+      "door": 4,
+      "page": 2
+     },
+     "main_files": 50,
+     "footer": false,
+     "children": [
+      {
+       "label": "New ad",
+       "path": "Promote > Ads > New ad",
+       "blocks": [
+        "ad-new"
+       ],
+       "alias": false,
+       "what": [
+        "Create an ad"
+       ],
+       "routes_today": [
+        "/ads/create?adAccountId=…&platform=…&currency=USD[&adSpecId=…]",
+        "/ads/ad-cards"
+       ],
+       "features": {
+        "call": 22,
+        "control": 109,
+        "choices": 9,
+        "door": 1,
+        "page": 2
+       },
+       "main_files": 22,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Ads to approve",
+       "path": "Promote > Ads > Ads to approve",
+       "blocks": [
+        "ad-pending"
+       ],
+       "alias": false,
+       "what": [
+        "Ads waiting for approval"
+       ],
+       "routes_today": [
+        "/ads?tab=pending"
+       ],
+       "features": {
+        "control": 46,
+        "call": 18,
+        "choices": 5
+       },
+       "main_files": 7,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Ad results",
+       "path": "Promote > Ads > Ad results",
+       "blocks": [
+        "ad-insights"
+       ],
+       "alias": false,
+       "what": [
+        "Ad results and experiments"
+       ],
+       "routes_today": [
+        "/ads?tab=insights",
+        "/ads/experiments"
+       ],
+       "features": {
+        "control": 27,
+        "call": 26,
+        "choices": 3,
+        "page": 1
+       },
+       "main_files": 20,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Ad audiences",
+       "path": "Promote > Ads > Ad audiences",
+       "blocks": [
+        "ad-audiences"
+       ],
+       "alias": false,
+       "what": [
+        "Ad audiences"
+       ],
+       "routes_today": [
+        "/ads?tab=custom",
+        "/ads?deepDive=<id>",
+        "/ads/audiences",
+        "/ads/audiences/<id>"
+       ],
+       "features": {
+        "control": 56,
+        "call": 20,
+        "choices": 3,
+        "door": 3,
+        "page": 2
+       },
+       "main_files": 11,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Ad account setup",
+       "path": "Promote > Ads > Ad account setup",
+       "blocks": [
+        "ad-setup"
+       ],
+       "alias": false,
+       "what": [
+        "Ad account setup"
+       ],
+       "routes_today": [
+        "/ads?tab=setup",
+        "/ads?tab=setup#spend-controls",
+        "/ads?agentRequest=<id>#agent-request-<id>",
+        "/ads?tab=setup#meta-capi",
+        "/ads?tab=setup#track-my-website"
+       ],
+       "features": {
+        "control": 132,
+        "call": 66,
+        "choices": 16
+       },
+       "main_files": 43,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Boosted posts",
+     "path": "Promote > Boosted posts",
+     "blocks": [
+      "boosts"
+     ],
+     "alias": false,
+     "what": [
+      "Boosted posts and auto-boost"
+     ],
+     "routes_today": [
+      "/ads?tab=ads"
+     ],
+     "features": {
+      "control": 74,
+      "call": 20,
+      "choices": 3
+     },
+     "main_files": 14,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Automations",
+     "path": "Promote > Automations",
+     "blocks": [
+      "automation-home"
+     ],
+     "alias": false,
+     "what": [
+      "Automation overview"
+     ],
+     "routes_today": [
+      "/automate",
+      "/automate?tab=home"
+     ],
+     "features": {
+      "control": 7,
+      "call": 5,
+      "choices": 38,
+      "page": 2,
+      "door": 1
+     },
+     "main_files": 13,
+     "footer": false,
+     "children": [
+      {
+       "label": "Workflows",
+       "path": "Promote > Automations > Workflows",
+       "blocks": [
+        "workflows"
+       ],
+       "alias": false,
+       "what": [
+        "Workflows"
+       ],
+       "routes_today": [
+        "/automate?tab=workflows",
+        "/workflows/templates",
+        "/workflows",
+        "/automate?workflowId=[id] (also ?open=[id], ?workflowId=[id]&runId=[id])"
+       ],
+       "features": {
+        "call": 29,
+        "control": 323,
+        "choices": 110,
+        "door": 1,
+        "page": 2
+       },
+       "main_files": 73,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Follow-up sequences",
+       "path": "Promote > Automations > Follow-up sequences",
+       "blocks": [
+        "sequences"
+       ],
+       "alias": false,
+       "what": [
+        "Sequences"
+       ],
+       "routes_today": [
+        "/automate?tab=sequences",
+        "/sequences"
+       ],
+       "features": {
+        "choices": 9,
+        "control": 24,
+        "call": 5,
+        "page": 1
+       },
+       "main_files": 8,
+       "footer": false,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Inbox",
+   "path": "Inbox",
+   "blocks": [
+    "messages"
+   ],
+   "alias": false,
+   "what": [
+    "Direct messages"
+   ],
+   "routes_today": [
+    "/inbox",
+    "/inbox?tab=messages"
+   ],
+   "features": {
+    "page": 2,
+    "control": 21,
+    "call": 4,
+    "choices": 1
+   },
+   "main_files": 9,
+   "footer": false,
+   "children": [
+    {
+     "label": "Messages",
+     "path": "Inbox > Messages",
+     "blocks": [
+      "messages"
+     ],
+     "alias": true,
+     "what": [
+      "Direct messages"
+     ],
+     "routes_today": [
+      "/inbox",
+      "/inbox?tab=messages"
+     ],
+     "features": {},
+     "main_files": 0,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Comments",
+     "path": "Inbox > Comments",
+     "blocks": [
+      "comments"
+     ],
+     "alias": false,
+     "what": [
+      "Comments"
+     ],
+     "routes_today": [
+      "/inbox?tab=comments"
+     ],
+     "features": {
+      "control": 27,
+      "call": 13,
+      "choices": 4
+     },
+     "main_files": 5,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Mentions",
+     "path": "Inbox > Mentions",
+     "blocks": [
+      "inbox-mentions"
+     ],
+     "alias": false,
+     "what": [
+      "Mentions of you"
+     ],
+     "routes_today": [
+      "/inbox?tab=mentions"
+     ],
+     "features": {
+      "call": 1,
+      "control": 6
+     },
+     "main_files": 2,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Reviews",
+     "path": "Inbox > Reviews",
+     "blocks": [
+      "reviews"
+     ],
+     "alias": false,
+     "what": [
+      "Customer reviews"
+     ],
+     "routes_today": [
+      "/inbox?tab=reviews"
+     ],
+     "features": {
+      "control": 15,
+      "call": 4,
+      "choices": 1
+     },
+     "main_files": 2,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Contacts",
+     "path": "Inbox > Contacts",
+     "blocks": [
+      "contacts"
+     ],
+     "alias": false,
+     "what": [
+      "Contacts"
+     ],
+     "routes_today": [
+      "/inbox?tab=contacts",
+      "/contacts",
+      "/contacts/<id>"
+     ],
+     "features": {
+      "control": 15,
+      "call": 8,
+      "choices": 1,
+      "door": 3,
+      "page": 2
+     },
+     "main_files": 10,
+     "footer": false,
+     "children": [
+      {
+       "label": "Groups and segments",
+       "path": "Inbox > Contacts > Groups and segments",
+       "blocks": [
+        "segments"
+       ],
+       "alias": false,
+       "what": [
+        "Segments and engagement groups"
+       ],
+       "routes_today": [],
+       "features": {
+        "control": 25,
+        "call": 10,
+        "choices": 3
+       },
+       "main_files": 3,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "Leads",
+       "path": "Inbox > Contacts > Leads",
+       "blocks": [
+        "ad-leads"
+       ],
+       "alias": false,
+       "what": [
+        "Leads from ads and site"
+       ],
+       "routes_today": [
+        "/ads?tab=leads",
+        "/ads?tab=leads#lead-storage",
+        "/ads/leads",
+        "/ads/leads/<lead id>",
+        "/ads/leads/<lead id>?source=site"
+       ],
+       "features": {
+        "control": 90,
+        "call": 35,
+        "choices": 11,
+        "door": 3,
+        "page": 2
+       },
+       "main_files": 23,
+       "footer": false,
+       "children": []
+      },
+      {
+       "label": "People and pages to mention",
+       "path": "Inbox > Contacts > People and pages to mention",
+       "blocks": [
+        "mentions"
+       ],
+       "alias": false,
+       "what": [
+        "People and pages to mention"
+       ],
+       "routes_today": [
+        "/people-and-pages"
+       ],
+       "features": {
+        "control": 23,
+        "call": 9,
+        "choices": 1,
+        "door": 1,
+        "page": 1
+       },
+       "main_files": 5,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Send to many (broadcast)",
+     "path": "Inbox > Send to many (broadcast)",
+     "blocks": [
+      "broadcasts"
+     ],
+     "alias": false,
+     "what": [
+      "Broadcast a message"
+     ],
+     "routes_today": [
+      "/automate?tab=broadcasts",
+      "/broadcasts"
+     ],
+     "features": {
+      "control": 15,
+      "call": 9,
+      "choices": 2,
+      "page": 1
+     },
+     "main_files": 4,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Auto-replies",
+     "path": "Inbox > Auto-replies",
+     "blocks": [
+      "auto-respond"
+     ],
+     "alias": false,
+     "what": [
+      "Auto-respond to comments and DMs"
+     ],
+     "routes_today": [
+      "/automate?tab=auto-respond",
+      "/growth",
+      "/growth (old navigation) or /automate?tab=auto-respond"
+     ],
+     "features": {
+      "control": 32,
+      "call": 7,
+      "choices": 4,
+      "page": 1
+     },
+     "main_files": 8,
+     "footer": false,
+     "children": [
+      {
+       "label": "Chat greeting and quick replies",
+       "path": "Inbox > Auto-replies > Chat greeting and quick replies",
+       "blocks": [
+        "dm-entry"
+       ],
+       "alias": false,
+       "what": [
+        "What people see when they open a chat with you"
+       ],
+       "routes_today": [
+        "/brand?tab=inbox"
+       ],
+       "features": {
+        "control": 25,
+        "call": 3,
+        "door": 1
+       },
+       "main_files": 4,
+       "footer": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Keyword alerts (Listening)",
+     "path": "Inbox > Keyword alerts (Listening)",
+     "blocks": [
+      "listening"
+     ],
+     "alias": false,
+     "what": [
+      "Listening: keywords and competitors"
+     ],
+     "routes_today": [
+      "/inbox?tab=listening"
+     ],
+     "features": {
+      "call": 1,
+      "choices": 1,
+      "control": 7
+     },
+     "main_files": 2,
+     "footer": false,
+     "children": []
+    }
+   ]
+  },
+  {
+   "label": "Insights",
+   "path": "Insights",
+   "blocks": [
+    "insights"
+   ],
+   "alias": false,
+   "what": [
+    "Results overview"
+   ],
+   "routes_today": [
+    "/insights",
+    "/analytics",
+    "/benchmarks",
+    "/insights?tab=overview",
+    "/create/campaign?insight=<id>",
+    "/dashboard"
+   ],
+   "features": {
+    "door": 5,
+    "control": 112,
+    "call": 53,
+    "choices": 10,
+    "page": 3
+   },
+   "main_files": 60,
+   "footer": false,
+   "children": [
+    {
+     "label": "Competitors",
+     "path": "Insights > Competitors",
+     "blocks": [
+      "insights-competitors"
+     ],
+     "alias": false,
+     "what": [
+      "Compare with competitors"
+     ],
+     "routes_today": [
+      "/insights?tab=benchmarks"
+     ],
+     "features": {
+      "control": 22,
+      "call": 11,
+      "choices": 2
+     },
+     "main_files": 11,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Experiments",
+     "path": "Insights > Experiments",
+     "blocks": [
+      "insights-experiments"
+     ],
+     "alias": false,
+     "what": [
+      "Experiments"
+     ],
+     "routes_today": [
+      "/insights?tab=experiments",
+      "/insights?tab=experiments&experiment=<id>"
+     ],
+     "features": {
+      "control": 43,
+      "call": 17,
+      "choices": 6
+     },
+     "main_files": 11,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Dashboards",
+     "path": "Insights > Dashboards",
+     "blocks": [
+      "insights-dashboards"
+     ],
+     "alias": false,
+     "what": [
+      "Custom dashboards"
+     ],
+     "routes_today": [
+      "/insights?tab=dashboards",
+      "/insights?tab=dashboards&d=<dashboardId>",
+      "/insights?tab=dashboards&new=<template>"
+     ],
+     "features": {
+      "control": 79,
+      "call": 15,
+      "choices": 10
+     },
+     "main_files": 14,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Prediction accuracy",
+     "path": "Insights > Prediction accuracy",
+     "blocks": [
+      "insights-calibration"
+     ],
+     "alias": false,
+     "what": [
+      "Prediction accuracy (Calibration)"
+     ],
+     "routes_today": [
+      "/insights?tab=calibration"
+     ],
+     "features": {
+      "call": 1,
+      "control": 4
+     },
+     "main_files": 2,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Weekly report",
+     "path": "Insights > Weekly report",
+     "blocks": [
+      "brand-report"
+     ],
+     "alias": false,
+     "what": [
+      "Weekly brand report and email"
+     ],
+     "routes_today": [
+      "/super-admin/ads-command"
+     ],
+     "features": {
+      "control": 7,
+      "call": 8,
+      "door": 1
+     },
+     "main_files": 3,
+     "footer": false,
+     "children": []
+    }
+   ]
+  },
+  {
+   "label": "Brand",
+   "path": "Brand",
+   "blocks": [
+    "brand"
+   ],
+   "alias": false,
+   "what": [
+    "Brand identity, colors and pillars"
+   ],
+   "routes_today": [
+    "/brand",
+    "?setup=<step> on any page",
+    "?setup=start",
+    "?setup=brand",
+    "?setup=drafts",
+    "?setup=kit"
+   ],
+   "features": {
+    "call": 97,
+    "control": 349,
+    "choices": 25,
+    "page": 1,
+    "door": 1
+   },
+   "main_files": 85,
+   "footer": false,
+   "children": [
+    {
+     "label": "Writing style",
+     "path": "Brand > Writing style",
+     "blocks": [
+      "brand-voice"
+     ],
+     "alias": false,
+     "what": [
+      "Voice and tone"
+     ],
+     "routes_today": [
+      "/brand?tab=voice"
+     ],
+     "features": {
+      "call": 11,
+      "control": 63,
+      "choices": 3,
+      "door": 2
+     },
+     "main_files": 19,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Target market",
+     "path": "Brand > Target market",
+     "blocks": [
+      "target-market"
+     ],
+     "alias": false,
+     "what": [
+      "Target market"
+     ],
+     "routes_today": [
+      "/brand?tab=market"
+     ],
+     "features": {
+      "control": 13
+     },
+     "main_files": 5,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Logos and assets",
+     "path": "Brand > Logos and assets",
+     "blocks": [
+      "brand-assets"
+     ],
+     "alias": false,
+     "what": [
+      "Logos and brand assets"
+     ],
+     "routes_today": [
+      "/brand?tab=assets"
+     ],
+     "features": {
+      "control": 18,
+      "call": 4,
+      "choices": 1
+     },
+     "main_files": 5,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Frames",
+     "path": "Brand > Frames",
+     "blocks": [
+      "frames"
+     ],
+     "alias": false,
+     "what": [
+      "Frames and borders"
+     ],
+     "routes_today": [
+      "/brand?tab=frames"
+     ],
+     "features": {
+      "control": 34,
+      "call": 10,
+      "choices": 10
+     },
+     "main_files": 12,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Offers",
+     "path": "Brand > Offers",
+     "blocks": [
+      "offers"
+     ],
+     "alias": false,
+     "what": [
+      "Offers"
+     ],
+     "routes_today": [
+      "/brand?tab=offers"
+     ],
+     "features": {
+      "control": 6,
+      "call": 3
+     },
+     "main_files": 4,
+     "footer": false,
+     "children": []
+    },
+    {
+     "label": "Tags",
+     "path": "Brand > Tags",
+     "blocks": [
+      "tags"
+     ],
+     "alias": false,
+     "what": [
+      "Tags and labels"
+     ],
+     "routes_today": [
+      "/brand?tab=tags",
+      "/library?label=<key:value>"
+     ],
+     "features": {
+      "control": 30,
+      "call": 7,
+      "choices": 4
+     },
+     "main_files": 9,
+     "footer": false,
+     "children": []
+    }
+   ]
+  },
+  {
+   "label": "Settings",
+   "path": "Settings",
+   "blocks": [
+    "account"
+   ],
+   "alias": false,
+   "what": [
+    "Your profile and login"
+   ],
+   "routes_today": [
+    "/settings",
+    "/settings/account",
+    "/account/deletion/status"
+   ],
+   "features": {
+    "call": 17,
+    "door": 2,
+    "page": 4,
+    "control": 60
+   },
+   "main_files": 23,
+   "footer": true,
+   "children": [
+    {
+     "label": "You",
+     "path": "Settings > You",
+     "blocks": [],
+     "alias": false,
+     "what": [],
+     "routes_today": [],
+     "features": {},
+     "main_files": 0,
+     "footer": true,
+     "children": [
+      {
+       "label": "Appearance",
+       "path": "Settings > You > Appearance",
+       "blocks": [
+        "appearance"
+       ],
+       "alias": false,
+       "what": [
+        "Theme and display"
+       ],
+       "routes_today": [
+        "/settings/appearance"
+       ],
+       "features": {
+        "call": 1,
+        "control": 9,
+        "choices": 1,
+        "door": 1,
+        "page": 1
+       },
+       "main_files": 4,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Notifications",
+       "path": "Settings > You > Notifications",
+       "blocks": [
+        "notifications"
+       ],
+       "alias": false,
+       "what": [
+        "Notification settings"
+       ],
+       "routes_today": [
+        "/settings/notifications"
+       ],
+       "features": {
+        "call": 7,
+        "choices": 6,
+        "control": 20,
+        "page": 1
+       },
+       "main_files": 11,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Privacy",
+       "path": "Settings > You > Privacy",
+       "blocks": [
+        "privacy"
+       ],
+       "alias": false,
+       "what": [
+        "Privacy and data"
+       ],
+       "routes_today": [
+        "/settings/privacy"
+       ],
+       "features": {
+        "call": 2,
+        "door": 1,
+        "page": 1,
+        "control": 2
+       },
+       "main_files": 4,
+       "footer": true,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Plan and credits",
+     "path": "Settings > Plan and credits",
+     "blocks": [
+      "plan"
+     ],
+     "alias": false,
+     "what": [
+      "Plan and billing"
+     ],
+     "routes_today": [
+      "/settings/plan",
+      "/settings/plan#trial",
+      "/settings/plan#extra-seats",
+      "/settings/plan#billing",
+      "/billing/success?plan=<product>"
+     ],
+     "features": {
+      "call": 7,
+      "control": 27,
+      "page": 2,
+      "door": 2
+     },
+     "main_files": 18,
+     "footer": true,
+     "children": [
+      {
+       "label": "Credits (Embers)",
+       "path": "Settings > Plan and credits > Credits (Embers)",
+       "blocks": [
+        "credits"
+       ],
+       "alias": false,
+       "what": [
+        "Embers (credits): balance and buying"
+       ],
+       "routes_today": [
+        "/embers/history",
+        "/flares/history",
+        "/settings/credits"
+       ],
+       "features": {
+        "control": 4,
+        "choices": 2,
+        "door": 1,
+        "page": 3
+       },
+       "main_files": 5,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Redeem a code",
+       "path": "Settings > Plan and credits > Redeem a code",
+       "blocks": [
+        "redeem"
+       ],
+       "alias": false,
+       "what": [
+        "Redeem a code"
+       ],
+       "routes_today": [
+        "/redeem?code=<code>"
+       ],
+       "features": {
+        "page": 1
+       },
+       "main_files": 1,
+       "footer": true,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Team and brands",
+     "path": "Settings > Team and brands",
+     "blocks": [],
+     "alias": false,
+     "what": [],
+     "routes_today": [],
+     "features": {},
+     "main_files": 0,
+     "footer": true,
+     "children": [
+      {
+       "label": "Team members",
+       "path": "Settings > Team and brands > Team members",
+       "blocks": [
+        "organization"
+       ],
+       "alias": false,
+       "what": [
+        "Team members and roles"
+       ],
+       "routes_today": [
+        "/settings/organization",
+        "/settings/organization/create?intent=business-checkout&productId=…"
+       ],
+       "features": {
+        "control": 35,
+        "call": 15,
+        "choices": 2,
+        "page": 2
+       },
+       "main_files": 8,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Brands and clients",
+       "path": "Settings > Team and brands > Brands and clients",
+       "blocks": [
+        "clients"
+       ],
+       "alias": false,
+       "what": [
+        "Brands and clients you manage"
+       ],
+       "routes_today": [
+        "/settings/brands",
+        "/clients"
+       ],
+       "features": {
+        "control": 74,
+        "call": 11,
+        "choices": 5,
+        "page": 1,
+        "door": 1
+       },
+       "main_files": 14,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Clean up",
+       "path": "Settings > Team and brands > Clean up",
+       "blocks": [
+        "cleanup"
+       ],
+       "alias": false,
+       "what": [
+        "Workspace cleanup"
+       ],
+       "routes_today": [
+        "/settings/admin/cleanup"
+       ],
+       "features": {},
+       "main_files": 0,
+       "footer": true,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Connections",
+     "path": "Settings > Connections",
+     "blocks": [],
+     "alias": false,
+     "what": [],
+     "routes_today": [],
+     "features": {},
+     "main_files": 0,
+     "footer": true,
+     "children": [
+      {
+       "label": "Social accounts",
+       "path": "Settings > Connections > Social accounts",
+       "blocks": [
+        "social-accounts"
+       ],
+       "alias": false,
+       "what": [
+        "Connect social accounts"
+       ],
+       "routes_today": [
+        "/connect",
+        "/connect?more=1",
+        "/connect?tab=social",
+        "/connect/callback"
+       ],
+       "features": {
+        "control": 51,
+        "call": 19,
+        "choices": 4,
+        "door": 1,
+        "page": 2
+       },
+       "main_files": 27,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Stores and websites",
+       "path": "Settings > Connections > Stores and websites",
+       "blocks": [
+        "stores"
+       ],
+       "alias": false,
+       "what": [
+        "Connect a store or website"
+       ],
+       "routes_today": [
+        "/connect?tab=content-sources",
+        "/shopify/link"
+       ],
+       "features": {
+        "door": 2,
+        "control": 113,
+        "call": 37,
+        "choices": 1,
+        "page": 1
+       },
+       "main_files": 36,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Google or Outlook calendar",
+       "path": "Settings > Connections > Google or Outlook calendar",
+       "blocks": [
+        "calendar-sync"
+       ],
+       "alias": false,
+       "what": [
+        "Connect Google or Outlook calendar"
+       ],
+       "routes_today": [
+        "/brand?tab=calendar",
+        "/brand/calendar/connected"
+       ],
+       "features": {
+        "control": 21,
+        "call": 7,
+        "choices": 4,
+        "door": 2,
+        "page": 1
+       },
+       "main_files": 4,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Other apps",
+       "path": "Settings > Connections > Other apps",
+       "blocks": [
+        "integrations"
+       ],
+       "alias": false,
+       "what": [
+        "Other apps: storage, support inbox, video tools"
+       ],
+       "routes_today": [
+        "/brand/mailbox/connected",
+        "/settings/integrations",
+        "/settings/integrations#pinterest-boards",
+        "/settings/integrations#gbp-verification",
+        "/settings/integrations#chatwoot",
+        "/settings/integrations#site-analytics"
+       ],
+       "features": {
+        "control": 148,
+        "call": 48,
+        "page": 2,
+        "choices": 8
+       },
+       "main_files": 27,
+       "footer": true,
+       "children": []
+      }
+     ]
+    },
+    {
+     "label": "Developers",
+     "path": "Settings > Developers",
+     "blocks": [],
+     "alias": false,
+     "what": [],
+     "routes_today": [],
+     "features": {},
+     "main_files": 0,
+     "footer": true,
+     "children": [
+      {
+       "label": "API keys and webhooks",
+       "path": "Settings > Developers > API keys and webhooks",
+       "blocks": [
+        "developers"
+       ],
+       "alias": false,
+       "what": [
+        "API keys, webhooks and MCP"
+       ],
+       "routes_today": [
+        "/developers"
+       ],
+       "features": {
+        "door": 1,
+        "control": 18,
+        "call": 8,
+        "page": 1
+       },
+       "main_files": 7,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Connect an AI agent",
+       "path": "Settings > Developers > Connect an AI agent",
+       "blocks": [
+        "agent-setup"
+       ],
+       "alias": false,
+       "what": [
+        "Connect an AI agent"
+       ],
+       "routes_today": [
+        "/ai-setup",
+        "/ai-setup#path-claude",
+        "/ai-setup#path-chatgpt",
+        "/ai-setup#path-gemini",
+        "/ai-setup#path-coding",
+        "/ai-setup#path-other"
+       ],
+       "features": {
+        "control": 20,
+        "call": 11,
+        "choices": 1
+       },
+       "main_files": 6,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Use your own AI provider",
+       "path": "Settings > Developers > Use your own AI provider",
+       "blocks": [
+        "ai-keys"
+       ],
+       "alias": false,
+       "what": [
+        "Your own AI keys"
+       ],
+       "routes_today": [
+        "/settings/ai-keys"
+       ],
+       "features": {
+        "control": 9,
+        "call": 1,
+        "page": 1
+       },
+       "main_files": 3,
+       "footer": true,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Community & help",
+   "path": "Community & help",
+   "blocks": [
+    "help"
+   ],
+   "alias": false,
+   "what": [
+    "Help center and how-to videos"
+   ],
+   "routes_today": [
+    "/community",
+    "/help",
+    "/help#start-here",
+    "/help#getting-started",
+    "/help#connect-your-tools",
+    "/help#how-to",
+    "/help#library"
+   ],
+   "features": {
+    "control": 94,
+    "call": 11,
+    "choices": 1
+   },
+   "main_files": 35,
+   "footer": true,
+   "children": [
+    {
+     "label": "Contact support",
+     "path": "Community & help > Contact support",
+     "blocks": [
+      "support"
+     ],
+     "alias": false,
+     "what": [
+      "Contact support or send feedback"
+     ],
+     "routes_today": [],
+     "features": {
+      "control": 6
+     },
+     "main_files": 1,
+     "footer": true,
+     "children": []
+    },
+    {
+     "label": "Suggest an idea",
+     "path": "Community & help > Suggest an idea",
+     "blocks": [
+      "ideas"
+     ],
+     "alias": false,
+     "what": [
+      "Suggest and vote on ideas"
+     ],
+     "routes_today": [
+      "/ideas",
+      "/community?tab=help"
+     ],
+     "features": {
+      "call": 5,
+      "choices": 1,
+      "control": 11,
+      "page": 1
+     },
+     "main_files": 4,
+     "footer": true,
+     "children": []
+    },
+    {
+     "label": "Surveys",
+     "path": "Community & help > Surveys",
+     "blocks": [
+      "polls"
+     ],
+     "alias": false,
+     "what": [
+      "Surveys and polls"
+     ],
+     "routes_today": [
+      "/polls",
+      "/community",
+      "/community?tab=polls"
+     ],
+     "features": {
+      "control": 25,
+      "call": 7,
+      "choices": 1,
+      "door": 1,
+      "page": 2
+     },
+     "main_files": 10,
+     "footer": true,
+     "children": []
+    },
+    {
+     "label": "Testimonials",
+     "path": "Community & help > Testimonials",
+     "blocks": [
+      "testimonials"
+     ],
+     "alias": false,
+     "what": [
+      "Testimonials"
+     ],
+     "routes_today": [
+      "/help/testimonials",
+      "/community?tab=testimonials",
+      "/settings/reviews"
+     ],
+     "features": {
+      "call": 7,
+      "control": 11,
+      "page": 1,
+      "door": 1
+     },
+     "main_files": 7,
+     "footer": true,
+     "children": []
+    },
+    {
+     "label": "Rewards",
+     "path": "Community & help > Rewards",
+     "blocks": [
+      "rewards"
+     ],
+     "alias": false,
+     "what": [
+      "Rewards and free months"
+     ],
+     "routes_today": [
+      "/rewards",
+      "/community?tab=embers",
+      "/settings/rewards"
+     ],
+     "features": {
+      "call": 16,
+      "control": 19,
+      "choices": 1,
+      "page": 2,
+      "door": 1
+     },
+     "main_files": 9,
+     "footer": true,
+     "children": [
+      {
+       "label": "Refer a friend",
+       "path": "Community & help > Rewards > Refer a friend",
+       "blocks": [
+        "referrals"
+       ],
+       "alias": false,
+       "what": [
+        "Refer friends"
+       ],
+       "routes_today": [
+        "/referrals",
+        "/community?tab=referrals"
+       ],
+       "features": {
+        "control": 14,
+        "call": 14,
+        "choices": 1,
+        "door": 2,
+        "page": 1
+       },
+       "main_files": 11,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Achievements",
+       "path": "Community & help > Rewards > Achievements",
+       "blocks": [
+        "achievements"
+       ],
+       "alias": false,
+       "what": [
+        "Achievements and streaks"
+       ],
+       "routes_today": [
+        "/achievements",
+        "/community?tab=achievements"
+       ],
+       "features": {
+        "call": 13,
+        "page": 1,
+        "control": 12,
+        "choices": 8
+       },
+       "main_files": 9,
+       "footer": true,
+       "children": []
+      },
+      {
+       "label": "Leaderboards",
+       "path": "Community & help > Rewards > Leaderboards",
+       "blocks": [
+        "leaderboards"
+       ],
+       "alias": false,
+       "what": [
+        "Leaderboards and milestones"
+       ],
+       "routes_today": [
+        "/community?tab=community",
+        "/community/leaderboard",
+        "/community/milestones"
+       ],
+       "features": {
+        "control": 18,
+        "call": 12,
+        "choices": 1,
+        "door": 3,
+        "page": 2
+       },
+       "main_files": 7,
+       "footer": true,
+       "children": []
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

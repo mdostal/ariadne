@@ -1,0 +1,406 @@
+{
+ "name": "the shorter menu and the first set of pages",
+ "scope": [
+  "/ads",
+  "/ai-setup",
+  "/automate",
+  "/brand",
+  "/chat",
+  "/clients",
+  "/community",
+  "/compose",
+  "/connect",
+  "/content/*",
+  "/create/*",
+  "/developers",
+  "/home",
+  "/insights",
+  "/library",
+  "/publish",
+  "/publish?contentId=:id",
+  "/schedule",
+  "/settings/account",
+  "/settings/approvals",
+  "/settings/organization",
+  "/studio",
+  "/studio/hook-studio"
+ ],
+ "changes": [
+  {
+   "id": "menu-home",
+   "why": "Menu: 22 entries become 9, a search button and 0 in the open group. All fit in the first view; today 17 of 22 do.",
+   "basis": "counted",
+   "routes": [
+    "/home"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": -12,
+    "controlsAboveFold": -7
+   }
+  },
+  {
+   "id": "menu-create",
+   "why": "Menu: 22 entries become 9, a search button and 6 in the open group. All fit in the first view; today 17 of 22 do.",
+   "basis": "counted",
+   "routes": [
+    "/studio",
+    "/chat",
+    "/create/*",
+    "/compose",
+    "/library",
+    "/studio/hook-studio",
+    "/content/*"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": -6,
+    "controlsAboveFold": -1
+   }
+  },
+  {
+   "id": "menu-publish",
+   "why": "Menu: 22 entries become 9, a search button and 6 in the open group. All fit in the first view; today 17 of 22 do.",
+   "basis": "counted",
+   "routes": [
+    "/schedule",
+    "/publish",
+    "/publish?contentId=:id",
+    "/settings/approvals"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": -6,
+    "controlsAboveFold": -1
+   }
+  },
+  {
+   "id": "menu-promote",
+   "why": "Menu: 22 entries become 9, a search button and 4 in the open group. All fit in the first view; today 17 of 22 do.",
+   "basis": "counted",
+   "routes": [
+    "/ads",
+    "/automate"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": -8,
+    "controlsAboveFold": -3
+   }
+  },
+  {
+   "id": "menu-insights",
+   "why": "Menu: 22 entries become 9, a search button and 5 in the open group. All fit in the first view; today 17 of 22 do.",
+   "basis": "counted",
+   "routes": [
+    "/insights"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": -7,
+    "controlsAboveFold": -2
+   }
+  },
+  {
+   "id": "menu-brand",
+   "why": "Menu: 22 entries become 9, a search button and 6 in the open group. All fit in the first view; today 17 of 22 do.",
+   "basis": "counted",
+   "routes": [
+    "/brand"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": -6,
+    "controlsAboveFold": -1
+   }
+  },
+  {
+   "id": "menu-settings",
+   "why": "Menu: 22 entries become 9, a search button and 5 in the open group. All fit in the first view; today 17 of 22 do.",
+   "basis": "counted",
+   "routes": [
+    "/settings/account",
+    "/settings/organization",
+    "/clients",
+    "/connect",
+    "/developers",
+    "/ai-setup"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": -7,
+    "controlsAboveFold": -2
+   }
+  },
+  {
+   "id": "menu-community",
+   "why": "Menu: 22 entries become 9, a search button and 5 in the open group. All fit in the first view; today 17 of 22 do.",
+   "basis": "counted",
+   "routes": [
+    "/community"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": -7,
+    "controlsAboveFold": -2
+   }
+  },
+  {
+   "id": "insights-split",
+   "why": "Option E: Overview becomes Overview, Content and Audience. Prototype measured at 48 controls, 263 words and 10 sections on desktop, 38, 240 and 9 on a phone; the high end allows for real data.",
+   "basis": "sample",
+   "routes": [
+    "/insights"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "set": {
+    "controls": [
+     50,
+     85
+    ],
+    "words": [
+     350,
+     900
+    ],
+    "sections": [
+     10,
+     14
+    ],
+    "fields": [
+     7,
+     9
+    ],
+    "linksOut": [
+     0,
+     6
+    ]
+   }
+  },
+  {
+   "id": "insights-split-phone",
+   "why": "The same, on a phone.",
+   "basis": "sample",
+   "routes": [
+    "/insights"
+   ],
+   "viewports": [
+    "mobile"
+   ],
+   "set": {
+    "controls": [
+     38,
+     65
+    ],
+    "words": [
+     300,
+     850
+    ],
+    "sections": [
+     9,
+     13
+    ],
+    "fields": [
+     6,
+     9
+    ],
+    "linksOut": [
+     0,
+     6
+    ]
+   }
+  },
+  {
+   "id": "schedule-drafts",
+   "why": "The drafts panel starts closed behind one \"Drafts (20)\" button and remembers being opened. It holds 64 controls today, 18 of them in the first view.",
+   "basis": "counted",
+   "routes": [
+    "/schedule"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": -63,
+    "controlsAboveFold": -17,
+    "words": [
+     -200,
+     -100
+    ]
+   }
+  },
+  {
+   "id": "library-cards",
+   "why": "Same card on every tab: picture, two-line title, one \"...\" menu. 24 cards at first instead of 40. Search and sort stay out, the other filters go behind one button.",
+   "basis": "estimate",
+   "routes": [
+    "/library"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "add": {
+    "controls": [
+     -16,
+     -8
+    ],
+    "controlsAboveFold": [
+     -17,
+     -11
+    ],
+    "fields": [
+     -4,
+     -3
+    ]
+   },
+   "set": {
+    "words": [
+     400,
+     900
+    ]
+   }
+  },
+  {
+   "id": "library-cards-phone",
+   "why": "The same, on a phone.",
+   "basis": "estimate",
+   "routes": [
+    "/library"
+   ],
+   "viewports": [
+    "mobile"
+   ],
+   "add": {
+    "controls": [
+     -14,
+     -4
+    ],
+    "controlsAboveFold": [
+     -10,
+     -4
+    ]
+   },
+   "set": {
+    "words": [
+     350,
+     800
+    ]
+   }
+  },
+  {
+   "id": "create-hub",
+   "why": "32 links in one list become five groups with the last three things on top. Descriptions get shorter.",
+   "basis": "estimate",
+   "routes": [
+    "/studio"
+   ],
+   "add": {
+    "controls": [
+     -8,
+     2
+    ]
+   },
+   "set": {
+    "words": [
+     250,
+     420
+    ],
+    "sections": [
+     6,
+     8
+    ]
+   }
+  },
+  {
+   "id": "brand-tabs",
+   "why": "Ten of the 17 tabs move out: seven posting rules to Publish, Formats to Create, Calendar to Settings, message entry points to Inbox.",
+   "basis": "counted",
+   "routes": [
+    "/brand"
+   ],
+   "add": {
+    "controls": -10
+   }
+  },
+  {
+   "id": "community-front",
+   "why": "First view is help search plus five entries. The rewards list moves one click in.",
+   "basis": "estimate",
+   "routes": [
+    "/community"
+   ],
+   "add": {
+    "controls": [
+     -8,
+     0
+    ]
+   },
+   "set": {
+    "words": [
+     200,
+     350
+    ],
+    "sections": [
+     6,
+     7
+    ],
+    "fields": [
+     1,
+     2
+    ],
+    "requiredFields": 0
+   }
+  }
+ ],
+ "unmeasured": [
+  {
+   "screen": "A post or video, with its 22 panels open",
+   "why": "the crawl saw it with \"More\" closed"
+  },
+  {
+   "screen": "Workflow editor step list",
+   "why": "not opened in the crawl"
+  },
+  {
+   "screen": "One ad campaign, /ads/[id]",
+   "why": "not opened in the crawl"
+  },
+  {
+   "screen": "Uploads tab of the Library",
+   "why": "the crawl saw the Generated tab"
+  },
+  {
+   "screen": "Referrals tab",
+   "why": "the crawl saw the Rewards tab"
+  },
+  {
+   "screen": "Calendar with a post open",
+   "why": "not opened in the crawl"
+  },
+  {
+   "screen": "Campaigns, Inbox, Contacts and Broadcasts",
+   "why": "almost no content had loaded when captured, so their low scores mean nothing"
+  },
+  {
+   "screen": "Posting rules, /publish/rules",
+   "why": "new page"
+  }
+ ]
+}
