@@ -54,6 +54,8 @@ export interface Inventory {
   commit: string | null;
   /** True when the checkout had uncommitted changes. */
   dirty: boolean;
+  /** Switches the scan took as on or off. */
+  assumed: Record<string, boolean>;
   scannedAt: string;
   routeSets: string[][];
   /** `source -> destination` of redirects the source declares. */

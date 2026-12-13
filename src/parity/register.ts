@@ -29,6 +29,7 @@ export interface Check {
   register: { name: string; commit: string | null; features: number };
   commit: string | null;
   dirty: boolean;
+  assumed: Record<string, boolean>;
   passed: boolean;
   counts: Record<Status, number> & { signedOff: number; failing: number; notJudged: number; fewerPages: number; added: number };
   results: Result[];
@@ -84,7 +85,7 @@ const group = (map: FeatureMap | null): ((i: { file: string; line: number }) => 
 };
 
 /** One-to-one pairs of features and items: an item answers for one feature only, so ten "Save" buttons need ten. */
-function pair(features: Feature[], items: Item[]): Map<Feature, Item> {
+function pair(features: Feature[], items: Item[], sets: string[][]): Map<Feature, Item> {
   const out = new Map<Feature, Item>();
   const freeF = new Set(features);
   const freeI = new Set(items);
@@ -119,10 +120,15 @@ function pair(features: Feature[], items: Item[]): Map<Feature, Item> {
   round((x) => (label(x) ? [[x.symbol, label(x), x.handler].join('|')] : [null]));
   round((x) => (label(x) && x.calls.length ? [[label(x), calls(x)].join('|')] : [null]));
   round((x) => (label(x) && x.target ? [[label(x), x.target].join('|')] : [null]));
+  // A menu entry for the same page, under a new name or in a new menu file.
+  round((x) => (x.element === 'entry' && x.target ? [`entry|${x.target}`] : [null]));
   round((x) => (label(x) && x.handler.length > 8 ? [[label(x), x.handler].join('|')] : [null]));
   round((x) => (x.calls.length ? [[x.symbol, calls(x)].join('|')] : [null]));
   round((x) => (x.handler.length > 24 ? [[x.symbol, x.handler].join('|')] : [null]));
   round((x) => (x.kind === 'choices' ? [null] : x.calls.length || x.target ? anyLabel(x).filter(telling).map((l) => `${l}|${x.calls[0] ?? x.target}`) : [null]));
+  // The same label on the same page: a screen rebuilt with new components.
+  const pages = (x: Feature | Item): string[] => (typeof x.routes === 'number' ? sets[x.routes] : x.routes);
+  round((x) => (label(x) ? pages(x).map((p) => `${p}|${label(x)}`) : [null]));
   // The label alone: a long one anywhere (but not for a control that had a server call: a lost call
   // has to show, not land on a namesake), or any label in the same folder.
   const words = (l: string): number => l.split(' ').length;
@@ -143,7 +149,7 @@ export function updateRegister(prev: Register, inv: Inventory, map: FeatureMap |
   const used = new Set(prev.features.map((f) => f.id));
   const kept = new Map<Item, string>();
   for (const kind of KINDS) {
-    for (const [f, i] of pair(prev.features.filter((x) => x.kind === kind), inv.items.filter((x) => x.kind === kind))) kept.set(i, f.id);
+    for (const [f, i] of pair(prev.features.filter((x) => x.kind === kind), inv.items.filter((x) => x.kind === kind), inv.routeSets)) kept.set(i, f.id);
   }
   const features = inv.items.map((i) => {
     let id = kept.get(i);
@@ -210,7 +216,7 @@ export function checkParity(reg: Register, inv: Inventory, opts: CheckOptions = 
   for (const kind of KINDS) {
     const features = reg.features.filter((f) => f.kind === kind);
     const items = inv.items.filter((i) => i.kind === kind);
-    const pairs = pair(features, items);
+    const pairs = pair(features, items, inv.routeSets);
     for (const i of pairs.values()) taken.add(i);
     // Where the choices of a list that is gone can be: in a list that matched nothing, or beside it.
     const spare = kind === 'choices' ? items.filter((i) => !taken.has(i)) : [];
@@ -290,6 +296,7 @@ export function checkParity(reg: Register, inv: Inventory, opts: CheckOptions = 
     register: { name: reg.name, commit: reg.commit, features: reg.features.length },
     commit: inv.commit,
     dirty: inv.dirty,
+    assumed: inv.assumed,
     passed: failing === 0,
     counts: {
       same: count('same'), renamed: count('renamed'), moved: count('moved'), rewired: count('rewired'), missing: count('missing'),

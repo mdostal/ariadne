@@ -253,6 +253,24 @@ for (const [what, change] of faithful) {
   });
 }
 
+test('a switch: both sides are there, and --assume checks the new one alone', () => {
+  const { dir } = refactor((at, e) => {
+    writeFileSync(at('src/components/posts/NewEditor.tsx'), readFileSync(at(EDITOR), 'utf8').replace('PostEditor()', 'NewEditor()').replace(/\n.*Schedule for later.*/, ''));
+    e(POST_PAGE, '  return <PostEditor />', '  const menuV2 = useSwitch()\n  if (menuV2) return <NewEditor />\n  return <PostEditor />');
+    e(POST_PAGE, 'import {', "import { NewEditor } from '@/components/posts/NewEditor'\nimport {");
+    writeFileSync(at('src/components/shell/menu.ts'), "export const NEXT = [{ label: 'Plan and credits', href: '/billing?tab=plan' }, { label: 'Posts', href: '/posts' }]\n");
+    e('src/components/shell/Sidebar.tsx', 'nav.map', '(menuV2 ? NEXT : nav).map');
+    e('src/components/shell/Sidebar.tsx', 'import Link', "import { NEXT } from './menu'\nimport Link");
+  });
+  assert.ok(checkParity(reg, scan(dir)).passed);
+  const on = checkParity(reg, scan(dir, { assume: { menuV2: true } }));
+  assert.deepEqual(failing(on), ['missing control Schedule for later']);
+  // The Billing entry has a new name and a new file, and is still the way to the same page.
+  assert.equal(on.results.find((r) => r.feature.labels.includes('Billing'))!.now!.labels[0], 'Plan and credits');
+  assert.match(parityMarkdown(on), /with `menuV2 = true`/);
+  assert.ok(checkParity(reg, scan(dir, { assume: { menuV2: false } })).passed);
+});
+
 test('a component dropped from one of its two pages is named, and fails with strict', () => {
   const both: Change = (_a, e) => (e('src/app/(main)/billing/page.tsx', '<Link href="/posts">All posts</Link>', '<><Link href="/posts">All posts</Link><PostEditor /></>'), e('src/app/(main)/billing/page.tsx', 'import Link', "import { PostEditor } from '@/components/posts/PostEditor'\nimport Link"));
   const r = updateRegister(emptyRegister('app', '.'), refactor(both).inv, null);
@@ -308,6 +326,7 @@ test('CLI: register, check and the exit codes; a register is not moved past an u
     assert.equal(readFileSync(file, 'utf8'), before);
     writeFileSync(join(tmp, 'bad.json'), '{ "decisions": [{}] }');
     assert.equal(parityCommand(['check', '--register', file, '--src', APP, '--decisions', join(tmp, 'bad.json')]), 2);
+    assert.equal(parityCommand(['check', '--register', file, '--src', APP, '--assume', 'menuV2']), 2);
     assert.equal(parityCommand(['check', '--src', APP]), 2);
     assert.equal(parityCommand([]), 2);
   } finally {

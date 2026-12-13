@@ -34,7 +34,7 @@ export function headline(c: Check): string {
 export function parityMarkdown(c: Check, opts: { title?: string; top?: number; live?: LiveReport } = {}): string {
   const top = opts.top ?? 200;
   const out = [`# ${opts.title ?? `Feature parity: ${c.register.name}`}`, '', `**${headline(c)}**`, ''];
-  out.push(`Register from ${code(c.register.commit?.slice(0, 12) ?? 'no commit')}, checked against ${code(c.commit?.slice(0, 12) ?? 'no commit')}${c.dirty ? ' with uncommitted changes' : ''}.`, '');
+  out.push(`Register from ${code(c.register.commit?.slice(0, 12) ?? 'no commit')}, checked against ${code(c.commit?.slice(0, 12) ?? 'no commit')}${c.dirty ? ' with uncommitted changes' : ''}${Object.keys(c.assumed).length ? `, with ${Object.entries(c.assumed).map(([k, v]) => code(`${k} = ${v}`)).join(', ')}` : ''}.`, '');
   const section = (title: string, lines: string[], max = top): void => {
     if (!lines.length) return;
     out.push(`## ${title} (${lines.length})`, '', ...lines.slice(0, max), ...(lines.length > max ? [`- … and ${lines.length - max} more (all in the JSON)`] : []), '');

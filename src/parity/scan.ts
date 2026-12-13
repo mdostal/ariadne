@@ -13,6 +13,8 @@ export interface ScanOptions {
   app?: string;
   /** Import specifiers of the typed server API. Default: Convex's generated `api`. */
   rpcModules?: RegExp;
+  /** Switches to take as on or off wherever the source tests a name: `{ menuV2: true }`. */
+  assume?: Record<string, boolean>;
 }
 
 const PAGE = /^page\.(tsx|ts|jsx|js|mdx)$/;
@@ -91,7 +93,7 @@ export function scan(srcDir: string, opts: ScanOptions = {}): Inventory {
   const shells: { dir: string; file: string }[] = [];
   const pages: { dir: string; file: string }[] = [];
   const endpoints = new Set<string>();
-  const modules = new Modules(app, root);
+  const modules = new Modules(app, root, new Map(Object.entries(opts.assume ?? {})));
   walk(appDir, (file, name) => {
     const dir = file.slice(0, -name.length - 1);
     const segs = relative(appDir, dir).split(sep).filter(Boolean);
@@ -249,6 +251,7 @@ export function scan(srcDir: string, opts: ScanOptions = {}): Inventory {
     app: opts.app ?? '.',
     commit: git(app, ['rev-parse', 'HEAD']),
     dirty: status !== null && status !== '',
+    assumed: opts.assume ?? {},
     scannedAt: new Date().toISOString(),
     routeSets,
     redirects,

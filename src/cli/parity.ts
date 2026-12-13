@@ -12,12 +12,13 @@ import { scan } from '../parity/scan.ts';
 import { readGraphJson, writeFileAtomic } from '../store.ts';
 import { graphPaths } from './run-paths.ts';
 
-export const PARITY_USAGE = `  ariadne parity scan --src <checkout> [--app <dir>] --out <inventory.json>
+export const PARITY_USAGE = `  ariadne parity scan --src <checkout> [--app <dir>] [--assume <switch=true|false>...] --out <inventory.json>
   ariadne parity register (--src <checkout> [--app <dir>] | --inventory <file>) --out <register.json> [--name N] [--map <groups.json>]
                 (a new register; when --out exists, brings it up to the scan and keeps every id that still matches.
                  Refused while a feature is gone without a sign-off: --decisions <file>)
   ariadne parity check --register <register.json> (--src <checkout> [--app <dir>] | --inventory <file>) [--decisions <file>]
                 [--approvers a,b] [--strict] [--run <runDir>...] [--baseline-run <runDir>...] [--md <file>] [--json <file>] [--title T]
+                [--assume <switch=true|false>...]
                 (Next.js App Router apps; each feature must be found, found elsewhere, or signed off in --decisions.
                  exit 1 when one is gone unexplained: docs/parity.md)`;
 
@@ -56,15 +57,22 @@ export function parityCommand(argv: string[]): number {
   const { values: v } = parseArgs({
     args: rest,
     options: {
-      src: { type: 'string' }, app: { type: 'string' }, inventory: { type: 'string' }, out: { type: 'string' }, name: { type: 'string' }, map: { type: 'string' },
+      src: { type: 'string' }, assume: { type: 'string', multiple: true }, app: { type: 'string' }, inventory: { type: 'string' }, out: { type: 'string' }, name: { type: 'string' }, map: { type: 'string' },
       register: { type: 'string' }, decisions: { type: 'string' }, approvers: { type: 'string' }, strict: { type: 'boolean', default: false },
       run: { type: 'string', multiple: true }, 'baseline-run': { type: 'string', multiple: true }, md: { type: 'string' }, json: { type: 'string' }, title: { type: 'string' },
     },
   });
+  const assume: Record<string, boolean> = {};
+  for (const a of v.assume ?? []) {
+    const [, name, value] = /^([\w$]+)=(true|false)$/.exec(a) ?? [];
+    if (!name) return usage(`parity ${sub}: --assume ${a}: expected <switch>=true or <switch>=false`);
+    assume[name] = value === 'true';
+  }
+  if (v.assume && (sub === 'register' || v.inventory)) return usage(`parity ${sub}: --assume is for scan --src and check --src`);
   if (!v.src && !v.inventory) return usage(`parity ${sub}: --src is required`);
   const reg = sub === 'check' && v.register ? readJson<Register>(v.register, REGISTER_VERSION) : null;
   const old = sub === 'register' && v.out && existsSync(v.out) ? readJson<Register>(v.out, REGISTER_VERSION) : null;
-  const inv = v.inventory ? readJson<Inventory>(v.inventory, INVENTORY_VERSION) : scan(v.src!, { app: v.app ?? reg?.app ?? old?.app });
+  const inv = v.inventory ? readJson<Inventory>(v.inventory, INVENTORY_VERSION) : scan(v.src!, { app: v.app ?? reg?.app ?? old?.app, assume });
   let decisions: Decision[] = [];
   try {
     if (v.decisions) decisions = readDecisions(readJson(v.decisions));

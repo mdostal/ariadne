@@ -74,8 +74,9 @@ export function functionIn(node: ts.Node): ts.FunctionLikeDeclaration | null {
 /**
  * Marks what is written but cannot run: the dead side of a fixed condition (`false && <X/>`, also through
  * a constant of the file), what follows an unconditional return, and local functions nobody refers to.
+ * `assume` gives switches a value: with `menuV2` true, `menuV2 ? <New /> : <Old />` shows New only.
  */
-function markDead(source: ts.SourceFile): void {
+function markDead(source: ts.SourceFile, assume: ReadonlyMap<string, boolean>): void {
   const fixed = new Map<string, boolean>();
   const uses = new Map<string, ts.Identifier[]>();
   const locals: { name: string; node: ts.Node }[] = [];
@@ -98,7 +99,21 @@ function markDead(source: ts.SourceFile): void {
       const v = value(n.operand);
       return v === null ? null : !v;
     }
-    return ts.isIdentifier(n) ? (fixed.get(n.text) ?? null) : null;
+    if (ts.isBinaryExpression(n)) {
+      const [l, r] = [value(n.left), value(n.right)];
+      if (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return l === false || r === false ? false : l && r;
+      if (n.operatorToken.kind === ts.SyntaxKind.BarBarToken) return l === true || r === true ? true : l === false && r === false ? false : null;
+    }
+    return ts.isIdentifier(n) ? (assume.get(n.text) ?? fixed.get(n.text) ?? null) : null;
+  };
+  /** True when nothing after this statement runs. */
+  const ends = (x: ts.Statement | undefined): boolean => {
+    if (!x) return false;
+    if (ts.isReturnStatement(x) || ts.isThrowStatement(x)) return true;
+    if (ts.isBlock(x)) return x.statements.some(ends);
+    if (!ts.isIfStatement(x)) return false;
+    const v = value(x.expression);
+    return v === null ? ends(x.thenStatement) && ends(x.elseStatement) : ends(v ? x.thenStatement : x.elseStatement);
   };
   const walk = (n: ts.Node): void => {
     if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && value(n.left) === false) DEAD.add(n.right);
@@ -112,7 +127,7 @@ function markDead(source: ts.SourceFile): void {
       if (v === true && n.elseStatement) DEAD.add(n.elseStatement);
     }
     if (ts.isBlock(n)) {
-      const end = n.statements.findIndex((x) => ts.isReturnStatement(x) || ts.isThrowStatement(x));
+      const end = n.statements.findIndex(ends);
       if (end >= 0) for (const x of n.statements.slice(end + 1)) if (!ts.isFunctionDeclaration(x)) DEAD.add(x);
     }
     ts.forEachChild(n, walk);
@@ -175,11 +190,11 @@ function bindingNames(name: ts.BindingName): string[] {
 
 const has = (node: ts.Node, kind: ts.SyntaxKind): boolean => ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((m) => m.kind === kind);
 
-export function parseModule(file: string, text: string): Module {
+export function parseModule(file: string, text: string, assume: ReadonlyMap<string, boolean> = new Map()): Module {
   // Plain .js files may hold JSX; in .ts files `<T>x` is a cast.
   const kind = /\.m?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.TSX;
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
-  markDead(source);
+  markDead(source, assume);
   const first = source.statements[0];
   const m: Module = { file, source, server: !!first && ts.isExpressionStatement(first) && ts.isStringLiteral(first.expression) && first.expression.text === 'use server', decls: new Map(), imports: new Map(), exports: new Map(), stars: [], effects: [] };
   const declare = (name: string, node: ts.Node): void => {
@@ -294,8 +309,8 @@ export class Modules {
   private readonly packages: Map<string, string>;
   readonly unresolved = new Set<string>();
 
-  /** `root`: the checkout around the app, for the packages of a monorepo. */
-  constructor(appDir: string, root = appDir) {
+  /** `root`: the checkout around the app, for the packages of a monorepo. `assume`: switches taken as on or off. */
+  constructor(appDir: string, root = appDir, private readonly assume: ReadonlyMap<string, boolean> = new Map()) {
     const config = ['tsconfig.json', 'jsconfig.json'].map((n) => join(appDir, n)).find((f) => existsSync(f));
     this.aliases = config ? pathAliases(config) : [];
     this.packages = workspacePackages(root);
@@ -304,7 +319,7 @@ export class Modules {
   get(file: string): Module | null {
     let m = this.cache.get(file);
     if (m === undefined) {
-      m = /\.(d\.ts|json|css|svg|png)$/.test(file) ? null : parseModule(file, readFileSync(file, 'utf8'));
+      m = /\.(d\.ts|json|css|svg|png)$/.test(file) ? null : parseModule(file, readFileSync(file, 'utf8'), this.assume);
       this.cache.set(file, m);
     }
     return m;

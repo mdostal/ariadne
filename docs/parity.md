@@ -55,7 +55,8 @@ that a button is still there but no longer saves anything.
 
 One control answers for one feature: ten "Save" buttons need ten. Matches are tried from the most to the
 least certain: same place and label; same place, new label; same label and server calls elsewhere; same
-component with the same calls; a telling label in the same folder; a long label anywhere.
+component with the same calls; same label on the same page; a telling label in the same folder; a long
+label anywhere. A menu entry is also found by the page it leads to, whatever its new name.
 
 | Status | Meaning | Passes |
 |---|---|---|
@@ -99,6 +100,21 @@ server call). `--strict` fails the second group too.
 
 A name in a file proves nothing about who wrote it. `--approvers a,b` refuses other names, but the real
 control is the review of changes to the register and the decisions file: put both under code owners.
+
+## A redesign behind a switch
+
+While the old screens are still in the code behind a switch, everything is still there and the check
+passes, whatever the new screens lack. `--assume menuV2=true` reads the source as if the switch were on:
+the old side of `menuV2 ? <New /> : <Old />`, `if (!menuV2) return <Old />` and
+`if (menuV2) return <New />` is then not live, and the check is about the new screens alone.
+
+```sh
+npx tsx src/cli.ts parity check --register register.json --src <checkout> --assume menuV2=true --md parity.md
+```
+
+The name is the variable or constant that the code tests, in every file. Give the switch one name in the
+whole app (`const menuV2 = useMenuV2()`), and test it plainly. Run the check both ways: without
+`--assume` it shows that people who do not have the switch have lost nothing either.
 
 ## Names from a map
 
