@@ -1,0 +1,454 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-13T19:55:53Z"
+ },
+ "title": "flayr UI rebuild design template, menu E",
+ "launch": {
+  "view": "canvas",
+  "page": "system"
+ },
+ "pages": [
+  {
+   "id": "system",
+   "name": "1 Principles and system"
+  },
+  {
+   "id": "ia",
+   "name": "2 Information architecture"
+  },
+  {
+   "id": "templates",
+   "name": "3 Page templates"
+  },
+  {
+   "id": "plan",
+   "name": "4 Migration and decisions"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2250,
+   "title": "Principles",
+   "page": "system",
+   "expand": "fill"
+  },
+  "Tokens.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1680,
+   "h": 2250,
+   "title": "Design system: tokens",
+   "page": "system",
+   "expand": "fill"
+  },
+  "Components.dc.html": {
+   "x": 3280,
+   "y": 0,
+   "w": 1680,
+   "h": 2750,
+   "title": "Design system: components",
+   "page": "system",
+   "expand": "fill"
+  },
+  "IA.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1680,
+   "h": 3000,
+   "title": "Information architecture",
+   "page": "ia",
+   "expand": "fill"
+  },
+  "InsightsMap.dc.html": {
+   "x": 1760,
+   "y": 0,
+   "w": 1680,
+   "h": 2350,
+   "title": "Insights option E map",
+   "page": "ia",
+   "expand": "fill"
+  },
+  "PhoneMenu.dc.html": {
+   "x": 3520,
+   "y": 0,
+   "w": 390,
+   "h": 1900,
+   "title": "Phone menu",
+   "page": "ia",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Plan.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2200,
+   "title": "Migration and decisions",
+   "page": "plan",
+   "expand": "fill"
+  },
+  "Home.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1250,
+   "title": "Home",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HomePhone.dc.html": {
+   "x": 0,
+   "y": 2400,
+   "w": 390,
+   "h": 2800,
+   "title": "Home, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Studio.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1080,
+   "title": "Create",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StudioPhone.dc.html": {
+   "x": 1520,
+   "y": 2400,
+   "w": 390,
+   "h": 2400,
+   "title": "Create, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RantReview.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1980,
+   "title": "Create, Video: rant review",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RantReviewPhone.dc.html": {
+   "x": 3040,
+   "y": 2400,
+   "w": 390,
+   "h": 3350,
+   "title": "Create, Video: rant review, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Insights.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1600,
+   "title": "Insights, option E",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "InsightsPhone.dc.html": {
+   "x": 4560,
+   "y": 2400,
+   "w": 390,
+   "h": 3800,
+   "title": "Insights, option E, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Pending.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1220,
+   "title": "Publish, Needs approval",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PendingPhone.dc.html": {
+   "x": 6080,
+   "y": 2400,
+   "w": 390,
+   "h": 2700,
+   "title": "Publish, Needs approval, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Brand.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1040,
+   "title": "Brand",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BrandPhone.dc.html": {
+   "x": 7600,
+   "y": 2400,
+   "w": 390,
+   "h": 2100,
+   "title": "Brand, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Connections.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 1090,
+   "title": "Settings, Connections",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ConnectionsPhone.dc.html": {
+   "x": 9120,
+   "y": 2400,
+   "w": 390,
+   "h": 2200,
+   "title": "Settings, Connections, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Ads.dc.html": {
+   "x": 10640,
+   "y": 0,
+   "w": 1440,
+   "h": 1380,
+   "title": "Promote, Ads",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AdsPhone.dc.html": {
+   "x": 10640,
+   "y": 2400,
+   "w": 390,
+   "h": 2750,
+   "title": "Promote, Ads, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Settings.dc.html": {
+   "x": 12160,
+   "y": 0,
+   "w": 1440,
+   "h": 1200,
+   "title": "Settings",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SettingsPhone.dc.html": {
+   "x": 12160,
+   "y": 2400,
+   "w": 390,
+   "h": 2750,
+   "title": "Settings, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PostingRules.dc.html": {
+   "x": 13680,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Publish, Posting rules",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PostingRulesPhone.dc.html": {
+   "x": 13680,
+   "y": 2400,
+   "w": 390,
+   "h": 1500,
+   "title": "Publish, Posting rules, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Community.dc.html": {
+   "x": 15200,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Community & help",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CommunityPhone.dc.html": {
+   "x": 15200,
+   "y": 2400,
+   "w": 390,
+   "h": 1400,
+   "title": "Community & help, phone",
+   "page": "templates",
+   "expand": "fill",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Tokens.dc.html",
+  "Components.dc.html",
+  "IA.dc.html",
+  "InsightsMap.dc.html",
+  "PhoneMenu.dc.html",
+  "Plan.dc.html",
+  "Home.dc.html",
+  "HomePhone.dc.html",
+  "Studio.dc.html",
+  "StudioPhone.dc.html",
+  "RantReview.dc.html",
+  "RantReviewPhone.dc.html",
+  "Insights.dc.html",
+  "InsightsPhone.dc.html",
+  "Pending.dc.html",
+  "PendingPhone.dc.html",
+  "Brand.dc.html",
+  "BrandPhone.dc.html",
+  "Connections.dc.html",
+  "ConnectionsPhone.dc.html",
+  "Ads.dc.html",
+  "AdsPhone.dc.html",
+  "Settings.dc.html",
+  "SettingsPhone.dc.html",
+  "PostingRules.dc.html",
+  "PostingRulesPhone.dc.html",
+  "Community.dc.html",
+  "CommunityPhone.dc.html"
+ ],
+ "notes": {
+  "n-home": {
+   "x": 470,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "Today, live crawl 13 Dec: /home has 73 controls (40 in first view) and is 2,109 px tall on desktop; 46 controls and 3,820 px on a phone. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-studio": {
+   "x": 1990,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "Was Studio. Today: /studio has 68 controls, 2,928 px on desktop and 4,916 px on a phone, 25 cards in Basic. Menu E: five groups (Ask flayr, Post, Video, Voices and characters, Ideas) with the last three things on top. Expected 30.5 to 33.9, from 36.2. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-rantreview": {
+   "x": 3510,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "Create, Video. New screen. Rule from the founder, 12 Dec: every recording ships as RAW and FULL, both rendered and shown side by side, with one verdict per cut. Passes are the existing Creator Studio parts. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-insights": {
+   "x": 5030,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "Today: heading 2,803 px down, 121 controls, 8,725 px tall on desktop; 13,805 px on a phone. Prototype E: 76 px, 50 controls, 1,543 px; 2,697 px on a phone. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-pending": {
+   "x": 6550,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "Was Pending. Publish opens on the calendar; Needs approval is its second entry. Ads to approve stay in Promote, Ads. Today approvals can be handled in five places. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-brand": {
+   "x": 8070,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "Today: /brand has 17 tabs, 127 controls and is 6,744 px tall on desktop; 100 controls and 8,932 px on a phone. Menu E: six level 2 entries in the sidebar, no page tabs. Posting rules move to Publish. Expected 39.6 to 46.8 after the second set. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-connections": {
+   "x": 9590,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "Settings, Connections, in both modes (12 Dec ruling: Basic needs social accounts). Level 3 tabs: Social accounts, Stores and websites, calendar, Other apps. Drawn from the code map; the crawl captured it almost empty. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-ads": {
+   "x": 11110,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "Today: /ads has 57 controls and 7 tabs; the campaign page has about 18 sections in one column. Promote, Ads. Opens with what is working. Ads to approve is a level 3 tab here. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-settings": {
+   "x": 12630,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "Today: /settings/account has 98 controls and is 4,184 px tall; settings also live in Brand, Organization, Developers and Community. Menu E: five groups, Connections included; help and rewards moved to Community & help. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-postingrules": {
+   "x": 14150,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "New list page, /publish/rules. The seven rules that lived in Brand, each with its current value. Old /brand?tab= links open it and mark Publish. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "n-community": {
+   "x": 15670,
+   "y": 2400,
+   "w": 460,
+   "page": "templates",
+   "fill": "orange",
+   "text": "New first view of /community. Help search on top, then five rows. Its seven ?tab= ids stay; /help stays the public help center. Tweaks switch theme and Basic or Advanced; the sidebar switch works in Play."
+  },
+  "t-desktop": {
+   "x": 0,
+   "y": -300,
+   "text": "Desktop, 1440 px. Flare, the default theme",
+   "kind": "title1",
+   "maxW": 16640,
+   "page": "templates"
+  },
+  "t-phone": {
+   "x": 0,
+   "y": 2110,
+   "text": "Phone, 390 px. Twilight, the light theme",
+   "kind": "title1",
+   "maxW": 16640,
+   "page": "templates"
+  }
+ },
+ "designSystems": []
+}

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Migration and decisions</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+body:has(.fl){background:#0a0a0b}body:has(.tw){background:#fdf6ee}
+a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
+.tw{--bg:oklch(.98 .015 60);--fg:oklch(.15 .03 40);--card:oklch(.99 .01 60);--mut:oklch(.94 .02 60);--mfg:oklch(.5 .04 45);--line:oklch(.88 .06 50);--gold:oklch(.74 .16 55);--ongold:oklch(.12 .02 40);--link:oklch(.48 .16 55);--side:oklch(.96 .02 60);--sideon:oklch(.9 .04 55);--good:#065f46;--warn:#92400e;--bad:#b91c1c;--info:#1e40af;color-scheme:light}
+.fl{--bg:oklch(.04 .002 60);--fg:oklch(.98 .003 80);--card:oklch(.08 .008 60);--mut:oklch(.18 .008 60);--mfg:oklch(.62 .02 70);--line:oklch(.25 .03 50);--gold:oklch(.74 .16 55);--ongold:oklch(.08 .005 60);--link:oklch(.74 .16 55);--side:oklch(.05 .005 60);--sideon:oklch(.12 .012 60);--good:#34d399;--warn:#fbbf24;--bad:#f87171;--info:#60a5fa;color-scheme:dark}
+.root{container-type:inline-size;min-height:100vh;background:var(--bg);color:var(--fg);font-family:Geist,Inter,system-ui,sans-serif;font-size:14px;line-height:22px}
+.root *{box-sizing:border-box}
+.root h1,.root h2,.root h3,.root p{margin:0}
+.root h1{font-size:24px;line-height:30px;font-weight:600;text-wrap:balance}
+.root h2{font-size:18px;line-height:26px;font-weight:600}
+.root h3{font-size:15px;line-height:22px;font-weight:600}
+.app{display:flex;min-height:100vh}
+.side{width:256px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:4px}
+.nav{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 10px;border-radius:8px;font-weight:500}.side{gap:2px}.n2{min-height:32px;padding-left:38px;font-size:13px;color:var(--mfg)}.n2.on{color:var(--fg);background:var(--sideon)}.nav.on:has(+.l2),.nav.on:has(+.was+.l2){background:transparent}.l2{display:flex;flex-direction:column;gap:1px;margin:2px 0 4px}.was{display:block;padding:0 10px 2px 38px;font-size:12px;line-height:14px;color:var(--mfg)}.dot{width:8px;height:8px;border-radius:50%;background:var(--warn)}.srch{display:flex;align-items:center;gap:8px;min-height:36px;margin:0 0 8px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--mfg);font:inherit;font-size:13px;cursor:pointer}.kbd{font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 5px}.foot{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);padding-top:6px}.plan{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 10px;border-top:1px solid var(--line)}.ponly{display:none}.prow{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 6px;border-radius:8px;font-weight:500}.border{border-top:1px solid var(--line);margin:4px 0}
+.nav.on{background:var(--sideon);font-weight:600}
+.nav svg,.tb svg{color:var(--mfg)}.nav.on svg,.tb.on svg{color:var(--link)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 24px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.page{padding:24px;display:flex;flex-direction:column;gap:20px;max-width:1240px;width:100%}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.sub{color:var(--mfg);font-size:13px;line-height:20px}
+.cap{color:var(--mfg);font-size:12px;line-height:16px;font-weight:500}
+.num{font-size:28px;line-height:34px;font-weight:600;font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--fg);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn.p{background:var(--gold);color:var(--ongold);border-color:var(--gold);font-weight:600}
+.btn.d{color:var(--bad)}
+.lk{color:var(--link);font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.good{color:var(--good);background:color-mix(in oklab,var(--good) 14%,transparent);border-color:transparent}
+.warn{color:var(--warn);background:color-mix(in oklab,var(--warn) 14%,transparent);border-color:transparent}
+.bad{color:var(--bad);background:color-mix(in oklab,var(--bad) 14%,transparent);border-color:transparent}
+.info{color:var(--info);background:color-mix(in oklab,var(--info) 14%,transparent);border-color:transparent}
+.g{display:grid;gap:16px}.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}.g21{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}.k2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.tab{padding:10px 12px;font-weight:500;color:var(--mfg);white-space:nowrap;border-bottom:2px solid transparent}
+.tab.on{color:var(--fg);border-bottom-color:var(--gold);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px}
+.seg button,.seg span{border:0;background:transparent;color:var(--mfg);font:inherit;font-size:13px;font-weight:500;padding:5px 10px;border-radius:8px;cursor:pointer}
+.seg .on{background:var(--sideon);color:var(--fg);font-weight:600}
+.li{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.li:first-child{border-top:0;padding-top:0}
+.tscroll{overflow-x:auto}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px;line-height:20px}
+.t th,.t td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
+.t thead th{color:var(--mfg);font-weight:500;font-size:12px}
+.t tbody th{font-weight:600}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+.th{width:56px;height:56px;border-radius:8px;background:var(--mut);flex:none;display:flex;align-items:center;justify-content:center;color:var(--mfg);font-size:11px;font-weight:600}
+.sk{background:var(--mut);border-radius:6px;height:12px}
+.vid{width:100%;max-width:260px;align-self:center;aspect-ratio:9/16;border-radius:10px;background:#16130f;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid var(--line)}
+.inp{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;padding:10px 12px}
+.tabbar{display:none;position:sticky;bottom:0;background:var(--side);border-top:1px solid var(--line);padding:6px 8px;justify-content:space-around}
+.tb{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;line-height:14px;font-weight:500;min-width:56px;min-height:48px;justify-content:center;color:var(--mfg)}
+.tb.on{color:var(--fg);font-weight:600}
+.sw{height:48px;border-radius:8px;border:1px solid var(--line)}
+.tag{font-size:11px;line-height:14px;font-weight:600;padding:2px 6px;border-radius:4px;background:var(--mut);color:var(--mfg)}
+@container (max-width:700px){.side{display:none}.ponly{display:inline-flex}.g2,.g3,.g21{grid-template-columns:minmax(0,1fr)}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.page{padding:16px}.top{padding:8px 16px}.hidep{display:none}.btn{min-height:44px}.tab{padding:13px 12px}.t{min-width:520px}}
+</style>
+</helmet>
+<div class="{{rootCls}}">
+<div class="page" style="max-width:none;padding:40px;gap:28px"><div class="col" style="gap:8px"><h1 style="font-size:32px;line-height:40px">Build order and open questions</h1><p style="max-width:78ch;font-size:16px;line-height:26px">The sample ships behind a switch that is off by default (?menu=e, never on production). Every step keeps every address working, and Ariadne&rsquo;s parity check must pass with the switch off and on.</p></div><section class="card"><h2>Order</h2><div class="tscroll"><table class="t"><thead><tr><th scope="col" style="width:18%">Step</th><th scope="col" style="width:44%">What changes</th><th scope="col" style="width:18%">Templates</th><th scope="col" style="width:20%">Risk</th></tr></thead><tbody><tr><th scope="row">1. The switch</th><td>useMenuE() in src/lib/menu-e/: on with ?menu=e, kept by a cookie, off with ?menu=today, always off on production (VERCEL_ENV).</td><td>none</td><td><span class="pill good">Low</span></td></tr><tr><th scope="row">2. The menu table</th><td>menu.ts: every entry, old names, address, active addresses, gates. Tests: every entry has a page, every page marks one entry, today&rsquo;s Basic and Advanced items stay reachable.</td><td>IA page</td><td><span class="pill good">Low</span></td></tr><tr><th scope="row">3. Sidebar, phone menu, Go to anything</th><td>Nine entries, level 2 under the open one, counts, locks, &ldquo;was&rdquo; lines, Cmd K over 127 places.</td><td>Shell on every template, phone menu</td><td><span class="pill warn">Medium</span></td></tr><tr><th scope="row">4. Four list pages</th><td>Create, Publish Posting rules, Settings, Community &amp; help. One component.</td><td>Create, Posting rules, Settings, Community &amp; help</td><td><span class="pill good">Low</span></td></tr><tr><th scope="row">5. Seven pages calmed</th><td>Post page in four tabs, workflow step search, Calendar side panel, ad campaign in four tabs, Library cards, Referrals, Insights E.</td><td>Insights, Promote Ads</td><td><span class="pill bad">Higher</span> Working screens</td></tr><tr><th scope="row">6. Second set</th><td>Brand overview, Developers, Account, AI clip, Ask flayr, Approval rules, Drafts.</td><td>Brand, Settings</td><td><span class="pill warn">Medium</span></td></tr><tr><th scope="row">7. States, themes, phone, keyboard</th><td>Loading, empty, error, locked and full on every new screen; all flayr themes; contrast 4.5 to 1.</td><td>All</td><td><span class="pill warn">Medium</span></td></tr></tbody></table></div><span class="cap">Steps 1 to 4 with the post page and the Calendar already make a good sample. Runs on a Pantheon worker, not the Mac.</span></section><div class="g g2" style="align-items:start"><section class="card"><div class="row"><h2>Open questions</h2><span class="sp"></span><span class="cap">1 to 5 are Ariadne&rsquo;s for Don</span></div><div><div class="li" style="align-items:flex-start"><input type="checkbox" id="dec-1" style="width:20px;height:20px;margin-top:2px"><label for="dec-1" class="col" style="flex:1 1 260px;gap:2px"><strong>1. Chat, Schedule and Library move one level down?</strong><span class="sub">Create, Ask flayr; Publish, Calendar; Create, Library. The 2 Dec ruling kept all three at the top in Basic. Recommended: move them, because Publish opens on the calendar and Create opens with the chat box on top.</span></label></div><div class="li" style="align-items:flex-start"><input type="checkbox" id="dec-2" style="width:20px;height:20px;margin-top:2px"><label for="dec-2" class="col" style="flex:1 1 260px;gap:2px"><strong>2. Community &amp; help as one entry?</strong><span class="sub">Or Community and Help apart. Recommended: one.</span></label></div><div class="li" style="align-items:flex-start"><input type="checkbox" id="dec-3" style="width:20px;height:20px;margin-top:2px"><label for="dec-3" class="col" style="flex:1 1 260px;gap:2px"><strong>3. Inbox in Basic?</strong><span class="sub">Today Basic has none. Recommended: show it once an account that receives messages is connected.</span></label></div><div class="li" style="align-items:flex-start"><input type="checkbox" id="dec-4" style="width:20px;height:20px;margin-top:2px"><label for="dec-4" class="col" style="flex:1 1 260px;gap:2px"><strong>4. Contacts and Broadcasts under Inbox?</strong><span class="sub">Recommended: yes. The other choice is under Promote.</span></label></div><div class="li" style="align-items:flex-start"><input type="checkbox" id="dec-5" style="width:20px;height:20px;margin-top:2px"><label for="dec-5" class="col" style="flex:1 1 260px;gap:2px"><strong>5. Referral rules that contradict each other</strong><span class="sub">Which ones are true? The rebuild lists each pair and does not settle them.</span></label></div><div class="li" style="align-items:flex-start"><input type="checkbox" id="dec-6" style="width:20px;height:20px;margin-top:2px"><label for="dec-6" class="col" style="flex:1 1 260px;gap:2px"><strong>6. Usage this month</strong><span class="sub">Stays on Insights, Dashboards, or moves to Settings, Plan and credits?</span></label></div><div class="li" style="align-items:flex-start"><input type="checkbox" id="dec-7" style="width:20px;height:20px;margin-top:2px"><label for="dec-7" class="col" style="flex:1 1 260px;gap:2px"><strong>7. Overlapping tools</strong><span class="sub">Three ways to join videos and four ways to write or send a post. Menu E keeps them all. Merge later, or leave?</span></label></div></div><h3>Settled by the handoff</h3><span class="sub">Menu E over the 7-entry draft. Create and Publish, not Studio and Pending. Insights in Basic. Posting rules under Publish. One Basic and Advanced switch, kept. Weekly report in Dashboards, staff only. Calibration inside Experiments. Labels from menu-e.json, Credits (Embers) included. Font: the one layout.tsx loads; colors from globals.css. Flare and Twilight first, then every other theme.</span></section><div class="col" style="gap:16px"><section class="card"><h2>Expected scores</h2><span class="sub">Ariadne&rsquo;s complexity score, 0 to 100, lower is simpler. Expected, not measured.</span><div class="tscroll"><table class="t"><thead><tr><th scope="col" style="width:34%"></th><th scope="col" style="width:18%">Today</th><th scope="col" style="width:26%">After menu and first 7</th><th scope="col" style="width:22%">After second set</th></tr></thead><tbody><tr><th scope="row">Average, desktop</th><td>35.9</td><td>33.4 to 34.2</td><td>31 to 32.9</td></tr><tr><th scope="row">Average, phone</th><td>27</td><td>25.3 to 26.4</td><td>22.6 to 25</td></tr><tr><th scope="row">Heavy screens, desktop</th><td>19 of 29</td><td>14</td><td>8 to 13</td></tr><tr><th scope="row">Heavy screens, phone</th><td>7 of 23</td><td>5</td><td>0</td></tr><tr><th scope="row">Entries in the menu</th><td>22</td><td>9</td><td>9</td></tr><tr><th scope="row">Entries below the fold, 1440 by 900</th><td>5</td><td>0</td><td>0</td></tr></tbody></table></div><span class="cap">Insights 52.3 today, 36.6 to 46.6 expected. Library 48.2, 37.3 to 42. A lower score is not the goal by itself: hiding a control lowers it too, which is why parity is the gate.</span></section><section class="card"><h2>Evidence at a glance</h2><div class="tscroll"><table class="t"><thead><tr><th scope="col" style="width:42%">Test</th><th scope="col" style="width:58%">Result</th></tr></thead><tbody><tr><th scope="row">Menu findability, 56 tasks</th><td>Menu E 49. Today 46. Clicks 2.6 against 2.2; Go to anything wins it back.</td></tr><tr><th scope="row">Menu findability, 80 tasks</th><td>Today 74. A 66. B 76. C 73. D 72.</td></tr><tr><th scope="row">Insights panel, round 2</th><td>E picked by 7 of 7. No vetoes.</td></tr><tr><th scope="row">Live crawl</th><td>30 of 53 desktop screens and 14 of 57 phone screens flagged heavy.</td></tr></tbody></table></div><span class="cap">Testers and reviewers are AI models. Ariadne wrote both the menus and the tasks. Read the gaps as hints.</span></section><section class="card"><h2>Four known bugs, fixed separately</h2><span class="sub">Read in the code, not triggered on the live app. Do not fix them in the redesign, and do not copy them into new components.</span><div class="tscroll"><table class="t"><thead><tr><th scope="col" style="width:40%">Where</th><th scope="col" style="width:60%">Effect</th></tr></thead><tbody><tr><th scope="row">BroadcastComposer.tsx:37</th><td>A broadcast aimed at a segment alone loses the segment and goes to every subscriber.</td></tr><tr><th scope="row">community/leaderboard/page.tsx:99</th><td>An email address can be the public display name.</td></tr><tr><th scope="row">CampaignGoogleDepthPanel.tsx:183</th><td>Add as negative replaces the whole negative keyword list.</td></tr><tr><th scope="row">WorkflowCanvas.tsx:60</th><td>Restore ignores the picked version and reloads the current one.</td></tr></tbody></table></div></section></div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Flare","Twilight"],"default":"Twilight"},"mode":{"editor":"enum","options":["Basic","Advanced"],"default":"Basic"},"$preview":{"width":1440,"height":2200}}'>
+class Component extends DCLogic {
+renderVals() {
+var theme = this.props.theme || 'Twilight';
+var mode = (this.state && this.state.mode) || this.props.mode || 'Basic';
+var adv = mode === 'Advanced';
+var self = this;
+return {
+rootCls: 'root ' + (theme === 'Twilight' ? 'tw' : 'fl'),
+adv: adv,
+basicCls: adv ? '' : 'on',
+advCls: adv ? 'on' : '',
+setBasic: function () { self.setState({ mode: 'Basic' }); },
+setAdv: function () { self.setState({ mode: 'Advanced' }); }
+};
+}
+}
+</script>
+</body>
+</html>
