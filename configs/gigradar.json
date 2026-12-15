@@ -1,0 +1,63 @@
+{
+  "target": "gigradar",
+  "startUrl": "http://127.0.0.1:3917/",
+  "role": { "name": "operator" },
+  "budget": {
+    "maxStates": 70,
+    "maxDepth": 4,
+    "timeLimitSec": 2400,
+    "perRouteCap": 5,
+    "maxActionsPerState": 40,
+    "maxSelectOptions": 1
+  },
+  "politeness": {
+    "actionDelayMs": 250,
+    "settleTimeoutMs": 6000,
+    "navigationTimeoutMs": 60000,
+    "maxLoadAvg": 40,
+    "loadWaitSec": 30
+  },
+  "safety": {
+    "allowedOrigins": [],
+    "actionPatterns": [
+      "\\bpost\\b", "subscribe", "upgrade", "start", "discard", "archive", "invite",
+      "\\bsend\\b", "\\bsent\\b", "submit", "confirm", "schedule", "share", "boost", "report", "save", "create",
+      "\\bbook\\b", "reserve", "apply", "\\bjoin\\b", "\\bfollow\\b", "\\blike\\b", "\\bvote\\b", "claim", "redeem",
+      "requeue", "dismiss", "\\bmark\\b", "resolve", "generate", "draft", "\\brun\\b", "verify", "\\bundo\\b", "resume",
+      "connect", "capture", "log ?in", "\\badd\\b", "enable", "disable", "pause", "kill", "\\bfire\\b", "import", "sync",
+      "refresh", "retry", "\\btest\\b", "rotate", "accept", "print", "copy",
+      "gmail digest", "custom \\(llm\\)", "api key", "claude code"
+    ],
+    "blockFormSubmit": true,
+    "blockMutatingRequests": true,
+    "mutatingAllowPatterns": [],
+    "respectRobots": true
+  },
+  "typing": [],
+  "excludeRoutes": ["^/api/"],
+  "screenshots": {
+    "enabled": true,
+    "maskSelectors": ["#settings input", "#settings textarea", "#mail input", "#mail textarea"]
+  },
+  "quality": { "axe": false },
+  "measure": {
+    "flows": [
+      { "name": "answer a question that blocks an application", "goal": { "route": "^/apply$" }, "finalAction": "save answer and requeue" },
+      { "name": "record an application as sent", "goal": { "route": "^/apply$" }, "finalAction": "it was sent" },
+      { "name": "find what was sent to a company", "goal": { "route": "^/applied$" } },
+      { "name": "prepare for an interview", "goal": { "route": "^/gigs/.*/interview$" } },
+      { "name": "open interview notes", "goal": { "route": "^/gigs/.*/interview/notes/" } },
+      { "name": "approve a career fact", "goal": { "route": "^/profile/review$" }, "finalAction": "approve" },
+      { "name": "start a career interview", "goal": { "route": "^/profile/interview$" } },
+      { "name": "see career growth", "goal": { "route": "^/profile/growth$" } },
+      { "name": "check apply quality", "goal": { "route": "^/evals$" } }
+    ]
+  },
+  "contrast": {
+    "themes": [
+      { "name": "light", "colorScheme": "light" },
+      { "name": "dark", "colorScheme": "dark" }
+    ],
+    "maxStates": 40
+  }
+}
