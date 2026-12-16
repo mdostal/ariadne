@@ -7,13 +7,13 @@
 # the links of every table row on a small table, of the first linked row on a large one). A partial
 # match: the page may hold more. tree.spec.ts adds five counts: main#main as the skip-link target,
 # exactly one level-1 heading, no table beyond those listed, the Breadcrumb navigation exactly as
-# listed, and no link, button or form field without a name. The loopback tag (it prints the
-# instance's port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs
-# Inbox, Sets and Jobs (their counts are patterns) and Go to; a list row is one link to its sheet.
-# Needs you holds the seed's stale running job (its heartbeat fixed in the past) and its failed
-# chunk. The seed's Measure job is restamped as running when the instance starts and joins Needs you,
-# first, once its heartbeat is over 2 minutes old; the docked sheet shows the first row, so its name is
-# either and only its two controls are required. A group's count is a pattern.
+# listed, and no link, button or form field without a name. The loopback tag (it prints the instance's
+# port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs Inbox, Sets and
+# Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. Needs you holds the
+# seed's stale running job (its heartbeat fixed in the past) and its failed chunk. The seed's Measure
+# job is restamped as running when the instance starts and joins Needs you, first, once its heartbeat is
+# over 2 minutes old; the docked sheet shows the first row, so its name is either and only its two
+# controls are required. A group's count is a pattern.
 - link "Skip to content":
   - /url: "#main"
 - banner:

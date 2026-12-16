@@ -7,14 +7,14 @@
 # the links of every table row on a small table, of the first linked row on a large one). A partial
 # match: the page may hold more. tree.spec.ts adds five counts: main#main as the skip-link target,
 # exactly one level-1 heading, no table beyond those listed, the Breadcrumb navigation exactly as
-# listed, and no link, button or form field without a name. The loopback tag (it prints the
-# instance's port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs
-# Inbox, Sets and Jobs (their counts are patterns) and Go to; a list row is one link to its sheet.
-# Needs you holds the seed's stale running job (20261201T001400Z-stal, its heartbeat fixed in the
-# past), so it reads the same on every instance; the docked sheet shows it. The seed's Measure job is
-# restamped as running when the instance starts and moves from Running to Needs you once its heartbeat
-# is over 2 minutes old, so neither Running nor its row is required. Start or resume is folded
-# while a job is active, so its form is not required here (progress.spec.ts drives it).
+# listed, and no link, button or form field without a name. The loopback tag (it prints the instance's
+# port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs Inbox, Sets and
+# Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. Needs you holds the
+# seed's stale running job (20261201T001400Z-stal, its heartbeat fixed in the past), so it reads the
+# same on every instance; the docked sheet shows it. The seed's Measure job is restamped as running when
+# the instance starts and moves from Running to Needs you once its heartbeat is over 2 minutes old, so
+# neither Running nor its row is required. Start or resume is folded while a job is active, so its form
+# is not required here (progress.spec.ts drives it).
 - link "Skip to content":
   - /url: "#main"
 - banner:

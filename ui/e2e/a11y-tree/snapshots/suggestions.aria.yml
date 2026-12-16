@@ -1,15 +1,16 @@
 # suggestions: suggestions.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
 # Route /sets/{setId}/suggestions; page state suggestions.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
 # Required (story a11y-tree-snapshots, criterion 2): the skip link to #main; the banner with the brand
-# link and the navigation named "Primary"; main with the navigation named "Breadcrumb", every named
-# landmark, the one level-1 heading, no data table, and the view's controls by role and accessible name
-# (every button, link and form field outside the data-table bodies; every button and form field inside
-# them; the links of every table row on a small table, of the first linked row on a large one). A
-# partial match: the page may hold more. tree.spec.ts adds five counts: main#main as the skip-link
-# target, exactly one level-1 heading, no table beyond those listed, the Breadcrumb navigation exactly
-# as listed, and no link, button or form field without a name. The loopback tag (it prints the
-# instance's port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs
-# Inbox, Sets and Jobs (their counts are patterns) and Go to; a list row is one link to its sheet.
+# link and the navigation named "Primary"; main with every named landmark, the one level-1 heading, no
+# data table, and the view's controls by role and accessible name (every button, link and form field
+# outside the data-table bodies; every button and form field inside them; the links of every table row
+# on a small table, of the first linked row on a large one). A partial match: the page may hold more.
+# tree.spec.ts adds five counts: main#main as the skip-link target, exactly one level-1 heading, no
+# table beyond those listed, the Breadcrumb navigation exactly as listed, and no link, button or form
+# field without a name. The loopback tag (it prints the instance's port) is left out. Self-redesign pass
+# 3: the banner holds the brand, the Primary tabs Inbox, Sets and Jobs (their counts are patterns) and
+# Go to; a list row is one link to its sheet. A Back link replaces the Breadcrumb navigation, so none is
+# listed.
 - link "Skip to content":
   - /url: "#main"
 - banner:
