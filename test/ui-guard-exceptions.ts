@@ -45,10 +45,11 @@ export const INLINE_STYLE_EXCEPTIONS: readonly LineException[] = [
  * line entry below names it.
  */
 export const COLOUR_TOKEN_FILES: readonly FileException[] = [
+  // Pass 1 of the own-UI redesign switched globals.css to the brand tokens (.pHive/brand/tokens.css), which
+  // carry --graph-node-fill, --graph-edge-performed, --graph-edge-inferred, --ov-ink and --ov-halo. The local
+  // copies in components/graph.css, components/ScreenshotOverlay.css and flows.css were deleted, so those
+  // three files declare no colour token any more and are not listed here.
   { file: 'app/globals.css', reason: 'The home of every colour token, palette and ink: the values have to be written somewhere, and this is the one place.' },
-  { file: 'app/components/graph.css', reason: 'Declares the graph component tokens (--graph-node-fill, --graph-edge-performed, --graph-edge-inferred) in light and dark.' },
-  { file: 'app/components/ScreenshotOverlay.css', reason: 'Declares the overlay inks (--ov-ink, --ov-halo), which must read on any screenshot, not on the theme.' },
-  { file: 'app/sets/[setId]/flows/flows.css', reason: 'Declares the overlay inks (--ov-ink, --ov-halo) for the flow-steps legend and thumbnails outside the overlay root.' },
 ];
 
 const APPGRAPH_REASON =
@@ -58,7 +59,7 @@ const APPGRAPH_REASON =
 /**
  * Colour literal, single lines: AppGraph's twelve canvas fallbacks (lines 150-163 at 7567073) and the four
  * ScreenshotOverlay.css lines that paint the overlay outside a token declaration. With COLOUR_TOKEN_FILES
- * these are the five files that held literals at 7567073; no sixth file is excepted.
+ * these are three files (globals.css, AppGraph.tsx, ScreenshotOverlay.css); no fourth file is excepted.
  */
 export const COLOUR_LITERAL_LINE_EXCEPTIONS: readonly LineException[] = [
   { file: 'app/components/AppGraph.tsx', line: 150, text: 'ink: v("--ink", "#1e2225"),', reason: APPGRAPH_REASON },

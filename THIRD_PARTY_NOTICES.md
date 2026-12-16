@@ -97,3 +97,17 @@ Upstream's notice, from its `LICENSE` file:
 - **URL:** https://colorjs.io (source: https://github.com/color-js/color.js)
 - **Use:** computes the APCA Lc of a failing element's colours in the contrast pass
   (`src/contrast.ts`), in Node only. Nothing of it is served or copied.
+
+## Jost, Source Sans 3 and Source Code Pro (fonts)
+
+- **Version:** @fontsource-variable/jost 5.3.1, @fontsource-variable/source-sans-3 5.3.2 and
+  @fontsource-variable/source-code-pro 5.3.2 (`ui/package.json`)
+- **Licence:** SIL Open Font License 1.1, with the copyright lines each package states. The licence
+  texts, as each package ships them, are in `licenses/fonts/` (`jost-OFL.txt`, `source-sans-3-OFL.txt`,
+  `source-code-pro-OFL.txt`).
+- **URL:** https://fontsource.org (sources: https://github.com/indestructible-type/Jost,
+  https://github.com/adobe-fonts/source-sans, https://github.com/adobe-fonts/source-code-pro)
+- **Use:** the brand faces of the UI (display, body and mono; `.pHive/brand/brand-system.yaml`).
+  `ui/app/layout.tsx` imports each package's variable-weight stylesheet; the build copies the WOFF2
+  files unmodified into `/_next/static/media`, so they are served from the UI itself (its CSP allows
+  `font-src 'self'` only).

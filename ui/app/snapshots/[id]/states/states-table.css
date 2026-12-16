@@ -5,7 +5,7 @@
 .context-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; }
 .context-bar .scale-legend { margin-left: auto; max-width: 34rem; }
 .member-tabs ul { display: flex; gap: 0.4rem; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
-.member-tabs .tab[aria-current="page"] { color: var(--brass-text); border-color: var(--brass); border-bottom-width: 3px; font-weight: 600; }
+.member-tabs .tab[aria-current="page"] { color: var(--tab-active); border-color: var(--thread); font-weight: 600; }
 .tab-off { border-style: dashed; color: var(--steel-text); }
 
 .view-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }

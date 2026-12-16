@@ -7,8 +7,6 @@
    white is 16:1; for any screenshot pixel one of the two holds at least 3.9:1. */
 
 .state-detail {
-  --ov-ink: #1e2225;
-  --ov-halo: #ffffff;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 35rem);
   gap: 0.9rem;

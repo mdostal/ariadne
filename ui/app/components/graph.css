@@ -1,25 +1,12 @@
 /* App graph view (ui-graph-view, G1 brief view 18a). Class-based styling only: no inline style attribute
-   is ever rendered (style-src has no 'unsafe-inline'). The canvas reads the --graph-* tokens below and
-   the shared tokens through getComputedStyle, so it follows light and dark mode. */
+   is ever rendered (style-src has no 'unsafe-inline'). The canvas reads the --graph-* tokens and the
+   shared tokens (all in globals.css, from the brand tokens) through getComputedStyle, so it follows light
+   and dark mode. */
 
 .graph-view {
-  /* The neutral node fill: no colour chosen, a plain value, or no value (with a dotted outline). The
-     colour-by fills are the globals.css palette tokens, read by AppGraph (ui-graph-color-filter). */
-  --graph-node-fill: #dfe3e5;
-  /* Okabe-Ito pair for the edge kinds, always paired with the line style (solid / dashed). */
-  --graph-edge-performed: #0072b2;
-  --graph-edge-inferred: #d55e00;
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
-}
-
-@media (prefers-color-scheme: dark) {
-  .graph-view {
-    --graph-node-fill: #3a4249;
-    --graph-edge-performed: #56b4e9;
-    --graph-edge-inferred: #e69f00;
-  }
 }
 
 .graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }

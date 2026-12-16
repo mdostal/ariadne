@@ -1,11 +1,8 @@
-/* The Flows table and Flow detail (G1 brief views 10a and 10b; ui-flows). Layout and the two flow
-   badges only: the palette fills live in components/score-scale.css, the overlay outlines in
-   components/ScreenshotOverlay.css; every colour here is a globals.css token, except the overlay ink
-   and halo, which sit on screenshot pixels and so do not follow the theme (as on State detail). */
-
-/* ---------- badges: resolved (check) and not found (x), icon plus word ---------- */
-.badge-resolved { background: var(--ok-bg); color: var(--ok-text); }
-.badge-not-found { background: var(--crit-bg); color: var(--crit-text); }
+/* The Flows table and Flow detail (G1 brief views 10a and 10b; ui-flows). Layout only: the palette
+   fills live in components/score-scale.css, the overlay outlines in components/ScreenshotOverlay.css;
+   every colour here is a globals.css token (the overlay ink and halo, --ov-ink and --ov-halo, are brand
+   tokens that sit on screenshot pixels and so do not follow the theme). The flow badges take the one
+   calm badge style of globals.css (pass 1: one accent for status pills; the icon carries the meaning). */
 
 /* ---------- the Flows table ---------- */
 .flows-table th.flow-name { min-width: 12rem; white-space: normal; overflow-wrap: anywhere; }
@@ -29,7 +26,6 @@
 .seconds-value { font-family: var(--font-mono); font-weight: 600; }
 .flow-not-found p { margin: 0.4rem 0; }
 
-.flow-steps-legend, .ov-thumb { --ov-ink: #1e2225; --ov-halo: #ffffff; }
 .flow-steps-legend { margin: 0.4rem 0; }
 .flow-steps { width: 100%; }
 .flow-steps td, .flow-steps th { vertical-align: top; }
