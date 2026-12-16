@@ -7,8 +7,10 @@ import type { RunsSummary } from "./fixtures/make-runs";
 import { DECIDED, FLAGGED, makeQualitySet, ONE_SET, RANDOM, REPRESENTATIVE, SECRET, SKIPPED, UNSAMPLED } from "./fixtures/quality-set";
 import { MOBILE_STATES, TABLE_DESKTOP_ID, TABLE_MOBILE_ID, TABLE_SET_ID } from "./fixtures/table-set";
 
-const states = (id: string) => `/snapshots/${id}/states`;
-const detail = (id: string, state: string) => `${states(id)}/${state}`;
+// The States table (pass 2: its full table is the "All N states" view, ?view=all; the first view is the
+// verdict and the busiest cards). The findings column, its filter and the quality notices live there.
+const states = (id: string) => `/snapshots/${id}/states?view=all`;
+const detail = (id: string, state: string) => `/snapshots/${id}/states/${state}`;
 const quality = `/sets/${TABLE_SET_ID}/quality`;
 let fixture: ReturnType<typeof makeQualitySet>;
 let runs: RunsSummary;

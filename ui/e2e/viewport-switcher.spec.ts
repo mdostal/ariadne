@@ -323,6 +323,8 @@ test.describe("ViewportSwitcher on State detail", () => {
     // A tablet state whose crawled URL is javascript: shows it as text, never as a link.
     await options.nth(0).click();
     await expect(page).toHaveURL(statePath(TABLET, T3A));
+    // Pass 2: the facts (the crawled URL among them) sit in a fold under the verdict; open it to read them.
+    await page.locator("details[data-facts] > summary").click();
     await expect(page.locator('[data-fact="url"] .crawled-url')).toHaveText(JS_URL);
     expect((await hrefs()).filter((a) => /^\s*javascript:/i.test(a.href))).toEqual([]);
     await expectNoXss(page, { shown: [HOSTILE_TEXT, route, JS_URL] });

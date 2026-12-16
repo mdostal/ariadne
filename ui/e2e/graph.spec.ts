@@ -83,6 +83,16 @@ async function openGraph(page: Page, id: string): Promise<void> {
   await expect(canvas(page)).toHaveAttribute("data-state-nodes", /^\d+$/);
 }
 
+/**
+ * Opens the "Explore" fold (pass 2, option C): colour by, scope, curves, filters, the neighbourhood hops
+ * and the Nodes switch live in it. It opens by itself when the URL carries a colour, page scope or filter.
+ */
+async function openExplore(page: Page): Promise<void> {
+  const fold = page.locator("[data-graph-explore]");
+  if (!(await fold.evaluate((el) => (el as HTMLDetailsElement).open))) await fold.locator("> summary").click();
+  await expect(fold).toHaveJSProperty("open", true);
+}
+
 async function positions(page: Page): Promise<Map<string, { x: number; y: number }>> {
   const json = (await canvas(page).getAttribute("data-node-positions")) ?? "[]";
   return new Map((JSON.parse(json) as [string, number, number][]).map(([id, x, y]) => [id, { x, y }]));
@@ -283,20 +293,21 @@ test.describe("edges and the inferred toggle", () => {
     await expect(page.locator("[data-graph-summary]")).toHaveText(`${plural(synthetic.states.length, "state")}, ${plural(edges.length, "edge")}`);
     const c = canvas(page);
     await expect(c).toHaveAttribute("data-edges", String(edges.length));
-    await expect(c).toHaveAttribute("data-visible-edges", String(edges.length));
     await expect(c).toHaveAttribute("data-performed-line", "solid");
     await expect(c).toHaveAttribute("data-inferred-line", "dashed");
+    // Pass 2 (option C): inferred edges start hidden; the toggle beside the hotspots shows them.
     const toggle = page.getByRole("checkbox", { name: /Show inferred edges/ });
-    await expect(toggle).toBeChecked();
-    await expect(c).toHaveAttribute("data-visible-inferred", String(inferred));
-
-    await toggle.uncheck();
+    await expect(toggle).not.toBeChecked();
     await expect(c).toHaveAttribute("data-visible-inferred", "0");
     await expect(c).toHaveAttribute("data-visible-edges", String(performed));
     await expect(c).toHaveAttribute("data-edges", String(edges.length));
+
     await toggle.check();
     await expect(c).toHaveAttribute("data-visible-inferred", String(inferred));
     await expect(c).toHaveAttribute("data-visible-edges", String(edges.length));
+    await toggle.uncheck();
+    await expect(c).toHaveAttribute("data-visible-inferred", "0");
+    await expect(c).toHaveAttribute("data-visible-edges", String(performed));
   });
 
   test("blocked, budget, left-app and dangling edges are listed in the details panel, never drawn", async ({ page }) => {
@@ -338,6 +349,7 @@ test.describe("focus and neighbourhood", () => {
     await expect(d.locator('[data-fact="coverage"]')).toHaveText("complete");
     await expect(d.locator("[data-blocked] li").first()).toBeVisible();
 
+    await openExplore(page);
     await page.getByRole("radio", { name: "2 hops" }).check();
     const hood2 = neighbourhood(edges, target.id, 2);
     const out2 = all.filter((id) => !hood2.has(id)).sort();
@@ -451,7 +463,7 @@ test.describe("keyboard parity", () => {
 // ---------- AC5 ----------
 
 test.describe("accessibility", () => {
-  test("axe is clean in the loaded, focused and inferred-off states, in light and dark; the legends are present", async ({ page }) => {
+  test("axe is clean in the loaded (inferred off), focused and inferred-on states, in light and dark; the legends are present", async ({ page }) => {
     const before = axeViolationsSoFar();
     await openGraph(page, GRAPH_ID);
     const legend = page.locator("[data-graph-legend]");
@@ -468,9 +480,10 @@ test.describe("accessibility", () => {
     await clickNode(page, synthetic.states[1].id);
     await expectAxeClean(page, "graph focused");
 
-    await page.getByRole("checkbox", { name: /Show inferred edges/ }).uncheck();
-    await expect(canvas(page)).toHaveAttribute("data-visible-inferred", "0");
-    await expectAxeClean(page, "graph inferred off");
+    // Pass 2: inferred edges start hidden, so "loaded" above is the inferred-off state; this is the other.
+    await page.getByRole("checkbox", { name: /Show inferred edges/ }).check();
+    await expect(canvas(page)).not.toHaveAttribute("data-visible-inferred", "0");
+    await expectAxeClean(page, "graph inferred on");
     expect(axeViolationsSoFar() - before, "ui.axe_violations.graph_view").toBe(0);
   });
 });
@@ -492,6 +505,85 @@ test.describe("guards", () => {
     // The 404 page names no id (Next's router payload carries the URL, but no visible text does).
     await page.goto("/graph/nope-signed-out-desktop-20990101T000000Z");
     await expect(page.locator("main")).not.toContainText("nope-signed-out");
+  });
+});
+
+// ---------- pass 2: the verdict, the hub, the route graph ----------
+
+test.describe("pass 2 (option C): the verdict, the hotspots and the route graph", () => {
+  /** The hub as lib/verdicts.ts hotspots finds it: the most distinct states one drawn edge away; ties keep file order. */
+  function hubOf(g: Graph): { state: State; out: number } {
+    const out = new Map<string, Set<string>>();
+    for (const e of drawnEdges(g)) {
+      if (!e.to || e.to === e.from) continue;
+      if (!out.has(e.from)) out.set(e.from, new Set());
+      out.get(e.from)!.add(e.to);
+    }
+    let best: { state: State; out: number } | null = null;
+    for (const st of g.states) {
+      const n = out.get(st.id)?.size ?? 0;
+      if (n > 0 && (best === null || n > best.out)) best = { state: st, out: n };
+    }
+    return best!;
+  }
+
+  test("the verdict names the hub; the hub chip selects it; the hub is marked by shape and words, not colour", async ({ page }) => {
+    await openGraph(page, GRAPH_ID);
+    const { state: hub, out } = hubOf(synthetic);
+    const verdict = page.getByRole("region", { name: "Graph verdict" });
+    const sentence = verdict.locator("[data-verdict-sentence]");
+    await expect(sentence).toContainText(`${hub.route}${hub.id === synthetic.states[0].id ? " (start)" : ""} is the hub: ${out} of ${synthetic.states.length} states`);
+    // The same data gives the same sentence on a reload.
+    const once = await sentence.innerText();
+    await openGraph(page, GRAPH_ID);
+    await expect(sentence).toHaveText(once);
+    // Canvas: a double outline ring and "hub ·" in the label. List: a "hub" tag on the row.
+    await expect(canvas(page)).toHaveAttribute("data-hub", new RegExp(`^${hub.id} double hub · `));
+    await expect(item(page, hub.id).locator("[data-hub-tag]")).toHaveText("hub");
+    await expect(page.locator("[data-legend-hub]")).toContainText("double ring");
+    await page.locator('[data-hotspot="hub"]').click();
+    await expect(canvas(page)).toHaveAttribute("data-selected", hub.id);
+    await expect(page.locator('[data-hotspot="hub"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-graph-details] [data-fact="shape"]')).toContainText("hub (double ring)");
+  });
+
+  test("Explore folds colour, filters and hops; the search stays outside it; Nodes: Routes draws the tall route graph", async ({ page }) => {
+    await openGraph(page, GRAPH_ID);
+    const explore = page.locator("[data-graph-explore]");
+    await expect(explore).toHaveJSProperty("open", false);
+    await expect(page.locator("[data-graph-search]")).toBeVisible();
+    await expect(page.getByRole("radio", { name: "2 hops" })).toBeHidden();
+    await openExplore(page);
+    await expect(page.getByRole("radio", { name: "2 hops" })).toBeVisible();
+    await page.locator('[data-nodes="routes"]').check();
+    const routes = page.locator("[data-route-graph]");
+    await expect(routes).toBeVisible();
+    const routeCount = new Set(synthetic.states.map((st) => st.route)).size;
+    await expect(routes.locator("svg[data-route-nodes]")).toHaveAttribute("data-route-nodes", String(routeCount));
+    await expect(page.locator("[data-route-list] li")).toHaveCount(routeCount);
+    await expect(page.locator("[data-route-list]")).toContainText("hub");
+    // Back to states: the canvas returns.
+    await page.locator('[data-nodes="states"]').check();
+    await expect(routes).toHaveCount(0);
+    await expect(canvas(page)).toBeVisible();
+    // A colour in the URL opens Explore by itself.
+    await page.goto(`/graph/${GRAPH_ID}?scope=page`);
+    await expect(page.locator("[data-graph-explore]")).toHaveJSProperty("open", true);
+  });
+
+  test("on a phone the route graph is the default view, with the hotspots above it", async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage();
+      const res = await page.goto(`/graph/${GRAPH_ID}`);
+      expect(res?.status()).toBe(200);
+      await expect(page.locator("[data-route-graph]")).toBeVisible();
+      await expect(page.locator('[data-nodes="routes"]')).toBeChecked();
+      await expect(page.locator('[data-hotspot="hub"]')).toBeVisible();
+      await expect(page.locator("[data-verdict-sentence]")).toBeVisible();
+    } finally {
+      await context.close();
+    }
   });
 });
 
@@ -568,7 +660,9 @@ test.describe("[SEC MAJ-1] CSP", () => {
     });
     await openGraph(page, GRAPH_ID);
     await clickNode(page, synthetic.states[1].id);
+    await openExplore(page);
     await page.getByRole("radio", { name: "2 hops" }).check();
+    await page.getByRole("checkbox", { name: /Show inferred edges/ }).check();
     await page.getByRole("checkbox", { name: /Show inferred edges/ }).uncheck();
     await page.getByRole("button", { name: "Fit" }).click();
     // Window resizes: Cytoscape resizes its canvases through the CSSOM, never a style attribute.
@@ -669,6 +763,7 @@ test.describe("[ui-graph-color-filter] colour by and filters", () => {
 
   async function openColor(page: Page, query: string): Promise<void> {
     await openGraph(page, `${GC_DESKTOP_ID}${query}`);
+    await openExplore(page);
   }
   async function pickColor(page: Page, value: string): Promise<void> {
     await page.locator("[data-color-select]").selectOption(value);
@@ -794,6 +889,10 @@ test.describe("[ui-graph-color-filter] colour by and filters", () => {
     await expect(canvas(page)).toHaveAttribute("data-visible-states", String(keptIds.length));
     const gEdges = GC_EDGES.filter(([a, b]) => TOP25_COMPLETE.includes(a) && TOP25_COMPLETE.includes(b));
     expect(gEdges.length).toBe(2);
+    // Pass 2: inferred edges start hidden, so the filter first shows the performed edges between the kept
+    // states; "Show inferred edges" adds the inferred one.
+    await expect(canvas(page)).toHaveAttribute("data-visible-edges", String(gEdges.filter(([, , note]) => note !== "inferred-from-href").length));
+    await page.getByRole("checkbox", { name: /Show inferred edges/ }).check();
     await expect(canvas(page)).toHaveAttribute("data-visible-edges", String(gEdges.length));
     const listed = page.locator("[data-graph-list] button[data-state-id]");
     await expect(listed).toHaveCount(keptIds.length);

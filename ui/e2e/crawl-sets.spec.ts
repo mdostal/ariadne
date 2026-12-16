@@ -206,10 +206,13 @@ test.describe("/sets/<id>: the crawl set page", () => {
     await expect(page).toHaveURL(`/sets/${setA.id}`);
     await expect(page.getByRole("link", { name: "Back to Sets" })).toHaveAttribute("href", "/sets");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("fixture · signed-out");
-    await expect(page.locator(".fact-tile").filter({ hasText: "Created" }).locator("dd")).toHaveText(shownTime(file.createdAt));
+    // Pass 2: the fact tiles became one meta line under the title (mode, created, id, breakpoints).
+    const meta = page.locator("[data-set-meta]");
+    await expect(meta.locator("time")).toHaveText(shownTime(file.createdAt));
+    await expect(meta.locator("[data-set-id]")).toHaveText(setA.id);
     await expect(page.locator('.title-row [data-badge="stale"]')).toHaveText("Stale scores");
     await expect(page.getByRole("navigation", { name: "Set sections" }).getByRole("link", { name: "Members" })).toHaveAttribute("aria-current", "page");
-    await expect(page.locator(".fact-tile").filter({ hasText: "Mode" }).locator("dd")).toHaveText("bounded");
+    await expect(meta).toContainText("Mode: bounded");
     const table = members(page);
     await expect(table).toHaveAccessibleName(`Members of crawl set fixture · signed-out, created ${shownTime(file.createdAt)}`);
     await expect(table.locator("tbody tr")).toHaveCount(3);
@@ -218,6 +221,9 @@ test.describe("/sets/<id>: the crawl set page", () => {
     await expect(table.getByRole("columnheader", { name: "Open" })).toBeVisible();
     for (const [name, snap] of Object.entries(setA.members)) {
       await expect(row(table, name).getByRole("link", { name: `States of ${name}` })).toHaveAttribute("href", `/snapshots/${snap}/states`);
+      // Pass 2: each member also links its graph, and says its crawl in short.
+      await expect(row(table, name).getByRole("link", { name: `Graph of ${name}` })).toHaveAttribute("href", `/graph/${snap}`);
+      await expect(cell(row(table, name), "summary")).not.toBeEmpty();
     }
     await expect(cell(row(table, "tablet"), "scores")).toHaveText("Stale: graph changed");
     await expectBadgesInWords(page);
@@ -278,6 +284,10 @@ test.describe("/snapshots/<id>/states: the states route (the States table since 
     await expect(page).toHaveURL(`/snapshots/${id}/states`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(`States · ${g.states.length}`);
     await expect(page.getByRole("link", { name: "Back to fixture · signed-out" })).toHaveAttribute("href", `/sets/${setA.id}`);
+    // Pass 2: the page opens on its verdict and busiest cards; "All N states" opens the full table.
+    await expect(page.getByRole("region", { name: "States verdict" })).toBeVisible();
+    await page.locator("[data-all-states]").click();
+    await expect(page).toHaveURL(`/snapshots/${id}/states?view=all`);
     const table = page.getByRole("table");
     // The States table's State group (its family and Scores columns are ui-states-table's spec).
     await expect(table.locator('thead th[scope="colgroup"]').first()).toHaveText("State");
@@ -298,7 +308,7 @@ test.describe("/snapshots/<id>/states: the states route (the States table since 
 
   test("[SEC MOD-1] the xss-fixture states index shows the crawled payloads as literal text and runs none", async ({ page }) => {
     armXss(page);
-    const res = await page.goto(`/snapshots/${XSS_SNAPSHOT_ID}/states`);
+    const res = await page.goto(`/snapshots/${XSS_SNAPSHOT_ID}/states?view=all`);
     expect(res?.status()).toBe(200);
     const r = page.locator(`tr[data-state-id="${XSS_STATE_ID}"]`);
     await expect(r.getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `/snapshots/${XSS_SNAPSHOT_ID}/states/${XSS_STATE_ID}`);
@@ -329,7 +339,10 @@ test.describe("/snapshots/<id>/states: the states route (the States table since 
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "graph.json"), JSON.stringify(g));
     try {
-      const res = await page.goto(`/snapshots/${id}/states`);
+      // The first view (verdict, no busiest cards: not measured) renders; the full table lists the rows.
+      expect((await page.goto(`/snapshots/${id}/states`))?.status()).toBe(200);
+      await expect(page.locator("[data-verdict-sentence]")).toContainText("2 states on");
+      const res = await page.goto(`/snapshots/${id}/states?view=all`);
       expect(res?.status()).toBe(200);
       const rows = page.getByRole("table").locator("tbody tr");
       await expect(rows).toHaveCount(2);

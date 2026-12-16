@@ -56,11 +56,12 @@ function setCurrent(name: string): void {
 
 /**
  * The Scores status and the curves selector's options of the measured copy. They lived on '/' until
- * ui-crawl-sets-list made '/' the crawl sets list; they now sit on the snapshot's States table.
- * `curves` is the options' labels joined with ", ", the form the old curves line had.
+ * ui-crawl-sets-list made '/' the crawl sets list; they now sit on the snapshot's States table (pass 2:
+ * its full table, ?view=all, where the curves selector is). `curves` is the options' labels joined with
+ * ", ", the form the old curves line had.
  */
 async function homeOf(page: Page, base = ""): Promise<{ curves: string; scores: string }> {
-  const res = await page.goto(`${base}/snapshots/${MEASURED}/states`);
+  const res = await page.goto(`${base}/snapshots/${MEASURED}/states?view=all`);
   expect(res?.status()).toBe(200);
   await expect(page.locator("[data-scores]")).toHaveCount(1);
   const options = await page.locator("[data-curves-select] option").allTextContents();

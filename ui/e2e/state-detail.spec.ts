@@ -50,14 +50,34 @@ async function expectAxeClean(page: Page, what: string): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
-/** Loads a state page and waits until the boxes are placed (hydrated) and the image has loaded. */
-async function openState(page: Page, snapshot: string, state: string, opts: { image?: boolean } = { image: true }): Promise<void> {
+/**
+ * Loads a state page and waits until the boxes are placed (hydrated) and the image has loaded. Pass 2
+ * (option C): a state with risky controls opens on the "Risky, never pressed" layer with Controls off;
+ * these tests guard the Controls layer, so unless `layers: "default"` this turns Controls on and Risky
+ * off (the page's own checkboxes). The default itself is guarded in "the risky layer comes first".
+ */
+async function openState(page: Page, snapshot: string, state: string, opts: { image?: boolean; layers?: "default" | "controls" } = {}): Promise<void> {
   const res = await page.goto(statePath(snapshot, state));
   expect(res?.status()).toBe(200);
   if (opts.image !== false) {
     await expect(page.locator(".ov-box[data-placed]").first()).toBeAttached();
     await page.locator("img[data-shot]").evaluate((img: HTMLImageElement) => (img.complete ? null : new Promise((r) => img.addEventListener("load", r, { once: true }))));
   }
+  if (opts.layers !== "default") await showControlsLayer(page);
+}
+
+/** Turns the Controls layer on and the Risky layer off, when the page has a Risky layer. */
+async function showControlsLayer(page: Page): Promise<void> {
+  const risky = page.locator('[data-layer-toggle="risky"]');
+  if ((await risky.count()) === 0) return;
+  await page.locator('[data-layer-toggle="controls"]').check();
+  await risky.uncheck();
+}
+
+/** Opens the folded Facts panel (pass 2: facts sit behind a disclosure under the verdict). */
+async function openFacts(page: Page): Promise<void> {
+  const fold = page.locator("details[data-facts]");
+  if (!(await fold.evaluate((el) => (el as HTMLDetailsElement).open))) await fold.locator("> summary").click();
 }
 
 const rectOf = (l: Locator) => l.evaluate((el) => {
@@ -185,6 +205,7 @@ test.describe("State detail page", () => {
     else for (const d of s.dialogs) await expect(fact("dialogs")).toContainText(d);
     if (s.selectedTabs.length === 0) await expect(fact("tabs")).toHaveText("none");
     else for (const t of s.selectedTabs) await expect(fact("tabs")).toContainText(t);
+    await openFacts(page);
     await expect(page.locator("dt", { hasText: "Discovery depth" })).toBeVisible();
     await expect(fact("depth")).toHaveText(String(s.depth));
     await expect(fact("page-height")).toHaveText(`${s.pageHeight} px`);
@@ -208,7 +229,10 @@ test.describe("State detail page", () => {
     // The back link (pass 1: it replaced the breadcrumb) leads to the states index, which links here.
     await expect(page.locator("[data-back]")).toHaveAccessibleName(`Back to ${g.snapshot.viewport.name} ${g.snapshot.viewport.width}×${g.snapshot.viewport.height} · States`);
     await page.locator("[data-back]").click();
-    // The route cell's link (the row also has "Compare viewports", ui-viewport-compare).
+    await expect(page).toHaveURL(new RegExp(`/snapshots/${fixture.id}/states$`));
+    // Pass 2: the index opens on its verdict; its full table ("All N states") links here from the route
+    // cell (the row also has "Compare viewports", ui-viewport-compare).
+    await page.locator("[data-all-states]").click();
     await expect(page.locator(`tr[data-state-id="${s.id}"] th[scope="row"] a`)).toHaveAttribute("href", statePath(fixture.id, s.id));
   });
 
@@ -366,6 +390,45 @@ test.describe("Overlay keyboard path", () => {
 });
 
 // ---------- AC5: encodings ----------
+
+// ---------- pass 2 (option C): the verdict, the risky layer first, the Findings card ----------
+
+test.describe("pass 2: verdict first on State detail", () => {
+  test("the risky layer comes first: risky boxes only, tagged as in Controls; Controls is one tick away", async ({ page }) => {
+    const { fixture } = runs();
+    const s = startOf(graphOf(fixture.id));
+    const risky = s.controls.filter((c) => kindOf(c) === "risky");
+    expect(risky.filter((c) => c.visibility !== "hidden").length, "the fixture's start state has a visible risky control").toBeGreaterThan(0);
+    await openState(page, fixture.id, s.id, { layers: "default" });
+    await expect(page.locator('[data-layer-toggle="risky"]')).toBeChecked();
+    await expect(page.locator('[data-layer-toggle="controls"]')).not.toBeChecked();
+    await expect(page.locator('[data-layer="controls"] .ov-box')).toHaveCount(0);
+    const boxes = page.locator('[data-layer="risky"] .ov-box');
+    await expect(boxes.first()).toBeAttached();
+    expect(await boxes.count()).toBeLessThanOrEqual(risky.length);
+    for (const tag of await page.locator('[data-layer="risky"] .ov-tag').allInnerTexts()) expect(tag).toMatch(/^C\d+$/);
+    // The verdict counts the same risky controls; the Findings card lists each with "Copy finding".
+    await expect(page.locator("[data-verdict-sentence]")).toContainText(new RegExp(`${risky.length} risky controls? (was|were) never pressed\\.`));
+    await expect(page.locator("[data-findings-card] li[data-finding=risky]")).toHaveCount(risky.length);
+    await page.locator('[data-layer-toggle="controls"]').check();
+    await expect(page.locator('[data-layer="controls"] .ov-box').first()).toBeAttached();
+    await expectAxeClean(page, "State detail, risky layer first");
+  });
+
+  test("Copy finding copies one line naming the route, the viewport, the control and the state", async ({ page }) => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const { fixture } = runs();
+    const s = startOf(graphOf(fixture.id));
+    await openState(page, fixture.id, s.id, { layers: "default" });
+    const first = page.locator("[data-findings-card] li[data-finding=risky]").first();
+    await first.getByRole("button", { name: /^Copy finding/ }).click();
+    await expect(first.getByRole("status")).toHaveText("Copied");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied.startsWith(`${s.route} · `)).toBe(true);
+    expect(copied).toContain("risky, never pressed");
+    expect(copied.endsWith(` · state ${s.id} of ${fixture.id}`)).toBe(true);
+  });
+});
 
 test.describe("Controls layer encoding", () => {
   test("each kind has its own outline style in one ink, risky is hatched, the legend names each kind, hidden controls are listed only", async ({ page }) => {

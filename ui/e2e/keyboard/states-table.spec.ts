@@ -44,6 +44,9 @@ const CONTROLS: Expected[] = [
   'link "States"',
   'link "App overview"',
   'link "Graph"',
+  // Pass 2: the view switch (the busiest cards or this full table), then the member links.
+  'link "Busiest 3"',
+  'link "All 3 states"',
   'link "desktop 1440×900"',
   'link "mobile 390×844"',
   'radio "Whole page"',
@@ -51,6 +54,10 @@ const CONTROLS: Expected[] = [
   'checkbox "Group by route"',
   'button "Apply"',
   'button "Columns · Overview"',
+  // Pass 2: the Q1–Q5 legend's "?" and the export bar (CSV of this table, copy link).
+  'summary "What is Q1 to Q5?"',
+  'button "Download CSV"',
+  'button "Copy link"',
   'region "3 states · desktop 1440×900 · Whole page"',
   'button "Route, sort ascending"',
   'button "Title, sort ascending"',

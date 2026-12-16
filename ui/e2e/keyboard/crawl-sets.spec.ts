@@ -59,22 +59,28 @@ const SET_CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
   'link "Back to Sets"',
   'button "Re-measure set"',
-  // The attention strip: set A's suggestions item links to its Suggestions tab.
-  'link "Review"',
+  // Pass 2: the meta line under the title (mode with its explainer, created, id, breakpoints).
+  'summary "What is mode?"',
   'link "Members"',
   'link "Features"',
   'link "Flows"',
   'link "Suggestions"',
   'link "Quality"',
   'link "Priorities of fixture"',
-  'summary "What is mode?"',
+  // Pass 2: the verdict's links replaced the attention strip: set A's suggestions item links to its
+  // Suggestions tab, then the verdict's Copy link.
+  'link "Review · suggested flows"',
+  'button "Copy link"',
   /^region "Members of crawl set fixture · signed-out, created \d{4}-\d\d-\d\d \d\d:\d\d UTC"$/,
   'link "States of desktop"',
   'link "App overview of desktop"',
+  'link "Graph of desktop"',
   'link "States of tablet"',
   'link "App overview of tablet"',
+  'link "Graph of tablet"',
   'link "States of mobile"',
   'link "App overview of mobile"',
+  'link "Graph of mobile"',
 ];
 
 const kb = new KeyboardChecks("crawl-sets");

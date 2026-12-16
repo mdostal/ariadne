@@ -203,15 +203,27 @@ test("the side column: the Jobs card opens Jobs; the latest sets, newest first, 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Crawl sets");
 });
 
-test("the set page shows its own inbox items as a strip, without a second Measure button", async ({ page }) => {
+test("the set page says its own inbox items in its verdict, links the linked ones, without a second Measure button", async ({ page }) => {
   const { setB } = runs();
   await page.goto(`/sets/${setB.id}`);
-  const strip = page.getByRole("region", { name: "Needs attention in this set" });
-  expect(await strip.locator("li.item").evaluateAll((els) => els.map((e) => e.getAttribute("data-item")))).toEqual(["unfinished", "not-measured", "suggestions"]);
+  // Pass 2 (option C): the strip became the set verdict. Its sentence names the unfinished crawl, the
+  // suggestions waiting and the missing measure; its links carry the items that link somewhere.
+  const verdict = page.getByRole("region", { name: "Set verdict" });
+  const sentence = verdict.locator("[data-verdict-sentence]");
+  await expect(sentence).toContainText(/^1 of 2 members crawled\./);
+  await expect(sentence).toContainText(/suggested flows? waits? for review/);
+  await expect(sentence).toContainText("nothing is measured yet.");
+  // Change since the previous crawl: set A is the earlier set of the same target and role.
+  await expect(verdict.locator("[data-verdict-facts]")).toContainText(/states?, (\d+ (more|fewer) than|the same as) the previous crawl \(\d{4}-\d\d-\d\d \d\d:\d\d UTC\)/);
+  const strip = page.getByRole("list", { name: "Needs attention in this set" });
+  expect(await strip.locator("li").evaluateAll((els) => els.map((e) => e.getAttribute("data-item")))).toEqual(["suggestions"]);
   await expect(strip.getByRole("button")).toHaveCount(0);
   // The suggestions item keeps its link to the set's Suggestions tab.
-  await expect(strip.getByRole("link", { name: "Review" })).toHaveAttribute("href", `/sets/${setB.id}/suggestions`);
+  await expect(strip.getByRole("link", { name: /^Review/ })).toHaveAttribute("href", `/sets/${setB.id}/suggestions`);
+  // The not-measured item acts through the title row's Measure button, once; the unfinished crawl keeps
+  // its title-row badge.
   await expect(page.getByRole("button", { name: /Measure set/ })).toHaveCount(1);
+  await expect(page.locator('.title-row [data-badge="unfinished"]')).toHaveText("Unfinished crawl");
 });
 
 test("first run (no crawl set): the logo fold plays once, or stands still under reduced motion, above the crawl hint", async ({ browser }) => {

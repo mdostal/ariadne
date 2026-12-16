@@ -13,6 +13,15 @@ const runs = (): RunsSummary => JSON.parse(fs.readFileSync(RUNS_SUMMARY, "utf8")
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Go to" });
 const field = (page: Page) => dialog(page).getByRole("textbox", { name: /^Go to: / });
 
+/**
+ * The box adds one history entry on open (pass 2: Back closes it); a close by Escape or Close takes it
+ * back off. Wait for that before the next navigation, as a person's next click would come after it.
+ */
+async function closedAndPopped(page: Page): Promise<void> {
+  await expect(dialog(page)).toBeHidden();
+  await page.waitForFunction(() => !(window.history.state as { ariadneGoto?: boolean } | null)?.ariadneGoto);
+}
+
 async function openWithKeys(page: Page): Promise<void> {
   await page.keyboard.press("Control+k");
   await expect(dialog(page)).toBeVisible();
@@ -28,7 +37,7 @@ test("Ctrl K opens the box on any page, with the field focused and the pages and
     await expect(dialog(page)).toBeHidden();
     await openWithKeys(page);
     await page.keyboard.press("Escape");
-    await expect(dialog(page)).toBeHidden();
+    await closedAndPopped(page);
   }
   await page.goto("/");
   await openWithKeys(page);
@@ -52,6 +61,50 @@ test("the header button opens it too; Escape closes it and focus goes back to th
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
   await expect(opener).toBeFocused();
+});
+
+test("the visible Close button closes the box, takes its history entry off and gives focus back to the opener", async ({ page }) => {
+  await page.goto("/sets");
+  const length = await page.evaluate(() => window.history.length);
+  const opener = page.getByRole("banner").getByRole("button", { name: "Go to…" });
+  await opener.click();
+  await expect(dialog(page)).toBeVisible();
+  const close = dialog(page).getByRole("button", { name: "Close" });
+  await expect(close).toBeVisible();
+  await close.click();
+  await closedAndPopped(page);
+  await expect(opener).toBeFocused();
+  await expect(page).toHaveURL(/\/sets$/);
+  // The entry it added is the one Back would have taken: going back now leaves the page as before.
+  expect(await page.evaluate(() => window.history.length)).toBe(length + 1);
+});
+
+test("on a phone, Back closes the box and stays on the page; Back after a place returns to the page, not the box", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage();
+    const { setB } = runs();
+    await page.goto("/");
+    await page.goto("/sets");
+    await page.getByRole("banner").getByRole("button", { name: "Go to" }).click();
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page).getByRole("button", { name: "Close" })).toBeVisible();
+    await page.goBack();
+    await expect(dialog(page)).toBeHidden();
+    await expect(page).toHaveURL(/\/sets$/);
+    // A place chosen from the box replaces the box's entry: Back from it lands on /sets, closed.
+    await page.getByRole("banner").getByRole("button", { name: "Go to" }).click();
+    await field(page).fill("fixture signed-out");
+    await dialog(page).locator(`a[data-goto][href="/sets/${setB.id}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/sets/${setB.id}$`));
+    await page.goBack();
+    await expect(page).toHaveURL(/\/sets$/);
+    await expect(dialog(page)).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  } finally {
+    await context.close();
+  }
 });
 
 test("typed words filter every group; Enter opens the highlighted place", async ({ page }) => {

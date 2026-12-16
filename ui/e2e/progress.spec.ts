@@ -210,7 +210,9 @@ test.afterAll(() => {
 
 test("AC8: idle with an empty queue: the designed sentence, axe-clean", async ({ page }) => {
   await page.goto("/progress");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Crawl progress");
+  // Pass 2: the page is named Jobs (its tab's name since pass 1), and opens on its verdict.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Jobs");
+  await expect(page.locator("[data-verdict-sentence]")).toContainText(/^Nothing is running and the queue is empty\./);
   await expect(page.locator('[data-state="idle"]')).toHaveText("Nothing is running and the queue is empty.");
   await expect(page.getByRole("heading", { name: "Members" })).toHaveCount(0);
   await expectAxeClean(page, "idle");
@@ -470,6 +472,13 @@ test("a running job with no heartbeat past the crash rule reads 'Not responding'
   await page.goto("/progress");
   await expect(card(page)).toHaveAttribute("data-running-job", j.id);
   await expect(card(page).locator('[data-state="not-responding"]')).toContainText("Not responding.");
+  // Pass 2: the verdict says a job needs you; the notice carries "Cancel the stalled job" as a secondary
+  // button beside the card's own Cancel, and the card shows the job's log link.
+  await expect(page.locator("[data-verdict-sentence]")).toContainText(/^1 job needs you\. .+ has sent no heartbeat for over 2 minutes;/);
+  const cancelStalled = card(page).locator("[data-cancel-stalled]");
+  await expect(cancelStalled).toHaveText("Cancel the stalled job");
+  await expect(cancelStalled).toHaveClass(/btn-quiet/);
+  await expect(card(page).locator('[data-fact="log"]')).toBeVisible();
   await page.waitForTimeout(4500);
   expect(gets.length, "at most one poll in 4.5 s").toBeLessThanOrEqual(1);
   await expectAxeClean(page, "not responding");
