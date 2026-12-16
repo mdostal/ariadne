@@ -4,13 +4,15 @@
 # main content of the loaded page state; where it does not match (an empty, error or not-found panel),
 # check 11 and capture use #main instead (scripts/ui-quality/manifest.ts, PRIMARY_FALLBACK).
 #
-# View: the crawl sets list (G1 view 1a).
+# View: the inbox (the self-redesign, pass 1, option C "Inbox first"). Until the 2026-12 redesign this
+# route was the crawl sets list (G1 view 1a); that list moved to /sets (ui/app/sets/page.tsx), which
+# has no view entry yet (test/ui-quality-manifest.test.ts, pendingSetsRoute).
 # Page states (brief rule (g)):
-# - loaded: the worst-case runs root. Its Stale, Not measured and Unfinished set badges show inside
-#   this one list, so they are not separate page states.
-# - Not listed because no seed can select them by route parameters: the empty state ("No crawl sets
-#   yet") and the error panel ("Could not read the runs root") need the whole runs root to be empty or
-#   unreadable. An instance started without a seed shows the empty state.
+# - loaded: the worst-case runs root. Its stale, not measured and unfinished sets show as items of
+#   the one inbox, so they are not separate page states.
+# - Not listed because no seed can select them by route parameters: the empty state (first run:
+#   "Nothing needs attention", with the logo fold) and the error panel ("Could not read the runs root") need
+#   the whole runs root to be empty or unreadable. An instance started without a seed shows first run.
 # Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
 # 7567073, so neither is a page state here.
 # Checks left out: 4 (no sticky column; the members tables scroll as a whole) and 6 (no screenshot or
@@ -22,7 +24,7 @@ source: ui/app/page.tsx
 route: /
 seed: worst-case
 page_states: { loaded: home.loaded }
-primary: ".set-panel"
+primary: ".inbox-main"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 5, 7, 8, 9, 10, 11]
