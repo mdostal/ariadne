@@ -65,7 +65,7 @@ export function JobPageView({ initial, resume = null }: { initial: PublicJob; re
       <>
         <h1>Not found</h1>
         <p>
-          Nothing here: no job with this id in ARIADNE_HOME. <a href="/">Back to Crawl sets</a>
+          Nothing here: no job with this id in ARIADNE_HOME. <a href="/progress">Back to Jobs</a>
         </p>
       </>
     );

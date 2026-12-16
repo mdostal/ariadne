@@ -126,8 +126,8 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
         );
       case "back-to-sets":
         return (
-          <a key={a} className="btn" href="/">
-            Back to Crawl sets
+          <a key={a} className="btn" href="/sets">
+            Back to Sets
           </a>
         );
       case "copy-log":

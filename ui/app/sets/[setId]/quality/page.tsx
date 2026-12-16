@@ -9,6 +9,7 @@ import { judgedReason, judgementNotice, NOT_CHECKED, summarizeQuality, type Find
 import { stateHref } from "@/lib/switcher";
 import { SetTabs } from "../../../components/SetTabs";
 import "./quality.css";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Quality · Ariadne" };
@@ -149,13 +150,7 @@ export default async function QualityPage({ params }: { params: Promise<{ setId:
   const members = set.viewports.map(readQuality);
   return (
     <div className="quality-page">
-      <nav className="breadcrumb" aria-label="Breadcrumb">
-        <ol>
-          <li><a href="/">Crawl sets</a></li>
-          <li><a href={`/sets/${encodeURIComponent(set.id)}`}>{set.target} · {set.role}</a></li>
-          <li aria-current="page">Quality</li>
-        </ol>
-      </nav>
+      <BackLink href={`/sets/${encodeURIComponent(set.id)}`} label={`${set.target} · ${set.role}`} />
       <h1>Quality</h1>
       <SetTabs setId={set.id} target={set.target} here="quality" />
       <section className="panel" aria-labelledby="quality-summary" data-quality-summary>

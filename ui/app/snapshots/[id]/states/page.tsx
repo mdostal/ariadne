@@ -45,6 +45,7 @@ import { MeasureButton } from "../../../components/MeasureButton";
 import { activeMeasureJobFor } from "@/lib/measure";
 import { ScoreScale } from "../../../components/ScoreScale";
 import "./states-table.css";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "States · Ariadne" };
@@ -278,22 +279,9 @@ function SortTh({ col, sort, children, extra, form }: {
 
 // ---------- the page ----------
 
-function Crumbs({ here, set }: { here: React.ReactNode; set?: { href: string; label: string } }) {
-  return (
-    <nav className="breadcrumb" aria-label="Breadcrumb">
-      <ol>
-        <li>
-          <a href="/">Crawl sets</a>
-        </li>
-        {set && (
-          <li>
-            <a href={set.href}>{set.label}</a>
-          </li>
-        )}
-        <li aria-current="page">{here}</li>
-      </ol>
-    </nav>
-  );
+/** The page's back link (pass 1: one back link replaces the breadcrumb): the member's set, else Sets. `here` is kept for the callers. */
+function Crumbs({ set }: { here: React.ReactNode; set?: { href: string; label: string } }) {
+  return set ? <BackLink href={set.href} label={set.label} /> : <BackLink href="/sets" label="Sets" />;
 }
 
 export default async function StatesTable({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }) {
@@ -333,8 +321,8 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
               <a className="btn" href={pathOf(id)}>
                 Retry
               </a>
-              <a className="btn" href="/">
-                Back to Crawl sets
+              <a className="btn" href="/sets">
+                Back to Sets
               </a>
             </div>
           </section>

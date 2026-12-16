@@ -50,6 +50,7 @@ import { SwitcherEntryView, type SwitcherEntry, type SwitcherMatch } from "../..
 import "../../../components/ViewportSwitcher.css";
 import "../../../snapshots/[id]/states/states-table.css";
 import "./compare.css";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Viewport compare · Ariadne" };
@@ -131,24 +132,9 @@ const sizeOf = (e: SwitcherEntry): string => `${e.viewportName} ${e.width}×${e.
 
 // ---------- the page ----------
 
-function Crumbs({ set, here }: { set: { id: string; target: string; role: string } | null; here: string }) {
-  return (
-    <nav className="breadcrumb" aria-label="Breadcrumb">
-      <ol>
-        <li>
-          <a href="/">Crawl sets</a>
-        </li>
-        {set && (
-          <li>
-            <a href={`/sets/${encodeURIComponent(set.id)}`}>
-              {set.target} · {set.role}
-            </a>
-          </li>
-        )}
-        <li aria-current="page">{here}</li>
-      </ol>
-    </nav>
-  );
+/** The page's back link (pass 1: one back link replaces the breadcrumb): the set, else Sets. `here` is kept for the callers. */
+function Crumbs({ set }: { set: { id: string; target: string; role: string } | null; here: string }) {
+  return set ? <BackLink href={`/sets/${encodeURIComponent(set.id)}`} label={`${set.target} · ${set.role}`} /> : <BackLink href="/sets" label="Sets" />;
 }
 
 /** A cell of a column that shows no state: a dash, no value (brief: "dashes for values"). */
@@ -194,8 +180,8 @@ export default async function ViewportCompare({ params, searchParams }: {
             <a className="btn" href={selfHref}>
               Retry
             </a>
-            <a className="btn" href="/">
-              Back to Crawl sets
+            <a className="btn" href="/sets">
+              Back to Sets
             </a>
           </div>
         </section>

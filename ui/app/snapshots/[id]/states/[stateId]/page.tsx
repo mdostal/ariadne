@@ -44,6 +44,7 @@ import { ScoreScale } from "../../../../components/ScoreScale";
 import { ScreenshotOverlay } from "../../../../components/ScreenshotOverlay";
 import { ViewportSwitcher, ViewportSwitcherError } from "../../../../components/ViewportSwitcher";
 import "../../../../components/ScreenshotOverlay.css";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "State · Ariadne" };
@@ -285,14 +286,7 @@ export default async function StateDetail({ params, searchParams }: {
   if (loaded.kind === "unreadable") {
     return (
       <>
-        <nav className="breadcrumb" aria-label="Breadcrumb">
-          <ol>
-            <li>
-              <a href="/">Crawl sets</a>
-            </li>
-            <li aria-current="page">State</li>
-          </ol>
-        </nav>
+        <BackLink href={statesHref} label="States" />
         <h1>Could not read this snapshot</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">
@@ -302,8 +296,8 @@ export default async function StateDetail({ params, searchParams }: {
             <a className="btn" href={`${statesHref}/${encodeURIComponent(stateId)}`}>
               Retry
             </a>
-            <a className="btn" href="/">
-              Back to Crawl sets
+            <a className="btn" href="/sets">
+              Back to Sets
             </a>
           </div>
         </section>
@@ -338,22 +332,7 @@ export default async function StateDetail({ params, searchParams }: {
   if (judged) layers.unshift(judgementLayer(judged.tiles, shotW, vpH));
   return (
     <>
-      <nav className="breadcrumb" aria-label="Breadcrumb">
-        <ol>
-          <li>
-            <a href="/">Crawl sets</a>
-          </li>
-          {setCrumb && (
-            <li>
-              <a href={setCrumb.href}>{setCrumb.label}</a>
-            </li>
-          )}
-          <li>
-            <a href={statesHref}>{viewportLabel} · States</a>
-          </li>
-          <li aria-current="page">{route || "(no route)"}</li>
-        </ol>
-      </nav>
+      <BackLink href={statesHref} label={`${viewportLabel} · States`} />
       <div className="title-row">
         <h1 className="state-title" data-state-title>
           {route || "(no route)"} · “{title}”

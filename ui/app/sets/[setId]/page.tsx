@@ -17,12 +17,61 @@ import { MembersTable } from "../../components/MembersTable";
 import { activeMeasureJobFor } from "@/lib/measure";
 import { canResume } from "@/lib/queue";
 import { SetTabs } from "../../components/SetTabs";
+import { Explain } from "../../components/Explain";
+import { Icon } from "../../components/Icon";
+import { EXPLAIN } from "@/lib/explain";
+import { loadInbox, type InboxItem } from "@/lib/inbox";
+import { BackLink } from "../../components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Crawl set · Ariadne" };
 
 function findSet(setId: string): CrawlSetSummary | null {
   return listCrawlSets().find((s): s is CrawlSetSummary => s.readable && s.id === setId) ?? null;
+}
+
+/**
+ * This set's inbox items (pass 1, option C: the set badges expanded into an attention strip). Measure and
+ * Resume crawl are in the title row already, so their items show no second button here.
+ */
+function strip(setId: string): InboxItem[] {
+  const inbox = loadInbox();
+  if (inbox.kind !== "ok") return [];
+  return inbox.groups.flatMap((g) => g.items).filter((i) => i.setId === setId);
+}
+
+function Strip({ items }: { items: InboxItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-label="Needs attention in this set" className="strip" data-strip>
+      <ul className="items">
+        {items.map((i) => {
+          const link = i.action.kind === "link" && i.kind !== "unfinished" ? i.action : null;
+          return (
+            <li key={i.key} className="item" data-item={i.kind}>
+              <span className="item-badge">
+                <span className="badge" data-badge={i.kind}>
+                  <Icon name={i.badge.icon} />
+                  {i.badge.word}
+                </span>
+              </span>
+              <span className="item-text">
+                <span className="item-title">{i.kind === "suggestions" ? "Suggested flows" : i.kind === "not-found" ? i.title.split(" · ")[0] : i.title}</span>
+                <span className="why">{i.why}</span>
+              </span>
+              <span className="item-action">
+                {link && (
+                  <a className="btn" href={link.href}>
+                    {link.label}
+                  </a>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 }
 
 /** Breakpoints of a set that used `auto`: the widths of its auto-detected members. */
@@ -39,16 +88,8 @@ export default async function CrawlSetPage({ params }: { params: Promise<{ setId
   const bp = breakpoints(set);
   return (
     <>
-      <nav className="breadcrumb" aria-label="Breadcrumb">
-        <ol>
-          <li>
-            <a href="/">Crawl sets</a>
-          </li>
-          <li aria-current="page">
-            {set.target} · {set.role} · {when}
-          </li>
-        </ol>
-      </nav>
+      <BackLink href="/sets" label="Sets" />
+      <p className="eyebrow set-eyebrow">Crawl set</p>
       <div className="title-row">
         <h1>
           {set.target} · {set.role}
@@ -61,10 +102,13 @@ export default async function CrawlSetPage({ params }: { params: Promise<{ setId
           </a>
         )}
       </div>
+      <Strip items={strip(set.id)} />
       <SetTabs setId={set.id} target={set.target} here="members" />
       <dl className="fact-tiles">
         <div className="fact-tile">
-          <dt>Mode</dt>
+          <dt>
+            Mode <Explain e={EXPLAIN.mode} />
+          </dt>
           <dd>{set.mode}</dd>
         </div>
         <div className="fact-tile">

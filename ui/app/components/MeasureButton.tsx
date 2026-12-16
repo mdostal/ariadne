@@ -82,9 +82,11 @@ export interface MeasureButtonProps {
   measured: boolean;
   /** The active measure job of this id when the page was rendered. */
   initialJob: PublicJob | null;
+  /** Where several buttons share a page (the inbox): the set's name, read after the label by a screen reader. */
+  context?: string;
 }
 
-export function MeasureButton({ id, kind, measured, initialJob }: MeasureButtonProps) {
+export function MeasureButton({ id, kind, measured, initialJob, context }: MeasureButtonProps) {
   const [jobId, setJobId] = useState<string | null>(initialJob?.id ?? null);
   const [initial, setInitial] = useState<PublicJob | null>(initialJob);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -131,6 +133,7 @@ export function MeasureButton({ id, kind, measured, initialJob }: MeasureButtonP
       >
         <Icon name="refresh-cw" />
         {label}
+        {context && <span className="sr-only">: {context}</span>}
       </button>
       {(jobId !== null || refusal !== null) && (
         <div className="measure-progress" data-measure-progress>

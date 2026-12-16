@@ -36,6 +36,7 @@ import { formatTime, plural, text } from "@/lib/format";
 import { CoverageLabel, StaleBadge } from "../../../components/Badges";
 import { NoValue, ScorePill, ScoreScale } from "../../../components/ScoreScale";
 import "./overview.css";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "App overview · Ariadne" };
@@ -482,22 +483,9 @@ function PerViewportTable({ file, own, ownId, names, caption }: {
 
 // ---------- the page ----------
 
-function Crumbs({ here, set }: { here: React.ReactNode; set?: { href: string; label: string } }) {
-  return (
-    <nav className="breadcrumb" aria-label="Breadcrumb">
-      <ol>
-        <li>
-          <a href="/">Crawl sets</a>
-        </li>
-        {set && (
-          <li>
-            <a href={set.href}>{set.label}</a>
-          </li>
-        )}
-        <li aria-current="page">{here}</li>
-      </ol>
-    </nav>
-  );
+/** The page's back link (pass 1: one back link replaces the breadcrumb): the member's set, else Sets. `here` is kept for the callers. */
+function Crumbs({ set }: { here: React.ReactNode; set?: { href: string; label: string } }) {
+  return set ? <BackLink href={set.href} label={set.label} /> : <BackLink href="/sets" label="Sets" />;
 }
 
 function SnapshotTabs({ id, view }: { id: string; view: View }) {
@@ -561,8 +549,8 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
               <a className="btn" href={overviewPath(id)}>
                 Retry
               </a>
-              <a className="btn" href="/">
-                Back to Crawl sets
+              <a className="btn" href="/sets">
+                Back to Sets
               </a>
             </div>
           </section>

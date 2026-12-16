@@ -39,6 +39,7 @@ import { SetTabs } from "../../../../components/SetTabs";
 import "../../../../components/ScreenshotOverlay.css";
 import "../../../../snapshots/[id]/states/states-table.css";
 import "../flows.css";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Flow · Ariadne" };
@@ -202,22 +203,7 @@ export default async function FlowDetail({ params, searchParams }: {
 
   return (
     <>
-      <nav className="breadcrumb" aria-label="Breadcrumb">
-        <ol>
-          <li>
-            <a href="/">Crawl sets</a>
-          </li>
-          <li>
-            <a href={`/sets/${encodeURIComponent(set.id)}`}>
-              {set.target} · {set.role}
-            </a>
-          </li>
-          <li>
-            <a href={`${flowsPath(set.id)}${curvesQuery}`}>Flows</a>
-          </li>
-          <li aria-current="page">{name}</li>
-        </ol>
-      </nav>
+      <BackLink href={`${flowsPath(set.id)}${curvesQuery}`} label="Flows" />
       <div className="title-row flow-title">
         <h1>{name}</h1>
         <FlowKindTag kind={kind} />

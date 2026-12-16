@@ -14,6 +14,7 @@ import { formatTime, text } from "@/lib/format";
 import { isTargetSlug, type OverlayPriority } from "@/lib/read";
 import { isKnownTarget, readTargetOverlay } from "@/lib/targets";
 import { PrioritiesEditor, type PriorityRow } from "../../../components/PrioritiesEditor";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Priorities · Ariadne" };
@@ -31,17 +32,9 @@ function row(p: OverlayPriority): PriorityRow {
   };
 }
 
-function Breadcrumb({ target }: { target: string }) {
-  return (
-    <nav className="breadcrumb" aria-label="Breadcrumb">
-      <ol>
-        <li>
-          <a href="/">Crawl sets</a>
-        </li>
-        <li aria-current="page">Priorities · {target}</li>
-      </ol>
-    </nav>
-  );
+/** The page's back link (pass 1: one back link replaces the breadcrumb). `target` is kept for the callers. */
+function Breadcrumb(_: { target: string }) {
+  return <BackLink href="/sets" label="Sets" />;
 }
 
 export default async function PrioritiesPage({ params }: { params: Promise<{ target: string }> }) {

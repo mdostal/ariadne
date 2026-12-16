@@ -47,6 +47,7 @@ import { NoValue, PlainValue, RELATIVE_EACH_VIEWPORT_TITLE, RelativeMark, ScoreS
 import { SetTabs } from "../../../components/SetTabs";
 import "../../../snapshots/[id]/states/states-table.css";
 import "./flows.css";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Flows · Ariadne" };
@@ -350,22 +351,9 @@ function ScoreCells({ row, members, cols }: { row: Row; members: Member[]; cols:
 
 // ---------- the page ----------
 
+/** The page's back link (pass 1: one back link replaces the breadcrumb): the set. */
 function Crumbs({ set }: { set: SetViewports }) {
-  return (
-    <nav className="breadcrumb" aria-label="Breadcrumb">
-      <ol>
-        <li>
-          <a href="/">Crawl sets</a>
-        </li>
-        <li>
-          <a href={`/sets/${encodeURIComponent(set.id)}`}>
-            {set.target} · {set.role}
-          </a>
-        </li>
-        <li aria-current="page">Flows</li>
-      </ol>
-    </nav>
-  );
+  return <BackLink href={`/sets/${encodeURIComponent(set.id)}`} label={`${set.target} · ${set.role}`} />;
 }
 
 function readSet(setId: string): SetViewports | "unreadable" | null {
@@ -393,8 +381,8 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
             <a className="btn" href={flowsPath(setId)}>
               Retry
             </a>
-            <a className="btn" href="/">
-              Back to Crawl sets
+            <a className="btn" href="/sets">
+              Back to Sets
             </a>
           </div>
         </section>

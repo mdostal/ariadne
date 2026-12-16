@@ -12,9 +12,9 @@
 .quality-session { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 0.75rem; }
 .quality-session dd { margin: 0; }
 @media (max-width: 720px), (pointer: coarse) {
-  /* The 44 px links centre their text; the unlinked current crumb has to follow them. */
-  .quality-page .breadcrumb ol { align-items: center; }
-  .quality-page :is(.breadcrumb a, .quality-list a, .section-tabs .tab) {
+  /* 44 px links (the list's links and the set tabs) centre their text. The back link is already a
+     44 px inline-flex row in globals.css; a grid here would put its icon and its words on two rows. */
+  .quality-page :is(.quality-list a, .section-tabs .tab) {
     display: inline-grid;
     align-content: center;
     min-width: 2.75rem;
