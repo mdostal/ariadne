@@ -12,7 +12,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { RunsSummary } from "./fixtures/make-runs";
 import { E2E_HOME, E2E_ROOT, NO_REPO_CURVES_PORT, RUNS_SUMMARY } from "./env";
-import { axe, jobStatus, newJobId, writeJob } from "./helpers";
+import { axe, jobStatus, newJobId, readJob, writeJob } from "./helpers";
 import { EXPLAIN } from "../lib/explain";
 import { ERROR_TEXT } from "../lib/job-messages";
 
@@ -42,6 +42,18 @@ async function expectAxeClean(page: Page, what: string): Promise<void> {
 }
 
 const item = (page: Page, kind: string, setId: string) => page.locator(`li.item[data-item="${kind}"][data-set-id="${setId}"]`);
+/**
+ * Pass 3 (option B): an item is one row link that opens its sheet (docked beside the list at this width);
+ * the sheet holds the badge, the why line, the set's page and the action. Opens `kind`'s item of `setId`
+ * and returns the sheet's body for it.
+ */
+async function openItem(page: Page, kind: string, setId: string) {
+  const link = item(page, kind, setId).locator('a[data-sheet-link="item"]');
+  await link.click();
+  const sheet = page.locator('[data-sheet="item"]');
+  await expect(sheet).toHaveAttribute("data-sheet-key", (await link.getAttribute("data-sheet-key"))!);
+  return sheet.locator(`[data-item-sheet="${kind}"][data-set-id="${setId}"]`);
+}
 
 test("'/' leads with one verdict sentence, worst first, then the groups in severity order", async ({ page }) => {
   const res = await page.goto("/");
@@ -80,13 +92,16 @@ test("'/' leads with one verdict sentence, worst first, then the groups in sever
   await expectAxeClean(page, "/");
 });
 
-test("each item names its set, says why, and ends in the action the product already has", async ({ page }) => {
+test("each item is one row naming its set and state; its sheet says why and ends in the action the product already has", async ({ page }) => {
   const { setA, setB } = runs();
   await page.goto("/");
 
-  const unfinished = item(page, "unfinished", setB.id);
+  // The row: the item's title, then its badge word and time, as one link to the item's sheet.
+  const row = item(page, "unfinished", setB.id).locator('a[data-sheet-link="item"]');
+  await expect(row).toHaveAccessibleName(/^fixture · signed-out Unfinished crawl · \d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
+  const unfinished = await openItem(page, "unfinished", setB.id);
   await expect(unfinished.locator('[data-badge="unfinished"]')).toHaveText("Unfinished crawl");
-  await expect(unfinished.locator("a.item-title")).toHaveAttribute("href", `/sets/${setB.id}`);
+  await expect(unfinished.locator("a.item-title-link")).toHaveAttribute("href", `/sets/${setB.id}`);
   await expect(unfinished.locator(".why")).toContainText("mobile pending");
   await expect(unfinished.locator(".why")).toContainText("mode bounded");
   const go = unfinished.locator(".item-action a");
@@ -97,20 +112,20 @@ test("each item names its set, says why, and ends in the action the product alre
   // names below allow it.)
   await expect(go).toHaveAccessibleName(/^(Resume crawl|Open set) ?: fixture · signed-out$/);
 
-  const stale = item(page, "stale", setA.id);
+  const stale = await openItem(page, "stale", setA.id);
   await expect(stale.locator('[data-badge="stale"]')).toHaveText("Stale: graph changed");
   await expect(stale.locator(".why")).toHaveText("tablet 768×1024 · the other 2 members are current");
   await expect(stale.getByRole("button", { name: /^Re-measure set ?: fixture · signed-out$/ })).toBeVisible();
 
-  const unmeasured = item(page, "not-measured", setB.id);
+  const unmeasured = await openItem(page, "not-measured", setB.id);
   await expect(unmeasured.locator('[data-badge="not-measured"]')).toHaveText("Not measured");
   await expect(unmeasured.locator(".why")).toHaveText("1 member crawled, none measured");
   await expect(unmeasured.getByRole("button", { name: /^Measure set ?: fixture · signed-out$/ })).toBeVisible();
 
   for (const set of [setB, setA]) {
-    const review = item(page, "suggestions", set.id);
+    await expect(item(page, "suggestions", set.id).locator(".item-title")).toHaveText("Suggested flows · fixture · signed-out");
+    const review = await openItem(page, "suggestions", set.id);
     await expect(review.locator('[data-badge="suggestions"]')).toHaveText(/^\d+ new$/);
-    await expect(review.locator("a.item-title")).toContainText("Suggested flows · fixture · signed-out");
     await expect(review.getByRole("link", { name: /^Review ?: Suggested flows · fixture · signed-out$/ })).toHaveAttribute("href", `/sets/${set.id}/suggestions`);
   }
   // Newest first within the group: set B, then set A.
@@ -126,12 +141,13 @@ test("the inbox's Measure button keeps its server path: POST /api/measure with t
     posts.push({ method: route.request().method(), body: route.request().postDataJSON() });
     await route.abort();
   });
-  await item(page, "not-measured", setB.id).getByRole("button", { name: /^Measure set ?: fixture · signed-out$/ }).click();
+  const sheet = await openItem(page, "not-measured", setB.id);
+  await sheet.getByRole("button", { name: /^Measure set ?: fixture · signed-out$/ }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toEqual({ method: "POST", body: { id: setB.id } });
 });
 
-test("a failed job is a Jobs item with its designed title, newest first; past three, the rest fold under 'Show N more'", async ({ page }) => {
+test("a failed job is a 'Needs you' item with its designed title and Open job on its row, newest first; past three, the rest fold under 'Show N more'", async ({ page }) => {
   const ids = [newJobId(), newJobId(), newJobId(), newJobId()];
   const codes = ["internal", "stale-graph", "internal", "internal"] as const;
   // Queued after every job the earlier specs wrote, so these four are the newest; finished a minute apart.
@@ -143,23 +159,28 @@ test("a failed job is a Jobs item with its designed title, newest first; past th
   try {
     await page.goto("/");
     const g = page.locator('section.inbox-group[data-group="jobs"]');
-    await expect(g).toHaveAccessibleName(/^Jobs \d+$/);
+    await expect(g).toHaveAccessibleName(/^Needs you \d+$/);
     const shown = g.locator(":scope > ul.items > li.item");
     await expect(shown).toHaveCount(3);
-    // Newest first: the last written is the first item.
-    await expect(shown.first().locator(".item-title")).toHaveAttribute("href", `/jobs/${ids[3]}`);
-    await expect(shown.nth(2).locator(".item-title")).toHaveAttribute("href", `/jobs/${ids[1]}`);
-    await expect(shown.nth(2).locator('[data-badge="failed"]')).toHaveText(ERROR_TEXT["stale-graph"].title);
-    await expect(shown.first().locator(".why")).toHaveText("Finished 2099-01-01 00:03 UTC");
+    // Newest first: the last written is the first item. Each row carries Open job (pass 3, graft 5).
     await expect(shown.first().getByRole("link", { name: /^Open job ?: / })).toHaveAttribute("href", `/jobs/${ids[3]}`);
+    await expect(shown.nth(2).getByRole("link", { name: /^Open job ?: / })).toHaveAttribute("href", `/jobs/${ids[1]}`);
+    await expect(shown.nth(2).locator(".row-sub")).toContainText(ERROR_TEXT["stale-graph"].title);
+    // Its sheet: the designed badge, the why line, the log and Open job again.
+    await shown.nth(2).locator('a[data-sheet-link="item"]').click();
+    const body = page.locator('[data-sheet="item"] [data-item-sheet="failed"]');
+    await expect(body.locator('[data-badge="failed"]')).toHaveText(ERROR_TEXT["stale-graph"].title);
+    await shown.first().locator('a[data-sheet-link="item"]').click();
+    await expect(body.locator(".why")).toHaveText("Finished 2099-01-01 00:03 UTC");
+    await expect(body.getByRole("link", { name: /^Open job ?: / })).toHaveAttribute("href", `/jobs/${ids[3]}`);
     expect(await page.content()).not.toContain("RAW-ERROR-TEXT");
 
     const all = await g.locator("li.item").count();
     const more = g.locator("li.more > details");
-    await expect(more.locator("summary")).toHaveAccessibleName(`Show ${all - 3} more in Jobs`);
+    await expect(more.locator("summary")).toHaveAccessibleName(`Show ${all - 3} more in Needs you`);
     const folded = more.locator("li.item").first();
     await expect(folded).toBeHidden();
-    await expect(folded.locator(".item-title")).toHaveAttribute("href", `/jobs/${ids[0]}`);
+    await expect(folded.getByRole("link", { name: /^Open job ?: /, includeHidden: true })).toHaveAttribute("href", `/jobs/${ids[0]}`);
     await more.locator("summary").focus();
     await page.keyboard.press("Enter");
     await expect(folded).toBeVisible();
@@ -188,19 +209,55 @@ test("each group's '?' quotes the docs, names its source, and opens and closes f
   }
 });
 
-test("the side column: the Jobs card opens Jobs; the latest sets, newest first, and 'All 2 sets' opens /sets", async ({ page }) => {
-  const { setA, setB } = runs();
+test("pass 3: the side column is gone (its Jobs card and latest sets are the Jobs and Sets tabs); the Quality line closes the list", async ({ page }) => {
   await page.goto("/");
-  const aside = page.getByRole("complementary", { name: "Jobs and latest sets" });
-  const jobs = aside.locator('[data-card="jobs"]');
-  await expect(jobs.getByRole("heading", { level: 2 })).toHaveText(/^Jobs \d+ active/);
-  await expect(jobs.getByRole("link", { name: "Open Jobs" })).toHaveAttribute("href", "/progress");
-  const latest = aside.locator('[data-card="latest"]');
-  expect(await latest.locator("li[data-set-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-set-id")))).toEqual([setB.id, setA.id]);
-  await expect(latest.locator(`li[data-set-id="${setA.id}"] [data-badge="stale"]`)).toHaveText("Stale scores");
-  await latest.getByRole("link", { name: "All 2 sets" }).click();
+  await expect(page.getByRole("complementary", { name: "Jobs and latest sets" })).toHaveCount(0);
+  await expect(page.locator("[data-quality-line]")).toContainText(/^Quality: \d+ of \d+ sets? checked/);
+  await expect(page.locator('[data-tab="jobs"]')).toHaveAttribute("href", "/progress");
+  await page.locator('[data-tab="sets"]').click();
   await expect(page).toHaveURL(/\/sets$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Crawl sets");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sets");
+});
+
+test("at 720 an item's sheet is a dialog over the list; Esc closes it and focus returns to the row", async ({ page }) => {
+  const { setB } = runs();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto("/");
+  const link = item(page, "not-measured", setB.id).locator('a[data-sheet-link="item"]');
+  await link.click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.locator('[data-item-sheet="not-measured"]')).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Measure set ?: fixture · signed-out$/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(link).toBeFocused();
+});
+
+test("a job that stopped answering: Cancel on its row is the Jobs page's cancel (POST /api/jobs/<id>, no new confirmation); its badge takes the button's place and focus", async ({ page }) => {
+  const id = newJobId();
+  const stale = "2099-01-01T00:09:00Z";
+  // Queued after everything else, so it is the first "Needs you" row; its heartbeat is far past the crash rule.
+  writeJob(jobStatus(id, { state: "running", queuedAt: stale, startedAt: stale, heartbeatAt: new Date(Date.now() - 10 * 60_000).toISOString(), pid: process.pid }));
+  try {
+    await page.goto("/");
+    const row = page.locator('li.item[data-item="not-responding"]').filter({ has: page.locator(`[data-job-cancel-box="${id}"]`) });
+    await expect(row.getByRole("link", { name: /^Open job ?: / })).toHaveAttribute("href", `/jobs/${id}`);
+    const posts: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST") posts.push(new URL(r.url()).pathname);
+    });
+    const cancel = row.locator(`[data-job-cancel="${id}"]`);
+    await expect(cancel).toHaveAccessibleName(/^Cancel the stalled job /);
+    await cancel.focus();
+    await page.keyboard.press("Enter");
+    const box = row.locator(`[data-job-cancel-box="${id}"]`);
+    await expect(box.locator(".badge")).toHaveText(/Cancelled/i);
+    await expect(box).toBeFocused();
+    expect(posts).toEqual([`/api/jobs/${id}`]);
+    expect(readJob(id).state).toBe("cancelled");
+  } finally {
+    fs.rmSync(path.join(E2E_HOME, "jobs", `${id}.json`), { force: true });
+  }
 });
 
 test("the set page says its own inbox items in its verdict, links the linked ones, without a second Measure button", async ({ page }) => {

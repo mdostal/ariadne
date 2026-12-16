@@ -50,6 +50,12 @@ const shownTime = (iso: string): string => `${new Date(iso).toISOString().slice(
 
 /** A set's compact row on /sets. */
 const setRow = (page: Page, setId: string): Locator => page.locator(`li.set-row[data-set-id="${setId}"]`);
+/** Opens target "fixture"'s sheet (pass 3), which lists every set of it as a compact row. */
+async function openTarget(page: Page): Promise<void> {
+  const link = page.locator('li.target-row[data-target="fixture"] a[data-sheet-link="target"]');
+  await link.click();
+  await expect(page.locator('[data-sheet="target"]')).toHaveAttribute("data-sheet-key", (await link.getAttribute("data-sheet-key"))!);
+}
 /** The members table of the set page that is open. */
 const members = (page: Page): Locator => page.getByRole("table", { name: /^Members of crawl set/ });
 const row = (scope: Locator, viewport: string): Locator => scope.locator(`tr[data-viewport="${viewport}"]`);
@@ -81,18 +87,20 @@ test.afterAll(() => {
 });
 
 test.describe("'/sets': the crawl sets list", () => {
-  test("both sets are listed newest first with target, role, mode, created time, members and states; the older one is folded", async ({ page }) => {
+  test("both sets are listed newest first with target, role, mode, created time, members and states, in the target's sheet", async ({ page }) => {
     const { setA, setB } = runs();
     const res = await page.goto("/sets");
     expect(res?.status()).toBe(200);
-    await expect(page.getByRole("heading", { level: 1, name: "Crawl sets" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Sets" })).toBeVisible();
     await expect(page.locator("[data-set-count]")).toHaveText("2 sets · 1 target · newest first");
+    // Pass 3: both sets are target "fixture", one row whose newest set is B; the target's sheet (docked
+    // at this width) lists every set of it, newest first.
+    await expect(page.locator("li.target-row")).toHaveCount(1);
+    await expect(page.locator('li.target-row[data-target="fixture"]')).toHaveAttribute("data-latest-set-id", setB.id);
+    await openTarget(page);
     await expect(page.locator("li.set-row[data-set-id]")).toHaveCount(2);
     expect(await page.locator("li.set-row[data-set-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-set-id")))).toEqual([setB.id, setA.id]);
-    // Both sets are target "fixture": B, the newest, is the row; A folds under "1 earlier set".
     await expect(setRow(page, setB.id)).toBeVisible();
-    await expect(setRow(page, setA.id)).toBeHidden();
-    await page.locator('[data-earlier="fixture"] summary').click();
     await expect(setRow(page, setA.id)).toBeVisible();
 
     for (const set of [setA, setB]) {
@@ -162,7 +170,7 @@ test.describe("'/sets': the crawl sets list", () => {
       await expect(b.locator('[data-badge="running"]')).toHaveText("Running");
       await expect(b.locator('[data-badge="unfinished"]')).toHaveCount(0);
       await expect(setRow(page, runs().setA.id).locator('[data-badge="running"]')).toHaveCount(0);
-      await page.locator('[data-earlier="fixture"] summary').click();
+      await openTarget(page);
       expect(await expectBadgesInWords(page)).toBeGreaterThan(0);
       await expectAxeClean(page, "/sets with a running set");
     } finally {
@@ -190,7 +198,7 @@ test.describe("'/sets': the crawl sets list", () => {
 
   test("'/sets' is axe-clean and every badge is an icon plus a word", async ({ page }) => {
     await page.goto("/sets");
-    await page.locator('[data-earlier="fixture"] summary').click();
+    await openTarget(page);
     expect(await expectBadgesInWords(page)).toBeGreaterThanOrEqual(3);
     await expectAxeClean(page, "/sets");
   });
@@ -201,7 +209,7 @@ test.describe("/sets/<id>: the crawl set page", () => {
     const { setA } = runs();
     const file = setOf(setA.id);
     await page.goto("/sets");
-    await page.locator('[data-earlier="fixture"] summary').click();
+    await openTarget(page);
     await setRow(page, setA.id).getByRole("link", { name: /^Open set/ }).click();
     await expect(page).toHaveURL(`/sets/${setA.id}`);
     await expect(page.getByRole("link", { name: "Back to Sets" })).toHaveAttribute("href", "/sets");

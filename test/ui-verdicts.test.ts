@@ -12,7 +12,7 @@ import {
 } from '../ui/lib/verdicts.ts';
 import { csvField, csvName, toCsv } from '../ui/lib/csv.ts';
 import { howReached, reachedFrom } from '../ui/lib/how-reached.ts';
-import { routeModel } from '../ui/lib/route-graph.ts';
+import { LABEL_CHAR_W, routeModel, W } from '../ui/lib/route-graph.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -132,6 +132,20 @@ test('jobsVerdict: the job that needs you, running, waiting, idle', () => {
     'Nothing is running and the queue is empty. 2 recent jobs did not finish; open them below for the reason.');
 });
 
+test('jobsVerdict with every running job (pass 3): stalled ones are counted apart, never as running', () => {
+  const facts = { queued: 0, lastFinished: null, failedRecent: 0 };
+  const two = jobsVerdict({ ...facts, running: null, stalled: ['Crawl A', 'Crawl B'], answering: 1 });
+  assert.equal(two.sentence, '2 jobs need you. Crawl A and Crawl B have sent no heartbeat for over 2 minutes; their processes may have stopped. Cancel them, or wait for the worker to mark them crashed, then resume the set.');
+  assert.deepEqual(two.facts, ['1 running', '2 not responding', '0 queued']);
+  assert.equal(two.tone, 'attention');
+  // Identical labels are named once, with their number.
+  assert.equal(jobsVerdict({ ...facts, running: null, stalled: ['Crawl A', 'Crawl B', 'Crawl B', 'Crawl B'], answering: 0 }).sentence,
+    '4 jobs need you. Crawl A and Crawl B (3 jobs) have sent no heartbeat for over 2 minutes; their processes may have stopped. Cancel them, or wait for the worker to mark them crashed, then resume the set.');
+  const none = jobsVerdict({ ...facts, running: { label: 'Measure', stalled: false }, stalled: [], answering: 1 });
+  assert.equal(none.sentence, '1 job is running: Measure.');
+  assert.equal(jobsVerdict({ ...facts, running: { label: 'Measure', stalled: false }, stalled: [], answering: 0 }).sentence, 'Nothing is running and the queue is empty.');
+});
+
 test('the verdict templates use no clock, no randomness and no model', () => {
   const src = readFileSync(join(REPO, 'ui', 'lib', 'verdicts.ts'), 'utf8');
   assert.doesNotMatch(src, /Math\.random|Date\.now|new Date\(|fetch\(|import .*read/);
@@ -187,4 +201,29 @@ test('routeModel: one node per route, merged edges with counts, BFS layers from 
   ]);
   assert.deepEqual(m.edges, [{ from: 0, to: 1, performed: 1, inferred: 1 }, { from: 1, to: 2, performed: 1, inferred: 0 }]);
   assert.ok(m.height > 3 * 100);
+});
+
+test('routeModel label-collision pass (pass 3): labels in a crowded layer never overlap and stay inside the drawing', () => {
+  // The scorecard's case: "/about?region=eu" and "/about?region=us" side by side, with more siblings.
+  const names = ['/', '/about?region=eu', '/about?region=us', '/pricing/enterprise', '/x', '/contact-sales-team'];
+  const m = routeModel({
+    routes: names,
+    nodes: names.map((route, i) => ({
+      id: `n${i}`, route, title: '', url: '', depth: i ? 1 : 0, coverage: 'complete', start: i === 0, deadEnd: false, routeId: i, blocked: [],
+    })),
+    edges: names.slice(1).map((_, i) => ({ from: 0, to: i + 1, kind: 'performed' as const })),
+  }, 0);
+  const box = (r: (typeof m.routes)[number]) => ({ y: r.labelY, a: r.x - (r.label.length * LABEL_CHAR_W) / 2, b: r.x + (r.label.length * LABEL_CHAR_W) / 2 });
+  const boxes = m.routes.map(box);
+  for (const b of boxes) assert.ok(b.a >= 0 && b.b <= W, `label inside the drawing: ${JSON.stringify(b)}`);
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      if (boxes[i].y !== boxes[j].y) continue;
+      assert.ok(boxes[i].b <= boxes[j].a || boxes[j].b <= boxes[i].a, `${m.routes[i].label} and ${m.routes[j].label} overlap`);
+    }
+  }
+  assert.ok(m.routes.some((r) => r.label.endsWith('…')), 'long labels are cut, the list holds them whole');
+  for (const r of m.routes) assert.ok(r.noteY > r.labelY);
+  // No note shares a line with a label in the same layer.
+  for (const r of m.routes) for (const o of m.routes) if (o.layer === r.layer) assert.notEqual(r.noteY, o.labelY);
 });

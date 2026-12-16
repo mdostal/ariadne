@@ -1,7 +1,7 @@
 // a11y-keyboard-specs: keyboard assertions for the home view ('/', C1 view home: the crawl sets list
 // until pass 1 of the own-UI redesign made it the inbox) and the crawl set page (/sets/<id>, C1 view set)
 // at desktop-suite size, beside ui/e2e/crawl-sets.spec.ts. The Sets tab (/sets) has no C1 view yet; its
-// keyboard use (the filter and the fold) is asserted in ui/e2e/sets-list.spec.ts. The four test ids and
+// keyboard use (the filter and the target sheet) is asserted in ui/e2e/sets-list.spec.ts and ui/e2e/shell.spec.ts. The four test ids and
 // the C8 rule are in ./keyboard.ts. The set page's one write, Measure set, is asserted for focus in
 // keyboard/measure.spec.ts (which owns set keyboard.focus-after-action: Cancel -> Run again, with
 // Measure set as a plain test; it lists what it does not test). Set A's Re-measure set is the same
@@ -20,39 +20,39 @@ const HOME = "/";
 const setPage = (): string => `/sets/${runs().setA.id}`;
 
 /**
- * The controls of '/', the inbox (pass 1, option C), in document order (one entry per Tab stop), on the
- * fixture runs root: set B's unfinished crawl (its action is Resume crawl when the queue can resume it,
- * else Open set), set A's stale scores, set B's missing scores and both sets' new flow suggestions
- * (the fixture crawl writes them), each group with its "?" explainer; then the side column's Jobs card
- * and the latest sets.
+ * The controls of '/', the inbox (pass 1, option C; pass 3, option B's rows and sheets), in document order
+ * (one entry per Tab stop), on the fixture runs root: set B's unfinished crawl, set A's stale scores, set
+ * B's missing scores and both sets' new flow suggestions (the fixture crawl writes them), each group with
+ * its "?" explainer. Each item is one row link (its title, then its badge word and time) that opens the
+ * item's sheet; the "Needs you" job rows add Open job (and Cancel for a job that stopped answering). At
+ * desktop the sheet is docked after the list and shows the first item: its links and its action. The
+ * pass-1 side column (Jobs card, latest sets) is gone: the Jobs tab and the Sets tab hold them.
  */
 const WHEN = "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC";
-/** A Jobs group item: its title link, then "Open job: <title>". Earlier specs leave job files behind. */
-const JOB_ITEM: Expected[] = [{ optional: /^link "[^"]+"$/ }, { optional: /^link "Open job: [^"]+"$/ }];
+/** A "Needs you" item: its row link, "Open job: <title>", and Cancel when it is not responding. Earlier specs leave job files behind. */
+const JOB_ITEM: Expected[] = [{ optional: /^link "[^"]+"$/ }, { optional: /^link "Open job: [^"]+"$/ }, { optional: /^button "Cancel [^"]+"$/ }];
 const HOME_CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  // The Jobs group, when earlier specs left a failed or silent job: three items, then "Show N more".
+  // The "Needs you" group, when earlier specs left a failed or silent job: three items, then "Show N more".
   { optional: 'summary "What is a job that needs you?"' },
   ...JOB_ITEM, ...JOB_ITEM, ...JOB_ITEM,
-  { optional: /^summary "Show \d+ more in Jobs"$/ },
+  { optional: /^summary "Show \d+ more in Needs you"$/ },
   'summary "What is a crawl to finish?"',
-  new RegExp(`^link "fixture · signed-out ${WHEN}"$`),
-  /^link "(Resume crawl|Open set): fixture · signed-out"$/,
+  new RegExp(`^link "fixture · signed-out Unfinished crawl · ${WHEN}"$`),
   'summary "What is stale scores?"',
-  new RegExp(`^link "fixture · signed-out ${WHEN}"$`),
-  'button "Re-measure set: fixture · signed-out"',
+  new RegExp(`^link "fixture · signed-out Stale: [^"]+ · ${WHEN}"$`),
   'summary "What is not measured?"',
-  new RegExp(`^link "fixture · signed-out ${WHEN}"$`),
-  'button "Measure set: fixture · signed-out"',
+  new RegExp(`^link "fixture · signed-out Not measured · ${WHEN}"$`),
   'summary "What is a flow to review?"',
-  new RegExp(`^link "Suggested flows · fixture · signed-out ${WHEN}"$`),
-  'link "Review: Suggested flows · fixture · signed-out"',
-  new RegExp(`^link "Suggested flows · fixture · signed-out ${WHEN}"$`),
-  'link "Review: Suggested flows · fixture · signed-out"',
-  'link "Open Jobs"',
-  new RegExp(`^link "fixture · signed-out ${WHEN}"$`),
-  new RegExp(`^link "fixture · signed-out ${WHEN}"$`),
-  'link "All 2 sets"',
+  new RegExp(`^link "Suggested flows · fixture · signed-out \\d+ new · ${WHEN}"$`),
+  new RegExp(`^link "Suggested flows · fixture · signed-out \\d+ new · ${WHEN}"$`),
+  // The docked sheet of the first item: a job's set, log, Open job and Cancel; or a set's page and action.
+  { optional: /^link "[^"]+"$/ },
+  { optional: /^link "jobs\/[^"]+\.log"$/ },
+  { optional: /^link "Open job: [^"]+"$/ },
+  { optional: /^button "Cancel [^"]+"$/ },
+  { optional: 'link "This set’s page: fixture · signed-out"' },
+  { optional: /^link "(Resume crawl|Open set): fixture · signed-out"$/ },
 ];
 /** The controls of set A's page, in document order (one entry per Tab stop). */
 const SET_CONTROLS: Expected[] = [
@@ -105,7 +105,10 @@ test(...kb.check("home", "keyboard.focus-after-action", "Enter on a \"?\" explai
   const controls = await documentControls(page);
   const measure = /^button "(Re-m|M)easure set: .+"$/;
   const goTo = 'button "Go to…Ctrl K"';
-  const others = controls.filter((c) => c.role !== "link" && c.role !== "region" && c.role !== "summary" && c.desc !== goTo && !measure.test(c.desc)).map((c) => c.desc);
+  // Pass 3: Cancel on a "Needs you" row; after it, focus is on the job's badge in the button's place
+  // (asserted in inbox.spec.ts, which presses it on a job of its own).
+  const cancelStalled = /^button "Cancel the stalled job .+"$/;
+  const others = controls.filter((c) => c.role !== "link" && c.role !== "region" && c.role !== "summary" && c.desc !== goTo && !measure.test(c.desc) && !cancelStalled.test(c.desc)).map((c) => c.desc);
   const forms = await page.locator("main form").count();
   const summary = page.locator("main [data-explain] > summary").first();
   await summary.focus();
@@ -120,7 +123,7 @@ test(...kb.check("home", "keyboard.focus-after-action", "Enter on a \"?\" explai
   const inField = await field.evaluate((el) => document.activeElement === el).catch(() => false);
   await page.keyboard.press("Escape");
   fail("'/' gained a control without a stated focus target, or an explainer lost focus", [
-    ...others.map((d) => `${d} is not a link, a scroll region, an explainer or a Measure button`),
+    ...others.map((d) => `${d} is not a link, a scroll region, an explainer, a Measure button or a stalled job's Cancel`),
     ...(forms > 0 ? [`main holds ${forms} form(s)`] : []),
     ...(after.open ? [] : ["Enter on the first explainer did not open it"]),
     ...(after.focused ? [] : ["after Enter on the first explainer, focus is not on its summary"]),

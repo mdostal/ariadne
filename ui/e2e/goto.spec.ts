@@ -43,7 +43,7 @@ test("Ctrl K opens the box on any page, with the field focused and the pages and
   await openWithKeys(page);
   const pages = dialog(page).getByRole("list", { name: "Pages" });
   expect(await pages.getByRole("link").evaluateAll((els) => els.map((e) => e.getAttribute("href")))).toEqual(["/", "/sets", "/progress"]);
-  const sets = dialog(page).getByRole("list", { name: "Crawl sets" });
+  const sets = dialog(page).getByRole("list", { name: "Sets" });
   expect(await sets.getByRole("link").evaluateAll((els) => els.map((e) => e.getAttribute("href")))).toEqual([`/sets/${setB.id}`, `/sets/${setA.id}`]);
   // The other groups wait for a word.
   await expect(dialog(page).getByRole("list", { name: "Members" })).toHaveCount(0);

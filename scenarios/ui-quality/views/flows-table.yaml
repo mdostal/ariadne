@@ -18,6 +18,9 @@
 # Checks left out: 6 (no screenshot or thumbnail). Check 4 applies: the table uses states-table.css,
 # whose row header is sticky. Tests: keyboard is gated by ui/e2e/keyboard/flows.spec.ts (the flows
 # table; a11y-keyboard-specs maps engine-ab to flow-detail).
+# Primary (self-redesign pass 3): the route opens on its verdict view, the ranked flow rows (each opens
+# its sheet); the full table is one button away. `primary` names that first view, so check 11 and
+# capture measure it, not #main.
 schema: 1
 id: flows-table
 kind: route
@@ -25,7 +28,7 @@ source: ui/app/sets/[setId]/flows/page.tsx
 route: /sets/{setId}/flows
 seed: worst-case
 page_states: { loaded: flows-table.loaded, empty: flows-table.empty, stale: flows-table.stale, not-measured: flows-table.not-measured }
-primary: ".flows-table"
+primary: "[data-ranked-flows]"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11]

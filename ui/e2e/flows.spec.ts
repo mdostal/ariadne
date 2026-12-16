@@ -305,7 +305,7 @@ test.describe("Flows table", () => {
 });
 
 test.describe("pass 2 (option C): the ranked first view", () => {
-  test("the verdict and one card per declared flow, costliest first at desktop: route path, a check per viewport, the not-found reason", async ({ page }) => {
+  test("the verdict and one row per declared flow, costliest first at desktop; its sheet: route path, a check per viewport, the not-found reason", async ({ page }) => {
     armXss(page);
     await open(page, `${FLOWS}?curves=none`);
     await expect(page.locator("table.flows-table")).toHaveCount(0);
@@ -316,28 +316,44 @@ test.describe("pass 2 (option C): the ranked first view", () => {
     await expect(verdict.locator("[data-verdict-facts]")).toContainText("costs at desktop, engine A seconds");
     await expect(verdict.locator("[data-verdict-facts]")).toContainText("4 auto flows not shown");
 
-    const cards = page.locator("li[data-flow-card]");
-    const ids = await cards.evaluateAll((els) => els.map((e) => e.getAttribute("data-flow-card")));
+    // Pass 3 (option B): one row per declared flow, each a link to its sheet (docked at this width).
+    const rows = page.locator("li[data-flow-row]");
+    const ids = await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-flow-row")));
     expect([...ids].sort()).toEqual([...DECLARED].sort());
-    // Costliest first: the A seconds chips at desktop never rise down the list; "nowhere" (no seconds) is last.
+    // Costliest first: the A seconds at desktop (the row's last fact) never rise down the list; "nowhere" (no seconds) is last.
     expect(ids[ids.length - 1]).toBe("nowhere");
-    const secs = await cards.locator('[data-leaf="path.seconds"]:not([data-none])').allInnerTexts();
-    const nums = secs.map((t) => Number(/([\d.]+)/.exec(t.replace(/^Q\d/, ""))?.[1] ?? NaN));
+    const subs = await rows.locator(".row-sub").allInnerTexts();
+    const nums = subs.map((t) => /([\d.]+) s$/.exec(t)?.[1]).filter((x): x is string => x !== undefined).map(Number);
     expect(nums.length).toBeGreaterThan(1);
     for (let i = 1; i < nums.length; i++) expect(nums[i]).toBeLessThanOrEqual(nums[i - 1]);
-
-    const publish = page.locator('li[data-flow-card="publish-campaign"]');
-    await expect(publish.locator("[data-route-path]")).toContainText(" → ");
-    await expect(publish.locator(".card-title a")).toHaveAttribute("href", `${FLOWS}/publish-campaign?curves=none`);
-    const invite = page.locator('li[data-flow-card="invite-accept"] li.vp-check');
-    expect(await invite.evaluateAll((els) => els.map((e) => `${e.getAttribute("data-member")}:${e.getAttribute("data-status")}`))).toEqual([
+    // Each row names its check per viewport with the viewport's name (graft 3), never a bare tick.
+    const inviteRow = page.locator('li[data-flow-row="invite-accept"] .vp-check');
+    expect(await inviteRow.evaluateAll((els) => els.map((e) => `${e.getAttribute("data-member")}:${e.getAttribute("data-status")}`))).toEqual([
       "desktop:resolved", "tablet:not-found", "mobile:not-found",
     ]);
-    const nowhere = page.locator('li[data-flow-card="nowhere"]');
+    await expect(page.locator('li[data-flow-row="invite-accept"] .row-sub')).toContainText("fails on tablet and mobile");
+
+    const sheet = page.locator('[data-sheet="flow"]');
+    const openFlow = async (id: string) => {
+      await page.locator(`li[data-flow-row="${id}"] a[data-sheet-link="flow"]`).click();
+      await expect(sheet).toHaveAttribute("data-sheet-key", id);
+      return sheet.locator(`[data-flow-card="${id}"]`);
+    };
+    const publish = await openFlow("publish-campaign");
+    await expect(publish.locator("[data-route-path]")).toContainText(" → ");
+    await expect(publish.locator("[data-open-flow]")).toHaveAttribute("href", `${FLOWS}/publish-campaign?curves=none`);
+    await expect(publish.locator('[data-leaf="path.seconds"]')).toBeVisible();
+    const invite = await openFlow("invite-accept");
+    expect(await invite.locator("li.vp-check").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-member")}:${e.getAttribute("data-status")}`))).toEqual([
+      "desktop:resolved", "tablet:not-found", "mobile:not-found",
+    ]);
+    const nowhere = await openFlow("nowhere");
     await expect(nowhere.locator("[data-flow-why]")).toHaveText(`Not found at desktop: ${NOWHERE_ERROR}`);
     await expect(nowhere.locator("[data-route-path]")).toHaveCount(0);
     // The hostile flow's name is text; nothing runs.
-    await expect(page.locator('li[data-flow-card="hostile-flow"] .card-title')).toHaveText(HOSTILE_TEXT);
+    await expect(page.locator('li[data-flow-row="hostile-flow"] .row-title')).toHaveText(HOSTILE_TEXT);
+    await openFlow("hostile-flow");
+    await expect(sheet.locator(".sheet-title")).toHaveText(HOSTILE_TEXT);
     await expectNoXss(page, { shown: [HOSTILE_TEXT] });
     await expectAxeClean(page, "Flows, ranked first view");
 

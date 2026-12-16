@@ -49,5 +49,5 @@ test('pass 1: only the home page renders the fold, once, in its first-run (no cr
   assert.equal(page.match(/<LogoFold\b/g)?.length, 1);
   const branch = page.indexOf('if (inbox.setCount === 0 && inbox.total === 0) {');
   const fold = page.indexOf('<LogoFold');
-  assert.ok(branch > 0 && fold > branch && fold < page.indexOf('return (\n    <div className="inbox-cols">'), 'the fold sits in the first-run branch');
+  assert.ok(branch > 0 && fold > branch && fold < page.indexOf('return (\n    <div className="inbox-cols md">'), 'the fold sits in the first-run branch');
 });

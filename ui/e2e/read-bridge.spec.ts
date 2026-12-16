@@ -104,7 +104,7 @@ test.describe("'/' on the production standalone build", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Needs attention" })).toBeVisible();
     expect(await axe(page)).toEqual([]);
     await page.goto("/sets");
-    await expect(page.getByRole("heading", { level: 1, name: "Crawl sets" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Sets" })).toBeVisible();
     expect(await axe(page)).toEqual([]);
     console.log(`[metric] ui.axe_violations.snapshots_home = ${axeViolationsSoFar()}`);
   });
