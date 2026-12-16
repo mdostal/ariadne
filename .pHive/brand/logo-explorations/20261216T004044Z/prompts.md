@@ -58,3 +58,9 @@ traces a stepped A, the crossbar a dead-end spur ending at a "knowledge" node.
 
 Redrawn by hand as vector in `../../logo/` (generator `logo/source/build-mark.py`; wordmark is Jost
 SemiBold outlined to paths, OFL). No further image-model calls.
+
+## Reproduce
+
+`source/gen-logos.mjs` (first round, from `source/brief.txt` + `source/dirs.txt`) and `source/edit-logo.mjs`
+(the 1.1 edits) call the Gemini image API. The key comes only from the environment, e.g.
+`portunus resolve --exec env 'GEMINI_API_KEY={{secret:<name>}}' node source/gen-logos.mjs source/brief.txt 3 out 4`.
