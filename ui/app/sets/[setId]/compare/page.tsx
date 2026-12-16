@@ -173,7 +173,7 @@ export default async function ViewportCompare({ params, searchParams }: {
     return (
       <>
         <Crumbs set={null} here="Viewport compare" />
-        <h1>Same route</h1>
+        <h1 id="page-title">Same route</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">Could not work out same-route states. A member&apos;s files could not be read; nothing was changed.</p>
           <div className="job-actions">
@@ -281,7 +281,7 @@ export default async function ViewportCompare({ params, searchParams }: {
     <>
       <Crumbs set={switcher.set} here="Viewport compare" />
       <section className="compare-head" aria-label="Title and context" data-info-group="title">
-        <h1 data-compare-title>
+        <h1 id="page-title" data-compare-title>
           Same route · <span className="compare-route">{route || "(no route)"}</span>
         </h1>
         <p className="switcher-help">{HELPER_TEXT}</p>

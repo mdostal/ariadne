@@ -59,7 +59,8 @@ import { Verdict } from "@/app/components/Verdict";
 import { CopyLink, ExportBar } from "@/app/components/ExportBar";
 import { Icon } from "@/app/components/Icon";
 import { quintileBin } from "@/lib/scale";
-import { flowsVerdict, type FlowVerdictRow } from "@/lib/verdicts";
+import { flowsVerdict, listWords, type FlowVerdictRow } from "@/lib/verdicts";
+import { Sheet, SheetLink } from "@/app/components/Sheet";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Flows · Ariadne" };
@@ -394,7 +395,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
   if (set === "unreadable") {
     return (
       <>
-        <h1>Could not read this crawl set</h1>
+        <h1 id="page-title">Could not read this crawl set</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">Its set file (set.json) could not be read, so its flows cannot be listed. Nothing was changed.</p>
           <div className="job-actions">
@@ -610,7 +611,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
     <>
       <Crumbs set={set} />
       <div className="title-row">
-        <h1>Flows · {listed.length}</h1>
+        <h1 id="page-title">Flows · {listed.length}</h1>
         {stale && <StaleBadge reason={stale} remeasure />}
       </div>
       <SetTabs setId={set.id} target={set.target} here="flows" />
@@ -650,19 +651,67 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
               No declared flows to rank. Accept a suggestion or add one to the measure config; the full table lists the auto flows.
             </p>
           ) : (
-            <section aria-labelledby="ranked-heading" data-ranked-flows>
+            <div className="md flows-md">
+            <section className="list" aria-labelledby="ranked-heading" data-ranked-flows>
               <h2 id="ranked-heading" className="section-head">
-                Costliest first <span className="muted">engine A seconds at {firstMember?.name}</span>
+                Costliest first <span className="muted">engine A seconds at {firstMember?.name} · ✓ reached, ✗ not found, per viewport</span>
               </h2>
-              <ol className="cards cards-2">
+              <ol className="rows flow-rows">
                 {ranked.map((r) => {
+                  const fails = all.filter((m) => statusAt(r, m) === "not-found").map((m) => m.name);
+                  const reached = all.filter((m) => statusAt(r, m) === "resolved").length;
+                  const sec = secondsAt(r, firstMember);
+                  const steps = (() => {
+                    const leaves = flowLeavesOf(firstMember ? r.subjects.get(firstMember.i) : undefined);
+                    const c = leafCell(leaves, DEFS.get("path.steps"), "path.steps", "page");
+                    return c.kind === "value" ? c.value : null;
+                  })();
+                  const sub = [
+                    reached === 0 ? "never reached" : fails.length > 0 ? `fails on ${listWords(fails)}` : "reached on every viewport",
+                    steps !== null ? `${steps} ${steps === 1 ? "step" : "steps"}` : null,
+                    sec !== null ? `${totalText(sec)} s` : null,
+                  ].filter(Boolean);
+                  return (
+                    <li key={r.id} className="flow-row" data-flow-row={r.id}>
+                      <SheetLink name="flow" k={r.id} className="row">
+                        <span className="row-text">
+                          <span className="row-title">{r.name}</span>
+                          {" "}
+                          <span className="vp-strip" data-vp-strip>
+                            {all.map((m) => {
+                              const st = statusAt(r, m);
+                              return (
+                                <span key={m.i} className="vp-check" data-status={st} data-member={m.name}>
+                                  {st !== "gap" && <Icon name={st === "resolved" ? "check" : "x"} />}
+                                  {m.name}
+                                  <span className="sr-only">: {st === "resolved" ? "reached" : st === "not-found" ? "not found" : memberGap(m) ?? "no record"};</span>{" "}
+                                </span>
+                              );
+                            })}
+                          </span>
+                          {" "}
+                          <span className="row-sub">{sub.join(" · ")}</span>
+                        </span>
+                        <span className="row-trail" aria-hidden="true">
+                          <Icon name="chevron-right" size={18} />
+                        </span>
+                      </SheetLink>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+            <Sheet
+              name="flow"
+              label="Flow"
+              dock
+              entries={ranked.map((r) => {
                   const path = routePath(r);
                   const why = whyNot(r);
                   const rec = firstMember ? r.records.get(firstMember.i) : undefined;
                   const leaves = flowLeavesOf(firstMember ? r.subjects.get(firstMember.i) : undefined);
-                  return (
-                    <li key={r.id} className="card" data-flow-card={r.id}>
-                      <h3 className="card-title">{r.linkable ? <a href={flowHref(set.id, r.id, detailQuery)}>{r.name}</a> : r.name}</h3>
+                  return { key: r.id, title: r.name, body: (
+                    <article className="flow-sheet" data-flow-card={r.id}>
                       <p className="card-sub mono">
                         {r.id} · {r.kind}
                       </p>
@@ -711,17 +760,25 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
                           <Icon name="x" /> Not found at {why}
                         </p>
                       )}
-                    </li>
-                  );
+                      {r.linkable && (
+                        <p className="item-action">
+                          <a className="btn btn-solid" href={flowHref(set.id, r.id, detailQuery)} data-open-flow={r.id}>
+                            Open flow<span className="sr-only"> {r.name}</span>
+                          </a>
+                        </p>
+                      )}
+                    </article>
+                  ) };
                 })}
-              </ol>
-            </section>
+            />
+            </div>
           )}
           <p className="more-link">
             <a className="btn" href={tableHref} data-full-table>
               <Icon name="table" />
-              Full table: curves, auto flows, group by kind, columns
-            </a>
+              Full table
+            </a>{" "}
+            <span className="muted">curves, auto flows, group by kind, columns</span>
           </p>
           <div className="export-bar">
             <CopyLink />

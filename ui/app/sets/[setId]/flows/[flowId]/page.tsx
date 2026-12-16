@@ -205,7 +205,7 @@ export default async function FlowDetail({ params, searchParams }: {
     <>
       <BackLink href={`${flowsPath(set.id)}${curvesQuery}`} label="Flows" />
       <div className="title-row flow-title">
-        <h1>{name}</h1>
+        <h1 id="page-title">{name}</h1>
         <FlowKindTag kind={kind} />
         <FlowStatusBadge status={rec.status === "resolved" ? "resolved" : "not-found"} />
         <span className="mono" data-flow-id>

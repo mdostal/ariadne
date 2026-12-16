@@ -144,6 +144,7 @@ export function GoTo() {
             ref={field}
             type="text"
             aria-label="Go to: type a set, section, member, target or job"
+            placeholder="Type a set, section, member, target or job"
             aria-describedby="goto-hint"
             autoComplete="off"
             spellCheck={false}

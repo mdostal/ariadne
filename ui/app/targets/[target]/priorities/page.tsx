@@ -47,7 +47,7 @@ export default async function PrioritiesPage({ params }: { params: Promise<{ tar
     return (
       <>
         <Breadcrumb target={target} />
-        <h1>Priorities · {target}</h1>
+        <h1 id="page-title">Priorities · {target}</h1>
         <section className="panel" aria-labelledby="overlay-error-heading" data-overlay-error={read.kind}>
           <h2 id="overlay-error-heading" className="section-heading">
             Could not read the overlay
@@ -77,7 +77,7 @@ export default async function PrioritiesPage({ params }: { params: Promise<{ tar
     <>
       <Breadcrumb target={target} />
       <div className="title-row">
-        <h1>Priorities · {target}</h1>
+        <h1 id="page-title">Priorities · {target}</h1>
         <span className="muted" data-rule-count={rules.length}>
           {rules.length === 1 ? "1 rule" : `${rules.length} rules`} · overlay order
         </span>

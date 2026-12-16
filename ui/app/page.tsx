@@ -1,21 +1,29 @@
 // The home view (`/`): "Needs attention" (pass 1 of the own-UI redesign, option C "Inbox first"). It
 // leads with one plain verdict sentence, worst first, then the groups in severity order (Jobs, Crawls to
-// finish, Scores to refresh, Not measured, To review), each with a "?" that quotes the docs. Every item
-// names the set or job, says why in plain words and ends in the one action the product already has: a
-// link (Open job, Watch progress, Resume crawl, Review, Open flows) or the existing MeasureButton, which
-// keeps its own POST /api/measure. A side column shows the running job and the 5 latest sets; the full
-// list is the Sets tab (/sets). Everything comes from lib/inbox.ts, which reads through @/lib/read only.
-// With no crawl set yet, the page is the first-run state: the logo fold plays once (still under reduced
-// motion) above the `ariadne crawl` hint.
+// finish, Scores to refresh, Not measured, To review), each with a "?" that quotes the docs. Everything
+// comes from lib/inbox.ts, which reads through @/lib/read only. With no crawl set yet, the page is the
+// first-run state: the logo fold plays once (still under reduced motion) above the `ariadne crawl` hint.
+//
+// Pass 3, option B "Bottom bar + sheets": every item is one row link (icon, title, state · time) that
+// opens the item's sheet: its badge, why, set and the action the product already has (a link: Open job,
+// Watch progress, Resume crawl, Review, Open flows, one Open flow per flow not found; or the existing
+// MeasureButton, which keeps its own POST /api/measure). From 1100 px the sheet docks beside the list and
+// shows the first item until a row is chosen. The "Needs you" job rows (graft 5) carry Open job and, for a
+// job that stopped answering, Cancel (the Jobs page's own cancel path) on the row itself. The side column
+// (running job, latest sets) is retired into the Jobs tab's count and the Sets tab. A quiet Quality line
+// closes the page.
 import type { Metadata } from "next";
 import { formatTime, plural } from "@/lib/format";
-import { loadInbox, type InboxGroup, type InboxItem, type LatestSet, type RunningCard } from "@/lib/inbox";
+import { flowHref } from "@/lib/flows-view";
+import { loadInbox, qualitySummary, type InboxGroup, type InboxItem } from "@/lib/inbox";
 import { activeMeasureJobFor } from "@/lib/measure";
-import { NotMeasuredBadge, RunningBadge, StaleBadge, UnfinishedBadge } from "./components/Badges";
+import { isFlowId } from "@/lib/read";
 import { Explain } from "./components/Explain";
 import { Icon } from "./components/Icon";
+import { JobCancel } from "./components/JobCancel";
 import { LogoFold } from "./components/LogoFold";
 import { MeasureButton } from "./components/MeasureButton";
+import { Sheet, SheetLink, type SheetEntry } from "./components/Sheet";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Inbox · Ariadne" };
@@ -40,32 +48,119 @@ function Action({ item }: { item: InboxItem }) {
   return null;
 }
 
-function Item({ item }: { item: InboxItem }) {
-  const when = item.at && item.setId ? formatTime(item.at) : null;
+/** "Open job" and, for a job that stopped answering, "Cancel": on the row (graft 5) and in its sheet. */
+function JobActions({ item }: { item: InboxItem }) {
+  if (item.group !== "jobs" || item.action.kind !== "link") return null;
+  return (
+    <span className="item-action" data-row-actions>
+      <a className="btn" href={item.action.href}>
+        Open job<span className="sr-only">: {item.title}</span>
+      </a>
+      {item.kind === "not-responding" && item.job && <JobCancel job={item.job} label={`the stalled job ${item.title}`} />}
+    </span>
+  );
+}
+
+const LEAD_TONE: Record<string, string> = { "not-responding": "crit", failed: "crit", unreadable: "crit", "not-found": "crit" };
+
+function Row({ item }: { item: InboxItem }) {
+  const when = item.at ? formatTime(item.at) : null;
   return (
     <li className="item" data-item={item.kind} data-set-id={item.setId ?? undefined}>
-      <span className="item-badge">
+      <SheetLink name="item" k={item.key} className="row item-row">
+        <span className="lead-icon" data-tone={LEAD_TONE[item.kind]} aria-hidden="true">
+          <Icon name={item.badge.icon} size={18} />
+        </span>
+        <span className="row-text">
+          <span className="item-title">{item.title}</span>
+          {" "}
+          <span className="row-sub">
+            {item.badge.word}
+            {when && ` · ${when}`}
+          </span>
+        </span>
+        <span className="row-trail" aria-hidden="true">
+          <Icon name="chevron-right" size={18} />
+        </span>
+      </SheetLink>
+      <JobActions item={item} />
+    </li>
+  );
+}
+
+/** An item's sheet: badge and time, why, its set, then its action. */
+function ItemBody({ item }: { item: InboxItem }) {
+  const when = item.at ? formatTime(item.at) : null;
+  const flows = item.kind === "not-found" && item.setId ? (item.flows ?? []).filter((f) => isFlowId(f.id)) : [];
+  return (
+    <div className="item-sheet" data-item-sheet={item.kind} data-set-id={item.setId ?? undefined}>
+      <p className="badges">
         <span className="badge" data-badge={item.kind}>
           <Icon name={item.badge.icon} />
           {item.badge.word}
         </span>
-      </span>
-      <span className="item-text">
-        {item.href ? (
-          <a className="item-title" href={item.href}>
-            {item.title}
-            {when && " "}
-            {when && <span className="item-when">{when}</span>}
+        {when && <span className="item-when">{when}</span>}
+      </p>
+      <p className="why">{item.why}</p>
+      {item.href && item.group !== "jobs" && (
+        <p className="sheet-open">
+          <a className="item-title-link" href={item.href}>
+            This set’s page<span className="sr-only">: {item.title}</span>
           </a>
-        ) : (
-          <span className="item-title mono">{item.title}</span>
-        )}
-        <span className="why">{item.why}</span>
-      </span>
-      <span className="item-action">
-        <Action item={item} />
-      </span>
-    </li>
+        </p>
+      )}
+      {item.job && (
+        <dl className="kv">
+          {item.setId && (
+            <div>
+              <dt>Set</dt>
+              <dd>
+                <a href={`/sets/${encodeURIComponent(item.setId)}`}>{item.title.split(" · ").slice(1, 3).join(" · ") || item.setId}</a>
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Phase</dt>
+            <dd>
+              {item.job.progress?.phase ?? "—"} · cycle {item.job.cycle}
+            </dd>
+          </div>
+          {item.job.progress && (typeof item.job.progress.states === "number" || typeof item.job.progress.frontier === "number") && (
+            <div>
+              <dt>Progress</dt>
+              <dd>
+                {[typeof item.job.progress.states === "number" ? `${item.job.progress.states} states explored` : null, typeof item.job.progress.frontier === "number" ? `frontier ${item.job.progress.frontier}` : null].filter(Boolean).join(" · ")}
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Log</dt>
+            <dd className="mono">
+              <a href={`/jobs/${encodeURIComponent(item.job.id)}`}>jobs/{item.job.id}.log</a>
+            </dd>
+          </div>
+        </dl>
+      )}
+      {flows.length > 0 && (
+        <ul className="sheet-links" aria-label="Flows not found" data-open-flows>
+          {flows.map((f) => (
+            <li key={f.id}>
+              <a className="btn" href={flowHref(item.setId!, f.id)} data-open-flow={f.id}>
+                Open flow <span className="mono">{f.id}</span>
+              </a>{" "}
+              <span className="why">not reached on {f.where.join(" and ")}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {item.group === "jobs" ? (
+        <JobActions item={item} />
+      ) : (
+        <p className="item-action">
+          <Action item={item} />
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -77,24 +172,24 @@ function Group({ g }: { g: InboxGroup }) {
     <section className="inbox-group" aria-labelledby={headingId} data-group={g.id}>
       <div className="explain-row">
         <h2 id={headingId} className="group-head">
-          {g.heading} <span className="count">{g.items.length}</span>
+          {g.id === "jobs" ? "Needs you" : g.heading} <span className="count">{g.items.length}</span>
         </h2>
         <Explain e={g.explain} />
       </div>
-      <ul className="items">
+      <ul className="items rows">
         {shown.map((i) => (
-          <Item key={i.key} item={i} />
+          <Row key={i.key} item={i} />
         ))}
         {rest.length > 0 && (
           <li className="more">
             <details>
               <summary>
                 <Icon name="chevron-down" />
-                Show {rest.length} more<span className="sr-only"> in {g.heading}</span>
+                Show {rest.length} more<span className="sr-only"> in {g.id === "jobs" ? "Needs you" : g.heading}</span>
               </summary>
-              <ul className="items">
+              <ul className="items rows">
                 {rest.map((i) => (
-                  <Item key={i.key} item={i} />
+                  <Row key={i.key} item={i} />
                 ))}
               </ul>
             </details>
@@ -105,91 +200,27 @@ function Group({ g }: { g: InboxGroup }) {
   );
 }
 
-function RunningJob({ running, count, queued }: { running: RunningCard | null; count: number; queued: number }) {
-  const facts = running
-    ? [
-        running.states !== null ? `${plural(running.states, "state")} explored` : null,
-        running.frontier !== null ? `frontier ${running.frontier}` : null,
-        `cycle ${running.cycle}`,
-      ].filter((x): x is string => x !== null)
-    : [];
-  const pct = running && running.total !== null && running.done !== null ? Math.max(0, Math.min(100, (running.done / running.total) * 100)) : null;
+function QualityLine({ q }: { q: ReturnType<typeof qualitySummary> }) {
+  if (q.sets === 0) return null;
+  const worst = q.withFindings[0];
   return (
-    <section className="card" aria-labelledby="aside-jobs" data-card="jobs">
-      <h2 id="aside-jobs" className="group-head">
-        Jobs{" "}
-        <span className="count">
-          {count} active{queued > 0 ? ` · ${queued} queued` : ""}
-        </span>
-      </h2>
-      {running ? (
-        <>
-          <p className="small">{running.title}</p>
-          {pct !== null && (
-            <svg className="thread-line" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-              <line className="thread-track" x1="0" y1="6" x2="100" y2="6" />
-              <line className="thread-done" x1="0" y1="6" x2={pct} y2="6" />
-            </svg>
-          )}
-          {facts.length > 0 && <p className="why">{facts.join(" · ")}</p>}
-        </>
-      ) : (
-        <p className="why">Nothing is running.</p>
-      )}
-      <a className="card-link" href="/progress">
-        Open Jobs
-        <Icon name="chevron-right" size={16} />
-      </a>
-    </section>
-  );
-}
-
-function LatestBadges({ s }: { s: LatestSet }) {
-  const b = s.badges;
-  if (!b.running && !b.unfinished && !b.stale && !b.notMeasured) {
-    return (
-      <span className="ok-text">
-        <Icon name="check" />
-        Measured
-      </span>
-    );
-  }
-  return (
-    <span className="badges">
-      {b.running && <RunningBadge />}
-      {b.unfinished && <UnfinishedBadge />}
-      {b.stale && <StaleBadge />}
-      {b.notMeasured && <NotMeasuredBadge />}
-    </span>
-  );
-}
-
-function Latest({ latest, setCount }: { latest: LatestSet[]; setCount: number }) {
-  return (
-    <section className="card" aria-labelledby="aside-latest" data-card="latest">
-      <h2 id="aside-latest" className="group-head">
-        Latest sets
-      </h2>
-      <ul className="latest">
-        {latest.map((s) => (
-          <li key={s.id} data-set-id={s.id}>
-            <a href={`/sets/${encodeURIComponent(s.id)}`}>
-              <span>
-                <b>{s.target}</b> · {s.role}
-              </span>{" "}
-              <time className="item-when" dateTime={s.createdAt}>
-                {formatTime(s.createdAt)}
-              </time>
+    <p className="quiet" data-quality-line>
+      <Icon name="shield" />
+      <span>
+        Quality: {q.checked} of {plural(q.sets, "set")} checked
+        {q.checked === 0 && " (run ariadne check)"}
+        {q.withFindings.length > 0 && (
+          <>
+            , {q.withFindings.length} with findings (
+            <a href={`/sets/${encodeURIComponent(worst.id)}/quality`}>
+              {worst.name}, {plural(worst.findings, "finding")}
             </a>
-            <LatestBadges s={s} />
-          </li>
-        ))}
-      </ul>
-      <a className="card-link" href="/sets">
-        All {plural(setCount, "set")}
-        <Icon name="chevron-right" size={16} />
-      </a>
-    </section>
+            {q.withFindings.length > 1 && ", …"})
+          </>
+        )}
+        .
+      </span>
+    </p>
   );
 }
 
@@ -198,7 +229,7 @@ export default function Home() {
   if (inbox.kind === "unreadable") {
     return (
       <>
-        <h1>Needs attention</h1>
+        <h1 id="page-title">Needs attention</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">Could not read the runs root. Check that ARIADNE_RUNS names a readable directory.</p>
           <div className="job-actions">
@@ -215,7 +246,7 @@ export default function Home() {
       <div className="first-run" data-first-run>
         <LogoFold />
         <div className="pagehead">
-          <h1>Needs attention</h1>
+          <h1 id="page-title">Needs attention</h1>
           <p className="verdict" data-verdict>
             Nothing needs attention.
           </p>
@@ -227,11 +258,14 @@ export default function Home() {
       </div>
     );
   }
+  const all = inbox.groups.flatMap((g) => g.items);
+  const entries: SheetEntry[] = all.map((i) => ({ key: i.key, title: i.title, body: <ItemBody item={i} /> }));
+  const quality = qualitySummary(inbox.listing);
   return (
-    <div className="inbox-cols">
-      <div className="inbox-main">
+    <div className="inbox-cols md">
+      <div className="inbox-main list">
         <div className="pagehead">
-          <h1>Needs attention</h1>
+          <h1 id="page-title">Needs attention</h1>
           <p className="verdict" data-verdict>
             {inbox.verdict}
           </p>
@@ -244,11 +278,9 @@ export default function Home() {
         {inbox.groups.map((g) => (
           <Group key={g.id} g={g} />
         ))}
+        <QualityLine q={quality} />
       </div>
-      <aside className="inbox-aside" aria-label="Jobs and latest sets">
-        <RunningJob running={inbox.running} count={inbox.runningCount} queued={inbox.queuedCount} />
-        {inbox.latest.length > 0 && <Latest latest={inbox.latest} setCount={inbox.setCount} />}
-      </aside>
+      {entries.length > 0 && <Sheet name="item" label="Item" entries={entries} dock />}
     </div>
   );
 }

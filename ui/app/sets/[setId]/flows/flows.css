@@ -80,3 +80,10 @@
 .flow-difference-note { display: block; margin-top: 0.2rem; }
 .flow-total-reason { display: block; margin-top: 0.2rem; }
 .engine-caveat { max-width: 60rem; font-size: 0.85rem; margin: 0.2rem 0 0.8rem; }
+
+/* Pass 3: on a narrow screen the member tabs are one scrolling row, not six full-width lines above the steps. */
+@media (max-width: 760px) {
+  .flow-member-tabs { min-width: 0; max-width: 100%; }
+  .flow-member-tabs ul { position: relative; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
+  .flow-member-tabs li { flex: none; }
+}

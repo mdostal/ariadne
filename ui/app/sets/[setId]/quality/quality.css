@@ -1,4 +1,4 @@
-.quality-page { display: grid; gap: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.quality-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-wrap: anywhere; }
 .quality-page :is(h1, h2, h3, h4, p) { margin-block: 0 0.5rem; }
 .quality-page h3 { font-size: 1rem; }
 .quality-page h4 { font-size: 0.875rem; }

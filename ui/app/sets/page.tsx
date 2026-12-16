@@ -5,6 +5,12 @@
 // badges, the target's Priorities link (slug targets) and "Open set". The members table with each
 // member's States and App overview links is on the set page. Snapshots that belong to no listed set are
 // under "Other snapshots", as before. Reads go through lib/inbox.ts (listRuns, once per request).
+//
+// Pass 3, option B: one row per target, each a link to the target's sheet (docked beside the list from
+// 1100 px): every set of the target as its full row, newest first, each with its change in states since
+// the previous crawl of the same target and role (graft 4, computed from the listing this page already
+// read), and the target's Priorities. "Other snapshots" is a fold of its own. The h1 and the document
+// title say "Sets", as the tab does.
 import type { Metadata } from "next";
 import { plural } from "@/lib/format";
 import { EXPLAIN } from "@/lib/explain";
@@ -14,10 +20,11 @@ import type { SnapshotSummary } from "@/lib/read";
 import { CoverageCountsView, CoverageKey, CrawlStatus, MemberScores, setBadges } from "../components/Badges";
 import { Explain } from "../components/Explain";
 import { MemberLinks } from "../components/MembersTable";
-import { SetsList } from "../components/SetsList";
+import { Row, SetsList } from "../components/SetsList";
+import { Sheet, type SheetEntry } from "../components/Sheet";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Crawl sets · Ariadne" };
+export const metadata: Metadata = { title: "Sets · Ariadne" };
 
 function OtherSnapshots({ others }: { others: SnapshotSummary[] }) {
   return (
@@ -83,7 +90,7 @@ export default function SetsPage() {
   if (inbox.kind === "unreadable") {
     return (
       <>
-        <h1>Crawl sets</h1>
+        <h1 id="page-title">Sets</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">Could not read the runs root. Check that ARIADNE_RUNS names a readable directory.</p>
           <div className="job-actions">
@@ -97,10 +104,42 @@ export default function SetsPage() {
   }
   const groups = groupSets(inbox.listing, setBadges, hasPriorities);
   const targets = groups.filter((g) => g.target !== null).length;
+  const entries: SheetEntry[] = groups.flatMap((g) => {
+    const first = g.rows[0];
+    if (g.target === null || !first?.readable) return [];
+    return [
+      {
+        key: g.key,
+        title: `${g.target}`,
+        body: (
+          <div className="target-sheet" data-target-sheet={g.target}>
+            <p className="why">
+              {plural(g.rows.length, "set")}, newest first; each with its change since the previous crawl of the same target and role.
+            </p>
+            <p className="item-action">
+              <a className="btn btn-solid" href={`/sets/${encodeURIComponent(first.id)}`} data-open-latest>
+                Open latest set<span className="sr-only"> of {g.target}</span>
+              </a>
+              {first.priorities && (
+                <a className="btn" href={`/targets/${encodeURIComponent(g.target)}/priorities`} data-priorities-link>
+                  Priorities<span className="sr-only"> of {g.target}</span>
+                </a>
+              )}
+            </p>
+            <ul className="set-rows" aria-label={`Sets of ${g.target}, newest first`}>
+              {g.rows.map((r) => (
+                <Row key={r.id} row={r} />
+              ))}
+            </ul>
+          </div>
+        ),
+      },
+    ];
+  });
   return (
     <>
       <div className="pagehead">
-        <h1>Crawl sets</h1>
+        <h1 id="page-title">Sets</h1>
         <p className="verdict-sub" data-set-count={inbox.setCount}>
           {plural(inbox.setCount, "set")} · {plural(targets, "target")} · newest first
         </p>
@@ -112,10 +151,15 @@ export default function SetsPage() {
         </p>
       ) : (
         <>
-          <SetsList groups={groups} total={inbox.setCount} />
-          <div className="explain-row">
-            <CoverageKey />
-            <Explain e={EXPLAIN.coverage} />
+          <div className="md">
+            <div className="list">
+              <SetsList groups={groups} total={inbox.setCount} />
+              <div className="explain-row">
+                <CoverageKey />
+                <Explain e={EXPLAIN.coverage} />
+              </div>
+            </div>
+            {entries.length > 0 && <Sheet name="target" label="Target" entries={entries} dock />}
           </div>
         </>
       )}

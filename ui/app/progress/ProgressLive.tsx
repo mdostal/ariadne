@@ -88,10 +88,10 @@ export function RunningCard({ initial, set, checkpoint, checkpointTooLarge = fal
     <div className="running-card" data-running-job={current.id}>
       {stalled && (
         <div className="notice" data-state="not-responding">
+          {/* Pass 3: the verdict says what to do; the notice says only what this card shows and how often it checks. */}
           <p>
-            <strong>Not responding.</strong> This job has sent no heartbeat for over {NOT_RESPONDING_MS / 60_000} minutes. Its
-            process may have stopped; <code>ariadne jobs list</code> or the worker marks it crashed, and a crawl can then be resumed.
-            This page now checks it every {SLOW_POLL_MS / 1000} s.
+            <strong>Not responding.</strong> No heartbeat for over {NOT_RESPONDING_MS / 60_000} minutes; <code>ariadne jobs list</code> or the
+            worker marks it crashed. This page now checks it every {SLOW_POLL_MS / 1000} s.
           </p>
           {/* Pass 2: a secondary action, the same cancel as the card's own button (one POST to /api/jobs/<id>). */}
           <p className="verdict-actions">
@@ -112,7 +112,7 @@ export function RunningCard({ initial, set, checkpoint, checkpointTooLarge = fal
           </p>
         </div>
       )}
-      <JobProgress job={{ ...current, progress: live }} size="full" cancelling={cancelling} cancelError={cancelError} onCancel={cancel} />
+      <JobProgress job={{ ...current, progress: live }} size="full" cancelling={cancelling} cancelError={cancelError} onCancel={cancel} details={false} />
       {checkpointTooLarge && (
         <p className="notice" data-state="checkpoint-too-large">
           The member&apos;s checkpoint is larger than 64 MiB, so its live counts are not read here. The figures below come from

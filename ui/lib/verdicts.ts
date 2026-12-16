@@ -304,9 +304,36 @@ export interface JobsVerdictInput {
   lastFinished: { state: string; when: string } | null;
   /** Failed or crashed jobs among the recent ones. */
   failedRecent: number;
+  /**
+   * Pass 3: every running job that has stopped answering, by label (the queue's and any other job the Jobs
+   * tab counts), and how many running jobs still answer. When given, they replace `running.stalled`.
+   */
+  stalled?: string[];
+  answering?: number;
 }
 
 export function jobsVerdict(v: JobsVerdictInput): Verdict {
+  if (v.stalled !== undefined) {
+    const answering = v.answering ?? 0;
+    const facts = [`${n(answering)} running`, ...(v.stalled.length > 0 ? [`${n(v.stalled.length)} not responding`] : []), `${n(v.queued)} queued`];
+    if (v.lastFinished) facts.push(`last finished ${v.lastFinished.when} · ${v.lastFinished.state}`);
+    if (v.stalled.length > 0) {
+      const one = v.stalled.length === 1;
+      // Jobs with the same label are named once, with their number: "Crawl chunk · tablet (4 jobs)".
+      const counts = new Map<string, number>();
+      for (const l of v.stalled) counts.set(l, (counts.get(l) ?? 0) + 1);
+      const names = [...counts].map(([l, k]) => (k > 1 ? `${l} (${k} jobs)` : l));
+      return verdict(
+        [
+          b(`${s(v.stalled.length, "job needs", "jobs need")} you. `),
+          t(`${listWords(names)} ${one ? "has" : "have"} sent no heartbeat for over 2 minutes; ${one ? "its process" : "their processes"} may have stopped. Cancel ${one ? "it" : "them"}, or wait for the worker to mark ${one ? "it" : "them"} crashed, then resume the set.`),
+        ],
+        facts,
+        "attention",
+      );
+    }
+    return jobsVerdict({ ...v, stalled: undefined, running: answering > 0 ? v.running : null });
+  }
   const facts = [`${n(v.running ? 1 : 0)} running`, `${n(v.queued)} queued`];
   if (v.lastFinished) facts.push(`last finished ${v.lastFinished.when} · ${v.lastFinished.state}`);
   if (v.running?.stalled) {

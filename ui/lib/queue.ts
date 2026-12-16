@@ -16,7 +16,7 @@ import {
 import { formatTime } from "./format";
 import { toPublicJob, type PublicJob } from "./public-job";
 import {
-  CheckpointTooLargeError, listCrawlSets, loadProgress, loadQueue, type CrawlSetSummary, type CoverageCounts, type JobStatus, type QueueJob,
+  CheckpointTooLargeError, listCrawlSets, loadProgress, loadQueue, readApi, type CrawlSetSummary, type CoverageCounts, type JobStatus, type QueueJob,
 } from "./read";
 
 /** The readable crawl set `setId` exactly as listCrawlSets() lists it, or null. */
@@ -97,6 +97,12 @@ export interface ProgressData {
   queued: QueueRow[];
   recent: QueueRow[];
   sets: SetChoice[];
+  /**
+   * Pass 3 (the merged Jobs list): the other active jobs listJobs() knows that the run queue does not hold
+   * (a measure job, say), so every job the Jobs tab counts is on the page once. Running ones only beyond
+   * the queue's own running job; their set is the one their job names, else none.
+   */
+  others: QueueRow[];
 }
 
 function setRef(s: CrawlSetSummary): SetRef {
@@ -120,6 +126,12 @@ function size(v: { width: number; height: number; hasTouch: boolean }): string {
 export function progressData(): ProgressData {
   const q = loadQueue();
   const sets = listCrawlSets().filter((s): s is CrawlSetSummary => s.readable);
+  let all: JobStatus[] = [];
+  try {
+    all = readApi().listJobs();
+  } catch {
+    // The queue's jobs are listed either way; a job file that cannot be read is the job page's designed error.
+  }
   const byId = new Map(sets.map((s) => [s.id, s]));
   const rows: QueueRow[] = q.status.map((status, i) => {
     const job = q.jobs[i];
@@ -160,9 +172,14 @@ export function progressData(): ProgressData {
       };
     }
   }
+  const inQueue = new Set(rows.map((r) => r.job.id));
+  const others: QueueRow[] = all
+    .filter((j) => !inQueue.has(j.id) && (j.state === "running" || j.state === "queued"))
+    .map((j) => ({ job: toPublicJob(j), setId: null, set: null, repeat: "—" }));
   return {
     running,
     members,
+    others,
     queued: rows.filter((r) => r.job.state === "queued"),
     recent: rows.filter((r) => r.job.state !== "queued" && r.job.state !== "running").slice(0, RECENT_LIMIT),
     sets: sets.map((s) => ({

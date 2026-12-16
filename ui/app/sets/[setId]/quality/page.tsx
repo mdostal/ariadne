@@ -151,7 +151,7 @@ export default async function QualityPage({ params }: { params: Promise<{ setId:
   return (
     <div className="quality-page">
       <BackLink href={`/sets/${encodeURIComponent(set.id)}`} label={`${set.target} · ${set.role}`} />
-      <h1>Quality</h1>
+      <h1 id="page-title">Quality</h1>
       <SetTabs setId={set.id} target={set.target} here="quality" />
       <section className="panel" aria-labelledby="quality-summary" data-quality-summary>
         <h2 id="quality-summary">Set summary</h2>

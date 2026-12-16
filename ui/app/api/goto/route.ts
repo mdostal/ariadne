@@ -35,7 +35,7 @@ export async function GET() {
     for (const s of sets) {
       const name = `${s.target} · ${s.role}`;
       const when = formatTime(s.createdAt);
-      out.push({ group: "Crawl sets", label: name, detail: `${when} · ${plural(s.viewports.length, "viewport")}${s.running ? " · running" : ""}`, href: `/sets/${enc(s.id)}` });
+      out.push({ group: "Sets", label: name, detail: `${when} · ${plural(s.viewports.length, "viewport")}${s.running ? " · running" : ""}`, href: `/sets/${enc(s.id)}` });
     }
     for (const s of sets) {
       const name = `${s.target} · ${s.role}`;

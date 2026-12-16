@@ -540,7 +540,7 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
       return (
         <>
           <Crumbs here="App overview" />
-          <h1>Could not read this snapshot</h1>
+          <h1 id="page-title">Could not read this snapshot</h1>
           <section className="panel" aria-label="Error">
             <p className="job-message">
               Its graph file is from another schema version or is damaged, so its app figures cannot be shown. Nothing was changed.
@@ -597,7 +597,7 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
     <>
       <Crumbs here={`${viewportLabel} · App overview`} set={setCrumb} />
       <div className="title-row">
-        <h1>
+        <h1 id="page-title">
           App overview · {target} {member?.name ?? viewportLabel}
         </h1>
         {scored?.stale && <StaleBadge reason={scored.stale} remeasure />}

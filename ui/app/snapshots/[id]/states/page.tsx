@@ -340,7 +340,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       return (
         <>
           <Crumbs here="States" />
-          <h1>Could not read this snapshot</h1>
+          <h1 id="page-title">Could not read this snapshot</h1>
           <section className="panel" aria-label="Error">
             <p className="job-message">
               Its graph file is from another schema version or is damaged, so its states cannot be listed. Nothing was changed.
@@ -535,7 +535,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
     <>
       <Crumbs here={`${viewportLabel} · States`} set={setCrumb} />
       <div className="title-row">
-        <h1>States · {shown}</h1>
+        <h1 id="page-title">States · {shown}</h1>
         {stale && <StaleBadge reason={stale} remeasure />}
         {/* ui-measure-action: Measure / Re-measure and its inline JobProgress (view 5b). */}
         <MeasureButton id={id} kind="snapshot" measured={scores.kind !== "not-measured"} initialJob={activeMeasureJobFor(id)} />
@@ -657,8 +657,9 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
           <p className="more-link">
             <a className="btn" href={hrefOf(id, view, { all: true })} data-all-states>
               <Icon name="table" />
-              All {plural(allRows.length, "state")}: table, scope, curves, group by route, columns
-            </a>
+              All {plural(allRows.length, "state")}
+            </a>{" "}
+            <span className="muted">table, scope, curves, group by route, columns</span>
           </p>
           <div className="export-bar">
             <CopyLink />

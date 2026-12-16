@@ -52,21 +52,21 @@ function Row({ v, summary, open }: { v: CrawlSetViewport; summary: SnapshotSumma
       <th scope="row" className="viewport-cell">
         {v.name} <span className="muted">{v.class} · {size(v)}</span>
       </th>
-      <td data-col="crawl">
+      <td data-col="crawl" data-label="Crawl">
         <CrawlStatus status={summary?.status ?? v.status} />
       </td>
-      <td className="num" data-col="states">
+      <td className="num" data-col="states" data-label="States">
         {summary ? summary.states : DASH}
       </td>
-      <td data-col="coverage">{summary ? <CoverageCountsView coverage={summary.coverage} /> : DASH}</td>
-      <td className="num" data-col="chunks">
+      <td data-col="coverage" data-label="Coverage">{summary ? <CoverageCountsView coverage={summary.coverage} /> : DASH}</td>
+      <td className="num" data-col="chunks" data-label="Chunks">
         {summary ? summary.chunksCompleted : DASH}
       </td>
-      <td data-col="scores">
+      <td data-col="scores" data-label="Scores">
         {summary ? <MemberScores summary={summary} /> : unreadable ? "Could not read this snapshot" : DASH}
       </td>
       {open === "open" && (
-        <td data-col="summary" data-member-line>
+        <td data-col="summary" data-member-line data-label="In short">
           {memberLine({
             name: v.name,
             status: summary?.status ?? v.status,

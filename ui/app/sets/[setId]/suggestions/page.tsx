@@ -158,7 +158,7 @@ export default async function SuggestionsPage({ params }: { params: Promise<{ se
     <>
       <BackLink href={setBase} label={`${set.target} · ${set.role}`} />
       <div className="title-row">
-        <h1>Suggested flows</h1>
+        <h1 id="page-title">Suggested flows</h1>
         {counts && (
           <span className="muted sugg-counts" data-counts>
             {counts.new} new · {counts.accepted} accepted · {counts.rejected} rejected

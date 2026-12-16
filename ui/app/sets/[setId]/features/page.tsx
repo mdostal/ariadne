@@ -155,7 +155,7 @@ export default async function FeaturesPage({ params, searchParams }: { params: P
     <>
       <BackLink href={`/sets/${encodeURIComponent(set.id)}`} label={setLabel} />
       <div className="title-row">
-        <h1>
+        <h1 id="page-title">
           Features{features?.kind === "ok" && <span data-feature-count> · {featureList.length}</span>}
         </h1>
       </div>

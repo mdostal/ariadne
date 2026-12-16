@@ -30,6 +30,8 @@ export type SetRow =
       chips: MemberChip[];
       states: number;
       priorities: boolean;
+      /** The change in states since the previous crawl of the same target and role (pass 3 graft 4), or null when there is none to compare with. */
+      change: { delta: number; when: string } | null;
     }
   | { readable: false; id: string; createdAt: string; when: string };
 
@@ -67,12 +69,26 @@ export function groupSets(
       }),
       states: s.members.reduce((n, m) => n + m.states, 0),
       priorities: hasPriorities(s.target),
+      change: null,
     };
     const g = groups.find((x) => x.target === s.target);
     if (g) g.rows.push(row);
     else groups.push({ key: `target:${s.target}`, target: s.target, rows: [row] });
   }
+  // The previous crawl of a set: the next older readable set of the same target and role (the listing is newest first).
+  const readable = groups.flatMap((g) => g.rows).filter((r): r is Extract<SetRow, { readable: true }> => r.readable);
+  for (const r of readable) {
+    const prev = readable.find((p) => p !== r && p.target === r.target && p.role === r.role && Date.parse(p.createdAt) < Date.parse(r.createdAt));
+    if (prev) r.change = { delta: r.states - prev.states, when: prev.when };
+  }
   return groups;
+}
+
+/** "6 fewer states than the previous crawl (12-01 00:00)", "as many states as …". */
+export function changeWords(c: { delta: number; when: string }): string {
+  const n = Math.abs(c.delta);
+  const what = c.delta === 0 ? "as many states as" : `${n} ${c.delta > 0 ? "more" : "fewer"} ${n === 1 ? "state" : "states"} than`;
+  return `${what} the previous crawl (${c.when})`;
 }
 
 /** Whether `row` matches every word of `query` in its target or role (any case). An unreadable set matches on its id. */

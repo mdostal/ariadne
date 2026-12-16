@@ -63,7 +63,7 @@ export function JobPageView({ initial, resume = null }: { initial: PublicJob; re
   if (missing) {
     return (
       <>
-        <h1>Not found</h1>
+        <h1 id="page-title">Not found</h1>
         <p>
           Nothing here: no job with this id in ARIADNE_HOME. <a href="/progress">Back to Jobs</a>
         </p>
@@ -74,7 +74,7 @@ export function JobPageView({ initial, resume = null }: { initial: PublicJob; re
   return (
     <>
       <div className="title-row">
-        <h1>{jobTitle(job)}</h1>
+        <h1 id="page-title">{jobTitle(job)}</h1>
         <JobBadge job={job} />
       </div>
       <JobProgress

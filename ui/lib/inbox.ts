@@ -15,9 +15,10 @@ import { EXPLAIN, type Explainer } from "./explain";
 import { formatTime, plural } from "./format";
 import { notResponding } from "./job-health";
 import { ERROR_TEXT, KIND_LABEL } from "./job-messages";
+import { toPublicJob, type PublicJob } from "./public-job";
 import { canResume } from "./queue";
 import {
-  isTargetSlug, listRuns, readApi, type CrawlSetListing, type CrawlSetSummary, type JobStatus, type QueueJob, type SnapshotSummary,
+  isSnapshotId, isTargetSlug, listRuns, loadRunQuality, readApi, type CrawlSetListing, type CrawlSetSummary, type JobStatus, type QueueJob, type SnapshotSummary,
 } from "./read";
 
 export type GroupId = "jobs" | "crawls" | "scores" | "measure" | "review";
@@ -53,6 +54,10 @@ export interface InboxItem {
   setId: string | null;
   /** How many things the item counts (new suggestions, flows not found), for the set page's verdict. */
   count?: number;
+  /** A job item's job, for its row's Cancel (pass 3 graft 5: Open job and Cancel on the "Needs you" rows). */
+  job?: PublicJob;
+  /** A not-found item's flows, each with the members that missed it, for an "Open flow" link per flow (pass 3). */
+  flows?: { id: string; where: string[] }[];
 }
 
 export interface InboxGroup {
@@ -89,6 +94,8 @@ export type Inbox =
       running: RunningCard | null;
       /** Active (queued or running) jobs, as listJobs({ active: true }) counts them. */
       runningCount: number;
+      /** Running jobs that sent no heartbeat past the crash rule (the "Needs you" jobs). */
+      stalledCount: number;
       queuedCount: number;
       latest: LatestSet[];
       setCount: number;
@@ -201,6 +208,7 @@ function reviewItems(set: CrawlSetSummary): InboxItem[] {
       key: `not-found:${set.id}`,
       kind: "not-found",
       count: notFound.size,
+      flows: [...notFound.entries()].map(([id, where]) => ({ id, where })),
       badge: { icon: "x", word: one ? "Not found" : `${notFound.size} not found` },
       title: one ? `Flow ${first} · ${setName(set)}` : `${notFound.size} flows · ${setName(set)}`,
       why: one
@@ -233,7 +241,7 @@ function jobItems(jobs: JobStatus[], queued: Map<string, QueueJob>, sets: Map<st
       out.push({
         key: `job:${job.id}`, group: "jobs", kind: "not-responding", badge: { icon: "alert-triangle", word: "Not responding" }, title, href: `/jobs/${encodeURIComponent(job.id)}`,
         at: job.heartbeatAt ?? job.startedAt ?? job.queuedAt, why: "No heartbeat for over 2 minutes. Its process may have stopped; the Jobs page checks it every 10 s.",
-        action: { kind: "link", label: "Open job", href: `/jobs/${encodeURIComponent(job.id)}` }, setId,
+        action: { kind: "link", label: "Open job", href: `/jobs/${encodeURIComponent(job.id)}` }, setId, job: toPublicJob(job),
       });
     }
   }
@@ -245,7 +253,7 @@ function jobItems(jobs: JobStatus[], queued: Map<string, QueueJob>, sets: Map<st
     out.push({
       key: `job:${job.id}`, group: "jobs", kind: "failed", badge: { icon: "alert-triangle", word: (ERROR_TEXT[code] ?? ERROR_TEXT.internal).title }, title, href: `/jobs/${encodeURIComponent(job.id)}`,
       at: job.finishedAt ?? job.queuedAt, why: job.finishedAt ? `Finished ${formatTime(job.finishedAt)}` : "Failed",
-      action: { kind: "link", label: "Open job", href: `/jobs/${encodeURIComponent(job.id)}` }, setId,
+      action: { kind: "link", label: "Open job", href: `/jobs/${encodeURIComponent(job.id)}` }, setId, job: toPublicJob(job),
     });
   }
   return out;
@@ -323,6 +331,7 @@ export const loadInbox = cache((): Inbox => {
   }
 
   const items: InboxItem[] = [...jobItems(jobs, queued, byId, Date.now())];
+  const stalledCount = items.filter((i) => i.kind === "not-responding").length;
   for (const s of listing) {
     if (!s.readable) {
       items.push({
@@ -345,6 +354,7 @@ export const loadInbox = cache((): Inbox => {
     verdict: verdictOf(ordered),
     running,
     runningCount,
+    stalledCount,
     queuedCount,
     latest,
     setCount: listing.length,
@@ -355,3 +365,45 @@ export const loadInbox = cache((): Inbox => {
 
 /** Whether target `t` has a Priorities editor (a slug target). */
 export const hasPriorities = (t: string): boolean => isTargetSlug(t);
+
+export interface QualitySummary {
+  /** Readable sets with at least one crawled member. */
+  sets: number;
+  /** Sets with at least one member checked (`ariadne check` wrote its findings). */
+  checked: number;
+  /** Checked sets with findings, newest first: name, id and how many findings. */
+  withFindings: { id: string; name: string; findings: number }[];
+}
+
+/**
+ * The inbox's quiet Quality line (pass 3, promised since pass 1): how many sets were checked and which have
+ * findings. It reads each crawled member's findings the way the set page's Quality line does
+ * (loadRunQuality), only on the inbox page, never for the shell's counts.
+ */
+export function qualitySummary(listing: CrawlSetListing[]): QualitySummary {
+  let sets = 0;
+  let checked = 0;
+  const withFindings: QualitySummary["withFindings"] = [];
+  for (const s of listing) {
+    if (!s.readable) continue;
+    const crawled = s.viewports.filter((v) => v.snapshotId && isSnapshotId(v.snapshotId) && s.members.some((m) => m.id === v.snapshotId));
+    if (crawled.length === 0) continue;
+    sets++;
+    let any = false;
+    let found = 0;
+    for (const v of crawled) {
+      try {
+        const q = loadRunQuality(v.snapshotId!);
+        if (q.findings.status === "available") {
+          any = true;
+          found += q.findings.data.findings.length;
+        }
+      } catch {
+        // an unreadable findings file counts as not checked here; the set's Quality tab says why
+      }
+    }
+    if (any) checked++;
+    if (found > 0) withFindings.push({ id: s.id, name: setName(s), findings: found });
+  }
+  return { sets, checked, withFindings };
+}

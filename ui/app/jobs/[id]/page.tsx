@@ -45,7 +45,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     return (
       <>
         {breadcrumb}
-        <h1>Could not read job status</h1>
+        <h1 id="page-title">Could not read job status</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">
             The status file for this job is not a valid job status. The process that owns the job may be rewriting

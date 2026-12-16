@@ -496,7 +496,8 @@ h1 {
   box-shadow: inset 3px 0 0 var(--thread);
   outline-offset: -2px;
 }
-.goto-detail { color: var(--steel-text); font-size: var(--text-sm); text-align: right; }
+.goto-detail { color: var(--steel-text); font-size: var(--text-sm); text-align: right; overflow-wrap: normal; }
+@media (max-width: 600px) { .goto-results a { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding-top: var(--space-1); padding-bottom: var(--space-1); } .goto-detail { text-align: left; } }
 .goto-hint { margin: 0; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--hair); color: var(--steel-text); font-size: var(--text-sm); }
 .goto-status { margin: 0; padding: var(--space-3) var(--space-4); color: var(--steel-text); }
 
@@ -615,17 +616,6 @@ main:focus { outline: none; }
 }
 
 @media (max-width: 600px) {
-  .topbar { gap: var(--space-1); padding: 0 0 0 var(--space-3); }
-  .brand .lockup { display: none; }
-  .brand .mark { display: block; }
-  .primary-nav { flex: 1; }
-  .primary-nav ul, .primary-nav li { flex: 1; }
-  .primary-nav a { flex: 1; justify-content: center; gap: 0.3rem; padding: 0 0.3rem; font-size: var(--text-sm); }
-  .primary-nav .tab-word-long { display: none; }
-  .topbar-right { margin-left: 0; }
-  .goto-open { min-width: 2.75rem; min-height: 2.75rem; padding: 0; border: 0; background: transparent; justify-content: center; }
-  /* Visually hidden, not display: none, so the button keeps its name "Go to…" from its own text. */
-  .goto-open .goto-word { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .page { padding: 1rem 0.75rem 1.5rem; }
   .tab { padding: 0 0.6rem; }
 }
@@ -763,7 +753,7 @@ main:focus { outline: none; }
 
 /* ---------- Inbox: "Needs attention" (home, pass 1) ---------- */
 
-.inbox-cols { display: grid; grid-template-columns: minmax(0, 1fr) 22.5rem; gap: 1.75rem; align-items: start; }
+.inbox-cols { display: block; }
 .inbox-main { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .pagehead { display: flex; flex-direction: column; gap: 0.375rem; }
 .verdict { margin: 0; font-size: var(--text-lg); color: var(--ink); max-width: 48rem; }
@@ -781,14 +771,9 @@ main:focus { outline: none; }
 }
 .group-head .count { font-weight: var(--font-weight-regular); color: var(--steel-text); letter-spacing: 0; }
 .items { list-style: none; margin: 0; padding: 0; background: var(--paper-raised); border: 1px solid var(--hair); }
-.item {
-  display: grid;
-  grid-template-columns: 13.75rem minmax(0, 1fr) auto;
-  gap: var(--space-1) var(--space-4);
-  align-items: center;
-  padding: 0.625rem var(--space-4);
-  min-height: 3.75rem;
-}
+/* Pass 3: an item is a row link to its sheet; a "Needs you" job row adds Open job and Cancel under it. */
+.item { display: flex; flex-direction: column; }
+.item > [data-row-actions] { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0 var(--space-4) var(--space-3) 3.75rem; }
 .items > li + li { border-top: 1px solid var(--hair); }
 .item-badge { display: flex; }
 .item-text { display: flex; flex-direction: column; min-width: 0; }
@@ -796,7 +781,7 @@ main:focus { outline: none; }
 a.item-title:hover { color: var(--madder-text); text-decoration: underline; }
 .item-when { font: var(--font-weight-regular) var(--text-xs) var(--font-mono); color: var(--steel-text); }
 .why { font-size: var(--text-sm); color: var(--ink-soft); }
-.item-action { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.item-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
 .item-action .measure-progress { flex-basis: 100%; }
 .more > details > summary {
   display: inline-flex;
@@ -876,30 +861,34 @@ a.item-title:hover { color: var(--madder-text); text-decoration: underline; }
 .earlier > summary { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2rem; color: var(--link); font-size: var(--text-sm); font-weight: var(--font-weight-medium); cursor: pointer; }
 .earlier > .set-rows { border-width: 0 0 0 2px; border-color: var(--hair); }
 .filter-status { margin: 0; font-size: var(--text-sm); color: var(--steel-text); }
+.set-change { grid-column: 1 / -1; }
+.target-row { display: flex; flex-direction: column; }
+.target-row-links { display: flex; gap: var(--space-3); padding: 0 var(--space-4) var(--space-2) 3.75rem; }
+.target-row-links a { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 1.5rem; font-weight: var(--font-weight-semibold); }
+.job-row { display: flex; flex-direction: column; }
+.job-row > [data-row-actions] { padding: 0 var(--space-4) var(--space-3) 3.75rem; }
+.jobs-list { display: flex; flex-direction: column; gap: var(--space-4); }
+.job-sheet { display: flex; flex-direction: column; gap: var(--space-3); }
+.target-sheet { display: flex; flex-direction: column; gap: var(--space-3); }
+.target-sheet .set-rows { border: 1px solid var(--hair); }
 
-@media (max-width: 1100px) {
-  .inbox-cols { grid-template-columns: minmax(0, 1fr); }
-  .inbox-aside { position: static; display: grid; grid-template-columns: 1fr 1fr; }
+/* A set row picks its layout from its list's width (the Sets list, or a target's sheet). */
+@container (max-width: 60rem) {
   .set-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .set-row > .set-row-mode, .set-row > .set-chips, .set-row > .set-states { grid-column: 1 / -1; }
+  .set-row > .set-row-mode, .set-row > .set-chips, .set-row > .set-states, .set-row > .set-change { grid-column: 1 / -1; }
+}
+@container (max-width: 30rem) {
+  .set-row { grid-template-columns: minmax(0, 1fr); padding: var(--space-3); }
+  .set-row-links { justify-content: flex-start; }
 }
 
-@media (max-width: 1023px) {
-  .item { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "badge action" "text text"; }
-  .item-badge { grid-area: badge; }
-  .item-text { grid-area: text; }
-  .item-action { grid-area: action; }
-}
 
 @media (max-width: 600px) {
   .inbox-aside { grid-template-columns: 1fr; }
-  .item { padding: var(--space-3); gap: 0.375rem 0.625rem; }
   .item-action .btn { min-height: 2.75rem; padding: 0 var(--space-3); }
   .more > details > summary, .earlier > summary { min-height: 2.75rem; }
   .card-link { min-height: 3rem; }
   .latest a { min-height: 2.75rem; }
-  .set-row { grid-template-columns: minmax(0, 1fr); }
-  .set-row-links { justify-content: flex-start; }
   .set-row-links a, .set-row-name a { min-height: 2.75rem; }
   .sets-filter input { min-height: 2.75rem; width: 100%; }
   .sets-filter { width: 100%; }
@@ -1040,3 +1029,244 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
   .goto-close { min-height: 2.75rem; min-width: 2.75rem; }
   .goto-dialog { margin-top: 0.75rem; max-height: calc(100vh - 1.5rem); }
 }
+
+/* ======================================================================================================
+   Pass 3 (option B "Bottom bar + sheets", with C's labelled header at narrow widths and A's reflow rules):
+   the shell at 760 / 420 px, rows and sheets, the scrolling tab row, and the a11y floor.
+   ====================================================================================================== */
+
+/* ---------- shell ---------- */
+.primary-nav a { position: relative; }
+.ncount[data-warn] { background: var(--warn-bg); color: var(--warn-text); }
+
+@media (max-width: 760px) {
+  .topbar { min-height: 3rem; gap: var(--space-1); padding: 0 var(--space-1) 0 var(--space-3); align-items: center; }
+  .brand { min-height: 2.75rem; min-width: 2.75rem; }
+  .brand .lockup { display: none; }
+  .brand .mark { display: block; }
+  .topbar-right { margin-left: auto; }
+  .goto-open { min-width: 2.75rem; min-height: 2.75rem; padding: 0; border: 0; background: transparent; color: var(--ink); justify-content: center; }
+  .goto-open kbd { display: none; }
+  /* Visually hidden, not display: none, so the button keeps its name "Go to…" from its own text. */
+  .goto-open .goto-word,
+  .primary-nav .tab-word-long { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+}
+
+/* The T3 split pane (421-760 px): the primary nav is a bottom bar, icon over word, the count on the icon. */
+@media (min-width: 421px) and (max-width: 760px) {
+  body { padding-bottom: calc(3.5rem + env(safe-area-inset-bottom)); }
+  .primary-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-sticky);
+    background: var(--paper-raised);
+    border-top: 1px solid var(--hair);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .primary-nav ul { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+  .primary-nav li { display: flex; }
+  .primary-nav a { flex: 1; flex-direction: column; justify-content: center; gap: 0.1rem; min-height: 3.5rem; padding: 0.25rem 0; font-size: var(--text-sm); }
+  .primary-nav a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--thread); }
+  .primary-nav .ncount { position: absolute; top: 0.2rem; left: calc(50% + 0.5rem); padding: 0.15rem 0.35rem; }
+}
+/* A short split pane (e.g. 720 x 450): the bar is one 44 px row, the word beside the icon (never icon only). */
+@media (min-width: 421px) and (max-width: 760px) and (max-height: 560px) {
+  body { padding-bottom: calc(2.75rem + env(safe-area-inset-bottom)); }
+  .primary-nav a { flex-direction: row; gap: 0.35rem; min-height: 2.75rem; padding: 0; }
+  .primary-nav .ncount { position: static; }
+}
+
+/* 420 px and narrower (phone; the split pane at 200 % zoom): C's labelled header, the tabs a row in it,
+   and the header scrolls away with the page. */
+@media (max-width: 420px) {
+  .topbar { position: static; padding: 0 0 0 var(--space-2); gap: 0; }
+  .primary-nav { flex: 1; min-width: 0; }
+  .primary-nav ul, .primary-nav li { flex: 1; min-width: 0; }
+  .primary-nav a { flex: 1; justify-content: center; gap: 0.25rem; min-height: 3rem; padding: 0 0.2rem; font-size: var(--text-sm); }
+  .primary-nav a svg { display: none; }
+  .topbar-right { margin-left: 0; }
+}
+
+@media (max-width: 760px) {
+  .verdict { font-size: var(--text-base); }
+}
+
+/* ---------- rows: a list row is one link to its detail (sheet) ---------- */
+.rows { list-style: none; margin: 0; padding: 0; background: var(--paper-raised); border: 1px solid var(--hair); }
+.rows > li + li { border-top: 1px solid var(--hair); }
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: 3.25rem;
+  padding: var(--space-2) var(--space-4);
+  color: var(--ink);
+  text-decoration: none;
+}
+.row:hover { background: var(--paper); }
+.row:hover .item-title, .row:hover .row-title { color: var(--madder-text); text-decoration: underline; }
+.row[aria-current] { background: var(--verdigris-soft); box-shadow: inset 3px 0 0 var(--thread); }
+.row:focus-visible { outline-offset: -3px; }
+.row-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.row .item-title, .row-title { display: block; min-height: 0; font-weight: var(--font-weight-semibold); color: var(--ink); }
+.row-sub { font-size: var(--text-sm); color: var(--steel-text); }
+.row-trail { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--steel); }
+.lead-icon { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: var(--radius-full); background: var(--neutral-state-bg); color: var(--madder-text); flex: none; }
+.lead-icon[data-tone="crit"] { background: var(--crit-bg); color: var(--crit-text); }
+.lead-icon[data-tone="ok"] { background: var(--ok-bg); color: var(--ok-text); }
+.lead-icon[data-tone="warn"] { background: var(--warn-bg); color: var(--warn-text); }
+.row-plain { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4); }
+
+/* ---------- sheets ---------- */
+.sheet { display: none; }
+.sheet-in { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-2) var(--space-4) var(--space-6); }
+.sheet-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); position: sticky; top: 0; z-index: var(--z-raised); background: var(--paper-raised); padding-top: var(--space-2); }
+.sheet-title {
+  margin: 0;
+  padding-top: 0.4rem;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-weight: var(--font-weight-medium);
+  font-size: var(--text-lg);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.sheet-close { flex: none; min-height: 2.75rem; }
+.sheet-grab { display: none; }
+.sheet p { margin: 0; }
+.sheet-links { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.sheet-links li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.sheet .badges { gap: var(--space-2); }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0; font-size: var(--text-sm); }
+.kv > div { display: contents; }
+.kv dt { font: var(--text-xs) / 1.9 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--steel-text); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+:root[data-sheet-open] { overflow: hidden; }
+
+/* Modal: a bottom sheet over a dimmed page; at 761 px and wider, a side sheet; at 420 px and narrower, full screen. */
+.sheet[data-open] { display: flex; flex-direction: column; justify-content: flex-end; position: fixed; inset: 0; z-index: var(--z-dialog); }
+.sheet-backdrop { position: absolute; inset: 0; background: var(--ink); opacity: 0.35; }
+.sheet[data-open] > .sheet-in {
+  position: relative;
+  max-height: 88vh;
+  overflow-y: auto;
+  background: var(--paper-raised);
+  border-top: 4px solid var(--thread);
+  border-radius: var(--radius-large) var(--radius-large) 0 0;
+  box-shadow: var(--shadow-dialog);
+  padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+.sheet[data-open] .sheet-grab { display: block; width: 2.5rem; height: 4px; margin: 0 auto; border-radius: 2px; background: var(--steel-faint); }
+@media (min-width: 761px) {
+  .sheet[data-open] { flex-direction: row; justify-content: flex-end; }
+  .sheet[data-open] > .sheet-in { width: min(30rem, 100%); max-height: none; height: 100%; border-top: 0; border-left: 4px solid var(--thread); border-radius: 0; }
+  .sheet[data-open] .sheet-grab { display: none; }
+}
+@media (max-width: 420px) {
+  .sheet[data-open] > .sheet-in { height: 100%; max-height: none; border-radius: 0; }
+  .sheet[data-open] .sheet-grab { display: none; }
+}
+
+/* Docked (from 1100 px): the list and its sheet side by side. */
+@media (min-width: 1100px) {
+  .md { display: grid; grid-template-columns: minmax(0, 1fr) 26rem; gap: var(--space-6); align-items: start; }
+  .md > * { min-width: 0; }
+  .sheet[data-dock]:not([data-open]) {
+    display: block;
+    position: sticky;
+    top: 4.5rem;
+    max-height: calc(100vh - 6rem);
+    overflow-y: auto;
+    background: var(--paper-raised);
+    border: 1px solid var(--hair);
+    border-top: 4px solid var(--thread);
+  }
+}
+
+/* ---------- set and snapshot tabs: one visible row that scrolls sideways (graft 1), never a dropdown ---------- */
+.section-tabs { position: relative; }
+.section-tabs { min-width: 0; max-width: 100%; }
+.section-tabs ul { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; overscroll-behavior-x: contain; }
+.section-tabs li { flex: none; }
+
+/* ---------- A's reflow rules: every block picks its layout from its own width ---------- */
+.page > * { min-width: 0; }
+/* Containers are blocks whose width never comes from their content; a sheet is never inside one (layout
+   containment would make it the sheet's containing block). */
+.sheet-in, .md > .list, .members-panel { container-type: inline-size; }
+.mono, .crawled-url, .route-path, .flow-why, .card-sub, .card-title, .why, .row-sub, code { overflow-wrap: anywhere; }
+h1 { overflow-wrap: anywhere; }
+.btn { max-width: 100%; white-space: normal; text-align: center; line-height: 1.2; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+img, svg, video, canvas { max-width: 100%; }
+/* A table narrower than its columns scrolls inside its own region (.table-scroll), never the page. */
+.table-scroll { max-width: 100%; }
+
+/* Member table (set page): at a narrow container each member is a block of labelled lines, so the "In short"
+   column and the Graph link are never clipped (pass-2 regression at 390 px). */
+@container (max-width: 40rem) {
+  table.members, table.members tbody, table.members tr, table.members th, table.members td { display: block; }
+  table.members thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table.members tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: var(--space-2) 0; border-bottom: 1px solid var(--hair); }
+  table.members th[scope="row"], table.members td[data-col="summary"], table.members td[data-col="links"], table.members td[data-col="coverage"] { grid-column: 1 / -1; }
+  table.members th[scope="row"], table.members td { border: 0; padding: 0.15rem var(--space-2); text-align: left; }
+  table.members td[data-label]::before { content: attr(data-label) " "; font: var(--text-xs) var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--steel-text); }
+  table.members td.num { text-align: left; }
+}
+
+/* ---------- a11y floor (pass 3) ---------- */
+/* Targets: 24 px everywhere, 44 px for every control on a coarse pointer. */
+.skip-link { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-4); border-width: 2px; font-weight: var(--font-weight-semibold); }
+.card-title a, .set-row-name a, .member-links a, .latest a, .sheet-open a, .kv a, .flows-line a, .verdict-facts a, .quiet a, .graph-item, .route-list a, .fact-tile dd a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+}
+.goto-results a { min-height: 2.75rem; }
+/* A route link can be one character ("/"): it still gets a 24 px (44 px on touch) box. */
+.card-title a, .route-cell a { display: inline-flex; align-items: center; min-width: 1.5rem; min-height: 1.5rem; }
+@media (pointer: coarse) {
+  .card-title a, .route-cell a { min-width: 2.75rem; min-height: 2.75rem; }
+  html body .sort-btn, html body .item-ref { min-width: 2.75rem; }
+}
+.member-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); }
+@media (pointer: coarse) { .member-links a { min-width: 2.75rem; justify-content: center; padding: 0 var(--space-1); } }
+.goto-detail { overflow-wrap: normal; word-break: keep-all; }
+@media (pointer: coarse) {
+  .btn, .tab, .back, .view-switch a, summary, select, .goto-open, .sheet-close,
+  .card-title a, .set-row-name a, .member-links a, .latest a, .sheet-open a, .kv a, .flows-line a, .quiet a, .facts td a, .facts th a,
+  .explain > summary, .route-list a, .row, .sibling-tabs .tab, .target-row-links a, .set-row-links a {
+    min-height: 2.75rem;
+  }
+  .btn, .explain > summary { min-width: 2.75rem; }
+  .explain > summary { width: 2.75rem; height: 2.75rem; border-color: transparent; position: relative; }
+  .explain > summary::before { content: ""; position: absolute; inset: 0.625rem; border: 1px solid var(--steel-faint); border-radius: var(--radius-full); }
+  label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-height: 2.75rem; }
+}
+/* Text fields: 16 px or more on a touch screen and at narrow widths, so iOS never zooms on focus. */
+@media (pointer: coarse), (max-width: 760px) {
+  html body :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: max(1rem, 16px); }
+}
+@media (pointer: coarse) {
+  html body :is(input:not([type="checkbox"]):not([type="radio"]), select) { min-height: 2.75rem; }
+  .item-ref { min-width: 2.75rem; }
+  .step-state a, .skip-items { display: inline-flex; align-items: center; min-height: 2.75rem; min-width: 2.75rem; }
+}
+.step-state a { display: inline-flex; align-items: center; min-height: 1.5rem; }
+.flow-rows .row { grid-template-columns: minmax(0, 1fr) auto; }
+.vp-strip { display: flex; flex-wrap: wrap; gap: 2px; margin: var(--space-1) 0; }
+.vp-strip .vp-check { min-height: 1.375rem; }
+.flow-sheet { display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* Pass 3: in-page bypass links ("Skip to graph", "Skip to findings"), shown on focus at their full 44 px. */
+.skip-local, .skip-items { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-4); }
+.skip-local { position: absolute; left: -9999px; }
+.skip-local:focus { position: static; background: var(--paper-raised); border: 2px solid var(--brass); align-self: flex-start; }
+/* Long routes in a verdict sentence wrap inside it (reflow at 360 px). */
+.verdict-sentence { overflow-wrap: anywhere; }
+/* Cancel on a "Needs you" row: the button, then the job's badge in the same box (focus moves there). */
+.job-cancel { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }

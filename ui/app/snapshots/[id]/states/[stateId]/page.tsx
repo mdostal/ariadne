@@ -316,7 +316,7 @@ export default async function StateDetail({ params, searchParams }: {
     return (
       <>
         <BackLink href={statesHref} label="States" />
-        <h1>Could not read this snapshot</h1>
+        <h1 id="page-title">Could not read this snapshot</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">
             Its graph file is from another schema version or is damaged, so this state cannot be shown. Nothing was changed.
@@ -422,7 +422,7 @@ export default async function StateDetail({ params, searchParams }: {
     <>
       <BackLink href={statesHref} label={`${viewportLabel} · States`} />
       <div className="title-row">
-        <h1 className="state-title" data-state-title>
+        <h1 id="page-title" className="state-title" data-state-title>
           {route || "(no route)"} · “{title}”
         </h1>
         <CoverageLabel coverage={coverage} />
@@ -461,6 +461,10 @@ export default async function StateDetail({ params, searchParams }: {
           </ul>
         </nav>
       )}
+      {/* Pass 3: a bypass past the layer toggles and the screenshot's boxes to the findings. */}
+      <a className="skip-local" href="#findings" data-skip-findings>
+        Skip to findings
+      </a>
       <ScreenshotOverlay
         src={src}
         width={shotW}
@@ -472,7 +476,7 @@ export default async function StateDetail({ params, searchParams }: {
         initiallyHidden={riskyItems.length > 0 ? ["controls"] : []}
         before={
           <>
-            <section className="panel findings-card" aria-labelledby="findings-heading" data-findings-card>
+            <section id="findings" tabIndex={-1} className="panel findings-card" aria-labelledby="findings-heading" data-findings-card>
               <h2 id="findings-heading" className="section-heading">
                 Findings <span className="count">{riskyItems.length + stateFindings.length}</span>
               </h2>

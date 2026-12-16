@@ -145,7 +145,7 @@ export default async function CrawlSetPage({ params }: { params: Promise<{ setId
     <>
       <BackLink href="/sets" label="Sets" />
       <div className="title-row">
-        <h1>
+        <h1 id="page-title">
           {set.target} · {set.role}
         </h1>
         <SetBadges set={set} />
@@ -181,7 +181,7 @@ export default async function CrawlSetPage({ params }: { params: Promise<{ setId
           </>
         }
       />
-      <section className="panel" aria-labelledby="members-heading">
+      <section className="panel members-panel" aria-labelledby="members-heading">
         <h2 id="members-heading" className="section-heading">
           Members<span className="count"> {set.viewports.length}</span>
         </h2>
