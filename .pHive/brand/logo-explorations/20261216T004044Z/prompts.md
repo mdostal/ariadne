@@ -47,3 +47,14 @@ model: gemini-3-pro-image
 variants: 4
 ```
 
+
+## Refined on 20261216 — direction-1 candidate-1 (later not chosen)
+
+Three `gemini-3-pro-image` edits of `direction-1/1.png` with the instruction in `edits/edit-instruction.txt`.
+Also four built SVG mazes (`edits/built-mazes/`, generator `make-maze.py`): perfect mazes whose only route
+traces a stepped A, the crossbar a dead-end spur ending at a "knowledge" node.
+
+## Final — direction-3 candidate-0
+
+Redrawn by hand as vector in `../../logo/` (generator `logo/source/build-mark.py`; wordmark is Jost
+SemiBold outlined to paths, OFL). No further image-model calls.
