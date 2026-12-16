@@ -795,6 +795,10 @@ a.item-title:hover { color: var(--madder-text); text-decoration: underline; }
   cursor: pointer;
 }
 .more > details > .items { border: 0; border-top: 1px solid var(--hair); }
+/* A closed fold's content takes no box. Chromium lays out a closed <details>' content (content-visibility:
+   hidden), so a layout probe (geometry check 9) would read its rows where they would stand, on top of
+   the rows below the fold. */
+details:not([open]) > :not(summary) { display: none; }
 .inbox-aside { display: flex; flex-direction: column; gap: var(--space-4); position: sticky; top: 4.75rem; }
 .card { background: var(--paper-raised); border: 1px solid var(--hair); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
 .card .group-head { margin-bottom: var(--space-1); }
