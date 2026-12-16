@@ -1213,8 +1213,8 @@ img, svg, video, canvas { max-width: 100%; }
 .table-scroll { max-width: 100%; }
 /* A view form (Overview, Compare) wraps; a select with a long option (a curves id) shrinks to the line
    instead of widening the page at 320 px. */
-.overview-form > *, .view-form > * { min-width: 0; max-width: 100%; }
-.overview-form select, .view-form select { max-width: 100%; }
+.overview-form, .view-form, .overview-form > *, .view-form > * { min-width: 0; max-width: 100%; }
+.overview-form select, .view-form select { min-width: 0; max-width: 100%; }
 /* At 420 px and narrower a row whose trail holds a badge (Jobs' Recent) puts the trail under its text, so
    a long state ("Something went wrong in Ariadne") never widens the row. */
 @media (max-width: 420px) {
