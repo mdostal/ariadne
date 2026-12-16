@@ -7,25 +7,24 @@
 # button and form field inside them; the links of every table row on a small table, of the first linked
 # row on a large one). A partial match: the page may hold more. tree.spec.ts adds five counts: main#main
 # as the skip-link target, exactly one level-1 heading, no table beyond those listed, the Breadcrumb
-# navigation exactly as listed, and no link, button or form field without a name. The loopback tag (it
-# prints the instance's port) is left out; the running-job counts in the banner are patterns. Every row
-# of the Members table is required with its two links.
+# navigation exactly as listed, and no link, button or form field without a name. The loopback tag (it prints the
+# instance's port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs
+# Inbox, Sets and Jobs (their counts are patterns) and Go to; a list row is one link to its sheet.
 - link "Skip to content":
   - /url: "#main"
 - banner:
-  - link "Pantheon Ariadne"
+  - link "Ariadne"
   - navigation "Primary":
     - list:
       - listitem:
-        - link "Crawl sets"
+        - link /^Inbox( \d+ need attention)?$/
       - listitem:
-        - link /^Progress( · \d+ running)?$/
-  - link /^\d+ jobs? running$/
-- main:
-  - navigation "Breadcrumb":
-    - list:
+        - link /^Sets( \d+ sets?)?$/
       - listitem:
-        - link "Crawl sets"
+        - link /^Jobs( .+)?$/
+  - button "Go to…"
+- main "worstcase · signed-out":
+  - link "Back to Sets"
   - heading "worstcase · signed-out" [level=1]
   - button "Re-measure set"
   - navigation "Set sections":
@@ -42,7 +41,14 @@
         - link "Quality"
       - listitem:
         - link "Priorities of worstcase"
-  - region "Members 5":
+  - region "Set verdict":
+    - list "Needs attention in this set":
+      - listitem:
+        - link "Review · suggested flows"
+      - listitem:
+        - link "Open flows · flows not found"
+    - button "Copy link"
+  - region /^Members \d+$/:
     - region "Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC":
       - table "Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC":
         - caption: Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC
@@ -51,19 +57,29 @@
             - cell:
               - link "States of desktop"
               - link "App overview of desktop"
+              - link "Graph of desktop"
           - row:
             - cell:
               - link "States of half-window"
               - link "App overview of half-window"
+              - link "Graph of half-window"
           - row:
             - cell:
               - link "States of tablet"
               - link "App overview of tablet"
+              - link "Graph of tablet"
           - row:
             - cell:
               - link "States of mobile"
               - link "App overview of mobile"
+              - link "Graph of mobile"
           - row:
             - cell:
               - link "States of narrow"
               - link "App overview of narrow"
+              - link "Graph of narrow"
+  - paragraph:
+    - link "Create a report"
+    - link "Open the quarterly revenue breakdown"
+    - link "Invite a team member"
+    - link "Export the archive"

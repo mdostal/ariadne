@@ -7,21 +7,23 @@
 # on a small table, of the first linked row on a large one). A partial match: the page may hold more.
 # tree.spec.ts adds five counts: main#main as the skip-link target, exactly one level-1 heading, no
 # table beyond those listed, the Breadcrumb navigation exactly as listed, and no link, button or form
-# field without a name. The loopback tag (it prints the instance's port) is left out; the running-job
-# counts in the banner are patterns. No Breadcrumb navigation; the one control in main is the link back
-# to Crawl sets.
+# field without a name. The loopback tag (it prints the
+# instance's port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs
+# Inbox, Sets and Jobs (their counts are patterns) and Go to; a list row is one link to its sheet.
 - link "Skip to content":
   - /url: "#main"
 - banner:
-  - link "Pantheon Ariadne"
+  - link "Ariadne"
   - navigation "Primary":
     - list:
       - listitem:
-        - link "Crawl sets"
+        - link /^Inbox( \d+ need attention)?$/
       - listitem:
-        - link /^Progress( · \d+ running)?$/
-  - link /^\d+ jobs? running$/
-- main:
+        - link /^Sets( \d+ sets?)?$/
+      - listitem:
+        - link /^Jobs( .+)?$/
+  - button "Go to…"
+- main "Not found":
   - heading "Not found" [level=1]
   - paragraph:
-    - link "Back to Crawl sets"
+    - link "Back to inbox"

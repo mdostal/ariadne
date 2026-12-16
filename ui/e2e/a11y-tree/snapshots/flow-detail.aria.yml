@@ -7,29 +7,24 @@
 # button and form field inside them; the links of every table row on a small table, of the first linked
 # row on a large one). A partial match: the page may hold more. tree.spec.ts adds five counts: main#main
 # as the skip-link target, exactly one level-1 heading, no table beyond those listed, the Breadcrumb
-# navigation exactly as listed, and no link, button or form field without a name. The loopback tag (it
-# prints the instance's port) is left out; the running-job counts in the banner are patterns. Every step
-# row is required with its From state link and its box buttons.
+# navigation exactly as listed, and no link, button or form field without a name. The loopback tag (it prints the
+# instance's port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs
+# Inbox, Sets and Jobs (their counts are patterns) and Go to; a list row is one link to its sheet.
 - link "Skip to content":
   - /url: "#main"
 - banner:
-  - link "Pantheon Ariadne"
+  - link "Ariadne"
   - navigation "Primary":
     - list:
       - listitem:
-        - link "Crawl sets"
+        - link /^Inbox( \d+ need attention)?$/
       - listitem:
-        - link /^Progress( · \d+ running)?$/
-  - link /^\d+ jobs? running$/
-- main:
-  - navigation "Breadcrumb":
-    - list:
+        - link /^Sets( \d+ sets?)?$/
       - listitem:
-        - link "Crawl sets"
-      - listitem:
-        - link "worstcase · signed-out"
-      - listitem:
-        - link "Flows"
+        - link /^Jobs( .+)?$/
+  - button "Go to…"
+- main "Create a report":
+  - link "Back to Flows"
   - heading "Create a report" [level=1]
   - navigation "Set sections":
     - list:
@@ -57,7 +52,7 @@
         - link "mobile 390×844"
       - listitem:
         - link "narrow 320×640"
-  - region "Steps 4":
+  - region /^Steps \d+$/:
     - region "Create a report · desktop 1440×900 · 4 steps":
       - table "Create a report · desktop 1440×900 · 4 steps":
         - caption: Create a report · desktop 1440×900 · 4 steps

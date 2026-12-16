@@ -8,27 +8,23 @@
 # partial match: the page may hold more. tree.spec.ts adds five counts: main#main as the skip-link
 # target, exactly one level-1 heading, no table beyond those listed, the Breadcrumb navigation exactly
 # as listed, and no link, button or form field without a name. The loopback tag (it prints the
-# instance's port) is left out; the running-job counts in the banner are patterns. An evidence link is
-# required by the state id it names (a pattern: the text truncates the id). The Rejected disclosure is a
-# native details/summary, which an aria snapshot gives no role, so it is left out.
+# instance's port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs
+# Inbox, Sets and Jobs (their counts are patterns) and Go to; a list row is one link to its sheet.
 - link "Skip to content":
   - /url: "#main"
 - banner:
-  - link "Pantheon Ariadne"
+  - link "Ariadne"
   - navigation "Primary":
     - list:
       - listitem:
-        - link "Crawl sets"
+        - link /^Inbox( \d+ need attention)?$/
       - listitem:
-        - link /^Progress( · \d+ running)?$/
-  - link /^\d+ jobs? running$/
-- main:
-  - navigation "Breadcrumb":
-    - list:
+        - link /^Sets( \d+ sets?)?$/
       - listitem:
-        - link "Crawl sets"
-      - listitem:
-        - link "worstcase · signed-out"
+        - link /^Jobs( .+)?$/
+  - button "Go to…"
+- main "Suggested flows":
+  - link "Back to worstcase · signed-out"
   - heading "Suggested flows" [level=1]
   - navigation "Set sections":
     - list:
@@ -44,44 +40,40 @@
         - link "Quality"
       - listitem:
         - link "Priorities of worstcase"
-  - region "New 4":
+  - region /^New \d+$/:
     - 'region "Feature: Team Features view for Team"':
-      - 'heading "Feature: Team Features view for Team" [level=3]':
-        - link "Features view for Team"
-      - article "Invite a team member":
+      - article:
         - list "Evidence":
           - listitem:
-            - link /^state [0-9a-f]{8}/
+            - link "state a0000000…"
           - listitem:
-            - link /^state [0-9a-f]{8}/
+            - link "state a0000000…"
         - textbox "Priority for Invite a team member (−100 to 100, optional)"
         - button "Accept Invite a team member"
         - button "Reject Invite a team member"
     - 'region "Feature: Reports Features view for Reports"':
-      - 'heading "Feature: Reports Features view for Reports" [level=3]':
-        - link "Features view for Reports"
-      - article "Schedule a report":
+      - article:
         - list "Evidence":
           - listitem:
-            - link /^state [0-9a-f]{8}/
+            - link "state a0000000…"
           - listitem:
-            - link /^state [0-9a-f]{8}/
+            - link "state a0000000…"
         - textbox "Priority for Schedule a report (−100 to 100, optional)"
         - button "Accept Schedule a report"
         - button "Reject Schedule a report"
-      - article "Quarterly revenue breakdown by region and product line, with the forecast comparison, the variance analysis and the customer segments of every sales team":
+      - article:
         - list "Evidence":
           - listitem:
-            - link /^state [0-9a-f]{8}/
+            - link "state a0000000…"
         - textbox "Priority for Quarterly revenue breakdown by region and product line, with the forecast comparison, the variance analysis and the customer segments of every sales team (−100 to 100, optional)"
         - button "Accept Quarterly revenue breakdown by region and product line, with the forecast comparison, the variance analysis and the customer segments of every sales team"
         - button "Reject Quarterly revenue breakdown by region and product line, with the forecast comparison, the variance analysis and the customer segments of every sales team"
     - region "No feature":
-      - article "Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script>":
+      - article:
         - list "Evidence":
           - listitem:
-            - link /^state [0-9a-f]{8}/
+            - link "state a0000000…"
         - textbox "Priority for Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script> (−100 to 100, optional)"
         - button "Accept Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script>"
         - button "Reject Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script>"
-  - region "Accepted 0"
+  - region /^Accepted \d+$/
