@@ -288,7 +288,11 @@ test('review, finding 3: the page closing closes its relayed socket upstream', {
   assert.ok(await until(() => app.openSockets() === 0));
 });
 
-test('review of the hang fix, point 6.4: a killed browser (the kill path of browser-process.ts) leaves no relayed socket open upstream', { timeout: 120_000 }, async () => {
+test('review of the hang fix, point 6.4: a killed browser (the kill path of browser-process.ts) leaves no relayed socket open upstream', {
+  timeout: 120_000,
+  // browserPid reads /proc, so it finds the browser on Linux only (browser-process.ts); elsewhere there is no kill path to test.
+  skip: process.platform !== 'linux' && 'browserPid reads /proc (Linux only)',
+}, async () => {
   let after = -1;
   let pid: number | null = null;
   const r = await crawlWith(async (page) => {
