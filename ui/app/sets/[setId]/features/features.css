@@ -19,8 +19,8 @@
   cursor: pointer;
   text-decoration: underline;
 }
-.features-table [aria-sort="ascending"] .sort-btn::after { content: " ▲"; }
-.features-table [aria-sort="descending"] .sort-btn::after { content: " ▼"; }
+.features-table [aria-sort="ascending"] .sort-btn::after { content: " ▲" / ""; }
+.features-table [aria-sort="descending"] .sort-btn::after { content: " ▼" / ""; }
 .features-table th[scope="row"] { overflow-wrap: anywhere; max-width: 16rem; }
 
 .flow-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }

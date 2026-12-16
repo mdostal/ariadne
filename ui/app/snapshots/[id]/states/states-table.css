@@ -84,8 +84,8 @@
   cursor: pointer;
   text-decoration: underline;
 }
-[aria-sort="ascending"] .sort-btn::after { content: " ▲"; }
-[aria-sort="descending"] .sort-btn::after { content: " ▼"; }
+[aria-sort="ascending"] .sort-btn::after { content: " ▲" / ""; }
+[aria-sort="descending"] .sort-btn::after { content: " ▼" / ""; }
 .states-table .unit { text-transform: none; letter-spacing: 0; color: var(--steel-text); }
 .tag-relative, .tag-score { text-transform: lowercase; letter-spacing: 0; }
 
