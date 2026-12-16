@@ -8,6 +8,6 @@
   ],
   "scheme": null,
   "fix_story": "mobile-app-graph",
-  "recorded": "2026-12-02",
-  "note": "At phone the top bar alone is 201px; with breadcrumbs, the title row and the panels before it, .graph-columns starts 965 to 1077px down (114 to 128% of 844), over chrome_max_fraction_phone (40%)."
+  "recorded": "2026-12-16",
+  "note": "At phone the labelled header is 49px; with the back link, h1, the verdict, hotspots, the Explore fold and (canvas first since pass 3) the routes drawing before it, .graph-columns (the list) starts 1448 to 1868px down (172 to 221% of 844), over chrome_max_fraction_phone (40%)."
 }

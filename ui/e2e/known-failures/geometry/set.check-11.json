@@ -8,6 +8,6 @@
   ],
   "scheme": null,
   "fix_story": "intake",
-  "recorded": "2026-12-02",
-  "note": "At phone the top bar alone is 201px; with breadcrumbs, the title row and the panels before it, .members starts 681 to 720px down (81 to 85%), over chrome_max_fraction_phone (40%)."
+  "recorded": "2026-12-16",
+  "note": "At phone the labelled header is 49px; with the back link, h1, the section tabs and the set verdict before it, .members starts 575 to 620px down (68 to 74% of 844), over chrome_max_fraction_phone (40%)."
 }

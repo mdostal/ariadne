@@ -10,6 +10,6 @@
   ],
   "scheme": null,
   "fix_story": "mobile-flow-detail",
-  "recorded": "2026-12-02",
-  "note": "At tablet and tablet-landscape the top-bar tabs and .btn controls are 28px high (the 2.75rem rule in globals.css:281-284 sits under max-width 720px only); at every size the brand link (73x32), the running-jobs badge (146x21) and breadcrumb links (18px high) are under 44; the screenshot overlay boxes (.ov-box, 46x7) are measured because this view's C1 entry has no equivalent exception for them, unlike state-detail's; short step links are 38px wide."
+  "recorded": "2026-12-16",
+  "note": "At phone the labelled header's brand, three tabs and Go to touch (0px apart, under target_gap_px 8); at tablet and tablet-landscape the desktop banner's adjacent links do too (0px). The overlay boxes (button.ov-box, 46x7 and 46x8) are under the minimum (the steps table holds the same controls as text); the section and member tabs sit 6.4px apart."
 }

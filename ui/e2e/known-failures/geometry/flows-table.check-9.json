@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "flows-table",
+  "check": "check-9",
+  "sizes": [
+    "half-window"
+  ],
+  "scheme": null,
+  "fix_story": "intake",
+  "recorded": "2026-12-16",
+  "note": "At half-window (720x900) the primary nav is option B's fixed bottom bar. Check 9 measures at scroll 0, so the bar's three tabs (Inbox, Sets, Jobs) lie over whatever page control sits in the last 56px of the first screen: the \"Export the archive\" and \"Invite a team member\" flow rows. On screen the page scrolls clear of the bar (the body ends with 56px of padding, the bar's height), so no control is covered once scrolled to; the check has no model of a fixed bar. Fixing it means teaching check 9 (src/browser/quality.js, shared with ariadne check) about fixed chrome, not moving the bar."
+}
