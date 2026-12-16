@@ -88,7 +88,7 @@ export function JobPageView({ initial, resume = null }: { initial: PublicJob; re
       />
       {refusal && <EnqueueRefusal code={refusal.code} jobId={refusal.jobId} reason={refusal.reason} />}
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Job facts">
-        <table className="facts">
+        <table className="facts job-facts">
           <caption className="sr-only">Job facts</caption>
           <thead>
             <tr>

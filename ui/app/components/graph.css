@@ -183,9 +183,9 @@
 .rg-inferred { stroke: var(--graph-edge-inferred); }
 .rg-arrow { fill: var(--steel); }
 .rg-states { font-family: var(--font-mono); font-size: 12px; font-weight: 600; fill: var(--ink); }
-.rg-label { font-family: var(--font-mono); font-size: 11px; fill: var(--ink); }
-.rg-note { font-family: var(--font-body); font-size: 10px; fill: var(--steel-text); }
-.rg-count { font-family: var(--font-mono); font-size: 10px; fill: var(--steel-text); paint-order: stroke; stroke: var(--paper-raised); stroke-width: 3; }
+.rg-label { font-family: var(--font-mono); font-size: 12px; fill: var(--ink); }
+.rg-note { font-family: var(--font-body); font-size: 12px; fill: var(--steel-text); }
+.rg-count { font-family: var(--font-mono); font-size: 12px; fill: var(--steel-text); paint-order: stroke; stroke: var(--paper-raised); stroke-width: 3; }
 .route-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; overflow-wrap: anywhere; }
 
 /* ---------- pass 3: the canvas first in one column at ≤ 900 px (720 split pane, 200 % zoom) ---------- */

@@ -5,8 +5,10 @@
 import type { GraphViewModel } from "./graph-view";
 
 export const W = 360;
-/** The advance of one 11 px monospace character, rounded up, for the label-collision pass. */
-export const LABEL_CHAR_W = 6.8;
+/** The advance of one 12 px monospace character (0.6 em), rounded up, for the label-collision pass. */
+export const LABEL_CHAR_W = 7.3;
+/** One label line: 12 px text and 2 px of air (graph.css draws labels, notes and counts at 12 px, text_min_rem). */
+const LINE = 14;
 const LABEL_GAP = 6;
 const ROW = 120;
 const TOP = 56;
@@ -77,9 +79,9 @@ export function routeModel(model: Pick<GraphViewModel, "nodes" | "routes" | "edg
     const slot = W / (row.length + 1);
     const stagger = row.length > 2 && pos % 2 === 1 ? 1 : 0;
     const room = Math.min(row.length > 2 ? 2 * slot : slot, 2 * Math.min(x0(pos, row.length), W - x0(pos, row.length))) - LABEL_GAP;
-    const labelY = TOP + layer[i] * ROW + rowR + 18 + stagger * 13;
+    const labelY = TOP + layer[i] * ROW + rowR + 18 + stagger * LINE;
     // In a staggered layer every note goes under both label lines, clear of the neighbour's label.
-    const noteY = TOP + layer[i] * ROW + rowR + 18 + (row.length > 2 ? 26 : 13);
+    const noteY = TOP + layer[i] * ROW + rowR + 18 + (row.length > 2 ? 2 * LINE : LINE);
     return {
       label: fit(name || "(no route)", Math.max(4, Math.floor(room / LABEL_CHAR_W))),
       labelY,
@@ -95,7 +97,7 @@ export function routeModel(model: Pick<GraphViewModel, "nodes" | "routes" | "edg
       r,
     };
   });
-  return { routes, edges: [...merged.values()], height: TOP + Math.max(0, layers - 1) * ROW + 84 };
+  return { routes, edges: [...merged.values()], height: TOP + Math.max(0, layers - 1) * ROW + 90 };
 }
 
 

@@ -526,6 +526,8 @@ main:focus { outline: none; }
   text-decoration: none;
 }
 .back:hover { text-decoration: underline; }
+/* A page's one way on (Not found): its own line, a 44 px target. */
+.next-step a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 
 .title-row { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
 
@@ -1209,6 +1211,9 @@ h1 { overflow-wrap: anywhere; }
 img, svg, video, canvas { max-width: 100%; }
 /* A table narrower than its columns scrolls inside its own region (.table-scroll), never the page. */
 .table-scroll { max-width: 100%; }
+/* The job's facts keep each value on one line (an id broken into 3-letter pieces is unreadable); the
+   row scrolls inside its region on a phone. */
+.job-facts td { overflow-wrap: normal; white-space: nowrap; }
 
 /* Member table (set page): at a narrow container each member is a block of labelled lines, so the "In short"
    column and the Graph link are never clipped (pass-2 regression at 390 px). */
