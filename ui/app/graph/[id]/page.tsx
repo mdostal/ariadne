@@ -36,7 +36,7 @@ import {
 import { plural, text } from "@/lib/format";
 import { familiesOf } from "@/lib/columns";
 import { colorGroups, colorParam, graphColoring, type ColorFamily } from "@/lib/graph-color";
-import { asBand, asCoverageFilter, asPrefix, asScope, routePrefixes, type GraphView } from "@/lib/graph-filter";
+import { asBand, asCoverageFilter, asNodes, asPrefix, asScope, routePrefixes, type GraphView } from "@/lib/graph-filter";
 import { graphViewModel, type Coverage } from "@/lib/graph-view";
 import { SCOPE_LABEL } from "@/lib/score-words";
 import { curvesParam, readCurves, readScores, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
@@ -127,7 +127,7 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
     return (
       <>
         <Crumbs here="App graph" />
-        <h1>Could not read this snapshot</h1>
+        <h1 id="page-title">Could not read this snapshot</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">Its graph file is from another schema version or is damaged, so its graph cannot be drawn. Nothing was changed.</p>
           <div className="job-actions">
@@ -197,6 +197,7 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
     cov: asCoverageFilter(first(sp.cov)),
     prefix: asPrefix(first(sp.prefix), prefixes),
     band: coloring.quantiles ? asBand(first(sp.band)) : "all",
+    nodes: asNodes(first(sp.nodes)),
   };
   const vp = snap?.viewport;
   const viewportLabel = member
@@ -213,7 +214,7 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
     <>
       <Crumbs here={`${viewportLabel} · Graph`} set={setCrumb} />
       <div className="title-row">
-        <h1>App graph</h1>
+        <h1 id="page-title">App graph</h1>
         <span className="mono" data-graph-summary>
           {count(n, "state")}, {count(model.edges.length, "edge")}
         </span>

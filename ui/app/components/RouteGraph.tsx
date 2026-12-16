@@ -20,9 +20,6 @@ import { useMemo } from "react";
 import type { GraphViewModel } from "@/lib/graph-view";
 import { routeModel, W } from "@/lib/route-graph";
 
-const MAX_LABEL = 22;
-
-const short = (s: string): string => (s.length > MAX_LABEL ? `${s.slice(0, MAX_LABEL - 1)}…` : s);
 const fmt = (n: number): string => n.toLocaleString("en-US");
 
 /** The path of an edge: a gentle curve from the edge of one circle to the edge of the other. */
@@ -38,7 +35,10 @@ function edgePath(a: { x: number; y: number; r: number }, b: { x: number; y: num
   const ey = b.y - uy * (b.r + 4);
   const cx = (sx + ex) / 2 - uy * bend;
   const cy = (sy + ey) / 2 + ux * bend;
-  return { d: `M${sx.toFixed(1)},${sy.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`, mx: (sx + 2 * cx + ex) / 4, my: (sy + 2 * cy + ey) / 4 };
+  // The count sits past the middle, toward the arrow head, clear of the source's label and note (pass 3).
+  const t = a.y === b.y ? 0.5 : 0.66;
+  const q = (p0: number, p1: number, p2: number): number => (1 - t) * (1 - t) * p0 + 2 * t * (1 - t) * p1 + t * t * p2;
+  return { d: `M${sx.toFixed(1)},${sy.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`, mx: q(sx, cx, ex), my: q(sy, cy, ey) };
 }
 
 export function RouteGraph({ model, hub, showInferred }: { model: GraphViewModel; hub: number | null; showInferred: boolean }) {
@@ -46,7 +46,7 @@ export function RouteGraph({ model, hub, showInferred }: { model: GraphViewModel
   const shown = rm.edges.filter((e) => e.performed > 0 || showInferred);
   const back = new Set(rm.edges.map((e) => `${e.from}>${e.to}`));
   return (
-    <section className="route-graph panel" aria-labelledby="route-graph-heading" data-route-graph>
+    <section id="route-graph" tabIndex={-1} className="route-graph panel" aria-labelledby="route-graph-heading" data-route-graph>
       <h2 id="route-graph-heading" className="section-heading">
         Routes graph <span className="count">({fmt(rm.routes.length)} routes, {fmt(model.nodes.length)} states)</span>
       </h2>
@@ -96,11 +96,11 @@ export function RouteGraph({ model, hub, showInferred }: { model: GraphViewModel
             <text x={r.x} y={r.y + 4} className="rg-states" textAnchor="middle">
               {r.states}
             </text>
-            <text x={r.x} y={r.y + r.r + 18} className="rg-label" textAnchor="middle">
-              {short(r.name || "(no route)")}
+            <text x={r.x} y={r.labelY} className="rg-label" textAnchor="middle">
+              {r.label}
             </text>
             {(r.hub || r.within > 0) && (
-              <text x={r.x} y={r.y + r.r + 31} className="rg-note" textAnchor="middle">
+              <text x={r.x} y={r.noteY} className="rg-note" textAnchor="middle">
                 {[r.hub ? "hub" : "", r.within > 0 ? `↻${r.within}` : ""].filter(Boolean).join(" · ")}
               </text>
             )}

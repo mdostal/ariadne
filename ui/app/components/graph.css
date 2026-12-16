@@ -24,7 +24,7 @@
 .graph-status { margin: 0; flex-basis: 100%; }
 
 /* ---------- colour by and filters (ui-graph-color-filter) ---------- */
-.graph-color, .graph-filters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.graph-color, .graph-filters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; max-width: 100%; min-width: 0; }
 .graph-filters { border: 0; margin: 0; padding: 0; }
 .graph-filters > legend {
   float: left;
@@ -35,7 +35,7 @@
   text-transform: uppercase;
   color: var(--steel-text);
 }
-.graph-field { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 1.5rem; }
+.graph-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-height: 1.5rem; max-width: 100%; min-width: 0; }
 .graph-field-label {
   font-family: var(--font-mono);
   font-size: 0.75rem;
@@ -45,7 +45,7 @@
 }
 .graph-field select {
   min-height: 1.75rem;
-  max-width: 18rem;
+  max-width: min(18rem, 100%);
   padding: 0.1rem 0.4rem;
   border: 1px solid var(--field-border);
   background: var(--paper-raised);
@@ -187,3 +187,10 @@
 .rg-note { font-family: var(--font-body); font-size: 10px; fill: var(--steel-text); }
 .rg-count { font-family: var(--font-mono); font-size: 10px; fill: var(--steel-text); paint-order: stroke; stroke: var(--paper-raised); stroke-width: 3; }
 .route-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; overflow-wrap: anywhere; }
+
+/* ---------- pass 3: the canvas first in one column at ≤ 900 px (720 split pane, 200 % zoom) ---------- */
+@media (max-width: 900px) {
+  .graph-columns { grid-template-columns: minmax(0, 1fr); }
+  .graph-canvas-wrap { order: -1; }
+  .graph-canvas { height: min(60vh, 32rem); min-height: 18rem; }
+}

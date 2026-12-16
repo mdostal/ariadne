@@ -5,11 +5,18 @@
 import type { GraphViewModel } from "./graph-view";
 
 export const W = 360;
+/** The advance of one 11 px monospace character, rounded up, for the label-collision pass. */
+export const LABEL_CHAR_W = 6.8;
+const LABEL_GAP = 6;
 const ROW = 120;
 const TOP = 56;
 
 export interface RouteModel {
-  routes: { name: string; states: number; start: boolean; hub: boolean; within: number; layer: number; x: number; y: number; r: number }[];
+  routes: {
+    name: string; states: number; start: boolean; hub: boolean; within: number; layer: number; x: number; y: number; r: number;
+    /** Pass 3 label-collision pass: the label as drawn (cut to its slot), its baseline and the note's. */
+    label: string; labelY: number; noteY: number;
+  }[];
   edges: { from: number; to: number; performed: number; inferred: number }[];
   height: number;
 }
@@ -62,18 +69,38 @@ export function routeModel(model: Pick<GraphViewModel, "nodes" | "routes" | "edg
   const routes = model.routes.map((name, i) => {
     const row = byLayer[layer[i]];
     const pos = row.indexOf(i);
+    const r = radius(states[i]);
+    // Labels hang under the layer's largest circle, so neighbours share their baselines.
+    const rowR = Math.max(...row.map((k) => radius(states[k])));
+    // Label-collision pass: neighbours in a crowded layer alternate between two label lines, so each
+    // label may use two slots' width; it is cut to fit with "…" (the list under the graph has it whole).
+    const slot = W / (row.length + 1);
+    const stagger = row.length > 2 && pos % 2 === 1 ? 1 : 0;
+    const room = Math.min(row.length > 2 ? 2 * slot : slot, 2 * Math.min(x0(pos, row.length), W - x0(pos, row.length))) - LABEL_GAP;
+    const labelY = TOP + layer[i] * ROW + rowR + 18 + stagger * 13;
+    // In a staggered layer every note goes under both label lines, clear of the neighbour's label.
+    const noteY = TOP + layer[i] * ROW + rowR + 18 + (row.length > 2 ? 26 : 13);
     return {
+      label: fit(name || "(no route)", Math.max(4, Math.floor(room / LABEL_CHAR_W))),
+      labelY,
+      noteY,
       name,
       states: states[i],
       start: i === startRoute,
       hub: i === hubRoute,
       within: within[i],
       layer: layer[i],
-      x: Math.round((W * (pos + 1)) / (row.length + 1)),
+      x: x0(pos, row.length),
       y: TOP + layer[i] * ROW,
-      r: 14 + Math.min(10, states[i] * 2),
+      r,
     };
   });
-  return { routes, edges: [...merged.values()], height: TOP + Math.max(0, layers - 1) * ROW + 64 };
+  return { routes, edges: [...merged.values()], height: TOP + Math.max(0, layers - 1) * ROW + 84 };
 }
 
+
+const radius = (states: number): number => 14 + Math.min(10, states * 2);
+const x0 = (pos: number, n: number): number => Math.round((W * (pos + 1)) / (n + 1));
+
+/** `s` cut to `max` characters with a trailing "…". */
+const fit = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);

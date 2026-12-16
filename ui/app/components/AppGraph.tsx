@@ -337,9 +337,11 @@ export function AppGraph({
   keptRef.current = keptSet;
   const marks = coloring.marks;
 
+  /** The Nodes choice once made here (or given in the URL); null leaves it to the width. */
+  const nodesChoice = useRef<"states" | "routes" | null>(view.nodes ?? null);
   /** The URL of a view: this page with its checked parameters (defaults left out). */
   const urlOf = (v: GraphView): string => `/graph/${encodeURIComponent(snapshotId)}${graphQuery(v, viewQuery(v.scope, v.curves))}`;
-  const currentView = (over: Partial<GraphView> = {}): GraphView => ({ color: cv.color, scope: cv.scope, curves: cv.curves, ...filters, ...over });
+  const currentView = (over: Partial<GraphView> = {}): GraphView => ({ color: cv.color, scope: cv.scope, curves: cv.curves, ...filters, nodes: nodesChoice.current, ...over });
   const changeColor = (patch: { color?: string; scope?: Scope; curves?: string }) => {
     const next = { ...cv, ...patch, shown: patch.curves ?? cv.shown };
     setCv(next);
@@ -347,7 +349,7 @@ export function AppGraph({
     const leafColor = !!next.color && !next.color.startsWith("family:") && next.color !== "complexity";
     const f = leafColor ? filters : { ...filters, band: "all" as const };
     if (!leafColor) setFilters(f);
-    startTransition(() => router.replace(urlOf({ color: next.color, scope: next.scope, curves: next.curves, ...f }), { scroll: false }));
+    startTransition(() => router.replace(urlOf({ color: next.color, scope: next.scope, curves: next.curves, ...f, nodes: nodesChoice.current }), { scroll: false }));
   };
   const changeFilters = (patch: Partial<Filters>) => {
     const f = { ...filters, ...patch };
@@ -387,13 +389,19 @@ export function AppGraph({
   // CHANGED in pass 2: performed edges only until the person asks for the inferred ones.
   const [showInferred, setShowInferred] = useState(false);
   const showInferredRef = useRef(false);
-  // The Routes graph (option B's route structure): the phone's default, an Explore option elsewhere.
-  const [routesView, setRoutesView] = useState(false);
+  // The Routes graph (option B's route structure): the phone's default, an Explore option elsewhere. Pass 3:
+  // the choice is kept in the URL (`?nodes=`); with none, the width decides.
+  const [routesView, setRoutesViewState] = useState(view.nodes === "routes");
   useEffect(() => {
-    if (window.matchMedia("(max-width: 600px)").matches) setRoutesView(true);
-  }, []);
+    if (!view.nodes && window.matchMedia("(max-width: 600px)").matches) setRoutesViewState(true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const setRoutesView = (on: boolean) => {
+    setRoutesViewState(on);
+    nodesChoice.current = on ? "routes" : "states";
+    if (!pending) window.history.replaceState(null, "", urlOf(currentView()));
+  };
   // Explore opens by itself when the URL carries a colour, a scope or a filter, so a shared link shows its settings.
-  const [exploreOpen] = useState(view.color !== "" || view.scope !== "fold" || isFiltered(view));
+  const [exploreOpen] = useState(view.color !== "" || view.scope !== "fold" || isFiltered(view) || Boolean(view.nodes));
   showInferredRef.current = showInferred;
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -697,6 +705,10 @@ export function AppGraph({
     <div className="graph-view" data-graph-view>
       {/* Stops Cytoscape inserting its own <style> element, which the nonce CSP would block (see above). */}
       <span hidden id="__________cytoscape_stylesheet" />
+      {/* Pass 3: a bypass past the options and the hotspot chips to the drawing itself. */}
+      <a className="skip-local" href={routesView ? "#route-graph" : "#graph-drawing"} data-skip-graph>
+        Skip to graph
+      </a>
       <section className="graph-controls panel" aria-label="Graph options">
         {(hubNode || reachedNode || partialCount > 0) && (
           <div className="hotspots" role="group" aria-label="Hotspots" data-hotspots>
@@ -853,7 +865,7 @@ export function AppGraph({
           )}
         </section>
 
-        <div className={routesView ? "graph-canvas-wrap graph-canvas-off" : "graph-canvas-wrap"}>
+        <div id="graph-drawing" tabIndex={-1} className={routesView ? "graph-canvas-wrap graph-canvas-off" : "graph-canvas-wrap"}>
           <div
             ref={containerRef}
             className="graph-canvas"

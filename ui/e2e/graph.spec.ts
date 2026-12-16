@@ -562,10 +562,16 @@ test.describe("pass 2 (option C): the verdict, the hotspots and the route graph"
     await expect(routes.locator("svg[data-route-nodes]")).toHaveAttribute("data-route-nodes", String(routeCount));
     await expect(page.locator("[data-route-list] li")).toHaveCount(routeCount);
     await expect(page.locator("[data-route-list]")).toContainText("hub");
-    // Back to states: the canvas returns.
+    // Pass 3: the choice is kept in the URL, so a reload (or a shared link) keeps the route graph.
+    await expect(page).toHaveURL(/[?&]nodes=routes(&|$)/);
+    await page.reload();
+    await expect(page.locator('[data-nodes="routes"]')).toBeChecked();
+    await expect(routes).toBeVisible();
+    // Back to states: the canvas returns, and the URL says so.
     await page.locator('[data-nodes="states"]').check();
     await expect(routes).toHaveCount(0);
     await expect(canvas(page)).toBeVisible();
+    await expect(page).toHaveURL(/[?&]nodes=states(&|$)/);
     // A colour in the URL opens Explore by itself.
     await page.goto(`/graph/${GRAPH_ID}?scope=page`);
     await expect(page.locator("[data-graph-explore]")).toHaveJSProperty("open", true);
@@ -581,9 +587,27 @@ test.describe("pass 2 (option C): the verdict, the hotspots and the route graph"
       await expect(page.locator('[data-nodes="routes"]')).toBeChecked();
       await expect(page.locator('[data-hotspot="hub"]')).toBeVisible();
       await expect(page.locator("[data-verdict-sentence]")).toBeVisible();
+      // An explicit choice in the URL wins over the phone's default (pass 3).
+      await page.goto(`/graph/${GRAPH_ID}?nodes=states`);
+      await expect(page.locator('[data-nodes="states"]')).toBeChecked();
+      await expect(page.locator("[data-route-graph]")).toHaveCount(0);
     } finally {
       await context.close();
     }
+  });
+
+  test("at 720 (the split pane) the canvas comes before the state list; Skip to graph reaches it (pass 3)", async ({ page }) => {
+    await page.setViewportSize({ width: 720, height: 900 });
+    await openGraph(page, GRAPH_ID);
+    const canvasTop = (await page.locator(".graph-canvas-wrap").boundingBox())!.y;
+    const listTop = (await page.locator(".graph-list").boundingBox())!.y;
+    expect(canvasTop).toBeLessThan(listTop);
+    const skip = page.locator("[data-skip-graph]");
+    await skip.focus();
+    await expect(skip).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#graph-drawing$/);
+    await expect(page.locator("#graph-drawing")).toBeFocused();
   });
 });
 
