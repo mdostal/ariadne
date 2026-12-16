@@ -512,8 +512,9 @@ to States and App overview). Each state is a node inside one box per route; the 
 states, m edges". Every traversable edge is drawn, the same rule the Levels and Connectivity leaves
 use (`isTraversable` in `src/measure/graph.ts`: a target state and a note of none,
 `inferred-from-href` or `new-tab`): edges the crawler performed are solid, and inferred edges (a link
-to a known state that was seen but not clicked) are dashed. "Show inferred edges" (on by default)
-hides and shows the dashed ones. Blocked (risky, robots, excluded), `budget:*` and `left-app` edges
+to a known state that was seen but not clicked) are dashed. "Show inferred edges" (off by default
+since the pass 2 redesign: the page opens on performed edges, with the hub ringed) shows and hides the
+dashed ones. Blocked (risky, robots, excluded), `budget:*` and `left-app` edges
 have no target state and are never drawn; the selected state's details panel lists them with their
 risk kind or note. Node shape marks the start state (diamond) and dead ends (octagon, the
 `connectivity.deadEnd` rule); the border marks coverage (solid complete, dashed partial, dotted

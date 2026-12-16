@@ -21,6 +21,12 @@
 // gives the within-set quantile of the member's viewport class at the scope ("relative"); loadScores
 // gives the raw values, calibration and scores. ui/lib/graph-color.ts turns them into one mark per node
 // for the chosen colour only (not every leaf), so the client gets a small payload and computes nothing.
+//
+// Pass 2, option C "Verdict first": the page opens on one sentence (ui/lib/verdicts.ts graphVerdict: dead
+// ends, the hub, the most reached state, the states not fully explored, with the edge counts and the
+// change since the previous crawl of this member as facts), built from the same view model the canvas
+// draws. The "Partial crawl" notice merged into it. The hub and the most reached state go to AppGraph as
+// node indexes for its hotspot chips and the hub's double ring.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
@@ -37,6 +43,10 @@ import { curvesParam, readCurves, readScores, selectedCurves as selectedCurvesOf
 import { AppGraph } from "../../components/AppGraph";
 import { StaleBadge } from "../../components/Badges";
 import { BackLink } from "@/app/components/BackLink";
+import { Verdict } from "@/app/components/Verdict";
+import { CopyLink } from "@/app/components/ExportBar";
+import { graphVerdict, hotspots } from "@/lib/verdicts";
+import { previousMember } from "@/lib/previous-crawl";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "App graph · Ariadne" };
@@ -195,6 +205,9 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
   const setCrumb = set ? { href: `/sets/${enc(set.id)}`, label: `${set.target} · ${set.role}` } : undefined;
   const { complete, partial, unexplored } = model.coverage;
   const n = model.nodes.length;
+  const prev = set && member ? previousMember(set.id, member.name) : null;
+  const verdict = graphVerdict(model.nodes, model.edges, prev?.edges ?? null);
+  const spots = hotspots(model.nodes, model.edges);
 
   return (
     <>
@@ -210,12 +223,18 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
       <p className="muted">
         {set ? `${set.target} · ${set.role}` : `${text(snap?.target)} · ${text(snap?.role)}`} · {viewportLabel} · <span className="mono">{id}</span>
       </p>
-      {n > 0 && partial + unexplored > 0 && (
-        <p className="notice" role="note" data-partial>
-          Partial crawl. {fmt(complete)} complete · {fmt(partial)} partial · {fmt(unexplored)} unexplored. Dead ends are only marked on complete states,
-          and links from partial or unexplored states may be missing.
-        </p>
-      )}
+      <Verdict
+        v={verdict}
+        label="Graph verdict"
+        extra={
+          n > 0 && partial + unexplored > 0 ? (
+            <span data-partial>
+              Partial crawl. {fmt(complete)} complete · {fmt(partial)} partial · {fmt(unexplored)} unexplored; dead ends are only marked on complete states
+            </span>
+          ) : undefined
+        }
+        actions={<CopyLink />}
+      />
       {scores.kind === "ok" && scores.curvesFailed && (
         <p className="notice" role="note" data-curves-failed>
           Could not read the selected scoring curves, so every value is shown uncalibrated.
@@ -240,6 +259,8 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
           colorProps={{ groups, selectedCurves: selectedCurvesOf(scores, curves, curvesList), curvesOptions: curvesList.names, disabledNote }}
           view={view}
           prefixes={prefixes}
+          hub={spots.hub?.index ?? null}
+          reached={spots.reached?.index ?? null}
         />
       )}
     </>

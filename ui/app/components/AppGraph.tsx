@@ -33,6 +33,15 @@
 // is a class change inside one cy.batch() (data-recolor-ms / data-filter-ms time it; data-layout-runs
 // counts layouts).
 //
+// Pass 2, option C "Verdict first" (the page puts the verdict above): hotspot chips (Hub, Reached most,
+// Partial) select the hub or the most reached state, or filter to the partial ones; "Show inferred edges"
+// starts off (CHANGED: performed edges only, the hub ring carries the overview); colour by, filters,
+// hops and the Routes graph fold into "Explore", which opens by itself when the URL carries a colour or
+// a filter. The search and the state list stay out of the fold (the panel's P27). The hub (lib/verdicts.ts
+// hotspots: the state with the most distinct states one click away) has a double ring and "hub ·" in its
+// label, never colour or dash alone. RouteGraph is the phone's default view (≤ 600 px) and an Explore
+// option elsewhere; the state canvas stays mounted under it and is resized when it shows again.
+//
 // Focus + neighbourhood: selecting a state (canvas tap, list click or Enter) dims every node outside its
 // 1-hop (or 2-hop) in/out neighbourhood over ALL traversable edges, inferred ones included even while the
 // toggle hides them. Escape clears the selection.
@@ -57,6 +66,9 @@ import { GraphColorControls } from "./GraphColorControls";
 import { GraphFilters } from "./GraphFilters";
 import { Icon, type IconName } from "./Icon";
 import { NoValue, PlainValue, RelativeMark, ScorePill, ScoreScale } from "./ScoreScale";
+import { Explain } from "./Explain";
+import { RouteGraph } from "./RouteGraph";
+import { EXPLAIN } from "@/lib/explain";
 import "./graph.css";
 
 /**
@@ -86,6 +98,8 @@ interface Probe {
   visibleStates: number;
   /** [state id, fill, outline style, visible] per state node, as Cytoscape computed them. */
   fills: string;
+  /** The hub node's state id and outline style, as Cytoscape computed them ("" with no hub). */
+  hub: string;
 }
 
 const STEPS: readonly Step[] = [1, 2, 3, 4, 5];
@@ -101,9 +115,9 @@ function fillClass(m: NodeMark | null): string | null {
   return null;
 }
 
-/** The canvas label: the value (or "–" for no value) before the state's short name while a colour is chosen. */
-function nodeLabel(n: GraphNodeView, m: NodeMark | null): string {
-  const base = shortLabel(n.title || n.route || n.id);
+/** The canvas label: "hub · " for the hub, then the value (or "–" for no value) before the state's short name while a colour is chosen. */
+function nodeLabel(n: GraphNodeView, m: NodeMark | null, hub = false): string {
+  const base = `${hub ? "hub · " : ""}${shortLabel(n.title || n.route || n.id)}`;
   if (!m) return base;
   const v = m.kind === "none" ? "–" : m.kind === "relative" ? `Q${quintileBin(m.quantile)} ${m.short}` : m.short;
   return `${v} · ${base}`;
@@ -231,6 +245,8 @@ function graphStyle(t: ReturnType<typeof themeOf>): StylesheetJson {
     ...STEPS.map((s) => ({ selector: `node.state.fill-s${s}`, style: { "background-color": t.score[s - 1] } })),
     { selector: "node.state.fill-none", style: { "background-color": t.fill, "outline-width": 2, "outline-style": "dotted", "outline-color": t.ink, "outline-offset": 3 } },
     { selector: ".filtered", style: { display: "none" } },
+    // The hub: a double ring and "hub ·" in its label (shape and text, never colour or dash alone).
+    { selector: "node.state.hub", style: { "outline-width": 6, "outline-style": "double", "outline-color": t.ink, "outline-offset": 4, "font-weight": "bold" } },
     { selector: "edge.inferred", style: { "line-style": "dashed", "line-dash-pattern": [6, 4], "line-color": t.inferred, "target-arrow-color": t.inferred } },
     { selector: "node.state.dimmed", style: { opacity: 0.3, "outline-width": 2, "outline-style": "dashed", "outline-color": t.steel, "outline-offset": 3 } },
     { selector: "node.route.dimmed", style: { opacity: 0.45 } },
@@ -263,6 +279,7 @@ function probeOf(cy: Core): Probe {
     positions: JSON.stringify(positions),
     visibleStates: states.filter(":visible").length,
     fills: JSON.stringify(states.map((n) => [String(n.data("sid")), String(n.style("background-color")), String(n.style("outline-style")), n.visible()])),
+    hub: states.filter(".hub").map((n) => `${String(n.data("sid"))} ${String(n.style("outline-style"))} ${String(n.data("label"))}`).join(","),
   };
 }
 
@@ -281,8 +298,12 @@ const NO_COLOR: GraphColorProps = { groups: [], selectedCurves: "none", curvesOp
 const DEFAULT_VIEW: GraphView = { color: "", scope: "fold", curves: "current", cov: "all", prefix: "", band: "all" };
 
 export function AppGraph({
-  snapshotId, model, coloring = NEUTRAL, colorProps = NO_COLOR, view = DEFAULT_VIEW, prefixes = [],
+  snapshotId, model, coloring = NEUTRAL, colorProps = NO_COLOR, view = DEFAULT_VIEW, prefixes = [], hub = null, reached = null,
 }: {
+  /** The hub's node index (lib/verdicts.ts hotspots), or null. */
+  hub?: number | null;
+  /** The most reached state's node index, or null. */
+  reached?: number | null;
   snapshotId: string;
   model: GraphViewModel;
   /** The marks of the chosen colour (server: graphColoring). */
@@ -363,8 +384,16 @@ export function AppGraph({
   const detailsRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [hops, setHops] = useState<Hops>(1);
-  const [showInferred, setShowInferred] = useState(true);
-  const showInferredRef = useRef(true);
+  // CHANGED in pass 2: performed edges only until the person asks for the inferred ones.
+  const [showInferred, setShowInferred] = useState(false);
+  const showInferredRef = useRef(false);
+  // The Routes graph (option B's route structure): the phone's default, an Explore option elsewhere.
+  const [routesView, setRoutesView] = useState(false);
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 600px)").matches) setRoutesView(true);
+  }, []);
+  // Explore opens by itself when the URL carries a colour, a scope or a filter, so a shared link shows its settings.
+  const [exploreOpen] = useState(view.color !== "" || view.scope !== "fold" || isFiltered(view));
   showInferredRef.current = showInferred;
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -425,6 +454,8 @@ export function AppGraph({
   );
   const modelRef = useRef(model);
   modelRef.current = model;
+  const hubRef = useRef(hub);
+  hubRef.current = hub;
   const layoutRuns = useRef(0);
   const [recolorMs, setRecolorMs] = useState<number | null>(null);
   const [filterMs, setFilterMs] = useState<number | null>(null);
@@ -457,8 +488,10 @@ export function AppGraph({
         ...routes.map((r, i) => ({ group: "nodes" as const, data: { id: `r${i}`, label: r || "(no route)" }, classes: "route" })),
         ...nodes.map((n, i) => ({
           group: "nodes" as const,
-          data: { id: `n${i}`, parent: `r${n.routeId}`, i, sid: n.id, label: shortLabel(n.title || n.route || n.id) },
-          classes: ["state", n.start ? "start" : n.deadEnd ? "dead-end" : "", `cov-${n.coverage}`, keptRef.current.has(i) ? "" : "filtered"].filter(Boolean).join(" "),
+          data: { id: `n${i}`, parent: `r${n.routeId}`, i, sid: n.id, label: nodeLabel(n, null, i === hubRef.current) },
+          classes: ["state", n.start ? "start" : n.deadEnd ? "dead-end" : "", `cov-${n.coverage}`, keptRef.current.has(i) ? "" : "filtered", i === hubRef.current ? "hub" : ""]
+            .filter(Boolean)
+            .join(" "),
           position: laid.positions[i],
         })),
         ...edges.map((e, k) => ({ group: "edges" as const, data: { id: `e${k}`, source: `n${e.from}`, target: `n${e.to}` }, classes: e.kind })),
@@ -514,7 +547,7 @@ export function AppGraph({
         const cls = fillClass(m);
         n.removeClass(FILL_CLASSES);
         if (cls) n.addClass(cls);
-        if (ns[i]) n.data("label", nodeLabel(ns[i], m));
+        if (ns[i]) n.data("label", nodeLabel(ns[i], m, i === hubRef.current));
       });
     });
     setRecolorMs(performance.now() - t0);
@@ -576,6 +609,15 @@ export function AppGraph({
     refreshProbe();
   }, [showInferred, phase, refreshProbe]);
 
+  // ---- back from the Routes graph: the canvas was hidden, so it takes its size again ----
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy || phase !== "ready" || routesView) return;
+    cy.resize();
+    cy.fit(undefined, 24);
+    refreshProbe();
+  }, [routesView, phase, refreshProbe]);
+
   // ---- Escape clears the selection, wherever focus is ----
   // The details panel's content goes with the selection, so when focus was inside it (on "Open state"
   // or a URL), it moves to the cleared state's list row, or to the search field when a search hides
@@ -636,6 +678,9 @@ export function AppGraph({
   };
 
   const sel = selected !== null ? nodes[selected] : null;
+  const hubNode = hub !== null ? nodes[hub] ?? null : null;
+  const reachedNode = reached !== null ? nodes[reached] ?? null : null;
+  const partialCount = nodes.filter((n) => n.coverage === "partial").length;
   const inferredCount = edges.filter((e) => e.kind === "inferred").length;
   const status =
     phase === "too-large"
@@ -653,37 +698,87 @@ export function AppGraph({
       {/* Stops Cytoscape inserting its own <style> element, which the nonce CSP would block (see above). */}
       <span hidden id="__________cytoscape_stylesheet" />
       <section className="graph-controls panel" aria-label="Graph options">
-        <GraphColorControls
-          groups={colorProps.groups}
-          color={cv.color}
-          scope={cv.scope}
-          curves={cv.shown}
-          curvesOptions={colorProps.curvesOptions}
-          disabledNote={colorProps.disabledNote}
-          pending={pending}
-          onChange={changeColor}
-        />
-        <GraphFilters filters={effective} prefixes={prefixes} bandNote={bandNote} kept={kept.length} total={nodes.length} onChange={changeFilters} />
-        <label className="graph-check">
-          <input type="checkbox" checked={showInferred} onChange={(e) => setShowInferred(e.target.checked)} data-inferred-toggle />
-          Show inferred edges <span className="muted">({fmt(inferredCount)})</span>
-        </label>
-        <fieldset className="graph-hops">
-          <legend>Neighbourhood</legend>
-          {([1, 2] as const).map((h) => (
-            <label key={h} className="graph-radio">
-              <input type="radio" name={`${uid}-hops`} value={h} checked={hops === h} onChange={() => setHops(h)} />
-              {h === 1 ? "1 hop" : "2 hops"}
-            </label>
-          ))}
-        </fieldset>
-        <button type="button" className="btn" onClick={fit} disabled={phase !== "ready"}>
+        {(hubNode || reachedNode || partialCount > 0) && (
+          <div className="hotspots" role="group" aria-label="Hotspots" data-hotspots>
+            {hubNode && hub !== null && (
+              <button type="button" className="btn btn-quiet hotspot" aria-pressed={selected === hub} onClick={() => selectFromList(hub)} data-hotspot="hub">
+                Hub: <span className="mono">{hubNode.route || "(no route)"}</span>
+                {hubNode.start && " start"}
+              </button>
+            )}
+            {reachedNode && reached !== null && reached !== hub && (
+              <button type="button" className="btn btn-quiet hotspot" aria-pressed={selected === reached} onClick={() => selectFromList(reached)} data-hotspot="reached">
+                Reached most: <span className="mono">{reachedNode.route || "(no route)"}</span>
+              </button>
+            )}
+            {partialCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-quiet hotspot"
+                aria-pressed={filters.cov === "partial"}
+                onClick={() => changeFilters({ cov: filters.cov === "partial" ? "all" : "partial" })}
+                data-hotspot="partial"
+              >
+                Partial: {fmt(partialCount)}
+              </button>
+            )}
+          </div>
+        )}
+        <span className="graph-check-row">
+          <label className="graph-check">
+            <input type="checkbox" checked={showInferred} onChange={(e) => setShowInferred(e.target.checked)} data-inferred-toggle />
+            Show inferred edges <span className="muted">({fmt(inferredCount)})</span>
+          </label>
+          <Explain e={EXPLAIN.inferred} />
+        </span>
+        <button type="button" className="btn" onClick={fit} disabled={phase !== "ready" || routesView}>
           Fit
         </button>
         <p role="status" className="graph-status muted" data-graph-status={phase}>
           {status}
         </p>
       </section>
+
+      <details className="graph-explore panel" open={exploreOpen || undefined} data-graph-explore>
+        <summary>
+          Explore <span className="muted">colour by, scope, curves, coverage, route prefix, band, 1 or 2 hops, routes graph</span>
+        </summary>
+        <div className="graph-explore-body">
+          <GraphColorControls
+            groups={colorProps.groups}
+            color={cv.color}
+            scope={cv.scope}
+            curves={cv.shown}
+            curvesOptions={colorProps.curvesOptions}
+            disabledNote={colorProps.disabledNote}
+            pending={pending}
+            onChange={changeColor}
+          />
+          <GraphFilters filters={effective} prefixes={prefixes} bandNote={bandNote} kept={kept.length} total={nodes.length} onChange={changeFilters} />
+          <fieldset className="graph-hops">
+            <legend>Neighbourhood</legend>
+            {([1, 2] as const).map((h) => (
+              <label key={h} className="graph-radio">
+                <input type="radio" name={`${uid}-hops`} value={h} checked={hops === h} onChange={() => setHops(h)} />
+                {h === 1 ? "1 hop" : "2 hops"}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="graph-hops">
+            <legend>Nodes</legend>
+            <label className="graph-radio">
+              <input type="radio" name={`${uid}-nodes`} checked={!routesView} onChange={() => setRoutesView(false)} data-nodes="states" />
+              States graph
+            </label>
+            <label className="graph-radio">
+              <input type="radio" name={`${uid}-nodes`} checked={routesView} onChange={() => setRoutesView(true)} data-nodes="routes" />
+              Routes graph
+            </label>
+          </fieldset>
+        </div>
+      </details>
+
+      {routesView && <RouteGraph model={model} hub={hub} showInferred={showInferred} />}
 
       <div className="graph-columns">
         <section className="graph-list panel" aria-labelledby={`${uid}-list`}>
@@ -740,6 +835,7 @@ export function AppGraph({
                       <span className="graph-item-title">{n.title || "(no title)"}</span>
                       <span className="graph-item-tags">
                         {n.start && <span className="tag">start</span>}
+                        {i === hub && <span className="tag" data-hub-tag>hub</span>}
                         {n.deadEnd && <span className="tag">dead end</span>}
                         <CoverageWord coverage={n.coverage} />
                         {outside && <span className="graph-outside-word">outside</span>}
@@ -757,7 +853,7 @@ export function AppGraph({
           )}
         </section>
 
-        <div className="graph-canvas-wrap">
+        <div className={routesView ? "graph-canvas-wrap graph-canvas-off" : "graph-canvas-wrap"}>
           <div
             ref={containerRef}
             className="graph-canvas"
@@ -790,6 +886,7 @@ export function AppGraph({
             data-layout-runs={layoutRuns.current}
             data-recolor-ms={recolorMs === null ? undefined : recolorMs.toFixed(1)}
             data-filter-ms={filterMs === null ? undefined : filterMs.toFixed(1)}
+            data-hub={probe?.hub}
           />
         </div>
 
@@ -814,7 +911,10 @@ export function AppGraph({
                   <CoverageWord coverage={sel.coverage} />
                 </dd>
                 <dt>Shape</dt>
-                <dd data-fact="shape">{sel.start ? "start (diamond)" : sel.deadEnd ? "dead end (octagon)" : "other (ellipse)"}</dd>
+                <dd data-fact="shape">
+                  {sel.start ? "start (diamond)" : sel.deadEnd ? "dead end (octagon)" : "other (ellipse)"}
+                  {selected === hub && " · hub (double ring)"}
+                </dd>
                 {marks?.[selected!] && (
                   <>
                     <dt>Fill: {coloring.label}</dt>
@@ -914,6 +1014,14 @@ export function GraphLegend({ coloring = NEUTRAL }: { coloring?: GraphColoring }
             <ellipse className="lg-node" cx="10" cy="10" rx="8" ry="8" />
           </svg>
           other state
+        </li>
+        <li data-legend-hub>
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <circle className="lg-hub" cx="10" cy="10" r="9" />
+            <circle className="lg-hub" cx="10" cy="10" r="7" />
+            <circle className="lg-node" cx="10" cy="10" r="4" />
+          </svg>
+          double ring and “hub ·” in the label: the hub (most states one click away)
         </li>
       </ul>
       <ul aria-label="Node border: coverage" data-legend="border">
