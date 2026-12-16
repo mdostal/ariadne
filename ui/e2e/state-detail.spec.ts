@@ -205,8 +205,9 @@ test.describe("State detail page", () => {
     expect(await img.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight])).toEqual([s.screenshot!.width, s.screenshot!.height]);
     await expect(img).toHaveAttribute("alt", `${g.snapshot.viewport.name} ${g.snapshot.viewport.width}×${g.snapshot.viewport.height} screenshot of “${s.title}”`);
     await expect(page.locator('[data-slot="viewport-switcher"]')).toHaveCount(1);
-    // The breadcrumb leads back to the states index, which links here.
-    await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: /States$/ }).click();
+    // The back link (pass 1: it replaced the breadcrumb) leads to the states index, which links here.
+    await expect(page.locator("[data-back]")).toHaveAccessibleName(`Back to ${g.snapshot.viewport.name} ${g.snapshot.viewport.width}×${g.snapshot.viewport.height} · States`);
+    await page.locator("[data-back]").click();
     // The route cell's link (the row also has "Compare viewports", ui-viewport-compare).
     await expect(page.locator(`tr[data-state-id="${s.id}"] th[scope="row"] a`)).toHaveAttribute("href", statePath(fixture.id, s.id));
   });

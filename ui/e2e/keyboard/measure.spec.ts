@@ -87,7 +87,7 @@ test.afterAll(() => {
 /** The controls of the stale snapshot's States table, no job yet, in document order (one entry per Tab stop). */
 const STATES_CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  'link "Crawl sets"',
+  'link "Back to Sets"',
   'button "Re-measure"',
   'link "States"',
   'link "App overview"',
@@ -120,14 +120,17 @@ const STATES_CONTROLS: Expected[] = [
 /** The controls of set B's page, no job yet, in document order (one entry per Tab stop). */
 const SET_CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  'link "Crawl sets"',
+  'link "Back to Sets"',
   'button "Measure set"',
+  // The attention strip: set B's suggestions item links to its Suggestions tab.
+  'link "Review"',
   'link "Members"',
   'link "Features"',
   'link "Flows"',
   'link "Suggestions"',
   'link "Quality"',
   'link "Priorities of fixture"',
+  'summary "What is mode?"',
   /^region "Members of crawl set fixture · signed-out, created \d{4}-\d\d-\d\d \d\d:\d\d UTC"$/,
   'link "States of desktop"',
   'link "App overview of desktop"',

@@ -1,6 +1,11 @@
-// ui-crawl-sets-list: the crawl sets list ('/'), the crawl set page (/sets/<id>) and the states route
+// ui-crawl-sets-list: the crawl sets list, the crawl set page (/sets/<id>) and the states route
 // (/snapshots/<id>/states) on the production standalone build, with the badges, the 404s, the XSS
 // harness and axe. Spec: .pHive/epics/ui-complexity-scoring/specs/ui-crawl-sets-list.feature
+// The own-UI redesign (pass 1, option C) moved the list from '/' (now the inbox, inbox.spec.ts) to the
+// Sets tab, /sets: one compact row per set, the older sets of a target folded under "N earlier sets",
+// and a filter (sets-list.spec.ts). Each member's row (crawl, states, coverage, chunks, scores, States
+// link) moved with the members table to the set page, so those assertions moved there too; the
+// breadcrumbs became one back link.
 // ui-states-table replaced the minimal states index on that route with the States table: the
 // assertions below changed only where the table's markup differs (the h1 count, the column headers,
 // and the dialogs / discovery depth / controls columns, which the table does not have).
@@ -43,7 +48,10 @@ const countsOf = (g: GraphFile) => {
 /** formatTime in ui/lib/format.ts. */
 const shownTime = (iso: string): string => `${new Date(iso).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
-const panel = (page: Page, setId: string): Locator => page.locator(`section[data-set-id="${setId}"]`);
+/** A set's compact row on /sets. */
+const setRow = (page: Page, setId: string): Locator => page.locator(`li.set-row[data-set-id="${setId}"]`);
+/** The members table of the set page that is open. */
+const members = (page: Page): Locator => page.getByRole("table", { name: /^Members of crawl set/ });
 const row = (scope: Locator, viewport: string): Locator => scope.locator(`tr[data-viewport="${viewport}"]`);
 const cell = (r: Locator, col: string): Locator => r.locator(`[data-col="${col}"]`);
 
@@ -72,26 +80,159 @@ test.afterAll(() => {
   console.log(`[metric] ui.axe_violations.crawl_sets_list = ${axeViolationsSoFar()}`);
 });
 
-test.describe("'/': the crawl sets list", () => {
-  test("both sets are listed newest first with target, role, mode, created time and one row per member", async ({ page }) => {
+test.describe("'/sets': the crawl sets list", () => {
+  test("both sets are listed newest first with target, role, mode, created time, members and states; the older one is folded", async ({ page }) => {
     const { setA, setB } = runs();
-    const res = await page.goto("/");
+    const res = await page.goto("/sets");
     expect(res?.status()).toBe(200);
     await expect(page.getByRole("heading", { level: 1, name: "Crawl sets" })).toBeVisible();
-    await expect(page.locator("[data-set-count]")).toHaveText("2 sets · newest first");
-    await expect(page.locator("section[data-set-id]")).toHaveCount(2);
-    expect(await page.locator("section[data-set-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-set-id")))).toEqual([setB.id, setA.id]);
+    await expect(page.locator("[data-set-count]")).toHaveText("2 sets · 1 target · newest first");
+    await expect(page.locator("li.set-row[data-set-id]")).toHaveCount(2);
+    expect(await page.locator("li.set-row[data-set-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-set-id")))).toEqual([setB.id, setA.id]);
+    // Both sets are target "fixture": B, the newest, is the row; A folds under "1 earlier set".
+    await expect(setRow(page, setB.id)).toBeVisible();
+    await expect(setRow(page, setA.id)).toBeHidden();
+    await page.locator('[data-earlier="fixture"] summary').click();
+    await expect(setRow(page, setA.id)).toBeVisible();
 
     for (const set of [setA, setB]) {
-      const p = panel(page, set.id);
+      const r = setRow(page, set.id);
       const file = setOf(set.id);
-      await expect(p.getByRole("heading", { level: 2 })).toHaveText(`fixture · signed-out ${shownTime(file.createdAt)}`);
-      await expect(p.locator(".tag")).toHaveText("mode bounded");
-      await expect(p.getByRole("link", { name: /^Open set/ })).toHaveAttribute("href", `/sets/${set.id}`);
-      await expect(p.getByRole("table")).toHaveAccessibleName(`Members of crawl set fixture · signed-out, created ${shownTime(file.createdAt)}`);
-      await expect(p.locator("tbody tr")).toHaveCount(file.viewports.length);
+      await expect(r.locator(".set-row-name b")).toHaveText("fixture · signed-out");
+      await expect(r.locator(".set-time")).toHaveText(shownTime(file.createdAt));
+      await expect(r.locator(".tag")).toHaveText("bounded");
+      await expect(r.getByRole("link", { name: /^Open set/ })).toHaveAttribute("href", `/sets/${set.id}`);
+      const chips = file.viewports.map((v) => {
+        const snap = set.members[v.name];
+        if (!snap) return `${v.name} pending`;
+        const c = countsOf(graphOf(snap));
+        return `${v.name} ${c.partial === 0 && c.unexplored === 0 ? "complete" : "partial"}`;
+      });
+      await expect(r.getByRole("img", { name: /^Members:/ })).toHaveAccessibleName(`Members: ${chips.join(", ")}`);
+      const states = Object.values(set.members).reduce((n, snap) => n + (snap ? graphOf(snap).states.length : 0), 0);
+      await expect(r.locator("[data-states]")).toHaveText(`${states} ${states === 1 ? "state" : "states"}`);
+    }
+  });
+
+  test("set B carries 'Unfinished crawl' and its mobile member shows 'pending' with dashes; set A has no unfinished badge", async ({ page }) => {
+    const { setA, setB } = runs();
+    await page.goto("/sets");
+    const b = setRow(page, setB.id);
+    await expect(b.locator('[data-badge="unfinished"]')).toHaveText("Unfinished crawl");
+    await expect(b.locator('[data-badge="running"]')).toHaveCount(0);
+    await expect(setRow(page, setA.id).locator('[data-badge="unfinished"]')).toHaveCount(0);
+    // The member rows are on the set page.
+    await page.goto(`/sets/${setB.id}`);
+    const mobile = row(members(page), "mobile");
+    await expect(cell(mobile, "crawl")).toHaveText("pending");
+    for (const col of ["states", "coverage", "chunks", "scores"]) await expect(cell(mobile, col)).toHaveText("—");
+    await expect(mobile.getByRole("link")).toHaveCount(0);
+  });
+
+  test("set A carries 'Stale scores'; tablet shows 'Stale: graph changed'; a member with no scores.json shows 'Not measured'", async ({ page }) => {
+    const { setA, setB } = runs();
+    await page.goto("/sets");
+    const a = setRow(page, setA.id);
+    await expect(a.locator('[data-badge="stale"]')).toHaveText("Stale scores");
+    await expect(a.locator('[data-badge="not-measured"]')).toHaveCount(0);
+    const b = setRow(page, setB.id);
+    await expect(b.locator('[data-badge="not-measured"]')).toHaveText("Not measured");
+    await expect(b.locator('[data-badge="stale"]')).toHaveCount(0);
+    await page.goto(`/sets/${setA.id}`);
+    await expect(cell(row(members(page), "tablet"), "scores")).toHaveText("Stale: graph changed");
+    await expect(cell(row(members(page), "desktop"), "scores")).toHaveText("Measured");
+    await expect(cell(row(members(page), "mobile"), "scores")).toHaveText("Measured");
+    await page.goto(`/sets/${setB.id}`);
+    await expect(cell(row(members(page), "desktop"), "scores")).toHaveText("Not measured");
+  });
+
+  test("an active job whose queue file names set B: 'Running' replaces 'Unfinished crawl', and goes away with the job", async ({ page }) => {
+    const { setB } = runs();
+    const id = newJobId();
+    const queueFile = path.join(E2E_HOME, "queue", `${id}.json`);
+    writeJob(jobStatus(id, { state: "running", startedAt: "2026-11-22T10:00:00Z", member: "mobile" }));
+    fs.mkdirSync(path.dirname(queueFile), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(queueFile, JSON.stringify({
+      jobVersion: 1, id, kind: "crawl-set-chunk", target: "fixture", setId: setB.id, createdAt: "2026-11-22T10:00:00Z",
+      createdBy: "cli", args: [], repeat: { until: "frontier-empty", maxChunks: null },
+    }));
+    try {
+      await page.goto("/sets");
+      const b = setRow(page, setB.id);
+      await expect(b.locator('[data-badge="running"]')).toHaveText("Running");
+      await expect(b.locator('[data-badge="unfinished"]')).toHaveCount(0);
+      await expect(setRow(page, runs().setA.id).locator('[data-badge="running"]')).toHaveCount(0);
+      await page.locator('[data-earlier="fixture"] summary').click();
+      expect(await expectBadgesInWords(page)).toBeGreaterThan(0);
+      await expectAxeClean(page, "/sets with a running set");
+    } finally {
+      fs.rmSync(queueFile, { force: true });
+      fs.rmSync(path.join(E2E_HOME, "jobs", `${id}.json`), { force: true });
+    }
+    await page.goto("/sets");
+    await expect(setRow(page, setB.id).locator('[data-badge="unfinished"]')).toHaveText("Unfinished crawl");
+    await expect(setRow(page, setB.id).locator('[data-badge="running"]')).toHaveCount(0);
+  });
+
+  test("[SEC MOD-1] snapshots outside any set are listed under 'Other snapshots'; no payload runs", async ({ page }) => {
+    armXss(page);
+    await page.goto("/sets");
+    const other = page.getByRole("region", { name: /^Other snapshots/ });
+    await expect(other.getByRole("heading", { level: 2 })).toHaveText("Other snapshots 1");
+    const r = other.locator(`tr[data-snapshot-id="${XSS_SNAPSHOT_ID}"]`);
+    await expect(r).toHaveCount(1);
+    await expect(r.getByRole("link", { name: `States of ${XSS_SNAPSHOT_ID}` })).toHaveAttribute("href", `/snapshots/${XSS_SNAPSHOT_ID}/states`);
+    // Set members are not repeated there.
+    for (const id of Object.values(runs().setA.members)) await expect(other.locator(`tr[data-snapshot-id="${id}"]`)).toHaveCount(0);
+    // /sets shows ids, slugs, words and counts only, never crawled text, so no payload is expected on it.
+    await expectNoXss(page, { shown: [] });
+  });
+
+  test("'/sets' is axe-clean and every badge is an icon plus a word", async ({ page }) => {
+    await page.goto("/sets");
+    await page.locator('[data-earlier="fixture"] summary').click();
+    expect(await expectBadgesInWords(page)).toBeGreaterThanOrEqual(3);
+    await expectAxeClean(page, "/sets");
+  });
+});
+
+test.describe("/sets/<id>: the crawl set page", () => {
+  test("'Open set' opens the set page with its badges, facts and members table", async ({ page }) => {
+    const { setA } = runs();
+    const file = setOf(setA.id);
+    await page.goto("/sets");
+    await page.locator('[data-earlier="fixture"] summary').click();
+    await setRow(page, setA.id).getByRole("link", { name: /^Open set/ }).click();
+    await expect(page).toHaveURL(`/sets/${setA.id}`);
+    await expect(page.getByRole("link", { name: "Back to Sets" })).toHaveAttribute("href", "/sets");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("fixture · signed-out");
+    await expect(page.locator(".fact-tile").filter({ hasText: "Created" }).locator("dd")).toHaveText(shownTime(file.createdAt));
+    await expect(page.locator('.title-row [data-badge="stale"]')).toHaveText("Stale scores");
+    await expect(page.getByRole("navigation", { name: "Set sections" }).getByRole("link", { name: "Members" })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".fact-tile").filter({ hasText: "Mode" }).locator("dd")).toHaveText("bounded");
+    const table = members(page);
+    await expect(table).toHaveAccessibleName(`Members of crawl set fixture · signed-out, created ${shownTime(file.createdAt)}`);
+    await expect(table.locator("tbody tr")).toHaveCount(3);
+    // Set A's members are its three viewports, desktop, tablet and mobile, in that order.
+    expect(await table.locator("tbody tr").evaluateAll((els) => els.map((e) => e.getAttribute("data-viewport")))).toEqual(["desktop", "tablet", "mobile"]);
+    await expect(table.getByRole("columnheader", { name: "Open" })).toBeVisible();
+    for (const [name, snap] of Object.entries(setA.members)) {
+      await expect(row(table, name).getByRole("link", { name: `States of ${name}` })).toHaveAttribute("href", `/snapshots/${snap}/states`);
+    }
+    await expect(cell(row(table, "tablet"), "scores")).toHaveText("Stale: graph changed");
+    await expectBadgesInWords(page);
+    await expectAxeClean(page, "/sets/<set A>");
+  });
+
+  test("every member row: viewport, crawl status, states, coverage counts, chunks and its States link", async ({ page }) => {
+    const { setA, setB } = runs();
+    for (const set of [setA, setB]) {
+      const file = setOf(set.id);
+      await page.goto(`/sets/${set.id}`);
+      const table = members(page);
+      await expect(table.locator("tbody tr")).toHaveCount(file.viewports.length);
       for (const v of file.viewports) {
-        const r = row(p, v.name);
+        const r = row(table, v.name);
         await expect(r.getByRole("rowheader")).toHaveText(`${v.name} ${v.class} · ${v.width}×${v.height}${v.hasTouch ? " touch" : ""}`);
         const snap = set.members[v.name];
         if (!snap) continue;
@@ -106,109 +247,6 @@ test.describe("'/': the crawl sets list", () => {
         await expect(r.getByRole("link", { name: `States of ${v.name}` })).toHaveAttribute("href", `/snapshots/${snap}/states`);
       }
     }
-    // Set A's members are its three viewports, desktop, tablet and mobile, in that order.
-    expect(await panel(page, setA.id).locator("tbody tr").evaluateAll((els) => els.map((e) => e.getAttribute("data-viewport")))).toEqual(["desktop", "tablet", "mobile"]);
-  });
-
-  test("set B carries 'Unfinished crawl' and its mobile member shows 'pending' with dashes; set A has no unfinished badge", async ({ page }) => {
-    const { setA, setB } = runs();
-    await page.goto("/");
-    const b = panel(page, setB.id);
-    await expect(b.locator('[data-badge="unfinished"]')).toHaveText("Unfinished crawl");
-    await expect(b.locator('[data-badge="running"]')).toHaveCount(0);
-    const mobile = row(b, "mobile");
-    await expect(cell(mobile, "crawl")).toHaveText("pending");
-    for (const col of ["states", "coverage", "chunks", "scores"]) await expect(cell(mobile, col)).toHaveText("—");
-    await expect(mobile.getByRole("link")).toHaveCount(0);
-    await expect(panel(page, setA.id).locator('[data-badge="unfinished"]')).toHaveCount(0);
-  });
-
-  test("set A carries 'Stale scores'; tablet shows 'Stale: graph changed'; a member with no scores.json shows 'Not measured'", async ({ page }) => {
-    const { setA, setB } = runs();
-    await page.goto("/");
-    const a = panel(page, setA.id);
-    await expect(a.locator('.set-head [data-badge="stale"]')).toHaveText("Stale scores");
-    await expect(cell(row(a, "tablet"), "scores")).toHaveText("Stale: graph changed");
-    await expect(cell(row(a, "desktop"), "scores")).toHaveText("Measured");
-    await expect(cell(row(a, "mobile"), "scores")).toHaveText("Measured");
-    await expect(a.locator('[data-badge="not-measured"]')).toHaveCount(0);
-    const b = panel(page, setB.id);
-    await expect(cell(row(b, "desktop"), "scores")).toHaveText("Not measured");
-    await expect(b.locator('.set-head [data-badge="not-measured"]')).toHaveText("Not measured");
-    await expect(b.locator('[data-badge="stale"]')).toHaveCount(0);
-  });
-
-  test("an active job whose queue file names set B: 'Running' replaces 'Unfinished crawl', and goes away with the job", async ({ page }) => {
-    const { setB } = runs();
-    const id = newJobId();
-    const queueFile = path.join(E2E_HOME, "queue", `${id}.json`);
-    writeJob(jobStatus(id, { state: "running", startedAt: "2026-11-22T10:00:00Z", member: "mobile" }));
-    fs.mkdirSync(path.dirname(queueFile), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(queueFile, JSON.stringify({
-      jobVersion: 1, id, kind: "crawl-set-chunk", target: "fixture", setId: setB.id, createdAt: "2026-11-22T10:00:00Z",
-      createdBy: "cli", args: [], repeat: { until: "frontier-empty", maxChunks: null },
-    }));
-    try {
-      await page.goto("/");
-      const b = panel(page, setB.id);
-      await expect(b.locator('[data-badge="running"]')).toHaveText("Running");
-      await expect(b.locator('[data-badge="unfinished"]')).toHaveCount(0);
-      await expect(panel(page, runs().setA.id).locator('[data-badge="running"]')).toHaveCount(0);
-      expect(await expectBadgesInWords(page)).toBeGreaterThan(0);
-      await expectAxeClean(page, "/ with a running set");
-    } finally {
-      fs.rmSync(queueFile, { force: true });
-      fs.rmSync(path.join(E2E_HOME, "jobs", `${id}.json`), { force: true });
-    }
-    await page.goto("/");
-    await expect(panel(page, setB.id).locator('[data-badge="unfinished"]')).toHaveText("Unfinished crawl");
-    await expect(panel(page, setB.id).locator('[data-badge="running"]')).toHaveCount(0);
-  });
-
-  test("[SEC MOD-1] snapshots outside any set are listed under 'Other snapshots'; no payload runs", async ({ page }) => {
-    armXss(page);
-    await page.goto("/");
-    const other = page.getByRole("region", { name: /^Other snapshots/ });
-    await expect(other.getByRole("heading", { level: 2 })).toHaveText("Other snapshots 1");
-    const r = other.locator(`tr[data-snapshot-id="${XSS_SNAPSHOT_ID}"]`);
-    await expect(r).toHaveCount(1);
-    await expect(r.getByRole("link", { name: `States of ${XSS_SNAPSHOT_ID}` })).toHaveAttribute("href", `/snapshots/${XSS_SNAPSHOT_ID}/states`);
-    // Set members are not repeated there.
-    for (const id of Object.values(runs().setA.members)) await expect(other.locator(`tr[data-snapshot-id="${id}"]`)).toHaveCount(0);
-    // '/' shows ids, slugs, words and counts only, never crawled text, so no payload is expected on it.
-    await expectNoXss(page, { shown: [] });
-  });
-
-  test("'/' is axe-clean and every badge is an icon plus a word", async ({ page }) => {
-    await page.goto("/");
-    expect(await expectBadgesInWords(page)).toBeGreaterThanOrEqual(3);
-    await expectAxeClean(page, "/");
-  });
-});
-
-test.describe("/sets/<id>: the crawl set page", () => {
-  test("'Open set' opens the set page with its badges, facts and members table", async ({ page }) => {
-    const { setA } = runs();
-    const file = setOf(setA.id);
-    await page.goto("/");
-    await panel(page, setA.id).getByRole("link", { name: /^Open set/ }).click();
-    await expect(page).toHaveURL(`/sets/${setA.id}`);
-    const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-    await expect(crumbs.getByRole("link", { name: "Crawl sets" })).toHaveAttribute("href", "/");
-    await expect(crumbs.locator('[aria-current="page"]')).toHaveText(`fixture · signed-out · ${shownTime(file.createdAt)}`);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("fixture · signed-out");
-    await expect(page.locator('.title-row [data-badge="stale"]')).toHaveText("Stale scores");
-    await expect(page.getByRole("navigation", { name: "Set sections" }).getByRole("link", { name: "Members" })).toHaveAttribute("aria-current", "page");
-    await expect(page.locator(".fact-tile").filter({ hasText: "Mode" }).locator("dd")).toHaveText("bounded");
-    const table = page.getByRole("table");
-    await expect(table.locator("tbody tr")).toHaveCount(3);
-    await expect(table.getByRole("columnheader", { name: "Open" })).toBeVisible();
-    for (const [name, snap] of Object.entries(setA.members)) {
-      await expect(row(table, name).getByRole("link", { name: `States of ${name}` })).toHaveAttribute("href", `/snapshots/${snap}/states`);
-    }
-    await expect(cell(row(table, "tablet"), "scores")).toHaveText("Stale: graph changed");
-    await expectBadgesInWords(page);
-    await expectAxeClean(page, "/sets/<set A>");
   });
 
   test("set B's page: Unfinished crawl, Not measured and the pending member", async ({ page }) => {
@@ -216,7 +254,7 @@ test.describe("/sets/<id>: the crawl set page", () => {
     await page.goto(`/sets/${setB.id}`);
     await expect(page.locator('.title-row [data-badge="unfinished"]')).toHaveText("Unfinished crawl");
     await expect(page.locator('.title-row [data-badge="not-measured"]')).toHaveText("Not measured");
-    await expect(cell(row(page.getByRole("table"), "mobile"), "crawl")).toHaveText("pending");
+    await expect(cell(row(members(page), "mobile"), "crawl")).toHaveText("pending");
     await expectAxeClean(page, "/sets/<set B>");
   });
 
@@ -235,12 +273,11 @@ test.describe("/snapshots/<id>/states: the states route (the States table since 
     const { setA } = runs();
     const id = setA.members.desktop;
     const g = graphOf(id);
-    await page.goto("/");
-    await row(panel(page, setA.id), "desktop").getByRole("link", { name: "States of desktop" }).click();
+    await page.goto(`/sets/${setA.id}`);
+    await row(members(page), "desktop").getByRole("link", { name: "States of desktop" }).click();
     await expect(page).toHaveURL(`/snapshots/${id}/states`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(`States · ${g.states.length}`);
-    const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-    await expect(crumbs.getByRole("link", { name: "fixture · signed-out" })).toHaveAttribute("href", `/sets/${setA.id}`);
+    await expect(page.getByRole("link", { name: "Back to fixture · signed-out" })).toHaveAttribute("href", `/sets/${setA.id}`);
     const table = page.getByRole("table");
     // The States table's State group (its family and Scores columns are ui-states-table's spec).
     await expect(table.locator('thead th[scope="colgroup"]').first()).toHaveText("State");
@@ -299,13 +336,15 @@ test.describe("/snapshots/<id>/states: the states route (the States table since 
       const odd = page.locator('tr[data-state-id="1111111111111111"]');
       await expect(odd.locator('[data-col="title"]')).toHaveText("");
       await expect(odd.getByRole("rowheader").getByRole("link")).toHaveText("(no route)");
-      // The breadcrumb links only to Crawl sets: no /sets/ link built from a value that is not a set id.
-      const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-      await expect(crumbs.getByRole("link")).toHaveCount(1);
-      await expect(crumbs.getByRole("link")).toHaveAttribute("href", "/");
+      // The back link goes to Sets only: no /sets/<id> link built from a value that is not a set id.
+      const back = page.locator("[data-back]");
+      await expect(back).toHaveCount(1);
+      await expect(back).toHaveAttribute("href", "/sets");
+      await expect(back).toHaveAccessibleName("Back to Sets");
       await expectAxeClean(page, "/snapshots/<damaged>/states");
-      // '/' still renders; a graph a summary cannot show is left out of the lists.
+      // '/' and '/sets' still render; a graph a summary cannot show is left out of the lists.
       expect((await page.goto("/"))?.status()).toBe(200);
+      expect((await page.goto("/sets"))?.status()).toBe(200);
       await expect(page.locator(`tr[data-snapshot-id="${id}"]`)).toHaveCount(0);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

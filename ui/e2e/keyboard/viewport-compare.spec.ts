@@ -41,8 +41,7 @@ test.afterAll(() => {
 /** The controls of the several-matches compare page, chooser closed, in document order (one entry per Tab stop). */
 const CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  'link "Crawl sets"',
-  'link "cmp · signed-out"',
+  'link "Back to cmp · signed-out"',
   'radio "Above the fold"',
   'combobox "Curves"',
   'button "Apply"',

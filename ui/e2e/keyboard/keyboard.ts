@@ -306,16 +306,20 @@ const stopName = (w: Walk, s: Stop): string => (s.i === null ? "out of the conte
 export type Expected = string | RegExp | { optional: string | RegExp };
 
 /**
- * The shell's controls, first on every page: the skip link, the brand, the primary navigation (whose
- * Progress link counts running jobs) and, while jobs run, the running-jobs badge link. Earlier specs
- * of the suite leave jobs running, so the count and the badge are state outside the page.
+ * The shell's controls, first on every page (pass 1 of the own-UI redesign, option C): the skip link,
+ * the brand, the three primary tabs (Inbox with its count of items that need attention, Sets with the
+ * set count, Jobs with the count of active jobs) and the Go to button. The tab counts depend on what
+ * earlier specs of the suite left behind, so they are state outside the page. The Go to dialog is closed,
+ * so its controls are not Tab stops. The button's name is its text, "Go to…"; its "Ctrl K" hint is an
+ * aria-hidden <kbd>, which this list's names (text content) still include.
  */
 export const SHELL_CONTROLS: readonly Expected[] = [
   'link "Skip to content"',
-  'link "PantheonAriadne"',
-  'link "Crawl sets"',
-  /^link "Progress( · \d+ running)?"$/,
-  { optional: /^link "(1 job|\d+ jobs) running"$/ },
+  'link "Ariadne"',
+  /^link "Inbox( \d+ need attention)?"$/,
+  /^link "Sets( \d+)?"$/,
+  /^link "Jobs( \d+ running)?"$/,
+  'button "Go to…Ctrl K"',
 ];
 
 const one = (e: string | RegExp, a: string): boolean => (typeof e === "string" ? e === a : e.test(a));

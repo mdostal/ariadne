@@ -258,7 +258,10 @@ test.describe("unreadable graph", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Could not read this snapshot");
       await expect(page.getByRole("region", { name: "Error" })).toContainText("damaged");
       await expect(page.getByRole("link", { name: "Retry" })).toHaveAttribute("href", `/graph/${id}`);
-      await expect(page.getByRole("link", { name: "Back to Crawl sets" })).toHaveAttribute("href", "/");
+      // The page's back link and the panel's "Back to Sets" button both go to the Sets tab (pass 1).
+      const backs = page.getByRole("link", { name: "Back to Sets" });
+      expect(await backs.count()).toBeGreaterThan(0);
+      for (const href of await backs.evaluateAll((els) => els.map((e) => e.getAttribute("href")))) expect(href).toBe("/sets");
       await expect(canvas(page)).toHaveCount(0);
       expect(workers, id).toEqual([]);
       await expectAxeClean(page, `unreadable graph ${id}`);

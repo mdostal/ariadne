@@ -581,8 +581,9 @@ test("AC7: keyboard only: add, edit and remove a rule with Tab, arrows, Enter an
 });
 
 test("the crawl sets list links each set's target to its Priorities editor", async ({ page }) => {
-  await page.goto("/");
-  const links = page.locator("section[data-set-id] [data-priorities-link]");
+  // Pass 1 (option C): the list is the Sets tab, /sets; the older sets of a target are folded, so their links are hidden but there.
+  await page.goto("/sets");
+  const links = page.locator("li.set-row[data-set-id] [data-priorities-link]");
   expect(await links.count()).toBeGreaterThan(0);
   for (const href of await links.evaluateAll((els) => els.map((e) => e.getAttribute("href")))) expect(href).toBe(PAGE);
   await expect(links.first()).toHaveAccessibleName(`Priorities of ${TARGET}`);

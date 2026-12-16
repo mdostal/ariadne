@@ -31,7 +31,8 @@ test("the shell and the home page are axe-clean, with landmarks and a skip link"
   await expect(page.getByRole("banner")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
   await expect(page.getByRole("main")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Crawl sets" })).toHaveAttribute("aria-current", "page");
+  // Pass 1 (option C): '/' is the Inbox tab of the primary nav.
+  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: /^Inbox/ })).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
   await expectAxeClean(page, "/");
@@ -130,7 +131,9 @@ const CODES = Object.keys(ERROR_TEXT) as JobErrorCode[];
 
 for (const code of CODES) {
   test(`failed with ${code}: the designed message, never the raw one`, async ({ page }) => {
-    expect(CODES).toHaveLength(8);
+    // Ten since the queue's own failure codes (app-unreachable, sign-in-failed; db737a5), which left
+    // this count at 8 and failed every case on the base branch.
+    expect(CODES).toHaveLength(10);
     const id = newJobId();
     const rawText = `RAW-ERROR-TEXT-${code} stderr: Traceback /pantheon/secret`;
     writeJob(jobStatus(id, { state: "failed", startedAt: "2026-11-20T10:15:04Z", finishedAt: "2026-11-20T10:16:00Z", exitCode: 1, error: { code, message: rawText } }));

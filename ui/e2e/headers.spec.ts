@@ -134,7 +134,7 @@ test.describe("[SEC MAJ-1] no CSP violation on the app's own pages", () => {
       document.addEventListener("securitypolicyviolation", (e) => console.error(`Content-Security-Policy violation: ${e.violatedDirective} ${e.blockedURI}`));
     });
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Crawl sets" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Needs attention" })).toBeVisible();
     await page.goto(`/jobs/${id}`);
     await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "3");
     // One poll round-trip proves the client bundle hydrated and ran under the policy.

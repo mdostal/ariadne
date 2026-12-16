@@ -245,8 +245,9 @@ test("AC3 / AC9: one running crawl-set-chunk job: the card shows member, cycle, 
   await expect(members.locator('tr[data-member="desktop"] [data-col="crawl"]')).toHaveText("running");
   await expect(members.locator('tr[data-member="desktop"] [data-col="states"]')).toHaveText(String(checkpointFacts.states));
   await expect(members.locator('tr[data-member="tablet"] [data-col="crawl"]')).toHaveText("interrupted");
+  // The members table with each member's chunks is on the set page (pass 1: it left the crawl-set list).
   const home = await page.context().newPage();
-  await home.goto("/");
+  await home.goto(`/sets/${SET}`);
   expect(await chunks(home, `tr[data-snapshot-id="${DESKTOP}"]`)).toBe("5");
   expect(await chunks(home, `tr[data-snapshot-id="${TABLET}"]`)).toBe("4");
   await home.close();

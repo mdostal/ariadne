@@ -45,8 +45,7 @@ test.afterAll(() => {
 /** The controls of the flw set's Flows table, in document order (one entry per Tab stop). */
 const CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  'link "Crawl sets"',
-  'link "flw · signed-out"',
+  'link "Back to flw · signed-out"',
   'link "Members"',
   'link "Features"',
   'link "Flows"',
