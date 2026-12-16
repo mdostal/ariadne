@@ -6,6 +6,7 @@
 import type { CrawlSetSummary, CrawlSetViewport, SnapshotSummary } from "@/lib/read";
 import { formatTime } from "@/lib/format";
 import { CoverageCountsView, CoverageKey, CrawlStatus, MemberScores } from "./Badges";
+import { memberLine } from "@/lib/verdicts";
 
 const DASH = "—";
 
@@ -17,8 +18,8 @@ export function overviewHref(snapshotId: string): string {
   return `/snapshots/${encodeURIComponent(snapshotId)}/overview`;
 }
 
-/** A crawled member's links: its States table and its App overview (G1 brief, view 1b "Open"). */
-export function MemberLinks({ snapshotId, label }: { snapshotId: string; label: string }) {
+/** A crawled member's links: its States table and its App overview (G1 brief, view 1b "Open"), and on the set page its Graph (pass 2). */
+export function MemberLinks({ snapshotId, label, graph = false }: { snapshotId: string; label: string; graph?: boolean }) {
   return (
     <span className="member-links">
       <a href={statesHref(snapshotId)}>
@@ -28,6 +29,14 @@ export function MemberLinks({ snapshotId, label }: { snapshotId: string; label: 
       <a href={overviewHref(snapshotId)}>
         App overview<span className="sr-only"> of {label}</span>
       </a>
+      {graph && (
+        <>
+          <span aria-hidden="true"> · </span>
+          <a href={`/graph/${encodeURIComponent(snapshotId)}`} data-member-graph>
+            Graph<span className="sr-only"> of {label}</span>
+          </a>
+        </>
+      )}
     </span>
   );
 }
@@ -56,8 +65,19 @@ function Row({ v, summary, open }: { v: CrawlSetViewport; summary: SnapshotSumma
       <td data-col="scores">
         {summary ? <MemberScores summary={summary} /> : unreadable ? "Could not read this snapshot" : DASH}
       </td>
+      {open === "open" && (
+        <td data-col="summary" data-member-line>
+          {memberLine({
+            name: v.name,
+            status: summary?.status ?? v.status,
+            states: summary ? summary.states : null,
+            partial: summary?.coverage.partial ?? 0,
+            unexplored: summary?.coverage.unexplored ?? 0,
+          })}
+        </td>
+      )}
       <td data-col="links">
-        {summary && <MemberLinks snapshotId={summary.id} label={v.name} />}
+        {summary && <MemberLinks snapshotId={summary.id} label={v.name} graph={open === "open"} />}
         {open === "open" && !summary && DASH}
       </td>
     </tr>
@@ -85,6 +105,7 @@ export function MembersTable({ set, open = "states" }: { set: CrawlSetSummary; o
                 Chunks
               </th>
               <th scope="col">Scores</th>
+              {open === "open" && <th scope="col">In short</th>}
               <th scope="col">{open === "open" ? "Open" : <span className="sr-only">Links</span>}</th>
             </tr>
           </thead>

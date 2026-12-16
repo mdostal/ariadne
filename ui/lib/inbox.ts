@@ -51,6 +51,8 @@ export interface InboxItem {
   action: ItemAction;
   /** The crawl set the item is about, if any. */
   setId: string | null;
+  /** How many things the item counts (new suggestions, flows not found), for the set page's verdict. */
+  count?: number;
 }
 
 export interface InboxGroup {
@@ -169,6 +171,7 @@ function reviewItems(set: CrawlSetSummary): InboxItem[] {
         ...base,
         key: `suggestions:${set.id}`,
         kind: "suggestions",
+        count: fresh,
         badge: { icon: "lightbulb", word: `${fresh} new` },
         title: `Suggested flows · ${setName(set)}`,
         why: "Ranked by score, grouped by feature · accept or reject each",
@@ -197,6 +200,7 @@ function reviewItems(set: CrawlSetSummary): InboxItem[] {
       ...base,
       key: `not-found:${set.id}`,
       kind: "not-found",
+      count: notFound.size,
       badge: { icon: "x", word: one ? "Not found" : `${notFound.size} not found` },
       title: one ? `Flow ${first} · ${setName(set)}` : `${notFound.size} flows · ${setName(set)}`,
       why: one

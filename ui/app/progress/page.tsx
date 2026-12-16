@@ -9,6 +9,13 @@
 // resumed crawl). While anything is queued or running, the page re-renders its server data once per
 // useJob beat through router.refresh() (a GET; SEC MOD-3: no Server Action anywhere).
 // Counts are text, numbers and the coverage icons; no palette colours them (rule (a)).
+//
+// Pass 2, option C "Verdict first": the page is "Jobs" (the pass 1 tab's name) and opens on one sentence
+// (ui/lib/verdicts.ts jobsVerdict: the job that needs you, else what runs or waits, else idle) built from
+// the same progressData; "Cancel the stalled job" is a secondary button in the running card's notice. The
+// running card keeps its job facts and gains the log path (a11y/QA: facts and the log in view). The
+// queue's and Recent's buttons share one width in em, so a row never shifts at any zoom. "Start or
+// resume a crawl" folds; it is open when nothing is running or queued, or when the URL names a set.
 import type { Metadata } from "next";
 import { JobBadge } from "@/app/components/JobProgress";
 import { CoverageCountsView, CoverageKey, CrawlStatus } from "@/app/components/Badges";
@@ -20,9 +27,13 @@ import {
 import { EnqueueForm } from "./EnqueueForm";
 import { ProgressRefresher, QueueCancel, RunningSlot } from "./ProgressLive";
 import "./progress.css";
+import { Verdict } from "@/app/components/Verdict";
+import { jobsVerdict } from "@/lib/verdicts";
+import { jobLabel } from "@/lib/job-view";
+import { KIND_LABEL } from "@/lib/job-messages";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Crawl progress · Ariadne" };
+export const metadata: Metadata = { title: "Jobs · Ariadne" };
 
 const DASH = "—";
 
@@ -48,7 +59,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
   if (!loaded.ok) {
     return (
       <>
-        <h1>Crawl progress</h1>
+        <h1>Jobs</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">
             Could not read the run queue. A job or queue file under ARIADNE_HOME could not be read. Nothing was changed.
@@ -66,11 +77,24 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
   const asked = typeof sp.set === "string" ? sp.set : null;
   const initialSetId = asked !== null && sets.some((s) => s.id === asked) ? asked : running?.set?.id ?? null;
   const active = running !== null || queued.length > 0;
+  const runningLabel = running
+    ? [KIND_LABEL[running.job.kind] ?? running.job.kind, running.set ? `${running.set.target} · ${running.set.role}` : null, running.job.member]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const last = recent[0]?.job ?? null;
+  const verdict = jobsVerdict({
+    running: running ? { label: runningLabel, stalled: notResponding(running.job) } : null,
+    queued: queued.length,
+    lastFinished: last ? { state: jobLabel(last), when: last.finishedAt ? formatTime(last.finishedAt) : "—" } : null,
+    failedRecent: recent.filter((r) => r.job.state === "failed").length,
+  });
 
   return (
     <>
       <ProgressRefresher active={active} slow={running !== null && queued.length === 0 && notResponding(running.job)} />
-      <h1>Crawl progress</h1>
+      <h1>Jobs</h1>
+      <Verdict v={verdict} label="Jobs verdict" />
 
       <section className="panel" aria-labelledby="running-heading" data-section="running">
         <h2 id="running-heading" className="section-heading">
@@ -226,7 +250,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
                         </td>
                         <td className="mono">{r.job.finishedAt ? <time dateTime={r.job.finishedAt}>{formatTime(r.job.finishedAt)}</time> : DASH}</td>
                         <td>
-                          <a href={`/jobs/${encodeURIComponent(r.job.id)}`}>
+                          <a className="btn job-btn" href={`/jobs/${encodeURIComponent(r.job.id)}`}>
                             Open<span className="sr-only"> job {r.job.id}</span>
                           </a>
                         </td>
@@ -239,10 +263,13 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
           </section>
         </div>
 
-        <section className="panel enqueue-panel" aria-labelledby="enqueue-heading" id="enqueue" data-section="enqueue">
-          <h2 id="enqueue-heading" className="section-heading">
-            Start or resume
-          </h2>
+        <details className="fold-panel enqueue-panel" id="enqueue" data-section="enqueue" open={!active || asked !== null || undefined}>
+          <summary>
+            <h2 id="enqueue-heading" className="section-heading fold-heading">
+              Start or resume a crawl
+            </h2>
+          </summary>
+          <div className="fold-body">
           <EnqueueForm
             sets={sets.map((s) => ({ id: s.id, label: s.label, canResume: s.canResume }))}
             initialSetId={initialSetId}
@@ -258,7 +285,8 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
           <p className="muted">
             Jobs run when the worker runs: <code>ariadne queue run --watch</code>, started by hand on this machine. The UI never starts it.
           </p>
-        </section>
+          </div>
+        </details>
       </div>
     </>
   );

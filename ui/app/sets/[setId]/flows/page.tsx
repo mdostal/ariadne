@@ -25,6 +25,13 @@
 //
 // Flow names come from the measure config or from crawled titles (auto flows): rendered as React text
 // nodes only. Row links are built from ids checked with isFlowId and encodeURIComponent'd.
+//
+// Pass 2, option C "Verdict first": the page opens on one sentence (ui/lib/verdicts.ts flowsVerdict: how
+// many flows reach their goal on every viewport, which are never reached or fail where, and the
+// costliest at the first measured member) and the declared flows as cards, costliest first, each with
+// its route path (option B), a ✓/✗ per viewport, four chips at the first member and the not-found reason.
+// The table, with every control, is "Full table" at the same URL with `view=all` (a URL with any table
+// parameter opens it too); it adds "Download CSV" and "Copy link".
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
@@ -48,6 +55,11 @@ import { SetTabs } from "../../../components/SetTabs";
 import "../../../snapshots/[id]/states/states-table.css";
 import "./flows.css";
 import { BackLink } from "@/app/components/BackLink";
+import { Verdict } from "@/app/components/Verdict";
+import { CopyLink, ExportBar } from "@/app/components/ExportBar";
+import { Icon } from "@/app/components/Icon";
+import { quintileBin } from "@/lib/scale";
+import { flowsVerdict, type FlowVerdictRow } from "@/lib/verdicts";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Flows · Ariadne" };
@@ -74,7 +86,14 @@ interface View {
   /** The member tab (index into the set's viewports), used only with more than MAX_SIDE_BY_SIDE members. */
   member: number;
   page: number;
+  /** The full table (view=all), else the verdict and the ranked cards. */
+  all: boolean;
 }
+
+/** The table parameters: a URL with any of them opens the full table. */
+const TABLE_PARAMS = ["cols", "sort", "group", "auto", "member", "page"] as const;
+/** The four chips of a ranked card, at the first measured member. */
+const CARD_LEAVES = ["path.seconds", "path.steps", "path.clicks", "path.typing"] as const;
 
 const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
 
@@ -89,6 +108,7 @@ function queryOf(v: View, over: Partial<View> = {}): URLSearchParams {
   if (p.auto) q.set("auto", "1");
   if (p.member > 0) q.set("member", String(p.member));
   if (p.page > 1) q.set("page", String(p.page));
+  if (p.all) q.set("view", "all");
   return q;
 }
 
@@ -408,6 +428,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
   const view: View = {
     curves, cols, sort: parseSort(first(sp.sort), sortableCols(cols, members)), group: first(sp.group) === "kind", auto: first(sp.auto) === "1",
     member: memberIndex, page: Math.max(1, intParam(first(sp.page), 100_000, 1)),
+    all: first(sp.view) === "all" || TABLE_PARAMS.some((k) => first(sp[k]) !== undefined),
   };
 
   // Within-set quantiles, once per viewport class shown.
@@ -499,6 +520,92 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
     ? "No relative colour: the scores of this crawl set's members could not be read, so there is no within-set quantile. Reload to try again."
     : "No relative colour: no flow of this crawl set has a value to rank yet.";
 
+  // ---- the first view (option C): the verdict and the ranked cards, over every member ----
+  for (const m of all) if (m.snapshotId && m.scores === null) m.scores = readScores(m.snapshotId, curves as CurvesSelection);
+  const rankedMembers = all.filter((m) => memberGap(m) === null);
+  const firstMember = rankedMembers[0] ?? null;
+  const firstQuantiles = (() => {
+    if (!firstMember) return null;
+    if (quantiles.has(firstMember.viewportClass)) return quantiles.get(firstMember.viewportClass) ?? null;
+    try {
+      return flowQuantiles(set.id, { viewportClass: firstMember.viewportClass });
+    } catch {
+      return null;
+    }
+  })();
+  const declared = rowsOf(all).filter((r) => r.kind !== "auto");
+  const autoAll = rowsOf(all).length - declared.length;
+  const secondsAt = (r: Row, m: Member | null): number | null => {
+    const rec = m ? r.records.get(m.i) : undefined;
+    if (!m || !rec || rec.status !== "resolved") return null;
+    const c = leafCell(flowLeavesOf(r.subjects.get(m.i)), DEFS.get("path.seconds"), "path.seconds", "page");
+    return c.kind === "value" ? c.value : null;
+  };
+  const quintileAt = (r: Row, leafId: string): number | null => {
+    if (!firstMember) return null;
+    const q = firstQuantiles?.[`${leafId}@flow` as keyof FlowQuantiles]?.[`${firstMember.snapshotId}:${r.id}`];
+    return typeof q === "number" ? quintileBin(q) : null;
+  };
+  // Costliest first by engine A seconds at the first member; flows with no seconds there keep their order after them.
+  const ranked = declared
+    .map((r) => ({ r, sec: secondsAt(r, firstMember) }))
+    .sort((a, b) => (a.sec === null ? (b.sec === null ? 0 : 1) : b.sec === null ? -1 : b.sec - a.sec))
+    .map((x) => x.r);
+  const statusAt = (r: Row, m: Member): "resolved" | "not-found" | "gap" => {
+    if (memberGap(m) !== null) return "gap";
+    const rec = r.records.get(m.i);
+    return !rec ? "gap" : rec.status === "resolved" ? "resolved" : "not-found";
+  };
+  const verdictRows: FlowVerdictRow[] = ranked.map((r) => ({
+    name: r.name,
+    statuses: rankedMembers.filter((m) => r.records.has(m.i)).map((m) => ({ member: m.name, resolved: r.records.get(m.i)?.status === "resolved" })),
+    seconds: secondsAt(r, firstMember),
+    quintile: quintileAt(r, "path.seconds"),
+  }));
+  const verdict = flowsVerdict(verdictRows, firstMember?.name ?? null, autoAll);
+  /** The route path of a flow: the routes its steps pass through at the first member that reached it. */
+  const routePath = (r: Row): string[] => {
+    for (const m of rankedMembers) {
+      const rec = r.records.get(m.i);
+      const states = m.scores?.kind === "ok" ? (m.scores.scored.states as Record<string, { route?: unknown } | undefined>) : null;
+      const steps = rec?.status === "resolved" && Array.isArray(rec.path?.steps) ? rec.path.steps : null;
+      if (!states || !steps || steps.length === 0) continue;
+      const ids = [steps[0].from, ...steps.map((st) => st.to)].filter((x): x is string => typeof x === "string");
+      const routes = ids.map((sid) => text(states[sid]?.route) || "?");
+      return routes.filter((x, k) => k === 0 || x !== routes[k - 1]);
+    }
+    return [];
+  };
+  const whyNot = (r: Row): string | null => {
+    for (const m of rankedMembers) {
+      const rec = r.records.get(m.i);
+      if (rec && rec.status !== "resolved") {
+        const why = Object.values(rec.leaves ?? {}).find((v) => typeof v?.error === "string")?.error;
+        if (typeof why === "string") return `${m.name}: ${why.slice(0, 160)}`;
+      }
+    }
+    return null;
+  };
+  // A member whose whole flows pass failed: the same panel on both views.
+  const failedPanels = failedFlows.map((m) => {
+    const c = flowsErrorClass(flowsErrorOf(m));
+    return (
+      <section key={m.i} className="panel flows-error" aria-labelledby={`flows-error-${m.i}`} data-flows-error={c.cls} data-member={m.name}>
+        <h2 id={`flows-error-${m.i}`} className="section-heading">
+          Flows not measured · {m.name}
+        </h2>
+        <p>
+          <strong>{c.title}.</strong> {c.text}
+        </p>
+        <p className="muted">
+          Re-measure with <code>ariadne measure {set.id}</code>; if it repeats, the measure log has the details.
+        </p>
+      </section>
+    );
+  });
+  const tableHref = hrefOf(set.id, view, { all: true });
+  const firstViewHref = `${flowsPath(set.id)}${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`;
+
   return (
     <>
       <Crumbs set={set} />
@@ -511,6 +618,118 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
         {set.target} · {set.role} · <span className="mono">{set.id}</span>
       </p>
 
+      <div className="view-bar">
+        <span />
+        <nav className="view-switch" aria-label="Flows view">
+          <a href={firstViewHref} aria-current={view.all ? undefined : "page"} data-view="ranked">
+            Ranked
+          </a>
+          <a href={tableHref} aria-current={view.all ? "page" : undefined} data-view="all">
+            Full table
+          </a>
+        </nav>
+      </div>
+      {flowsMeasured.length > 0 || view.all ? <Verdict v={verdict} label="Flows verdict" /> : null}
+
+      {!view.all && (
+        <>
+          {notMeasured.length > 0 && (
+            <p className="notice" role="note" data-not-measured>
+              Not measured yet: {notMeasured.map((m) => m.name).join(", ")}. Run <code>ariadne measure {set.id}</code>, then reload.
+            </p>
+          )}
+          {failedPanels}
+          {rankedMembers.length === 0 ? (
+            failedFlows.length === 0 && (
+              <p className="empty panel" data-no-flows>
+                No flows to list: no member of this crawl set has been measured.
+              </p>
+            )
+          ) : ranked.length === 0 ? (
+            <p className="empty panel" data-no-flows>
+              No declared flows to rank. Accept a suggestion or add one to the measure config; the full table lists the auto flows.
+            </p>
+          ) : (
+            <section aria-labelledby="ranked-heading" data-ranked-flows>
+              <h2 id="ranked-heading" className="section-head">
+                Costliest first <span className="muted">engine A seconds at {firstMember?.name}</span>
+              </h2>
+              <ol className="cards cards-2">
+                {ranked.map((r) => {
+                  const path = routePath(r);
+                  const why = whyNot(r);
+                  const rec = firstMember ? r.records.get(firstMember.i) : undefined;
+                  const leaves = flowLeavesOf(firstMember ? r.subjects.get(firstMember.i) : undefined);
+                  return (
+                    <li key={r.id} className="card" data-flow-card={r.id}>
+                      <h3 className="card-title">{r.linkable ? <a href={flowHref(set.id, r.id, detailQuery)}>{r.name}</a> : r.name}</h3>
+                      <p className="card-sub mono">
+                        {r.id} · {r.kind}
+                      </p>
+                      {path.length > 0 && (
+                        <p className="route-path" data-route-path>
+                          <span className="sr-only">Route path: </span>
+                          {path.join(" → ")}
+                        </p>
+                      )}
+                      <ul className="vp-checks" aria-label="Status per viewport">
+                        {all.map((m) => {
+                          const st = statusAt(r, m);
+                          return (
+                            <li key={m.i} className="vp-check" data-status={st} data-member={m.name}>
+                              {st !== "gap" && <Icon name={st === "resolved" ? "check" : "x"} />}
+                              {m.name}
+                              <span className="sr-only">: {st === "resolved" ? "reached" : st === "not-found" ? "not found" : memberGap(m) ?? "no record"}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {firstMember && rec?.status === "resolved" && (
+                        <p className="chip-row">
+                          <span className="muted">{firstMember.name}</span>
+                          {CARD_LEAVES.map((leafId) => {
+                            const c = leafCell(leaves, DEFS.get(leafId), leafId, "page");
+                            const q = quintileAt(r, leafId);
+                            return c.kind === "value" ? (
+                              <span key={leafId} className="q-chip" data-leaf={leafId}>
+                                {q !== null && <span className="q-tag">Q{q}</span>}
+                                <span>
+                                  {leafId === "path.seconds" ? totalText(c.value) : c.value} {flowUnit(leafId, DEFS.get(leafId)?.unit)}
+                                </span>
+                                {q !== null && <span className="sr-only">, quintile {q} of 5</span>}
+                              </span>
+                            ) : (
+                              <span key={leafId} className="q-chip" data-leaf={leafId} data-none>
+                                {c.words}
+                              </span>
+                            );
+                          })}
+                        </p>
+                      )}
+                      {why && (
+                        <p className="flow-why" data-flow-why>
+                          <Icon name="x" /> Not found at {why}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          )}
+          <p className="more-link">
+            <a className="btn" href={tableHref} data-full-table>
+              <Icon name="table" />
+              Full table: curves, auto flows, group by kind, columns
+            </a>
+          </p>
+          <div className="export-bar">
+            <CopyLink />
+          </div>
+        </>
+      )}
+
+      {view.all && (<>
       <section className="context-bar panel" aria-label="View options">
         {tabs && (
           <nav className="member-tabs" aria-label="Members">
@@ -583,22 +802,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
           Not measured yet: {notMeasured.map((m) => m.name).join(", ")}. Run <code>ariadne measure {set.id}</code>, then reload.
         </p>
       )}
-      {failedFlows.map((m) => {
-        const c = flowsErrorClass(flowsErrorOf(m));
-        return (
-          <section key={m.i} className="panel flows-error" aria-labelledby={`flows-error-${m.i}`} data-flows-error={c.cls} data-member={m.name}>
-            <h2 id={`flows-error-${m.i}`} className="section-heading">
-              Flows not measured · {m.name}
-            </h2>
-            <p>
-              <strong>{c.title}.</strong> {c.text}
-            </p>
-            <p className="muted">
-              Re-measure with <code>ariadne measure {set.id}</code>; if it repeats, the measure log has the details.
-            </p>
-          </section>
-        );
-      })}
+      {failedPanels}
       {curvesFailed && (
         <p className="notice" role="note" data-curves-failed>
           Could not read the selected scoring curves, so every value is shown uncalibrated.
@@ -631,8 +835,10 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
           {view.auto ? "This crawl set has no flows." : "No declared flows to list. Turn on “Include auto flows” to see the auto flows."}
         </p>
       ) : (
+        <>
+        <ExportBar tableId="flows-table" name={[set.target, set.role, "flows"]} what="flows table" />
         <div className="table-scroll states-scroll" role="region" aria-labelledby="flows-caption" tabIndex={0}>
-          <table className="facts states-table flows-table">
+          <table className="facts states-table flows-table" id="flows-table">
             <caption id="flows-caption">
               {plural(listed.length, "flow")} · {members.map((m) => `${m.name} ${m.size}`).join(" · ")}
               {pages > 1 && ` · page ${page} of ${pages}`}
@@ -735,6 +941,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
             )}
           </table>
         </div>
+        </>
       )}
       {pages > 1 && (
         <nav className="pager" aria-label="Pages">
@@ -753,6 +960,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
           )}
         </nav>
       )}
+      </>)}
     </>
   );
 }

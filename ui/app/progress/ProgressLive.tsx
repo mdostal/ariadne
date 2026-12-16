@@ -87,11 +87,30 @@ export function RunningCard({ initial, set, checkpoint, checkpointTooLarge = fal
   return (
     <div className="running-card" data-running-job={current.id}>
       {stalled && (
-        <p className="notice" data-state="not-responding">
-          <strong>Not responding.</strong> This job has sent no heartbeat for over {NOT_RESPONDING_MS / 60_000} minutes. Its
-          process may have stopped; <code>ariadne jobs list</code> or the worker marks it crashed, and a crawl can then be resumed.
-          This page now checks it every {SLOW_POLL_MS / 1000} s.
-        </p>
+        <div className="notice" data-state="not-responding">
+          <p>
+            <strong>Not responding.</strong> This job has sent no heartbeat for over {NOT_RESPONDING_MS / 60_000} minutes. Its
+            process may have stopped; <code>ariadne jobs list</code> or the worker marks it crashed, and a crawl can then be resumed.
+            This page now checks it every {SLOW_POLL_MS / 1000} s.
+          </p>
+          {/* Pass 2: a secondary action, the same cancel as the card's own button (one POST to /api/jobs/<id>). */}
+          <p className="verdict-actions">
+            <button
+              type="button"
+              className="btn btn-quiet"
+              aria-disabled={cancelling ? "true" : undefined}
+              onClick={() => {
+                if (!cancelling) void cancel();
+              }}
+              data-cancel-stalled
+            >
+              Cancel the stalled job
+            </button>
+            <a className="btn btn-quiet" href={`/jobs/${encodeURIComponent(current.id)}`}>
+              Open job
+            </a>
+          </p>
+        </div>
       )}
       <JobProgress job={{ ...current, progress: live }} size="full" cancelling={cancelling} cancelError={cancelError} onCancel={cancel} />
       {checkpointTooLarge && (
@@ -138,6 +157,12 @@ export function RunningCard({ initial, set, checkpoint, checkpointTooLarge = fal
         <div className="fact-tile" data-fact="coverage">
           <dt>Coverage</dt>
           <dd>{coverage ? <CoverageCountsView coverage={coverage} /> : "—"}</dd>
+        </div>
+        <div className="fact-tile" data-fact="log">
+          <dt>Log</dt>
+          <dd className="mono">
+            <a href={`/jobs/${encodeURIComponent(current.id)}`}>jobs/{current.id}.log</a>
+          </dd>
         </div>
       </dl>
       {missing && (
