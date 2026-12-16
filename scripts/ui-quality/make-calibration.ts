@@ -210,7 +210,8 @@ export const PLAN: readonly PlanEntry[] = [
   // primary control removed: the control for the persona's task on this view is gone (findability)
   S('desktop', 'job.queued', 'primary-control-removed', { remove: [remove('#main button', '^Cancel')] }, FIND2),
   S('desktop', 'set.loaded', 'primary-control-removed', { remove: [remove('#main button.measure-btn')] }, FIND2),
-  S('desktop', 'not-found.loaded', 'primary-control-removed', { remove: [remove('#main a', 'Crawl sets'), remove('nav.primary-nav a', 'Crawl sets')] }, FIND2),
+  // pass 1 made '/' the inbox: the 404 page's way home is "Back to inbox" and the banner's Inbox tab
+  S('desktop', 'not-found.loaded', 'primary-control-removed', { remove: [remove('#main a', 'Back to inbox'), remove('nav.primary-nav a', '^Inbox')] }, FIND2),
   // ui-designer round 2: each member row keeps its 'States · App overview' links into the set, so 3, not 2
   S('desktop', 'home.loaded', 'primary-control-removed', { remove: [remove('#main a', 'Open set')] }, FIND3),
   S('phone', 'job.queued', 'primary-control-removed', { remove: [remove('#main button', '^Cancel')] }, FIND2),
@@ -453,7 +454,7 @@ export const PAGE_LIB = String.raw`(() => {
     'chrome-fills-first-screen': function (p) {
       sheet('header.topbar { min-height: 40vh; padding: 4vh 40px; flex-wrap: wrap; align-content: center; gap: 3vh 40px; }'
         + ' header.topbar nav.primary-nav a, header.topbar a.badge, header.topbar .loopback-tag { font-size: 26px; padding: 22px 40px; }'
-        + ' #main nav.breadcrumb { font-size: 24px; padding: 3vh 0; }'
+        + ' #main a.back { font-size: 24px; padding: 3vh 0; }'
         + ' #main nav.section-tabs a, #main a.tab { font-size: 22px; padding: 20px 36px; }');
       var prim = q(p.primary)[0] || document.getElementById('main');
       var h = document.querySelector('header.topbar'), vh = window.innerHeight;

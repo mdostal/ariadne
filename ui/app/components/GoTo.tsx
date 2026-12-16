@@ -7,6 +7,10 @@
 // Down / Up move the highlight, and from the field Arrow Down also moves focus into the list, where Tab,
 // the arrows and Enter work as on any link; Escape closes (the native dialog), and focus goes back to the
 // button. The list is plain links, so a screen reader reads them as links.
+//
+// Pass 2 (the pass 1 dead end on phones): a visible "Close" button sits in the field row, and opening the
+// box adds one history entry, so the phone's Back (or the browser's) closes it instead of leaving the
+// page; closing it any other way (Escape, Close) takes that entry back off.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { matchGoTo, type GoToEntry } from "@/lib/goto";
 import { Icon } from "./Icon";
@@ -20,6 +24,8 @@ export function GoTo() {
   const [load, setLoad] = useState<Load>({ kind: "idle" });
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  /** This box added a history entry on open that is still on top. */
+  const pushed = useRef(false);
 
   const fetchEntries = useCallback(async () => {
     setLoad({ kind: "loading" });
@@ -40,6 +46,9 @@ export function GoTo() {
     setActive(0);
     d.showModal();
     field.current?.focus();
+    // Back closes the box (popstate below), on a phone as on a desktop.
+    window.history.pushState({ ...(window.history.state ?? {}), ariadneGoto: true }, "");
+    pushed.current = true;
     // Read again on every open: a set or job may have appeared since.
     void fetchEntries();
   }, [fetchEntries]);
@@ -55,6 +64,36 @@ export function GoTo() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  useEffect(() => {
+    const onPop = () => {
+      if (!pushed.current) return;
+      pushed.current = false;
+      if (dialog.current?.open) dialog.current.close();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  /** After a close by Escape or the Close button: take this box's history entry back off. */
+  const onClose = () => {
+    setQuery("");
+    if (pushed.current) {
+      pushed.current = false;
+      window.history.back();
+    }
+  };
+
+  /** Leave for a place: over this box's own history entry, so Back from there returns to the page, not to the box. */
+  const go = (href: string) => {
+    if (pushed.current) window.location.replace(href);
+    else window.location.assign(href);
+  };
+  const onLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    go(e.currentTarget.href);
+  };
+
   const groups = load.kind === "ok" ? matchGoTo(load.entries, query) : [];
   const flat = groups.flatMap((g) => g.entries);
   const links = (): HTMLAnchorElement[] => Array.from(list.current?.querySelectorAll<HTMLAnchorElement>("a[data-goto]") ?? []);
@@ -67,7 +106,7 @@ export function GoTo() {
       links()[next]?.focus();
     } else if (e.key === "Enter" && flat.length > 0) {
       e.preventDefault();
-      window.location.assign(flat[Math.min(active, flat.length - 1)].href);
+      go(flat[Math.min(active, flat.length - 1)].href);
     }
   };
 
@@ -98,7 +137,7 @@ export function GoTo() {
         <span className="goto-word">Go to…</span>
         <kbd aria-hidden="true">Ctrl K</kbd>
       </button>
-      <dialog ref={dialog} className="goto-dialog" aria-label="Go to" data-goto-dialog onClose={() => setQuery("")}>
+      <dialog ref={dialog} className="goto-dialog" aria-label="Go to" data-goto-dialog onClose={onClose}>
         <div className="goto-field">
           <Icon name="search" size={18} />
           <input
@@ -116,6 +155,10 @@ export function GoTo() {
             onKeyDown={onFieldKey}
           />
           <kbd aria-hidden="true">Esc</kbd>
+          <button type="button" className="btn btn-quiet goto-close" onClick={() => dialog.current?.close()} data-goto-close>
+            <Icon name="close" />
+            Close
+          </button>
         </div>
         {load.kind === "loading" && <p className="goto-status">Reading the sets and jobs.</p>}
         {load.kind === "failed" && (
@@ -141,7 +184,7 @@ export function GoTo() {
                     const i = n;
                     return (
                       <li key={`${e.href}|${e.label}`}>
-                        <a href={e.href} data-goto data-active={i === active ? "" : undefined} onFocus={() => setActive(i)}>
+                        <a href={e.href} data-goto data-active={i === active ? "" : undefined} onFocus={() => setActive(i)} onClick={onLinkClick}>
                           <span>{e.label}</span>{" "}
                           <span className="goto-detail">{e.detail}</span>
                         </a>

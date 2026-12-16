@@ -82,7 +82,7 @@ function rejectionResponse(req: NextRequest, r: Rejection): NextResponse {
     const html =
       '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Not allowed · Ariadne</title></head>' +
       "<body><main><h1>Not allowed</h1><p>Ariadne only answers on localhost (127.0.0.1). " +
-      '<a href="/">Back to Crawl sets</a></p></main></body></html>';
+      '<a href="/">Back to inbox</a></p></main></body></html>';
     return new NextResponse(html, { status: r.status, headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
   return NextResponse.json({ error: r.reason }, { status: r.status });
