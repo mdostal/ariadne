@@ -3,6 +3,7 @@
 // listing as an argument and imports only types and display helpers.
 import type { CrawlSetListing, CrawlSetSummary } from "./read";
 import { formatTime } from "./format";
+import { changeWords, markPreviousCrawl } from "./set-change";
 
 export interface SetBadgeFlags {
   running: boolean;
@@ -76,20 +77,11 @@ export function groupSets(
     else groups.push({ key: `target:${s.target}`, target: s.target, rows: [row] });
   }
   // The previous crawl of a set: the next older readable set of the same target and role (the listing is newest first).
-  const readable = groups.flatMap((g) => g.rows).filter((r): r is Extract<SetRow, { readable: true }> => r.readable);
-  for (const r of readable) {
-    const prev = readable.find((p) => p !== r && p.target === r.target && p.role === r.role && Date.parse(p.createdAt) < Date.parse(r.createdAt));
-    if (prev) r.change = { delta: r.states - prev.states, when: prev.when };
-  }
+  markPreviousCrawl(groups.flatMap((g) => g.rows).filter((r): r is Extract<SetRow, { readable: true }> => r.readable));
   return groups;
 }
 
-/** "6 fewer states than the previous crawl (12-01 00:00)", "as many states as …". */
-export function changeWords(c: { delta: number; when: string }): string {
-  const n = Math.abs(c.delta);
-  const what = c.delta === 0 ? "as many states as" : `${n} ${c.delta > 0 ? "more" : "fewer"} ${n === 1 ? "state" : "states"} than`;
-  return `${what} the previous crawl (${c.when})`;
-}
+export { changeWords };
 
 /** Whether `row` matches every word of `query` in its target or role (any case). An unreadable set matches on its id. */
 export function rowMatches(row: SetRow, query: string): boolean {
