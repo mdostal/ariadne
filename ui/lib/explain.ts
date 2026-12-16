@@ -53,4 +53,17 @@ export const EXPLAIN = {
       "--mode bounded (the default) caps a crawl by budget.maxStates, timeLimitSec (both counted across resumes) and a hard maxDepth. --mode full ignores those three and needs --session-limit SEC, which is one chunk. --mode flows walks towards each flow declared in the measure config.",
     source: "README.md, modes",
   },
+  // pass 2 (graft 3): the terms of the data views, where they appear.
+  quintile: {
+    term: "Q1 to Q5",
+    text:
+      "Each raw value is then coloured by its within-set quantile for that leaf: its mid-rank among the set's members of the same viewport class, at the selected scope, cut into fifths (Q1 lowest … Q5 highest). It is a rank inside this crawl set, not a score.",
+    source: "README.md, States table (\"relative\" colour)",
+  },
+  inferred: {
+    term: "an inferred edge",
+    text:
+      "Inferred edges (a link to a known state that was seen but not clicked) are dashed. inferred-from-href: a link to the entry URL of a known state. The target is certain, so it was not clicked again.",
+    source: "README.md, App graph, and docs/graph-schema.md, edge notes",
+  },
 } as const satisfies Record<string, Explainer>;
