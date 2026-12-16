@@ -1211,6 +1211,16 @@ h1 { overflow-wrap: anywhere; }
 img, svg, video, canvas { max-width: 100%; }
 /* A table narrower than its columns scrolls inside its own region (.table-scroll), never the page. */
 .table-scroll { max-width: 100%; }
+/* A view form (Overview, Compare) wraps; a select with a long option (a curves id) shrinks to the line
+   instead of widening the page at 320 px. */
+.overview-form > *, .view-form > * { min-width: 0; max-width: 100%; }
+.overview-form select, .view-form select { max-width: 100%; }
+/* At 420 px and narrower a row whose trail holds a badge (Jobs' Recent) puts the trail under its text, so
+   a long state ("Something went wrong in Ariadne") never widens the row. */
+@media (max-width: 420px) {
+  .row:has(.row-trail .badge) { grid-template-columns: auto minmax(0, 1fr); }
+  .row:has(.row-trail .badge) > .row-trail { grid-column: 2; justify-self: start; }
+}
 /* The job's facts keep each value on one line (an id broken into 3-letter pieces is unreadable); the
    row scrolls inside its region on a phone. */
 .job-facts td { overflow-wrap: normal; white-space: nowrap; }
