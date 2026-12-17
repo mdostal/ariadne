@@ -2040,3 +2040,39 @@ and B-1 to B-7), fixed so a 12-hour unattended signed-in job is not ended early 
   template in diff.md.
 - **`diff` config** (thresholds, `maxListed`, `expectRoutes`) is post-crawl, so it is left out of
   `configHash`.
+
+## D20. Feature parity from source (2026-12-13)
+
+- **The question:** a redesign moves most of an app. Is every feature still there? `ariadne diff`
+  compares what two crawls saw, and a crawl never sees everything, so a feature missing from it may only
+  be hidden. `ariadne parity` ([parity.md](parity.md), `src/parity/`) reads the source instead.
+- **Deterministic, no model.** AI readers made a good map of one app's features but left 450 of its
+  1,789 interactive files uncited, and two runs would not agree. The TypeScript parser finds every
+  control every time. A map made by readers is still useful for names and areas (`--map`).
+- **Reachability per declaration, not per file.** A refactor rarely deletes code: it stops rendering it.
+  A file-level or text check passes then. `typescript` becomes a runtime dependency for this; the parser
+  is used alone, with no type checker and no `node_modules` of the scanned app, so a bare clone works.
+- **One-to-one matching.** Without it, one surviving "Save" would answer for ten.
+- **A lost server call is the strongest signal** and is never matched by label.
+- **The register is updated only through a passing check**, so the baseline cannot absorb a loss.
+- **Rejected:** ids written into the app's source (`data-feature`): they need a change to every control
+  first, and a copied id proves nothing. Type-checked reference search: minutes instead of seconds, and
+  it needs the app's dependencies installed.
+- **Scope:** Next.js App Router with Convex or HTTP calls. Another router needs its own entry points in
+  `scan.ts`; the rest is React in general.
+
+## D21. Forecast scores before a change is built (2026-12-13)
+
+`ariadne forecast` states the complexity scores a planned change should lead to, and compares the
+new run with them afterwards ([forecast.md](forecast.md)).
+
+- **Counts are planned, scores are computed.** A plan changes measures (controls, words, sections,
+  fields) and the digest's `scoreTerms` and `heavyFor` do the rest. Nobody writes down a score, so a
+  forecast and a measurement cannot drift apart.
+- **Ranges and a basis, not one number.** Each change says whether it was counted, measured on a
+  sample or estimated, and a screen shows the weakest of them.
+- **Gaps are listed.** Screens without a usable baseline are named in the report, not scored.
+- **A page that looks empty is not an improvement.** Under 75% of the fewest expected controls, the
+  new run's screen is marked `looks empty` and left out of the average. The 13 December crawl of
+  flayr captured four pages before they had loaded, and each would have passed as better.
+- **Only worse fails.** Exit 1 is for a screen above its range. Better than expected is reported.

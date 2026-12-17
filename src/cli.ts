@@ -43,6 +43,8 @@ import { chartCommand, CHART_USAGE } from './cli/chart.ts';
 import { guideCommand, GUIDE_USAGE } from './cli/guide.ts';
 import { CHECK_USAGE } from './quality/usage.ts';
 import { authCommand, AUTH_USAGE } from './cli/auth.ts';
+import { FORECAST_USAGE, forecastCommand } from './cli/forecast.ts';
+import { PARITY_USAGE, parityCommand } from './cli/parity.ts';
 import { pinCommand, PIN_USAGE } from './cli/pin.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
@@ -83,6 +85,8 @@ ${PRIORITIES_USAGE}
 ${FLOWS_USAGE}
 ${DIGEST_USAGE}
 ${DIFF_USAGE}
+${PARITY_USAGE}
+${FORECAST_USAGE}
 ${CONTRAST_USAGE}
 ${CHART_USAGE}
 ${GUIDE_USAGE}
@@ -410,6 +414,8 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'flows') return flowsCommand(rest, { configsDir: resolve(REPO_ROOT, 'configs') });
   if (cmd === 'digest') return digestCommand(rest);
   if (cmd === 'diff') return diffCommand(rest);
+  if (cmd === 'parity') return parityCommand(rest);
+  if (cmd === 'forecast') return forecastCommand(rest);
   if (cmd === 'contrast') return contrastCommand(rest);
   if (cmd === 'chart') return chartCommand(rest);
   if (cmd === 'guide') return guideCommand(rest);

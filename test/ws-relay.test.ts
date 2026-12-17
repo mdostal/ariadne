@@ -16,7 +16,7 @@ import type { Page, WebSocketRoute } from 'playwright';
 import { buildConfig, configHash, ConfigError, type CrawlConfig } from '../src/config.ts';
 import { crawl, Crawler } from '../src/crawler.ts';
 import { browserPid } from '../src/crawl/browser-process.ts';
-import { checkRelayTarget, duplicateKey, frameLabel, RelayRegistry, relaySocket, relayTargetRefusal, wsGuard, type WsRelayCounts } from '../src/crawl/ws-relay.ts';
+import { checkRelayTarget, duplicateKey, frameLabel, RelayRegistry, relaySocket, relayTargetRefusal, resolveUndiciAgent, wsGuard, type WsRelayCounts } from '../src/crawl/ws-relay.ts';
 import { acceptWebSocket, type WsFrame } from './fixtures/server.ts';
 import { startClerkApp, type ClerkApp } from './fixtures/clerk-app.ts';
 
@@ -96,6 +96,23 @@ test('safety.webSocketAllowActions: only an Action of a listed name (exactly, no
   assert.match(g.dropReason(rule, action({ udfPath: 'ai:generate' }))!, /not in allowTypes \(nor a function of safety\.webSocketAllowActions\)/);
   // Without the list, every Action is dropped as before.
   assert.match(wsGuard([CONVEX]).dropReason(rule, action({ udfPath: 'autumn:listProducts' }))!, /^type "Action" is not in allowTypes$/);
+});
+
+test('resolveUndiciAgent: finds Agent on globalDispatcher.1 (Node 22-24), globalDispatcher.2 (Node 26), or wrapped in Dispatcher1Wrapper', () => {
+  class Agent {
+    async close() {}
+    async destroy() {}
+  }
+  class Dispatcher1Wrapper {
+    dispatcher: unknown;
+    constructor(d: unknown) { this.dispatcher = d; }
+  }
+  const s1 = Symbol.for('undici.globalDispatcher.1');
+  const s2 = Symbol.for('undici.globalDispatcher.2');
+  assert.equal(resolveUndiciAgent({ [s1]: new Agent() }), Agent, 'Node 22-24: Agent on .1');
+  assert.equal(resolveUndiciAgent({ [s1]: new Dispatcher1Wrapper({}), [s2]: new Agent() }), Agent, 'Node 26: Agent on .2 when .1 is Dispatcher1Wrapper');
+  assert.equal(resolveUndiciAgent({ [s1]: new Dispatcher1Wrapper(new Agent()) }), Agent, 'fallback: Agent wrapped on .1');
+  assert.equal(resolveUndiciAgent({}), null, 'missing global dispatcher returns null');
 });
 
 test('safety.webSocketAllowActions in a config: exact names with a reason, a relayed socket to use them on; the default leaves the config hash', () => {
@@ -288,7 +305,11 @@ test('review, finding 3: the page closing closes its relayed socket upstream', {
   assert.ok(await until(() => app.openSockets() === 0));
 });
 
-test('review of the hang fix, point 6.4: a killed browser (the kill path of browser-process.ts) leaves no relayed socket open upstream', { timeout: 120_000 }, async () => {
+test('review of the hang fix, point 6.4: a killed browser (the kill path of browser-process.ts) leaves no relayed socket open upstream', {
+  timeout: 120_000,
+  // browserPid reads /proc, so it finds the browser on Linux only (browser-process.ts); elsewhere there is no kill path to test.
+  skip: process.platform !== 'linux' && 'browserPid reads /proc (Linux only)',
+}, async () => {
   let after = -1;
   let pid: number | null = null;
   const r = await crawlWith(async (page) => {
