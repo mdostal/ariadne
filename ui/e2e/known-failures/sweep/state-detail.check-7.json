@@ -8,6 +8,6 @@
   ],
   "scheme": null,
   "fix_story": "mobile-state-detail",
-  "recorded": "2026-12-02",
-  "note": "axe target-size (wcag22aa) in light and dark at phone: the overview's buttons and .ov-box items in loaded, stale and not-measured are under 24px. Holds at desktop, tablet and half-window."
+  "recorded": "2026-12-16",
+  "note": "axe target-size (wcag22aa) in light and dark at phone: in stale and not-measured, 16 nodes are under 24px, the overlay boxes (.ov-box) and the boxes' action buttons drawn at the screenshot's scale; loaded holds. The Items list beside the overlay holds the same controls at full size. Holds at desktop, tablet and half-window."
 }

@@ -80,7 +80,8 @@ export function snapshotProblems(view: string, text: string): string[] {
   else if (lines[skip + 1] !== '  - /url: "#main"') out.push('the skip link\'s target is not required (- /url: "#main" under it)');
   if (!top.some((l) => l === "- banner:")) out.push("the banner is not required");
   if (!nodes.some((l) => /^ {2}- navigation "Primary":$/.test(l))) out.push('the navigation named "Primary" is not required inside the banner');
-  if (!top.some((l) => l === "- main:")) out.push("main is not required");
+  // Main is named after the page's level-1 heading (aria-labelledby, self-redesign pass 3); unnamed is allowed too.
+  if (!top.some((l) => /^- main( "(?:[^"\\]|\\.)+")?:$/.test(l))) out.push("main is not required");
   const h1 = nodes.filter((l) => /\[level=1\]/.test(l)).length;
   if (h1 !== 1) out.push(`it lists ${h1} level-1 headings; exactly one is required`);
   for (let i = 0; i < lines.length; i++) {

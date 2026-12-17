@@ -225,9 +225,11 @@ test('hive-wiring-and-guards: every written exception has a reason and still mat
   INLINE_STYLE_EXCEPTIONS.forEach((e, i) => assert.ok(g.usedStyle.has(i), `inline-style exception ${e.file}:${e.line} matches a line of the tree`));
   COLOUR_LITERAL_LINE_EXCEPTIONS.forEach((e, i) => assert.ok(g.usedColourLines.has(i), `colour-literal exception ${e.file}:${e.line} matches a line of the tree`));
   for (const e of COLOUR_TOKEN_FILES) assert.ok(g.usedTokenFiles.has(e.file), `${e.file} still declares a colour token`);
-  // Five files in all, as at 7567073: the four token stylesheets and AppGraph's canvas fallbacks.
+  // Three files in all: globals.css (every token since the pass-1 brand switch), AppGraph's canvas fallbacks
+  // and ScreenshotOverlay.css's four overlay lines. (Five at 7567073, before graph.css, ScreenshotOverlay.css
+  // and flows.css lost their local token copies to the brand tokens.)
   const excepted = new Set([...COLOUR_TOKEN_FILES.map((e) => e.file), ...COLOUR_LITERAL_LINE_EXCEPTIONS.map((e) => e.file)]);
-  assert.equal(excepted.size, 5);
+  assert.equal(excepted.size, 3);
 });
 
 test('hive-wiring-and-guards: a planted inline style, colour literal or palette token in a temp copy is reported, with no list edited', () => {
@@ -289,8 +291,13 @@ test('hive-wiring-and-guards: a colour literal in an excepted file, outside its 
     appendFileSync(join(copy, path), `\n${code}\n`);
     assert.deepEqual(scan(copy), [`colour literal: ${path}`], `${path}: ${code}`);
   }
-  // A new token declaration in a token stylesheet is allowed: that is where colours are written.
+  // A new token declaration in the token stylesheet is allowed: that is where colours are written.
   const copy = cleanCopy();
-  appendFileSync(join(copy, 'app', 'components', 'graph.css'), '\n.graph-root { --graph-node-ring: #123456; }\n');
+  appendFileSync(join(copy, 'app', 'globals.css'), '\n.graph-root { --graph-node-ring: #123456; }\n');
   assert.deepEqual(scan(copy), []);
+  // graph.css is no longer a token stylesheet (pass 1: its tokens moved to the brand tokens in globals.css),
+  // so the same declaration there is a colour literal.
+  const copy2 = cleanCopy();
+  appendFileSync(join(copy2, 'app', 'components', 'graph.css'), '\n.graph-root { --graph-node-ring: #123456; }\n');
+  assert.deepEqual(scan(copy2), ['colour literal: app/components/graph.css']);
 });

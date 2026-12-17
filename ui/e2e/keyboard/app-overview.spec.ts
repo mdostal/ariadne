@@ -42,8 +42,7 @@ test.afterAll(() => {
 /** The controls of the desktop member's overview, in document order (one entry per Tab stop). */
 const CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  'link "Crawl sets"',
-  'link "overview · signed-out"',
+  'link "Back to overview · signed-out"',
   'link "States"',
   'link "App overview"',
   'link "Graph"',

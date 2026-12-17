@@ -210,8 +210,23 @@ test.afterAll(() => {
 
 test("AC8: idle with an empty queue: the designed sentence, axe-clean", async ({ page }) => {
   await page.goto("/progress");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Crawl progress");
-  await expect(page.locator('[data-state="idle"]')).toHaveText("Nothing is running and the queue is empty.");
+  // Pass 2: the page is named Jobs (its tab's name since pass 1), and opens on its verdict.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Jobs");
+  // Pass 3: Jobs lists every job the Jobs tab counts, not only the queue's. Earlier specs leave job files
+  // behind (headers.spec.ts and others): running ones with no heartbeat are the "Needs you" group, which
+  // the verdict names first, and queued job files outside the queue are in Queued. The queue itself is
+  // empty here, and nothing answers.
+  const stalled = await page.locator('li.job-row[data-group="needs-you"]').count();
+  const queuedN = await page.locator('li.job-row[data-group="queued"]').count();
+  const sentence = page.locator("[data-verdict-sentence]");
+  if (stalled > 0) await expect(sentence).toContainText(new RegExp(`^${stalled} ${stalled === 1 ? "job needs" : "jobs need"} you\\.`));
+  else if (queuedN > 0) await expect(sentence).toContainText(/^\d+ jobs? waits? for the worker\./);
+  else await expect(sentence).toContainText(/^Nothing is running and the queue is empty\./);
+  await expect(page.locator("[data-verdict-facts]")).toContainText(`${queuedN} queued`);
+  await expect(page.locator('li.job-row[data-group="running"]')).toHaveCount(0);
+  if (stalled === 0 && queuedN === 0) await expect(page.locator('[data-state="idle"]')).toHaveText("Nothing is running and the queue is empty.");
+  // Each stalled job is a row with Open job and Cancel, never counted as running.
+  await expect(page.locator('li.job-row[data-group="needs-you"] [data-job-cancel]')).toHaveCount(stalled);
   await expect(page.getByRole("heading", { name: "Members" })).toHaveCount(0);
   await expectAxeClean(page, "idle");
 });
@@ -245,8 +260,9 @@ test("AC3 / AC9: one running crawl-set-chunk job: the card shows member, cycle, 
   await expect(members.locator('tr[data-member="desktop"] [data-col="crawl"]')).toHaveText("running");
   await expect(members.locator('tr[data-member="desktop"] [data-col="states"]')).toHaveText(String(checkpointFacts.states));
   await expect(members.locator('tr[data-member="tablet"] [data-col="crawl"]')).toHaveText("interrupted");
+  // The members table with each member's chunks is on the set page (pass 1: it left the crawl-set list).
   const home = await page.context().newPage();
-  await home.goto("/");
+  await home.goto(`/sets/${SET}`);
   expect(await chunks(home, `tr[data-snapshot-id="${DESKTOP}"]`)).toBe("5");
   expect(await chunks(home, `tr[data-snapshot-id="${TABLET}"]`)).toBe("4");
   await home.close();
@@ -277,9 +293,10 @@ test("AC6: Cancel on the running card spawns `jobs cancel` through /api/jobs/<id
   await page.keyboard.press("Enter");
   await expect(card(page)).toContainText("You cancelled this job. Nothing partial was saved.");
   expect(stubCalls().slice(before)).toEqual([{ argv: ["jobs", "cancel", "--json", "--", running!.id], caller: "ui" }]);
-  // The lists re-render: nothing runs now, and the job is in Recent with its badge.
-  await expect(page.locator('[data-state="idle"]')).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator(`[data-section="recent"] tr[data-job-id="${running!.id}"] .badge`)).toHaveText("Cancelled");
+  // The list re-renders: nothing runs now, and the job is in Recent with its badge. (Pass 3: Jobs is one
+  // list of rows; earlier specs' stalled job files stay in "Needs you", so the idle line may not show.)
+  await expect(page.locator('li.job-row[data-group="running"]')).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.locator(`[data-section="recent"] li[data-job-id="${running!.id}"] .badge`)).toHaveText("Cancelled");
   await expectAxeClean(page, "cancelled");
 });
 
@@ -304,13 +321,13 @@ test("AC4 / SEC MOD-2: Resume, by keyboard: the pinned argv, {ok, jobId}, JobPro
     caller: "ui",
   }]);
   await expect(resultBadge(page)).toHaveText("Queued");
-  await expect(page.locator(`[data-section="queue"] tr[data-job-id="${body.jobId}"]`)).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(`[data-section="queue"] li[data-job-id="${body.jobId}"]`)).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('[data-state="waiting"]')).toContainText("ariadne queue run --watch");
   await expect(resultBadge(page)).toHaveText("Running", { timeout: 15_000 });
   await expect(card(page)).toHaveAttribute("data-running-job", body.jobId!, { timeout: 10_000 });
   await expect(fact(page, "member")).toHaveText("desktop");
   await expect(resultBadge(page)).toHaveText("Done", { timeout: 30_000 });
-  await expect(page.locator(`[data-section="recent"] tr[data-job-id="${body.jobId}"] .badge`)).toHaveText("Done", { timeout: 10_000 });
+  await expect(page.locator(`[data-section="recent"] li[data-job-id="${body.jobId}"] .badge`)).toHaveText("Done", { timeout: 10_000 });
   expect(new Set(gets)).toContain(body.jobId);
   expect(readJob(body.jobId!).state).toBe("done");
   // SEC MOD-3: the lists were refreshed by GET re-renders (RSC), never by a Server Action.
@@ -335,7 +352,7 @@ test("AC5 / SEC MOD-2: Start a new set from this set's config: --from-set=<id> o
     argv: ["queue", "add", `--from-set=${SET}`, "--mode=full", "--session-limit=1800", "--repeat=until-empty", "--max-chunks=7", "--source=ui", "--json"],
     caller: "ui",
   }]);
-  const row = page.locator(`[data-section="queue"] tr[data-job-id="${body.jobId}"]`);
+  const row = page.locator(`[data-section="queue"] li[data-job-id="${body.jobId}"]`);
   await expect(row).toBeVisible({ timeout: 10_000 });
   await expect(row).toContainText("until empty · max 7");
   await expect(page.locator('[data-state="waiting"]')).toBeVisible();
@@ -345,7 +362,7 @@ test("AC5 / SEC MOD-2: Start a new set from this set's config: --from-set=<id> o
   const cancel = row.getByRole("button", { name: /^Cancel/ });
   await cancel.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(`[data-section="recent"] tr[data-job-id="${body.jobId}"] .badge`)).toHaveText("Cancelled", { timeout: 10_000 });
+  await expect(page.locator(`[data-section="recent"] li[data-job-id="${body.jobId}"] .badge`)).toHaveText("Cancelled", { timeout: 10_000 });
   expect(stubCalls().slice(calls)).toEqual([{ argv: ["jobs", "cancel", "--json", "--", body.jobId], caller: "ui" }]);
 });
 
@@ -431,7 +448,8 @@ test("SEC MOD-7: a second job for a set with an active job, or an 11th queued jo
   await expectAxeClean(page, "refused: queue full");
 
   await page.goto("/progress");
-  await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(10);
+  // The queue's ten (job files outside the queue that earlier specs left are listed apart from them).
+  await expect(page.locator('[data-section="queue"] li.job-row[data-in-queue]')).toHaveCount(10);
   await expect(page.locator('[data-state="waiting"]')).toBeVisible();
   await expectAxeClean(page, "queued backlog");
   for (const j of [active, ...others]) end(j.id);
@@ -469,6 +487,14 @@ test("a running job with no heartbeat past the crash rule reads 'Not responding'
   await page.goto("/progress");
   await expect(card(page)).toHaveAttribute("data-running-job", j.id);
   await expect(card(page).locator('[data-state="not-responding"]')).toContainText("Not responding.");
+  // Pass 2: the verdict says a job needs you; the notice carries "Cancel the stalled job" as a secondary
+  // button beside the card's own Cancel, and the card shows the job's log link.
+  // Pass 3: every stalled job is named, so earlier specs' stalled job files may be named with it.
+  await expect(page.locator("[data-verdict-sentence]")).toContainText(/^\d+ jobs? needs? you\. .*Crawl chunk · progress · signed-out · desktop.* (has|have) sent no heartbeat for over 2 minutes;/);
+  const cancelStalled = card(page).locator("[data-cancel-stalled]");
+  await expect(cancelStalled).toHaveText("Cancel the stalled job");
+  await expect(cancelStalled).toHaveClass(/btn-quiet/);
+  await expect(card(page).locator('[data-fact="log"]')).toBeVisible();
   await page.waitForTimeout(4500);
   expect(gets.length, "at most one poll in 4.5 s").toBeLessThanOrEqual(1);
   await expectAxeClean(page, "not responding");
@@ -521,7 +547,7 @@ test("AC6 / AC8: stub jobs ending lock-held, invalid-config, crashed and cancell
     expect(readJob(body.jobId!).error?.code).toBe(code);
     // The Recent list shows the code's title (rule (f)) once the page re-renders.
     await page.reload();
-    const badge = page.locator(`[data-section="recent"] tr[data-job-id="${body.jobId}"] .badge`);
+    const badge = page.locator(`[data-section="recent"] li[data-job-id="${body.jobId}"] .badge`);
     await expect(badge).toHaveText(code === "cancelled" ? "Cancelled" : ERROR_TEXT[code].title);
     await expectAxeClean(page, `ended: ${code}`);
   }

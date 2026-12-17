@@ -368,12 +368,14 @@ test.describe("states and links", () => {
     await expectAxeClean(page, "App overview, not measured");
   });
 
-  test("entry links: the crawl-set list, the set page and the States table's snapshot tabs lead to the App overview", async ({ page }) => {
+  test("entry links: the set page's members table, Other snapshots on /sets and the States table's snapshot tabs lead to the App overview", async ({ page }) => {
     const { setA } = runs();
-    await open(page, "/");
-    const desktopRow = page.locator(`section[data-set-id="${setA.id}"] tr[data-viewport="desktop"]`);
+    // Pass 1 (option C): the members table moved from the crawl-set list to the set page; Other snapshots is on /sets.
+    await open(page, `/sets/${setA.id}`);
+    const desktopRow = page.locator(`tr[data-viewport="desktop"]`);
     await expect(desktopRow.getByRole("link", { name: "App overview of desktop" })).toHaveAttribute("href", `/snapshots/${setA.members.desktop}/overview`);
     await expect(desktopRow.getByRole("link", { name: "States of desktop" })).toHaveAttribute("href", `/snapshots/${setA.members.desktop}/states`);
+    await open(page, "/sets");
     await expect(page.locator(`tr[data-snapshot-id="${XSS_SNAPSHOT_ID}"]`).getByRole("link", { name: `App overview of ${XSS_SNAPSHOT_ID}` }))
       .toHaveAttribute("href", `/snapshots/${XSS_SNAPSHOT_ID}/overview`);
 
@@ -390,8 +392,7 @@ test.describe("states and links", () => {
     await expect(here.getByRole("link", { name: "States" })).toHaveAttribute("href", `/snapshots/${OVERVIEW_DESKTOP_ID}/states?curves=none`);
     // Member tabs keep the view parameters.
     await expect(page.getByRole("navigation", { name: "Members" }).getByRole("link", { name: "mobile 390×844" })).toHaveAttribute("href", `${MOBILE}?curves=none`);
-    const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-    await expect(crumbs.getByRole("link", { name: "overview · signed-out" })).toHaveAttribute("href", `/sets/${OVERVIEW_SET_ID}`);
+    await expect(page.getByRole("link", { name: "Back to overview · signed-out" })).toHaveAttribute("href", `/sets/${OVERVIEW_SET_ID}`);
   });
 
   test("AC8: unknown, '..' and malformed snapshot ids are 404", async () => {

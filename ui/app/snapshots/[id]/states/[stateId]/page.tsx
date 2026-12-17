@@ -24,14 +24,27 @@
 // keeping scope and curves. It shows only when the switcher could place the state in its crawl set.
 //
 // Stored quality results add Findings and Model judgement layers when available.
+//
+// Pass 2, option C "Verdict first": the page opens on one sentence (ui/lib/verdicts.ts stateVerdict:
+// controls, how many above the fold and their within-set quintile, risky controls never pressed), then
+// tabs for the other states on the same route in this member (option B's sibling tabs). The overlay
+// opens on the Risky layer (the risky controls, tagged as in the Controls layer) with Controls one tick
+// away (CHANGED default); the side column leads with a Findings card (each risky control and each
+// quality finding with "Copy finding", the quality and judgement lines, and the same route in the other
+// viewports). Facts and the Metric tree fold; the Metric tree opens by itself when the URL carries its
+// scope or curves.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
-  isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, loadGraph, loadRunQuality, NotFoundError, stateCoverage, type CurvesSelection, type LeafDef,
-  type ScoredSubject, type SnapshotGraph,
+  isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, leafQuantiles, loadGraph, loadRunQuality, loadSetViewports, NotFoundError, stateCoverage,
+  type CurvesSelection, type LeafDef, type LeafQuantiles, type ScoredSubject, type SnapshotGraph,
 } from "@/lib/read";
 import { text } from "@/lib/format";
-import { controlCounts, controlsLayer, findingsLayer, judgementLayer } from "@/lib/overlay-layers";
+import { controlCounts, controlsLayer, findingsLayer, inFold, judgementLayer, riskyLayer, stateControls, cleanBox } from "@/lib/overlay-layers";
+import { leavesOf } from "@/lib/leaf-cells";
+import { howReached, reachedFrom } from "@/lib/how-reached";
+import { quintileBin } from "@/lib/scale";
+import { stateVerdict } from "@/lib/verdicts";
 import { judgedReason, judgementNotice, NOT_CHECKED, skippedReason } from "@/lib/quality";
 import { compareHref } from "@/lib/compare-url";
 import { loadSwitcher } from "@/lib/same-route";
@@ -44,6 +57,9 @@ import { ScoreScale } from "../../../../components/ScoreScale";
 import { ScreenshotOverlay } from "../../../../components/ScreenshotOverlay";
 import { ViewportSwitcher, ViewportSwitcherError } from "../../../../components/ViewportSwitcher";
 import "../../../../components/ScreenshotOverlay.css";
+import { BackLink } from "@/app/components/BackLink";
+import { Verdict } from "@/app/components/Verdict";
+import { CopyButton, CopyLink } from "@/app/components/ExportBar";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "State · Ariadne" };
@@ -102,11 +118,16 @@ function Facts({ g, s }: { g: SnapshotGraph; s: GraphState }) {
   const vp = obj(g.snapshot?.viewport);
   const foldY = num(vp?.height);
   return (
-    <section className="panel" aria-labelledby="facts-heading" data-facts>
-      <h2 id="facts-heading" className="section-heading">
-        Facts
-      </h2>
-      <dl className="state-facts">
+    <details className="fold-panel" data-facts>
+      <summary>
+        <h2 id="facts-heading" className="section-heading fold-heading">
+          Facts
+        </h2>
+        <span className="muted">
+          route, URL, headings, depth, page height, controls, coverage, fold{targets.length > 0 ? `, ${targets.length} edge targets` : ""}
+        </span>
+      </summary>
+      <dl className="state-facts fold-body">
         <dt>Route</dt>
         <dd data-fact="route">{text(s.route)}</dd>
         <dt>Title</dt>
@@ -174,7 +195,7 @@ function Facts({ g, s }: { g: SnapshotGraph; s: GraphState }) {
           </>
         )}
       </dl>
-    </section>
+    </details>
   );
 }
 
@@ -185,18 +206,26 @@ const first = (v: string | string[] | undefined): string | undefined => (typeof 
 /** The leaf registry by qualified id (`${leafId}@${level}`): units and the informational flag for MetricTree. */
 const DEFS: Readonly<Record<string, LeafDef>> = Object.fromEntries(LEAF_REGISTRY.leaves.map((d) => [`${d.id}@${d.level}`, d]));
 
-function MetricTreePanel({ id, stateId, setId, scope, curves, curvesList, scores }: {
+function MetricTreePanel({ id, stateId, setId, scope, curves, curvesList, scores, open }: {
   id: string; stateId: string; setId: string | null; scope: Scope; curves: string; curvesList: CurvesList; scores: ScoresRead;
+  /** Open on load: the URL carries the panel's scope or curves (its own form was just applied). */
+  open: boolean;
 }) {
   const here = `/snapshots/${encodeURIComponent(id)}/states/${encodeURIComponent(stateId)}`;
   const scored = scores.kind === "ok" ? scores.scored : null;
   const entry = scored && Object.hasOwn(scored.states, stateId) ? scored.states[stateId] : null;
   const subject = (entry?.[scope] ?? null) as ScoredSubject | null;
   return (
-    <section className="metric-tree-panel" aria-labelledby="metric-tree-heading" data-metric-tree>
-      <h2 id="metric-tree-heading" className="section-heading">
-        Metric tree
-      </h2>
+    <details className="fold-panel metric-tree-panel" open={open || undefined} data-metric-tree>
+      <summary>
+        <h2 id="metric-tree-heading" className="section-heading fold-heading">
+          Metric tree
+        </h2>
+        <span className="muted">
+          {subject ? `${subject.families.length} families · ${SCOPE_LABEL[scope]} · ${scoresLabel(scores)}` : "scope, curves, families and leaves"}
+        </span>
+      </summary>
+      <div className="fold-body">
       <form method="get" action={here} className="mt-form" data-metric-tree-form>
         <fieldset className="mt-scope">
           <legend>Scope</legend>
@@ -269,7 +298,8 @@ function MetricTreePanel({ id, stateId, setId, scope, curves, curvesList, scores
           <ScoreScale relativeOver={null} noRelative="Raw values are plain text here: no relative colour." curves={subject.curves} />
         </>
       )}
-    </section>
+      </div>
+    </details>
   );
 }
 
@@ -285,15 +315,8 @@ export default async function StateDetail({ params, searchParams }: {
   if (loaded.kind === "unreadable") {
     return (
       <>
-        <nav className="breadcrumb" aria-label="Breadcrumb">
-          <ol>
-            <li>
-              <a href="/">Crawl sets</a>
-            </li>
-            <li aria-current="page">State</li>
-          </ol>
-        </nav>
-        <h1>Could not read this snapshot</h1>
+        <BackLink href={statesHref} label="States" />
+        <h1 id="page-title">Could not read this snapshot</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">
             Its graph file is from another schema version or is damaged, so this state cannot be shown. Nothing was changed.
@@ -302,8 +325,8 @@ export default async function StateDetail({ params, searchParams }: {
             <a className="btn" href={`${statesHref}/${encodeURIComponent(stateId)}`}>
               Retry
             </a>
-            <a className="btn" href="/">
-              Back to Crawl sets
+            <a className="btn" href="/sets">
+              Back to Sets
             </a>
           </div>
         </section>
@@ -333,29 +356,73 @@ export default async function StateDetail({ params, searchParams }: {
   const scores = readScores(id, curves as CurvesSelection);
   const { findings, judgement } = loadRunQuality(id);
   const judged = judgement.status === "available" ? judgement.data.states.find((entry) => entry.state === stateId) : undefined;
-  const layers = [controlsLayer(s)];
-  if (findings.status === "available") layers.push(findingsLayer(findings.data.findings.filter((entry) => entry.state === stateId)));
+  const risky = riskyLayer(s);
+  const layers = [risky, controlsLayer(s)];
+  const stateFindings = findings.status === "available" ? findings.data.findings.filter((entry) => entry.state === stateId) : [];
+  const qualityLayer = findings.status === "available" ? findingsLayer(stateFindings) : null;
+  if (qualityLayer) layers.push(qualityLayer);
   if (judged) layers.unshift(judgementLayer(judged.tiles, shotW, vpH));
+
+  // ---- the verdict (pass 2): controls, above the fold, the quintile, risky never pressed ----
+  const counts = controlCounts(s);
+  const visibleControls = stateControls(s).filter((c) => c.visibility !== "hidden");
+  const scoredEntry = scores.kind === "ok" && Object.hasOwn(scores.scored.states, stateId) ? scores.scored.states[stateId] : null;
+  const leafValue = (sc: "fold" | "page"): number | null => {
+    const l = leavesOf((scoredEntry?.[sc] ?? null) as ScoredSubject | null, sc).get("items.controls");
+    return l?.raw?.status === "ok" && typeof l.raw.value === "number" ? l.raw.value : null;
+  };
+  const measuredFold = leafValue("fold");
+  const measuredPage = leafValue("page");
+  const setId = isSetId(snap?.crawlSet) ? snap.crawlSet : null;
+  let quintile: number | null = null;
+  if (measuredFold !== null && setId) {
+    try {
+      const sv = loadSetViewports(setId);
+      const member = sv.viewports.find((v) => v.snapshotId === id);
+      if (member) {
+        const q = (leafQuantiles(setId, { viewportClass: member.class, scope: "fold" }) as LeafQuantiles)["items.controls@state" as keyof LeafQuantiles]?.[`${id}:${stateId}`];
+        if (typeof q === "number") quintile = quintileBin(q);
+      }
+    } catch {
+      quintile = null; // no set or unreadable scores: the sentence leaves the quintile out
+    }
+  }
+  const aboveFold = measuredFold ?? (vpH !== null ? visibleControls.filter((c) => inFold(cleanBox(c.box), vpH, vpW ?? Number.POSITIVE_INFINITY)).length : 0);
+  const verdict = stateVerdict({
+    controls: measuredPage ?? visibleControls.length,
+    aboveFold,
+    quintile,
+    risky: counts.risky,
+    byKind: { link: counts.link, action: counts.action, input: counts.input },
+    reachedFrom: reachedFrom(g, stateId),
+    screens: shotH > 0 && vpH ? shotH / vpH : null,
+  });
+
+  // ---- sibling states: the other states on this route in this member (option B's tabs) ----
+  const how = howReached(g);
+  const siblings = (Array.isArray(g.states) ? g.states : []).filter(
+    (st): st is GraphState => typeof st === "object" && st !== null && typeof st.id === "string" && isStateId(st.id) && text(st.route) === route,
+  );
+  const siblingControls = (sid: string): number | null => {
+    if (scores.kind !== "ok" || !Object.hasOwn(scores.scored.states, sid)) return null;
+    const l = leavesOf((scores.scored.states[sid]?.fold ?? null) as ScoredSubject | null, "fold").get("items.controls");
+    return l?.raw?.status === "ok" && typeof l.raw.value === "number" ? l.raw.value : null;
+  };
+  /** A tab's name: how the state was reached ("after click …", the crawler's words), else its title, else its id. */
+  const tabName = (st: GraphState): string => {
+    const h = how.get(st.id) ?? "";
+    if (h.startsWith("after ")) return h;
+    const t = text(st.title);
+    return t ? `“${t}”` : h === "start" ? "(start)" : st.id;
+  };
+  const metricOpen = first(sp.scope) !== undefined || first(sp.curves) !== undefined;
+  const findingText = (label: string): string => `${route || "(no route)"} · ${viewportLabel} · ${label} · state ${stateId} of ${id}`;
+  const riskyItems = risky.items;
   return (
     <>
-      <nav className="breadcrumb" aria-label="Breadcrumb">
-        <ol>
-          <li>
-            <a href="/">Crawl sets</a>
-          </li>
-          {setCrumb && (
-            <li>
-              <a href={setCrumb.href}>{setCrumb.label}</a>
-            </li>
-          )}
-          <li>
-            <a href={statesHref}>{viewportLabel} · States</a>
-          </li>
-          <li aria-current="page">{route || "(no route)"}</li>
-        </ol>
-      </nav>
+      <BackLink href={statesHref} label={`${viewportLabel} · States`} />
       <div className="title-row">
-        <h1 className="state-title" data-state-title>
+        <h1 id="page-title" className="state-title" data-state-title>
           {route || "(no route)"} · “{title}”
         </h1>
         <CoverageLabel coverage={coverage} />
@@ -368,6 +435,36 @@ export default async function StateDetail({ params, searchParams }: {
           </a>
         )}
       </div>
+      <Verdict v={verdict} label="State verdict" actions={<CopyLink />} />
+      {siblings.length > 1 && (
+        <nav className="sibling-tabs" aria-label={`${siblings.length} states on ${route || "(no route)"}`} data-sibling-tabs>
+          <span className="eyebrow" aria-hidden="true">
+            {siblings.length} states on <span className="mono">{route || "(no route)"}</span>
+          </span>
+          <ul>
+            {siblings.map((st) => {
+              const n = siblingControls(st.id);
+              return (
+                <li key={st.id}>
+                  <a
+                    className="tab"
+                    href={`${statesHref}/${encodeURIComponent(st.id)}${viewQuery(scope, curves)}`}
+                    aria-current={st.id === stateId ? "page" : undefined}
+                    data-sibling={st.id}
+                  >
+                    {tabName(st)}
+                    {n !== null && <span className="sibling-count"> · {n} above the fold</span>}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      )}
+      {/* Pass 3: a bypass past the layer toggles and the screenshot's boxes to the findings. */}
+      <a className="skip-local" href="#findings" data-skip-findings>
+        Skip to findings
+      </a>
       <ScreenshotOverlay
         src={src}
         width={shotW}
@@ -376,19 +473,54 @@ export default async function StateDetail({ params, searchParams }: {
         foldX={vpW ?? undefined}
         alt={`${viewportLabel} screenshot of “${title || route}”`}
         layers={layers}
+        initiallyHidden={riskyItems.length > 0 ? ["controls"] : []}
         before={
           <>
-            <div className="viewport-switcher-slot" data-slot="viewport-switcher">
-              {switcher.kind === "ok" && <ViewportSwitcher current={switcher.current} entries={switcher.entries} query={viewQuery(scope, curves)} />}
-              {switcher.kind === "error" && <ViewportSwitcherError retryHref={`${statesHref}/${encodeURIComponent(stateId)}`} />}
-            </div>
-            {findings.status !== "available" && <p className="notice">{findings.status === "missing" ? NOT_CHECKED : findings.message}</p>}
-            <section aria-label="Model judgement" className="state-judgement">
-              <h2 className="section-heading">Model judgement</h2>
-              <p>
-                {judged ? judgedReason(judged) : judgement.status === "available" ? `Not judged · ${skippedReason(judgement.data, stateId)}`
-                  : judgementNotice(judgement)}
-              </p>
+            <section id="findings" tabIndex={-1} className="panel findings-card" aria-labelledby="findings-heading" data-findings-card>
+              <h2 id="findings-heading" className="section-heading">
+                Findings <span className="count">{riskyItems.length + stateFindings.length}</span>
+              </h2>
+              {riskyItems.length + stateFindings.length === 0 ? (
+                <p className="muted">No risky control and no quality finding on this state.</p>
+              ) : (
+                <ul className="finding-list">
+                  {riskyItems.map((it, i) => {
+                    const where = it.hidden ? "hidden" : vpH !== null && inFold(it.box, vpH, vpW ?? Number.POSITIVE_INFINITY) ? "above the fold" : "below the fold";
+                    const words = `${it.label.replace(/^risky: /, "")} ${where}, risky, never pressed${it.url ? ` · leaves to ${it.url}` : ""}`;
+                    return (
+                      <li key={`r${i}`} data-finding="risky">
+                        <span className="finding-tag mono">{it.tag ?? "—"}</span>
+                        <span className="finding-text">{words}</span>
+                        <CopyButton text={findingText(words)} label="Copy finding" name={it.tag ?? it.label} className="btn btn-quiet" />
+                      </li>
+                    );
+                  })}
+                  {(qualityLayer?.items ?? []).map((it, i) => (
+                    <li key={`f${i}`} data-finding="quality">
+                      <span className="finding-tag mono">F{i + 1}</span>
+                      <span className="finding-text">{it.label}</span>
+                      <CopyButton text={findingText(it.label)} label="Copy finding" name={`F${i + 1}`} className="btn btn-quiet" />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <dl className="finding-facts">
+                <dt>Quality</dt>
+                <dd>
+                  {findings.status === "available" ? `${stateFindings.length} ${stateFindings.length === 1 ? "finding" : "findings"} from ariadne check` : findings.status === "missing" ? NOT_CHECKED : findings.message}
+                </dd>
+              </dl>
+              <section aria-label="Model judgement" className="state-judgement">
+                <h3 className="section-heading">Model judgement</h3>
+                <p>
+                  {judged ? judgedReason(judged) : judgement.status === "available" ? `Not judged · ${skippedReason(judgement.data, stateId)}`
+                    : judgementNotice(judgement)}
+                </p>
+              </section>
+              <div className="viewport-switcher-slot" data-slot="viewport-switcher">
+                {switcher.kind === "ok" && <ViewportSwitcher current={switcher.current} entries={switcher.entries} query={viewQuery(scope, curves)} />}
+                {switcher.kind === "error" && <ViewportSwitcherError retryHref={`${statesHref}/${encodeURIComponent(stateId)}`} />}
+              </div>
             </section>
           </>
         }
@@ -403,6 +535,7 @@ export default async function StateDetail({ params, searchParams }: {
               curves={curves}
               curvesList={curvesList}
               scores={scores}
+              open={metricOpen}
             />
           </>
         }

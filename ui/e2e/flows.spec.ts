@@ -30,6 +30,8 @@ test.describe.configure({ mode: "serial" });
 const UI = path.resolve(__dirname, "..");
 const REPO = path.dirname(UI);
 const TEST_CURVES = "scoring-curves@0-test";
+// Pass 2 (option C): the Flows page opens on the verdict and the ranked cards; the table these tests
+// guard is its full table, ?view=all (any table parameter opens it too).
 const FLOWS = `/sets/${FLW_SET_ID}/flows`;
 const DESKTOP = flwSnapshot("desktop");
 const DECLARED = ["publish-campaign", "invite-accept", "sugg-4be1a09c", "nowhere", "hostile-flow"];
@@ -109,7 +111,7 @@ const title = (id: string): string => STATES.find((s) => s.id === id)?.title ?? 
 
 test.describe("Flows table", () => {
   test("AC1: one row per declared flow with each member's status and raw path values with units; auto flows hidden", async ({ page }) => {
-    await open(page, `${FLOWS}?curves=none`);
+    await open(page, `${FLOWS}?view=all&curves=none`);
     await expect(page.locator("h1")).toHaveText("Flows · 5");
     expect(await page.locator("thead tr.group-head th[data-member]").evaluateAll((els) => els.map((e) => e.getAttribute("data-member")))).toEqual(["desktop", "tablet", "mobile"]);
     for (const [name, size] of Object.entries(SIZES)) {
@@ -140,7 +142,7 @@ test.describe("Flows table", () => {
   });
 
   test("AC1: 'Include auto flows (n)' adds the auto:<stateId> rows, and their links round-trip the encoded id", async ({ page }) => {
-    await open(page, `${FLOWS}?curves=none`);
+    await open(page, `${FLOWS}?view=all&curves=none`);
     const toggle = page.locator("label", { has: page.locator("[data-auto-toggle]") });
     await expect(toggle).toHaveText("Include auto flows (4)");
     await page.locator("[data-auto-toggle]").check();
@@ -158,7 +160,7 @@ test.describe("Flows table", () => {
   });
 
   test("AC2: raw cells are within-set quantiles per class in the relative palette; legend 'relative within each viewport'; scores 'not yet calibrated'", async ({ page }) => {
-    await open(page, `${FLOWS}?curves=none&auto=1`);
+    await open(page, `${FLOWS}?view=all&curves=none&auto=1`);
     let checked = 0;
     for (const m of FLW_MEMBERS) {
       const q = quantiles(m.name);
@@ -190,7 +192,7 @@ test.describe("Flows table", () => {
   });
 
   test("AC3: the test curves calibrate no path leaf, so every path cell stays relative", async ({ page }) => {
-    await open(page, `${FLOWS}?curves=${TEST_CURVES}`);
+    await open(page, `${FLOWS}?view=all&curves=${TEST_CURVES}`);
     await expect(page.locator("[data-curves-select]")).toHaveValue(TEST_CURVES);
     await expect(page.locator('tbody [data-palette="score"]')).toHaveCount(0);
     await expect(cell(page, "publish-campaign", "desktop", "path.steps").locator('[data-palette="relative"]')).toHaveCount(1);
@@ -199,7 +201,7 @@ test.describe("Flows table", () => {
   });
 
   test("AC3: a curves version anchoring path.steps at desktop switches only those cells to the score palette", async ({ page }) => {
-    await open(page, `${FLOWS}?curves=${FLOW_CURVES}`);
+    await open(page, `${FLOWS}?view=all&curves=${FLOW_CURVES}`);
     const steps = cell(page, "publish-campaign", "desktop", "path.steps");
     await expect(steps.locator('[data-palette="score"]')).toHaveCount(1);
     await expect(steps.locator('[data-palette="plain"]')).toHaveText("5 steps");
@@ -221,7 +223,7 @@ test.describe("Flows table", () => {
   });
 
   test("AC6: a not-found flow reads 'not found' (icon and word) across each member's group, with its error, and no values", async ({ page }) => {
-    await open(page, `${FLOWS}?curves=none`);
+    await open(page, `${FLOWS}?view=all&curves=none`);
     for (const m of ["desktop", "tablet", "mobile"]) {
       const td = row(page, "nowhere").locator(`td[data-member="${m}"][data-status="not-found"]`);
       await expect(td).toHaveAttribute("colspan", "5");
@@ -235,7 +237,7 @@ test.describe("Flows table", () => {
   });
 
   test("a per-flow engine failure reads 'failed' with no colour, never the raw error", async ({ page }) => {
-    await open(page, `${FLOWS}?curves=none`);
+    await open(page, `${FLOWS}?view=all&curves=none`);
     const td = cell(page, "sugg-4be1a09c", "mobile", "path.seconds");
     await expect(td.locator('[data-palette="none"]')).toHaveText("failed");
     await expect(td.locator('[data-palette="relative"]')).toHaveCount(0);
@@ -256,20 +258,21 @@ test.describe("Flows table", () => {
   });
 
   test("'No flows declared' shows for a set measured with auto flows only, and the auto-flows toggle still lists them", async ({ page }) => {
-    const url = `/sets/${FLA_SET_ID}/flows`;
+    // The full table (pass 2: ?view=all) holds the auto-flows toggle.
+    const url = `/sets/${FLA_SET_ID}/flows?view=all`;
     await open(page, url);
     await expect(page.locator("h1")).toHaveText("Flows · 0");
     await expect(page.locator("[data-no-declared]")).toHaveText("No flows declared for this target yet. Accept a suggestion or add one to the measure config.");
     await expect(page.locator("[data-no-flows]")).toContainText("Include auto flows");
     await expectAxeClean(page, "no declared flows");
-    await open(page, `${url}?auto=1`);
+    await open(page, `${url}&auto=1`);
     await expect(page.locator("h1")).toHaveText("Flows · 4");
     expect(await page.locator('tr[data-kind="auto"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-flow-id")))).toEqual(AUTO);
     await expect(page.locator("[data-no-declared]")).toHaveCount(1);
   });
 
   test("with more than five members, member tabs replace the side-by-side groups", async ({ page }) => {
-    const url = `/sets/${FL6_SET_ID}/flows?curves=none`;
+    const url = `/sets/${FL6_SET_ID}/flows?view=all&curves=none`;
     await open(page, url);
     const tabs = page.locator('.context-bar nav[aria-label="Members"] a.tab');
     expect(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute("data-member")))).toEqual(FL6_MEMBERS.map((m) => m.name));
@@ -298,6 +301,66 @@ test.describe("Flows table", () => {
     // The App overview of a member links to its set's Flows table, keeping the curves.
     await open(page, `/snapshots/${DESKTOP}/overview?curves=none`);
     await expect(page.locator("[data-flows-link]")).toHaveAttribute("href", `${FLOWS}?curves=none`);
+  });
+});
+
+test.describe("pass 2 (option C): the ranked first view", () => {
+  test("the verdict and one row per declared flow, costliest first at desktop; its sheet: route path, a check per viewport, the not-found reason", async ({ page }) => {
+    armXss(page);
+    await open(page, `${FLOWS}?curves=none`);
+    await expect(page.locator("table.flows-table")).toHaveCount(0);
+    const verdict = page.getByRole("region", { name: "Flows verdict" });
+    await expect(verdict.locator("[data-verdict-sentence]")).toContainText(/^\d of 5 flows reach their goal on every viewport\./);
+    await expect(verdict.locator("[data-verdict-sentence]")).toContainText("Reach the archive is never reached");
+    await expect(verdict.locator("[data-verdict-sentence]")).toContainText(/The costliest is .+: \d+\.\d s on desktop/);
+    await expect(verdict.locator("[data-verdict-facts]")).toContainText("costs at desktop, engine A seconds");
+    await expect(verdict.locator("[data-verdict-facts]")).toContainText("4 auto flows not shown");
+
+    // Pass 3 (option B): one row per declared flow, each a link to its sheet (docked at this width).
+    const rows = page.locator("li[data-flow-row]");
+    const ids = await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-flow-row")));
+    expect([...ids].sort()).toEqual([...DECLARED].sort());
+    // Costliest first: the A seconds at desktop (the row's last fact) never rise down the list; "nowhere" (no seconds) is last.
+    expect(ids[ids.length - 1]).toBe("nowhere");
+    const subs = await rows.locator(".row-sub").allInnerTexts();
+    const nums = subs.map((t) => /([\d.]+) s$/.exec(t)?.[1]).filter((x): x is string => x !== undefined).map(Number);
+    expect(nums.length).toBeGreaterThan(1);
+    for (let i = 1; i < nums.length; i++) expect(nums[i]).toBeLessThanOrEqual(nums[i - 1]);
+    // Each row names its check per viewport with the viewport's name (graft 3), never a bare tick.
+    const inviteRow = page.locator('li[data-flow-row="invite-accept"] .vp-check');
+    expect(await inviteRow.evaluateAll((els) => els.map((e) => `${e.getAttribute("data-member")}:${e.getAttribute("data-status")}`))).toEqual([
+      "desktop:resolved", "tablet:not-found", "mobile:not-found",
+    ]);
+    await expect(page.locator('li[data-flow-row="invite-accept"] .row-sub')).toContainText("fails on tablet and mobile");
+
+    const sheet = page.locator('[data-sheet="flow"]');
+    const openFlow = async (id: string) => {
+      await page.locator(`li[data-flow-row="${id}"] a[data-sheet-link="flow"]`).click();
+      await expect(sheet).toHaveAttribute("data-sheet-key", id);
+      return sheet.locator(`[data-flow-card="${id}"]`);
+    };
+    const publish = await openFlow("publish-campaign");
+    await expect(publish.locator("[data-route-path]")).toContainText(" → ");
+    await expect(publish.locator("[data-open-flow]")).toHaveAttribute("href", `${FLOWS}/publish-campaign?curves=none`);
+    await expect(publish.locator('[data-leaf="path.seconds"]')).toBeVisible();
+    const invite = await openFlow("invite-accept");
+    expect(await invite.locator("li.vp-check").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-member")}:${e.getAttribute("data-status")}`))).toEqual([
+      "desktop:resolved", "tablet:not-found", "mobile:not-found",
+    ]);
+    const nowhere = await openFlow("nowhere");
+    await expect(nowhere.locator("[data-flow-why]")).toHaveText(`Not found at desktop: ${NOWHERE_ERROR}`);
+    await expect(nowhere.locator("[data-route-path]")).toHaveCount(0);
+    // The hostile flow's name is text; nothing runs.
+    await expect(page.locator('li[data-flow-row="hostile-flow"] .row-title')).toHaveText(HOSTILE_TEXT);
+    await openFlow("hostile-flow");
+    await expect(sheet.locator(".sheet-title")).toHaveText(HOSTILE_TEXT);
+    await expectNoXss(page, { shown: [HOSTILE_TEXT] });
+    await expectAxeClean(page, "Flows, ranked first view");
+
+    await page.locator("[data-full-table]").click();
+    await expect(page).toHaveURL(/[?&]view=all(&|$)/);
+    await expect(page.locator("table.flows-table")).toHaveCount(1);
+    await expect(page.locator('[data-view="all"]')).toHaveAttribute("aria-current", "page");
   });
 });
 
@@ -413,7 +476,7 @@ test.describe("Flow detail", () => {
   });
 
   test("AC7: axe finds no violation on the Flows table in its states, in light and dark", async ({ page }) => {
-    for (const url of [`${FLOWS}?curves=none`, `${FLOWS}?curves=none&auto=1&group=kind`, `${FLOWS}?curves=${TEST_CURVES}`, `${FLOWS}?curves=${FLOW_CURVES}`]) {
+    for (const url of [`${FLOWS}?view=all&curves=none`, `${FLOWS}?view=all&curves=none&auto=1&group=kind`, `${FLOWS}?view=all&curves=${TEST_CURVES}`, `${FLOWS}?view=all&curves=${FLOW_CURVES}`]) {
       await open(page, url);
       await expectAxeClean(page, url);
     }
@@ -450,7 +513,7 @@ test.describe("Flow detail", () => {
 
   test("[SEC MOD-1] hostile flow names, step labels, titles and routes render as literal text; only an http: URL is a link", async ({ page }) => {
     armXss(page);
-    await open(page, `${FLOWS}?curves=none`);
+    await open(page, `${FLOWS}?view=all&curves=none`);
     await expect(row(page, "hostile-flow").locator("th a")).toHaveText(HOSTILE_TEXT);
     await expectNoXss(page, { shown: [HOSTILE_TEXT] });
     await expectAxeClean(page, "Flows table with the hostile flow");

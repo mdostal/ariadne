@@ -1,25 +1,12 @@
 /* App graph view (ui-graph-view, G1 brief view 18a). Class-based styling only: no inline style attribute
-   is ever rendered (style-src has no 'unsafe-inline'). The canvas reads the --graph-* tokens below and
-   the shared tokens through getComputedStyle, so it follows light and dark mode. */
+   is ever rendered (style-src has no 'unsafe-inline'). The canvas reads the --graph-* tokens and the
+   shared tokens (all in globals.css, from the brand tokens) through getComputedStyle, so it follows light
+   and dark mode. */
 
 .graph-view {
-  /* The neutral node fill: no colour chosen, a plain value, or no value (with a dotted outline). The
-     colour-by fills are the globals.css palette tokens, read by AppGraph (ui-graph-color-filter). */
-  --graph-node-fill: #dfe3e5;
-  /* Okabe-Ito pair for the edge kinds, always paired with the line style (solid / dashed). */
-  --graph-edge-performed: #0072b2;
-  --graph-edge-inferred: #d55e00;
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
-}
-
-@media (prefers-color-scheme: dark) {
-  .graph-view {
-    --graph-node-fill: #3a4249;
-    --graph-edge-performed: #56b4e9;
-    --graph-edge-inferred: #e69f00;
-  }
 }
 
 .graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }
@@ -37,7 +24,7 @@
 .graph-status { margin: 0; flex-basis: 100%; }
 
 /* ---------- colour by and filters (ui-graph-color-filter) ---------- */
-.graph-color, .graph-filters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.graph-color, .graph-filters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; max-width: 100%; min-width: 0; }
 .graph-filters { border: 0; margin: 0; padding: 0; }
 .graph-filters > legend {
   float: left;
@@ -48,7 +35,7 @@
   text-transform: uppercase;
   color: var(--steel-text);
 }
-.graph-field { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 1.5rem; }
+.graph-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-height: 1.5rem; max-width: 100%; min-width: 0; }
 .graph-field-label {
   font-family: var(--font-mono);
   font-size: 0.75rem;
@@ -58,7 +45,7 @@
 }
 .graph-field select {
   min-height: 1.75rem;
-  max-width: 18rem;
+  max-width: min(18rem, 100%);
   padding: 0.1rem 0.4rem;
   border: 1px solid var(--field-border);
   background: var(--paper-raised);
@@ -175,3 +162,35 @@
 .lg-outside { fill: none; stroke: var(--steel); stroke-width: 1.5; }
 .lg-performed { stroke: var(--graph-edge-performed); stroke-width: 2; }
 .lg-inferred { stroke: var(--graph-edge-inferred); stroke-width: 2; }
+
+/* ---------- pass 2 (option C): hotspots, Explore, the hub and the Routes graph ---------- */
+.hotspots { display: flex; flex-wrap: wrap; gap: 0.5rem; flex-basis: 100%; }
+.hotspot[aria-pressed="true"] { border-color: var(--thread); color: var(--tab-active); box-shadow: inset 0 -3px 0 var(--thread); }
+.graph-check-row { display: inline-flex; align-items: center; gap: 0.4rem; }
+.graph-explore > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; min-height: 2.25rem; cursor: pointer; font-weight: var(--font-weight-semibold); }
+.graph-explore > summary .muted { font-weight: var(--font-weight-regular); }
+.graph-explore-body { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; padding-top: 0.6rem; }
+/* Kept mounted (Cytoscape keeps its layout) but out of view while the Routes graph shows. */
+.graph-canvas-off { display: none; }
+.lg-hub { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+
+.route-graph { display: flex; flex-direction: column; gap: 0.5rem; }
+.route-graph .section-heading { margin: 0; }
+.route-graph-svg { width: 100%; max-width: 32rem; height: auto; align-self: center; }
+.rg-node { fill: var(--graph-node-fill); stroke: var(--ink); stroke-width: 2; }
+.rg-hub-ring { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.rg-edge { fill: none; stroke: var(--graph-edge-performed); stroke-width: 1.6; }
+.rg-inferred { stroke: var(--graph-edge-inferred); }
+.rg-arrow { fill: var(--steel); }
+.rg-states { font-family: var(--font-mono); font-size: 12px; font-weight: 600; fill: var(--ink); }
+.rg-label { font-family: var(--font-mono); font-size: 12px; fill: var(--ink); }
+.rg-note { font-family: var(--font-body); font-size: 12px; fill: var(--steel-text); }
+.rg-count { font-family: var(--font-mono); font-size: 12px; fill: var(--steel-text); paint-order: stroke; stroke: var(--paper-raised); stroke-width: 3; }
+.route-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; overflow-wrap: anywhere; }
+
+/* ---------- pass 3: the canvas first in one column at ≤ 900 px (720 split pane, 200 % zoom) ---------- */
+@media (max-width: 900px) {
+  .graph-columns { grid-template-columns: minmax(0, 1fr); }
+  .graph-canvas-wrap { order: -1; }
+  .graph-canvas { height: min(60vh, 32rem); min-height: 18rem; }
+}

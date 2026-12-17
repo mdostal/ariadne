@@ -36,25 +36,7 @@
 .compare-caption { margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
 .compare-hint { margin: 0; font-size: 0.85rem; color: var(--ink-soft); }
 
-.thumb { display: block; width: fit-content; }
-.thumb-frame {
-  position: relative;
-  display: block;
-  width: fit-content;
-  overflow: hidden;
-  border: 1px solid var(--hair);
-  background: var(--paper);
-}
-.thumb-spacer { display: block; width: auto; height: auto; max-width: 18rem; max-height: 20rem; }
-.thumb-frame img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top;
-}
-.thumb-missing { margin: 0; padding: 0.6rem; border: 1px dashed var(--steel); color: var(--steel-text); font-size: 0.85rem; }
+/* .thumb, .thumb-frame, .thumb-spacer and .thumb-missing moved to globals.css (pass 2: the States cards use them too). */
 
 .compare-legend { display: flex; flex-direction: column; gap: 0.4rem; }
 .compare-note { margin: 0; padding-left: 0.6rem; border-left: 3px solid var(--brass); font-size: 0.85rem; color: var(--ink-soft); }

@@ -243,7 +243,7 @@ test.describe("Flow detail: engine A and engine B", () => {
 
 test.describe("Flows table: the B seconds column", () => {
   test("AC4: 'B seconds (relative)' is optional: added from the ColumnPicker's Path group, then shown per member in the relative palette", async ({ page }) => {
-    await open(page, `${FLOWS}?curves=none`);
+    await open(page, `${FLOWS}?view=all&curves=none`);
     await expect(page.locator(`td[data-col="${B_COL}"]`)).toHaveCount(0);
     await page.getByRole("button", { name: "Columns · Flows" }).click();
     const panel = page.getByRole("region", { name: "Columns" });

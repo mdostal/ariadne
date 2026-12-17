@@ -22,6 +22,7 @@ const STANDALONE = path.join(UI, ".next", "standalone");
 interface RunsSummary {
   fixture: { id: string; states: number };
   xss: { id: string };
+  setA: { id: string; members: Record<string, string> };
 }
 function runsSummary(): RunsSummary {
   return JSON.parse(fs.readFileSync(RUNS_SUMMARY, "utf8")) as RunsSummary;
@@ -84,13 +85,14 @@ test.describe("'/' on the production standalone build", () => {
     expect(fs.existsSync(path.join(STANDALONE, "ui", ".next", "BUILD_ID"))).toBe(true);
   });
 
-  test("the crawl sets list shows the fixture snapshot as set A's desktop member, with its viewport, crawl status and state count", async ({ page }) => {
-    // ui-crawl-sets-list replaced the bridge's Snapshots section with the crawl sets list (listCrawlSets).
-    const { fixture } = runsSummary();
+  test("set A's page shows the fixture snapshot as its desktop member, with its viewport, crawl status and state count", async ({ page }) => {
+    // ui-crawl-sets-list replaced the bridge's Snapshots section with the crawl sets list (listCrawlSets);
+    // pass 1 (option C) moved the members table from that list to the set page.
+    const { fixture, setA } = runsSummary();
     const graph = JSON.parse(fs.readFileSync(path.join(E2E_RUNS, fixture.id, "graph.json"), "utf8"));
-    await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Crawl sets" })).toBeVisible();
-    const row = page.locator(`section[data-set-id] tr[data-snapshot-id="${fixture.id}"]`);
+    await page.goto(`/sets/${setA.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: "fixture · signed-out" })).toBeVisible();
+    const row = page.locator(`tr[data-snapshot-id="${fixture.id}"]`);
     await expect(row).toHaveCount(1);
     await expect(row.getByRole("rowheader")).toContainText("desktop desktop");
     await expect(row.locator('[data-col="crawl"]')).toHaveText(graph.snapshot.status);
@@ -99,14 +101,17 @@ test.describe("'/' on the production standalone build", () => {
 
   test("zero axe violations (wcag2a, wcag2aa, wcag21a, wcag21aa)", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Crawl sets" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Needs attention" })).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+    await page.goto("/sets");
+    await expect(page.getByRole("heading", { level: 1, name: "Sets" })).toBeVisible();
     expect(await axe(page)).toEqual([]);
     console.log(`[metric] ui.axe_violations.snapshots_home = ${axeViolationsSoFar()}`);
   });
 
-  test("[SEC MOD-1] '/' lists the synthetic xss-fixture snapshot under Other snapshots and no payload runs", async ({ page }) => {
+  test("[SEC MOD-1] '/sets' lists the synthetic xss-fixture snapshot under Other snapshots and no payload runs", async ({ page }) => {
     armXss(page);
-    await page.goto("/");
+    await page.goto("/sets");
     const row = page.getByRole("region", { name: /^Other snapshots/ }).locator(`tr[data-snapshot-id="${XSS_SNAPSHOT_ID}"]`);
     await expect(row).toHaveCount(1);
     await expect(row.getByRole("cell").nth(1)).toHaveText(`${XSS_TARGET} · signed-out`);

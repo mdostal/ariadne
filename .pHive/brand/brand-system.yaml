@@ -1,0 +1,282 @@
+# Ariadne brand system. Produced by /brand-system step 2 (ui-designer), 2026-12-15.
+# Schema: hive/references/brand-system-schema.yaml. Consumed by /design-system.
+#
+# Ariadne keeps the Pantheon baseline (Portunus, Mnemosyne): paper and ink surfaces, hairline
+# borders, square corners, uppercase monospace labels, brass and verdigris. Its own identity is
+# one colour, Rose Madder: "the thread". It marks the primary action, links, the active tab and the
+# highlighted route through the graph, and it is the logo colour.
+#
+# Every colour has a light value (`hex`, the schema field) and a `dark` value. Dark mode follows the
+# OS (prefers-color-scheme), as in ui/app/globals.css. The data palettes ("relative" blue and
+# "score" orange, G1 brief rule (a)) are unchanged and are not brand colours; see data_palettes.
+# Contrast is WCAG 2.x relative luminance, computed by
+# /pantheon/scratch/ariadne/brand/pairs.mjs. PMS values are nearest-match approximations; check
+# them against a physical swatch book before print.
+
+colors:
+  primary:
+    name: "Rose Madder (the thread)"
+    hex: "#932c66"
+    rgb: "rgb(147, 44, 102)"
+    cmyk: "cmyk(0, 70, 31, 42)"
+    pms: "PMS 7435 C (approx.)"
+    oklch: "oklch(0.467 0.150 349.8)"
+    dark:
+      hex: "#e48dbf"
+      rgb: "rgb(228, 141, 191)"
+      cmyk: "cmyk(0, 38, 16, 11)"
+      pms: "PMS 237 C (approx.)"
+      oklch: "oklch(0.748 0.122 345.0)"
+    usage: >-
+      Ariadne's signature. Solid primary buttons, links, the active-tab underline, the highlighted
+      route (the thread) through the app graph and the logo. Never a status colour: it is not
+      "error", and critical states keep the crit colour plus an icon and a label.
+  secondary:
+    name: "Verdigris"
+    hex: "#3c665f"
+    rgb: "rgb(60, 102, 95)"
+    cmyk: "cmyk(41, 0, 7, 60)"
+    pms: "PMS 5545 C (approx.)"
+    oklch: "oklch(0.477 0.049 182.4)"
+    dark:
+      hex: "#6fa89d"
+      rgb: "rgb(111, 168, 157)"
+      cmyk: "cmyk(34, 0, 7, 34)"
+      pms: "PMS 7472 C (approx.)"
+      oklch: "oklch(0.689 0.062 180.9)"
+    usage: >-
+      Pantheon family colour. Selection, the details side panel, secondary links and "on this
+      route" markers. The text-safe value (Portunus --verdigris-text); the fill partner is
+      verdigris_soft.
+  neutral:
+    name: "Ink"
+    hex: "#1e2225"
+    rgb: "rgb(30, 34, 37)"
+    cmyk: "cmyk(19, 8, 0, 85)"
+    pms: "PMS 419 C (approx.)"
+    dark:
+      hex: "#e7e9ea"
+      rgb: "rgb(231, 233, 234)"
+      cmyk: "cmyk(1, 0, 0, 8)"
+      pms: "PMS Cool Gray 1 C (approx.)"
+    usage: "Body text, headings, icons, the ink strokes of the logo."
+  surface:
+    name: "Paper"
+    hex: "#eaecec"
+    rgb: "rgb(234, 236, 236)"
+    cmyk: "cmyk(1, 0, 0, 7)"
+    pms: "PMS Cool Gray 1 C (approx.)"
+    dark:
+      hex: "#14171a"
+      rgb: "rgb(20, 23, 26)"
+      cmyk: "cmyk(23, 12, 0, 90)"
+      pms: "PMS Black 6 C (approx.)"
+    usage: "Page background. Panels, tables and the topbar sit on surface_raised."
+
+  # Supporting tokens. Same shape; additive to the schema's four roles.
+  surface_raised:
+    name: "Paper Raised"
+    hex: "#f4f5f5"
+    rgb: "rgb(244, 245, 245)"
+    cmyk: "cmyk(0, 0, 0, 4)"
+    pms: "PMS 663 C (approx.)"
+    dark: { hex: "#1b1f22", rgb: "rgb(27, 31, 34)", cmyk: "cmyk(21, 9, 0, 87)" }
+    usage: "Panels, cards, tables, topbar, inputs."
+  primary_soft:
+    name: "Madder Wash"
+    hex: "#f5e2ec"
+    rgb: "rgb(245, 226, 236)"
+    cmyk: "cmyk(0, 8, 4, 4)"
+    pms: "PMS 7604 C (approx.)"
+    dark: { hex: "#2d1c27", rgb: "rgb(45, 28, 39)", cmyk: "cmyk(0, 38, 13, 82)" }
+    usage: "Background of the current step in a guided route and of brand callouts. Not for selection (that is verdigris_soft)."
+  ink_soft:
+    name: "Ink Soft"
+    hex: "#454c51"
+    rgb: "rgb(69, 76, 81)"
+    cmyk: "cmyk(15, 6, 0, 68)"
+    dark: { hex: "#b6bcc0", rgb: "rgb(182, 188, 192)", cmyk: "cmyk(5, 2, 0, 25)" }
+    usage: "Secondary text, descriptions."
+  steel_text:
+    name: "Steel"
+    hex: "#5a636c"
+    rgb: "rgb(90, 99, 108)"
+    cmyk: "cmyk(17, 8, 0, 58)"
+    dark: { hex: "#98a1a8", rgb: "rgb(152, 161, 168)", cmyk: "cmyk(10, 4, 0, 34)" }
+    usage: "Uppercase mono labels, eyebrows, captions, table headers."
+  brass:
+    name: "Brass"
+    hex: "#a8783a"
+    rgb: "rgb(168, 120, 58)"
+    cmyk: "cmyk(0, 29, 65, 34)"
+    pms: "PMS 7563 C (approx.)"
+    dark: { hex: "#c99a5c", rgb: "rgb(201, 154, 92)", cmyk: "cmyk(0, 23, 54, 21)" }
+    usage: >-
+      Pantheon family accent, non-text only: the focus ring (the same on every Pantheon god),
+      outline-button borders, the hairline rule under the eyebrow. For brass text use brass_text.
+  brass_text:
+    name: "Brass Text"
+    hex: "#7d5622"
+    rgb: "rgb(125, 86, 34)"
+    cmyk: "cmyk(0, 31, 73, 51)"
+    dark: { hex: "#c99a5c", rgb: "rgb(201, 154, 92)", cmyk: "cmyk(0, 23, 54, 21)" }
+    usage: "Brass-coloured text, such as Pantheon cross-links ('Open in Portunus')."
+  verdigris_soft:
+    name: "Verdigris Wash"
+    hex: "#dbe6e3"
+    rgb: "rgb(219, 230, 227)"
+    cmyk: "cmyk(5, 0, 1, 10)"
+    dark: { hex: "#202b29", rgb: "rgb(32, 43, 41)", cmyk: "cmyk(26, 0, 5, 83)" }
+    usage: "Selected row, details side-panel background."
+  field_border:
+    name: "Steel Border"
+    hex: "#6b7580"
+    rgb: "rgb(107, 117, 128)"
+    cmyk: "cmyk(16, 9, 0, 50)"
+    dark: { hex: "#838d95", rgb: "rgb(131, 141, 149)", cmyk: "cmyk(12, 5, 0, 42)" }
+    usage: "Input and control boundaries (3:1 rule)."
+  hair:
+    name: "Hairline"
+    hex: "#c7cdd0"
+    rgb: "rgb(199, 205, 208)"
+    cmyk: "cmyk(4, 1, 0, 18)"
+    dark: { hex: "#30363b", rgb: "rgb(48, 54, 59)", cmyk: "cmyk(19, 8, 0, 77)" }
+    usage: "Decorative 1px dividers only. Never the only boundary of a control."
+
+# Not brand colours: the data palettes keep their G1 values (ui/app/globals.css). Rose Madder was
+# chosen at OKLCH hue ~350 to sit clear of every one of them.
+data_palettes:
+  source: "ui/app/globals.css, G1 brief rule (a)"
+  relative: "blue, OKLCH hue 255 (--relative-q1..q5)"
+  score: "orange, OKLCH hue 50 (--score-1..5)"
+  status_crit: "brick red, OKLCH hue 28 (--crit, --crit-text)"
+  separation_from_primary_oklab_x100:
+    crit_text_light: 9.5
+    crit_text_dark: 10.6
+    score_3_light: 16.5
+    relative_q3_light: 22.7
+  rule: >-
+    The thread (primary) is drawn as a line or outline over data fills, never as a fill in the
+    data scale. Crit always carries an icon and a word, so hue is never the only cue.
+
+typography:
+  heading_font: "Jost"
+  body_font: "Source Sans 3"
+  mono_font: "Source Code Pro"
+  licences: "All three are SIL Open Font License 1.1, served by Google Fonts and free to self-host."
+  stacks:
+    heading: "'Jost', 'Futura', 'Century Gothic', 'Avenir Next', sans-serif"
+    body: "'Source Sans 3', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+    mono: "'Source Code Pro', ui-monospace, 'SF Mono', Consolas, monospace"
+  rationale: >-
+    Jost is an open geometric face in the Futura lineage, so Ariadne keeps the Pantheon display
+    voice (Portunus uses system Futura) while shipping a font anyone can install. Source Sans 3 is
+    a calm humanist sans with tabular figures for score tables. Source Code Pro carries the
+    uppercase mono labels and every raw value, selector and route.
+  scale: [12, 13, 15, 18, 22, 28, 36, 48]
+  scale_roles:
+    12: "Floor. Mono labels, eyebrows, legends (0.75rem; nothing smaller)."
+    13: "Data cells, captions, badges."
+    15: "Body (the UI's base size)."
+    18: "Lead paragraph, panel titles."
+    22: "Page title (h1, Jost uppercase)."
+    28: "Section display."
+    36: "Marketing headline."
+    48: "Hero (README banner, release page)."
+  weights:
+    - weight: 400
+      name: "Regular"
+      usage: "Body text, captions, data cells."
+    - weight: 500
+      name: "Medium"
+      usage: "Mono labels and tabs, Jost page titles."
+    - weight: 600
+      name: "SemiBold"
+      usage: "Buttons, subheadings, emphasis in tables."
+    - weight: 700
+      name: "Bold"
+      usage: "Marketing headlines and the wordmark only."
+  usage_guidance: >-
+    Jost for display: page titles, section heads and the wordmark, set uppercase with +0.02em
+    tracking at 22px and above. Source Sans 3 for all reading text, with font-variant-numeric:
+    tabular-nums in tables. Source Code Pro for labels (uppercase, +0.1em tracking, 12px), raw
+    values, selectors, routes and CLI text. Minimum text size 12px. Line height 1.5 for body, 1.2
+    for display.
+
+spacing:
+  base: 4          # px, 4-point grid
+  scale: [4, 8, 12, 16, 24, 32, 48, 64]
+
+radius:
+  none: 0          # Pantheon default: panels, tables, tabs, inputs, relative chips
+  small: 2         # buttons, tooltips
+  medium: 4        # cards, dialogs
+  large: 8         # marketing surfaces only
+  full: 9999       # score pills, node dots
+
+motif:
+  thread: >-
+    One continuous Rose Madder line, 2px in the UI (3px in marketing), with round caps and a
+    filled node dot where it ends. It draws the highlighted route in the app graph, the guide's
+    next-step ring and the progress line of a crawl. The brand uses it once per view, so it always
+    means "the way through".
+  hairlines: "1px hair dividers and square corners, as in every Pantheon god."
+  labels: "Uppercase Source Code Pro eyebrows in steel_text above every section and panel."
+
+personality:
+  statement: >-
+    Ariadne walks the whole labyrinth before you do, then hands you one thread: a calm, exact
+    guide that shows what it measured, how it measured it, and the shortest way through.
+  tone: "calm, exact, candid, quietly mythic"
+  voice_principles:
+    - "Show the measure: every number carries its unit, its scope and its source. No score without the leaves under it."
+    - "Plain words, short sentences: say controls, steps and screens. The myth names things; it never explains them."
+    - "Flag, explain, suggest: name the heavy screen or the long flow, say why, and point at the shorter path, without alarm or blame."
+    - "Read-only and says so: Ariadne never presses a risky control, and its copy makes that safety visible."
+
+contrast:
+  method: "WCAG 2.x contrast ratio from sRGB relative luminance. AA: 4.5:1 for text, 3:1 for UI boundaries and focus indicators."
+  script: "/pantheon/scratch/ariadne/brand/pairs.mjs"
+  pairs:
+    # kind, foreground, background, light, dark
+    - { kind: text, fg: neutral,            bg: surface,          light: 13.51, dark: 14.77, pass: true }
+    - { kind: text, fg: neutral,            bg: surface_raised,   light: 14.67, dark: 13.62, pass: true }
+    - { kind: text, fg: ink_soft,           bg: surface,          light: 7.36,  dark: 9.38,  pass: true }
+    - { kind: text, fg: ink_soft,           bg: surface_raised,   light: 7.99,  dark: 8.65,  pass: true }
+    - { kind: text, fg: steel_text,         bg: surface,          light: 5.15,  dark: 6.85,  pass: true }
+    - { kind: text, fg: steel_text,         bg: surface_raised,   light: 5.60,  dark: 6.32,  pass: true }
+    - { kind: text, fg: steel_text,         bg: verdigris_soft,   light: 4.78,  dark: 5.56,  pass: true }
+    - { kind: text, fg: primary,            bg: surface,          light: 6.34,  dark: 7.59,  pass: true }
+    - { kind: text, fg: primary,            bg: surface_raised,   light: 6.88,  dark: 7.00,  pass: true }
+    - { kind: text, fg: primary,            bg: primary_soft,     light: 6.08,  dark: 6.78,  pass: true }
+    - { kind: text, fg: on_primary,         bg: primary,          light: 7.52,  dark: 7.59,  pass: true, note: "on_primary is #ffffff light, #14171a dark" }
+    - { kind: text, fg: neutral,            bg: primary_soft,     light: 12.95, dark: 13.19, pass: true }
+    - { kind: text, fg: secondary,          bg: surface_raised,   light: 5.90,  dark: 6.13,  pass: true }
+    - { kind: text, fg: secondary,          bg: verdigris_soft,   light: 5.05,  dark: 5.40,  pass: true }
+    - { kind: text, fg: neutral,            bg: verdigris_soft,   light: 12.54, dark: 11.98, pass: true }
+    - { kind: text, fg: brass_text,         bg: surface,          light: 5.49,  dark: 7.08,  pass: true }
+    - { kind: text, fg: brass_text,         bg: surface_raised,   light: 5.96,  dark: 6.53,  pass: true }
+    - { kind: text, fg: on_brass_text,      bg: brass_text,       light: 6.51,  dark: 7.08,  pass: true, note: "on_brass_text is #ffffff light, #14171a dark" }
+    - { kind: ui,   fg: primary,            bg: surface,          light: 6.34,  dark: 7.59,  pass: true, note: "thread line, active tab" }
+    - { kind: ui,   fg: primary,            bg: surface_raised,   light: 6.88,  dark: 7.00,  pass: true }
+    - { kind: ui,   fg: brass,              bg: surface,          light: 3.27,  dark: 7.08,  pass: true, note: "focus ring" }
+    - { kind: ui,   fg: brass,              bg: surface_raised,   light: 3.55,  dark: 6.53,  pass: true }
+    - { kind: ui,   fg: brass,              bg: verdigris_soft,   light: 3.04,  dark: 5.74,  pass: true }
+    - { kind: ui,   fg: field_border,       bg: surface_raised,   light: 4.29,  dark: 4.91,  pass: true }
+    - { kind: ui,   fg: field_border,       bg: surface,          light: 3.95,  dark: 5.32,  pass: true }
+  against_white_black:
+    # single-colour indicators shown on the brand-guide colour cards
+    primary:        { light: { white: 7.52, black: 2.79 }, dark: { white: 2.37, black: 8.86 } }
+    secondary:      { light: { white: 6.45, black: 3.26 }, dark: { white: 2.70, black: 7.76 } }
+    neutral:        { light: { white: 16.02, black: 1.31 }, dark: { white: 1.22, black: 17.24 } }
+    surface:        { light: { white: 1.19, black: 17.71 }, dark: { white: 17.99, black: 1.17 } }
+    brass:          { light: { white: 3.88, black: 5.41 }, dark: { white: 2.54, black: 8.26 } }
+    primary_soft:   { light: { white: 1.24, black: 16.97 }, dark: { white: 16.07, black: 1.31 } }
+  hair_note: "hair (#c7cdd0 / #30363b) is decorative only and is exempt; it is never a control's only boundary."
+
+# Read by /logo-exploration. Each is one art direction for a simple, flat, scalable mark that must
+# survive a 16px favicon. Colours: Rose Madder #932c66 thread, Ink #1e2225 strokes, Paper #eaecec ground.
+concept_directions:
+  - "A square labyrinth reduced to two bold concentric turns in ink, with one unbroken rose-madder line entering at the outer gap and ending in a solid dot at the centre, flat two-colour geometry with a uniform heavy stroke that stays legible as a 16px favicon."
+  - "A clew, a ball of thread, drawn as a solid rose-madder circle crossed by two bold ink arcs, with a single loose thread end leaving it and stopping at a small round node, flat and symmetrical with no fine detail so it reads at 16px."
+  - "A geometric capital A monogram in heavy ink strokes on a square grid whose crossbar is a rose-madder thread that loops once through the letter and ends in a node dot, flat, no gradients and no text, holding its shape at 16px."

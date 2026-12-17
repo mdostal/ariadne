@@ -1,36 +1,31 @@
 # flows-table: flows-table.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
 # Route /sets/{setId}/flows; page state flows-table.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
 # Required (story a11y-tree-snapshots, criterion 2): the skip link to #main; the banner with the brand
-# link and the navigation named "Primary"; main with the navigation named "Breadcrumb", every named
-# landmark, the one level-1 heading, every data table with its caption (1), and the view's controls by
-# role and accessible name (every button, link and form field outside the data-table bodies; every
-# button and form field inside them; the links of every table row on a small table, of the first linked
-# row on a large one). A partial match: the page may hold more. tree.spec.ts adds five counts: main#main
-# as the skip-link target, exactly one level-1 heading, no table beyond those listed, the Breadcrumb
-# navigation exactly as listed, and no link, button or form field without a name. The loopback tag (it
-# prints the instance's port) is left out; the running-job counts in the banner are patterns. Each sort
-# button is required by its column and its action (sort ascending or descending) and nothing after: a
-# glyph is decoration, not part of the name. A space before the comma is allowed (the accessible-name
-# computation puts one in before the visually hidden text). The first flow row is required with its link
-# (the large-table rule).
+# link and the navigation named "Primary"; main with every named landmark, the one level-1 heading,
+# every data table with its caption (0), and the view's controls by role and accessible name (every
+# button, link and form field outside the data-table bodies; every button and form field inside them;
+# the links of every table row on a small table, of the first linked row on a large one). A partial
+# match: the page may hold more. tree.spec.ts adds five counts: main#main as the skip-link target,
+# exactly one level-1 heading, no table beyond those listed, the Breadcrumb navigation exactly as
+# listed, and no link, button or form field without a name. The loopback tag (it prints the instance's
+# port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs Inbox, Sets and
+# Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. A Back link replaces
+# the Breadcrumb navigation, so none is listed.
 - link "Skip to content":
   - /url: "#main"
 - banner:
-  - link "Pantheon Ariadne"
+  - link "Ariadne"
   - navigation "Primary":
     - list:
       - listitem:
-        - link "Crawl sets"
+        - link /^Inbox( \d+ need attention)?$/
       - listitem:
-        - link /^Progress( · \d+ running)?$/
-  - link /^\d+ jobs? running$/
-- main:
-  - navigation "Breadcrumb":
-    - list:
+        - link /^Sets( \d+ sets?)?$/
       - listitem:
-        - link "Crawl sets"
-      - listitem:
-        - link "worstcase · signed-out"
+        - link /^Jobs( .+)?$/
+  - button "Go to…"
+- main "Flows · 4":
+  - link "Back to worstcase · signed-out"
   - heading "Flows · 4" [level=1]
   - navigation "Set sections":
     - list:
@@ -46,92 +41,24 @@
         - link "Quality"
       - listitem:
         - link "Priorities of worstcase"
-  - region "View options":
-    - combobox "Curves"
-    - checkbox "Include auto flows (2)"
-    - checkbox "Group by kind"
-    - button "Apply"
-    - button "Columns · Flows"
-  - region "4 flows · desktop 1440×900 · half-window 720×900 · tablet 768×1024 · mobile 390×844 · narrow 320×640":
-    - table "4 flows · desktop 1440×900 · half-window 720×900 · tablet 768×1024 · mobile 390×844 · narrow 320×640":
-      - caption: 4 flows · desktop 1440×900 · half-window 720×900 · tablet 768×1024 · mobile 390×844 · narrow 320×640
-      - rowgroup:
-        - row:
-          - columnheader:
-            - button /^Flow ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Kind ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Status at desktop ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^steps at desktop ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^clicks at desktop ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^typing at desktop ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^A seconds at desktop ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Status at half-window ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^steps at half-window ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^clicks at half-window ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^typing at half-window ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^A seconds at half-window ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Status at tablet ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^steps at tablet ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^clicks at tablet ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^typing at tablet ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^A seconds at tablet ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Status at mobile ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^steps at mobile ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^clicks at mobile ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^typing at mobile ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^A seconds at mobile ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Status at narrow ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^steps at narrow ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^clicks at narrow ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^typing at narrow ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^A seconds at narrow ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Path cost · desktop ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Complexity · desktop ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Path cost · half-window ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Complexity · half-window ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Path cost · tablet ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Complexity · tablet ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Path cost · mobile ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Complexity · mobile ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Path cost · narrow ?, sort (ascending|descending)$/
-          - columnheader:
-            - button /^Complexity · narrow ?, sort (ascending|descending)$/
-      - rowgroup:
-        - row:
-          - rowheader:
-            - link "Create a report"
+  - navigation "Flows view":
+    - link "Ranked"
+    - link "Full table"
+  - region "Flows verdict"
+  - region "Costliest first engine A seconds at desktop · ✓ reached, ✗ not found, per viewport":
+    - list:
+      - listitem:
+        - 'link "Invite a team member desktop : reached; half-window : not found; tablet : reached; mobile : not found; narrow : not found; fails on half-window, mobile and narrow · 4 steps · 17.7 s"'
+      - listitem:
+        - 'link "Create a report desktop : reached; half-window : reached; tablet : reached; mobile : reached; narrow : reached; reached on every viewport · 4 steps · 15.9 s"'
+      - listitem:
+        - 'link "Open the quarterly revenue breakdown desktop : reached; half-window : reached; tablet : not found; mobile : reached; narrow : reached; fails on tablet · 2 steps · 5.6 s"'
+      - listitem:
+        - 'link "Export the archive desktop : not found; half-window : not found; tablet : not found; mobile : not found; narrow : not found; never reached"'
+  - region "Invite a team member":
+    - article:
+      - paragraph:
+        - link "Open flow Invite a team member"
+  - paragraph:
+    - link "Full table"
+  - button "Copy link"

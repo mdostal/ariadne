@@ -91,9 +91,11 @@ export interface JobProgressProps {
   onRunAgain?: () => void;
   /** Supplied by the crawl views; without it "Resume" is not shown. */
   onResume?: () => void;
+  /** The frontier / states / coverage line under the bar; the Jobs page's running card shows them as facts instead (pass 3: each number once). */
+  details?: boolean;
 }
 
-export function JobProgress({ job, size = "full", cancelling = false, cancelError = null, onCancel, onRunAgain, onResume }: JobProgressProps) {
+export function JobProgress({ job, size = "full", cancelling = false, cancelError = null, onCancel, onRunAgain, onResume, details = true }: JobProgressProps) {
   const view = jobView(job);
   const [copied, setCopied] = useState(false);
   const logPath = `jobs/${job.id}.log`;
@@ -126,8 +128,8 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
         );
       case "back-to-sets":
         return (
-          <a key={a} className="btn" href="/">
-            Back to Crawl sets
+          <a key={a} className="btn" href="/sets">
+            Back to Sets
           </a>
         );
       case "copy-log":
@@ -218,7 +220,7 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
       {view === "failed" && <p className="job-error-title">{ERROR_TEXT[job.error?.code ?? "internal"].title}</p>}
       {message && <p className="job-message">{message}</p>}
       {(view === "running" || view === "cancel-requested") && <ProgressBar job={job} />}
-      {p && (view === "running" || view === "cancel-requested") && (p.frontier !== undefined || p.coverage) && (
+      {details && p && (view === "running" || view === "cancel-requested") && (p.frontier !== undefined || p.coverage) && (
         <p className="job-details">
           {[
             typeof p.frontier === "number" ? `frontier ${p.frontier}` : null,

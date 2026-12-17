@@ -18,7 +18,9 @@
 //              element inside an open full-screen viewer (an open <dialog>, or role="dialog" with
 //              aria-modal="true") is not counted.
 //            - The gesture (phone and tablet): on each page state that shows the graph canvas
-//              ([data-graph-canvas]) or the screenshot (.shot-scroll), the start element is brought to the
+//              ([data-graph-canvas]), the routes drawing that is the graph's first view at 600 px and
+//              narrower since self-redesign pass 2 ([data-route-graph] svg), or the screenshot
+//              (.shot-scroll), the start element is brought to the
 //              middle of the screen, the page is polled until still, and a 150 px touch drag is sent over
 //              a CDP session of the page (Input.dispatchTouchEvent: touchStart, fifteen touchMoves, the
 //              last point held, touchEnd). The page's position as the screen shows it
@@ -73,14 +75,18 @@ const threshold = (name: string) => thresholdValue(inputs.thresholds, name);
 /** The sizes that are projects of the sandbox config (C15 ids). */
 const PROJECT_SIZES = ["phone", "tablet", "tablet-landscape", "half-window", "reflow", "desktop"];
 
-/** Where a gesture starts. The canvas is the map of app-graph; the screenshot region is drawn by ScreenshotOverlay. */
+/**
+ * Where a gesture starts. The canvas is the map of app-graph; at 600 px and narrower its first view is the
+ * routes drawing (RouteGraph, the canvas one Nodes switch away); the screenshot region is drawn by ScreenshotOverlay.
+ */
 const STARTS = [
   { id: "canvas", label: "the graph canvas", selector: "[data-graph-canvas]" },
+  { id: "routes", label: "the routes drawing", selector: "[data-route-graph] svg" },
   { id: "screenshot", label: "the screenshot", selector: ".shot-scroll" },
 ] as const;
 type StartId = (typeof STARTS)[number]["id"];
 /** The views the story names for the gesture (AC2): at least one static page state must show this start element. */
-const REQUIRED_START: Record<string, StartId> = { "app-graph": "canvas", "state-detail": "screenshot" };
+const REQUIRED_START: Record<string, StartId[]> = { "app-graph": ["canvas", "routes"], "state-detail": ["screenshot"] };
 /** The images check 6 judges. */
 const CHECK6_IMAGES = "img[data-thumb], img[data-shot]";
 /** The annotation of a check-5 run skipped because the view had nothing to measure at that size. */
@@ -411,7 +417,10 @@ for (const view of inputs.views) {
               }
             }
             const need = REQUIRED_START[view.id];
-            if (need && !found.has(need)) throw new Error(`no static page state of ${view.id} shows ${STARTS.find((s) => s.id === need)!.label} (${STARTS.find((s) => s.id === need)!.selector}); the gesture test has nothing to start on`);
+            if (need && !need.some((id) => found.has(id))) {
+              const named = need.map((id) => STARTS.find((s) => s.id === id)!).map((s) => `${s.label} (${s.selector})`).join(" or ");
+              throw new Error(`no static page state of ${view.id} shows ${named}; the gesture test has nothing to start on`);
+            }
             if (found.size === 0) notes.push(`gesture: no static page state of ${view.id} shows a graph canvas or a screenshot; nothing to start a gesture on`);
             if (check5Settle(counted, found.size) === "skip-nothing-measured") throw new NothingMeasured();
             fail(`${view.id} ${counted ? "has more than one scroll owner or " : ""}keeps a scroll gesture from the page at ${size}`, problems);

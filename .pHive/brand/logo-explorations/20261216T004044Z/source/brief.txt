@@ -1,0 +1,2 @@
+Ariadne is an open-source tool that walks every screen of a web app, maps it, and scores how complex each screen is, so teams can declutter their UI. Personality: "Ariadne walks the whole labyrinth before you do, then hands you one thread: a calm, exact guide that shows what it measured, how it measured it, and the shortest way through." Tone: calm, exact, candid, quietly mythic. Part of a family of developer tools with a flat paper-and-ink look.
+Colours: rose madder #932c66 (the thread, the accent), ink #1e2225, paper #eaecec, verdigris #3c665f as an optional secondary.

@@ -125,7 +125,7 @@ test.describe("relative colour before calibration", () => {
   });
 
   test("AC9: the partial-crawl notice, a coverage badge per row, and no stale badge on fresh scores", async ({ page }) => {
-    await open(page, DESKTOP);
+    await open(page, `${DESKTOP}?view=all`);
     await expect(page.getByRole("note").filter({ hasText: "Partial crawl." })).toContainText("1 complete · 1 partial · 1 unexplored");
     for (const s of DESKTOP_STATES) await expect(cell(page, s.id, "coverage")).toHaveText(s.coverage);
     await expect(cell(page, D[0], "coverage").locator('svg[aria-hidden="true"]')).toHaveCount(1);
@@ -134,7 +134,7 @@ test.describe("relative colour before calibration", () => {
 
   test("AC9: a stale scores.json (set A's tablet, graph rewritten) shows 'Re-measure needed: graph changed' and keeps its values", async ({ page }) => {
     const { setA } = runs();
-    await open(page, `/snapshots/${setA.members.tablet}/states`);
+    await open(page, `/snapshots/${setA.members.tablet}/states?view=all`);
     await expect(page.locator('.title-row [data-badge="stale"]')).toHaveText("Re-measure needed: graph changed");
     await expect(page.locator('td[data-col="items.controls"] [data-palette]').first()).toBeVisible();
     await expectAxeClean(page, "States table, stale member");
@@ -349,7 +349,7 @@ test.describe("sorting, scope, members, grouping", () => {
   });
 
   test("AC8: every row links to its State detail route", async ({ page }) => {
-    await open(page, DESKTOP);
+    await open(page, `${DESKTOP}?view=all`);
     for (const s of DESKTOP_STATES) {
       await expect(row(page, s.id).getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `${DESKTOP}/${s.id}`);
       await expect(row(page, s.id).getByRole("rowheader")).toHaveText(s.route);
@@ -400,7 +400,7 @@ test.describe("[SEC MOD-1] hostile crawled text", () => {
 
   test("the xss-fixture snapshot (not measured) lists its hostile state as text, with the State group only", async ({ page }) => {
     armXss(page);
-    await open(page, `/snapshots/${XSS_SNAPSHOT_ID}/states`);
+    await open(page, `/snapshots/${XSS_SNAPSHOT_ID}/states?view=all`);
     await expect(page.locator("[data-not-measured]")).toContainText("Not measured yet.");
     await expect(page.locator('thead th[scope="colgroup"]')).toHaveText(["State"]);
     await expect(row(page, XSS_STATE_ID).getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `/snapshots/${XSS_SNAPSHOT_ID}/states/${XSS_STATE_ID}`);
@@ -415,6 +415,92 @@ test.describe("[SEC MOD-1] hostile crawled text", () => {
     const html = await page.locator("main").innerHTML();
     for (const s of ["zzsort", "zzcurves", "zzscope", "zzgroup"]) expect(html).not.toContain(s);
     await expectNoXss(page, { shown: [] });
+  });
+});
+
+// ---------- pass 2 (option C "Verdict first"): the first view, the CSV, copy, sibling tabs ----------
+
+test.describe("pass 2: verdict first", () => {
+  // Desktop items.controls above the fold: d1 /a 3, d2 /b 5, d3 /b 8; d2 partial, d3 unexplored; every
+  // state is a start state in this fixture (parent null, depth 0), so each is reached "(start)".
+  const SENTENCE = "The busiest screen is /b (start): 8 controls above the fold, the most of 3 states. 2 states are not fully explored, so their values may change.";
+
+  test("the first view: a fixed sentence over the measured numbers, the busiest cards by controls above the fold, the view switch", async ({ page }) => {
+    await open(page, DESKTOP);
+    const verdict = page.getByRole("region", { name: "States verdict" });
+    await expect(verdict.locator("[data-verdict-sentence]")).toHaveText(SENTENCE);
+    await expect(verdict.locator("[data-verdict-facts]")).toContainText("2 routes");
+    await expect(verdict.locator("[data-verdict-facts]")).toContainText("1 complete");
+    // No quality file for this set: the verdict says so once (the table keeps its own notice).
+    await expect(verdict.locator("[data-verdict-facts]")).toContainText("Not checked: run `ariadne check`");
+    // Deterministic: the same data, the same sentence.
+    await open(page, DESKTOP);
+    await expect(page.locator("[data-verdict-sentence]")).toHaveText(SENTENCE);
+
+    const cards = page.locator("[data-busiest-list] li[data-busiest]");
+    expect(await cards.evaluateAll((els) => els.map((e) => e.getAttribute("data-state-id")))).toEqual([D[2], D[1], D[0]]);
+    await expect(cards.nth(0).locator(".card-title a")).toHaveText("/b");
+    await expect(cards.nth(0).locator(".card-title a")).toHaveAttribute("href", `${DESKTOP}/${D[2]}`);
+    await expect(cards.nth(0).locator("[data-how]")).toHaveText("(start)");
+    await expect(cards.nth(0).locator('[data-leaf="items.controls"]')).toContainText("8");
+    await expect(cards.nth(0).locator('[data-leaf="items.links"]')).toHaveAttribute("data-none");
+    // The table is one click away, at the same URL with view=all.
+    await expect(page.locator("table#states-table")).toHaveCount(0);
+    await expect(page.locator('[data-view="busiest"]')).toHaveAttribute("aria-current", "page");
+    await page.locator("[data-all-states]").click();
+    await expect(page).toHaveURL(new RegExp(`${DESKTOP}\\?view=all$`));
+    await expect(page.locator("table#states-table tbody tr[data-state-id]")).toHaveCount(3);
+    await expect(page.locator('[data-view="all"]')).toHaveAttribute("aria-current", "page");
+    await expectAxeClean(page, "States, first view's table");
+    await open(page, DESKTOP);
+    await expectAxeClean(page, "States, first view");
+  });
+
+  test("Download CSV saves the table as shown: its header, its rows in its order, RFC 4180 lines", async ({ page }) => {
+    await open(page, `${DESKTOP}?view=all&scope=page&sort=route:asc`);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("[data-download-csv]").click()]);
+    expect(download.suggestedFilename()).toBe("table-signed-out-desktop-1440-900-states.csv");
+    const text = fs.readFileSync((await download.path())!, "utf8");
+    expect(text.endsWith("\r\n")).toBe(true);
+    const lines = text.split("\r\n").slice(0, -1);
+    expect(lines).toHaveLength(1 + 3);
+    const header = lines[0].split(",");
+    expect(header[0]).toContain("Route");
+    expect(header[1]).toContain("Title");
+    // The rows in the table's order, routes and titles as shown.
+    const shown = await rowOrder(page);
+    expect(lines.slice(1).map((l) => l.split(",")[0])).toEqual(shown.map((id) => DESKTOP_STATES.find((st) => st.id === id)!.route));
+    expect(lines.slice(1).map((l) => l.split(",")[1])).toEqual(shown.map((id) => DESKTOP_STATES.find((st) => st.id === id)!.title));
+    for (const l of lines.slice(1)) expect(l.split(",").length).toBe(header.length);
+    await expect(page.locator("[data-export-bar] [role=status]").first()).toHaveText(/^Downloaded table-signed-out-desktop-1440-900-states\.csv/);
+  });
+
+  test("Copy link copies this view's URL; it says so", async ({ page }) => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await open(page, `${DESKTOP}?view=all&scope=page`);
+    const bar = page.locator("[data-export-bar]");
+    await bar.getByRole("button", { name: "Copy link" }).click();
+    await expect(bar.getByRole("status").last()).toHaveText("Link copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
+  });
+
+  test("State detail: tabs for the other states on the same route, and the state's verdict", async ({ page }) => {
+    await open(page, `${DESKTOP}/${D[1]}`);
+    const tabs = page.locator("nav[data-sibling-tabs]");
+    await expect(tabs).toHaveAttribute("aria-label", "2 states on /b");
+    const links = tabs.locator("a[data-sibling]");
+    expect(await links.evaluateAll((els) => els.map((e) => e.getAttribute("data-sibling")))).toEqual([D[1], D[2]]);
+    await expect(links.nth(0)).toHaveText("“Beta” · 5 above the fold");
+    await expect(links.nth(0)).toHaveAttribute("aria-current", "page");
+    await expect(links.nth(1)).toHaveText("“Beta dialog” · 8 above the fold");
+    await links.nth(1).click();
+    await expect(page).toHaveURL(new RegExp(`/states/${D[2]}$`));
+    await expect(page.locator("nav[data-sibling-tabs] a[data-sibling]").nth(1)).toHaveAttribute("aria-current", "page");
+    // 9 controls on the page, 8 above the fold; 8 is the highest of 3, 5, 8 in the desktop class: Q5.
+    await expect(page.locator("[data-verdict-sentence]")).toContainText(/^9 controls, 8 above the fold: quintile Q5 of this set's states\. /);
+    // A route with one state has no tabs.
+    await open(page, `${DESKTOP}/${D[0]}`);
+    await expect(page.locator("nav[data-sibling-tabs]")).toHaveCount(0);
   });
 });
 

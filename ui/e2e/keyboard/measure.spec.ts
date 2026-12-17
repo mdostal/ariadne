@@ -28,7 +28,8 @@ import { readJob, writeJob } from "../helpers";
 import { checkFocusVisible, checkNoTrap, checkTabOrder, fail, focusLandsOn, KeyboardChecks, openPage, SHELL_CONTROLS, tabTo, type Expected } from "./keyboard";
 
 const KB_MEASURE_ID = "measure-kb-stale-20261202T000000Z";
-const STATES = `/snapshots/${KB_MEASURE_ID}/states`;
+// The full States table (pass 2: the "All N states" view; the first view is the verdict and the busiest cards).
+const STATES = `/snapshots/${KB_MEASURE_ID}/states?view=all`;
 const PLAN = path.join(E2E_HOME, "stub-measure.json");
 const started: string[] = [];
 
@@ -87,16 +88,22 @@ test.afterAll(() => {
 /** The controls of the stale snapshot's States table, no job yet, in document order (one entry per Tab stop). */
 const STATES_CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  'link "Crawl sets"',
+  'link "Back to Sets"',
   'button "Re-measure"',
   'link "States"',
   'link "App overview"',
   'link "Graph"',
+  // Pass 2: the view switch. This snapshot is in no set, so there are no member links.
+  'link "Busiest 5"',
+  'link "All 5 states"',
   'radio "Above the fold"',
   'combobox "Curves"',
   'checkbox "Group by route"',
   'button "Apply"',
   'button "Columns · Overview"',
+  // Pass 2: the export bar (CSV of this table, copy link). No set, so no Q1–Q5 legend.
+  'button "Download CSV"',
+  'button "Copy link"',
   'region "5 states · tablet · Above the fold"',
   'button "Route, sort ascending"',
   'button "Title, sort ascending"',
@@ -120,17 +127,24 @@ const STATES_CONTROLS: Expected[] = [
 /** The controls of set B's page, no job yet, in document order (one entry per Tab stop). */
 const SET_CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  'link "Crawl sets"',
+  'link "Back to Sets"',
   'button "Measure set"',
+  // Pass 2: the meta line under the title (mode with its explainer, created, id, breakpoints).
+  'summary "What is mode?"',
   'link "Members"',
   'link "Features"',
   'link "Flows"',
   'link "Suggestions"',
   'link "Quality"',
   'link "Priorities of fixture"',
+  // Pass 2: the verdict's links replaced the attention strip: set B's suggestions item links to its
+  // Suggestions tab (its unfinished and not-measured items act through the buttons above), then Copy link.
+  'link "Review · suggested flows"',
+  'button "Copy link"',
   /^region "Members of crawl set fixture · signed-out, created \d{4}-\d\d-\d\d \d\d:\d\d UTC"$/,
   'link "States of desktop"',
   'link "App overview of desktop"',
+  'link "Graph of desktop"',
 ];
 
 const kb = new KeyboardChecks("measure");

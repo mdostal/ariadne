@@ -23,6 +23,13 @@
 //
 // Route and title are crawled text: rendered as React text nodes only; a value that is not a string is
 // shown as nothing. No crawled URL is rendered: the row link is built from validated ids.
+//
+// Pass 2, option C "Verdict first": the page opens on one sentence (ui/lib/verdicts.ts statesVerdict,
+// a fixed template over the page's numbers) and the 5 busiest states by controls above the fold, as
+// cards with a thumbnail, how the state was reached and three chips. The table above, with every control,
+// is "All N states" at the same URL with `view=all`; a URL that carries any table parameter (scope, cols,
+// sort, group, findings) opens the table too, so older links still land on it. The table view adds
+// "Download CSV" and "Copy link" (components/ExportBar.tsx, client side from the rendered table).
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
@@ -45,6 +52,17 @@ import { MeasureButton } from "../../../components/MeasureButton";
 import { activeMeasureJobFor } from "@/lib/measure";
 import { ScoreScale } from "../../../components/ScoreScale";
 import "./states-table.css";
+import { BackLink } from "@/app/components/BackLink";
+import { Icon } from "@/app/components/Icon";
+import { Verdict } from "@/app/components/Verdict";
+import { ExportBar, CopyLink } from "@/app/components/ExportBar";
+import { ScreenshotThumb } from "@/app/components/ScreenshotThumb";
+import { Explain } from "@/app/components/Explain";
+import { EXPLAIN } from "@/lib/explain";
+import { howReached } from "@/lib/how-reached";
+import { previousMember } from "@/lib/previous-crawl";
+import { quintileBin } from "@/lib/scale";
+import { statesVerdict } from "@/lib/verdicts";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "States · Ariadne" };
@@ -68,7 +86,16 @@ interface View {
   sort: { col: string; dir: "asc" | "desc" } | null;
   group: boolean;
   findings: string;
+  /** The "All N states" table (view=all), else the verdict and the busiest 5. */
+  all: boolean;
 }
+
+/** The table parameters: a URL with any of them opens the table view. */
+const TABLE_PARAMS = ["scope", "cols", "sort", "group", "findings"] as const;
+/** How many busiest states the first view shows. */
+const BUSIEST = 5;
+/** The three chips of a busiest card (state leaves, above the fold). */
+const CARD_LEAVES = ["items.controls", "items.actions", "items.links"] as const;
 
 const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
 
@@ -83,6 +110,7 @@ function queryOf(v: View, over: Partial<View> = {}): URLSearchParams {
   if (p.sort) q.set("sort", `${p.sort.col}:${p.sort.dir}`);
   if (p.group) q.set("group", "route");
   if (p.findings) q.set("findings", p.findings);
+  if (p.all) q.set("view", "all");
   return q;
 }
 
@@ -278,22 +306,9 @@ function SortTh({ col, sort, children, extra, form }: {
 
 // ---------- the page ----------
 
-function Crumbs({ here, set }: { here: React.ReactNode; set?: { href: string; label: string } }) {
-  return (
-    <nav className="breadcrumb" aria-label="Breadcrumb">
-      <ol>
-        <li>
-          <a href="/">Crawl sets</a>
-        </li>
-        {set && (
-          <li>
-            <a href={set.href}>{set.label}</a>
-          </li>
-        )}
-        <li aria-current="page">{here}</li>
-      </ol>
-    </nav>
-  );
+/** The page's back link (pass 1: one back link replaces the breadcrumb): the member's set, else Sets. `here` is kept for the callers. */
+function Crumbs({ set }: { here: React.ReactNode; set?: { href: string; label: string } }) {
+  return set ? <BackLink href={set.href} label={set.label} /> : <BackLink href="/sets" label="Sets" />;
 }
 
 export default async function StatesTable({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }) {
@@ -312,6 +327,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
     sort: parseSort(first(sp.sort), cols),
     group: first(sp.group) === "route",
     findings: "",
+    all: first(sp.view) === "all" || TABLE_PARAMS.some((k) => first(sp[k]) !== undefined),
   };
 
   // Scores first; the graph only when there are no scores to list the states from.
@@ -324,7 +340,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       return (
         <>
           <Crumbs here="States" />
-          <h1>Could not read this snapshot</h1>
+          <h1 id="page-title">Could not read this snapshot</h1>
           <section className="panel" aria-label="Error">
             <p className="job-message">
               Its graph file is from another schema version or is damaged, so its states cannot be listed. Nothing was changed.
@@ -333,8 +349,8 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
               <a className="btn" href={pathOf(id)}>
                 Retry
               </a>
-              <a className="btn" href="/">
-                Back to Crawl sets
+              <a className="btn" href="/sets">
+                Back to Sets
               </a>
             </div>
           </section>
@@ -426,6 +442,59 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
   }
   const keep = Object.fromEntries([...queryOf(view).entries()].filter(([k]) => k !== "cols"));
 
+  // ---- the first view (option C): the verdict and the busiest 5, by controls above the fold ----
+  const g = graph ?? (() => {
+    const r = readGraph(id);
+    return r?.kind === "ok" ? r.graph : null;
+  })();
+  const how = howReached(g);
+  const shots = new Map<string, { w: number; h: number }>();
+  for (const st of Array.isArray(g?.states) ? g.states : []) {
+    const sh = (st as { screenshot?: { width?: unknown; height?: unknown } | null })?.screenshot;
+    if (st && typeof st.id === "string" && sh && typeof sh.width === "number" && typeof sh.height === "number" && sh.width > 0 && sh.height > 0) {
+      shots.set(st.id, { w: sh.width, h: sh.height });
+    }
+  }
+  const vpW = member?.width ?? (typeof snap?.viewport?.width === "number" ? snap.viewport.width : 0);
+  const vpH = member?.height ?? (typeof snap?.viewport?.height === "number" ? snap.viewport.height : 0);
+  // Stable sort: on equal counts the read library's state order stands, so the same data ranks the same.
+  const ranked = allRows
+    .map((r) => ({ r, c: leafCell(r, "items.controls", "fold") }))
+    .filter((x): x is { r: Row; c: Extract<LeafCell, { kind: "value" }> } => x.c.kind === "value")
+    .sort((a, b) => b.c.value - a.c.value);
+  const busiest = ranked.slice(0, BUSIEST);
+  const top = ranked[0];
+  const label = (r: Row): string => {
+    const h = r.stateId ? how.get(r.stateId) : undefined;
+    return h === "start" ? "(start)" : h || (r.title ? `“${r.title}”` : "");
+  };
+  const prev = set && member ? previousMember(set.id, member.name) : null;
+  const verdict = statesVerdict({
+    total: allRows.length,
+    routes: new Set(allRows.map((r) => r.route)).size,
+    coverage: counts,
+    busiest: top ? { route: top.r.route, label: label(top.r), controls: top.c.value, ties: ranked.filter((x) => x.c.value === top.c.value).length } : null,
+    measured,
+    previous: prev?.states ?? null,
+  });
+  const quintileOf = (r: Row, leafId: string): number | null => {
+    const key = quantileKey(r);
+    const q = key !== null && view.scope === "fold" ? quantiles?.[`${leafId}@state` as keyof LeafQuantiles]?.[key] : undefined;
+    return typeof q === "number" ? quintileBin(q) : null;
+  };
+  const stateHref = (r: Row): string => `${pathOf(id)}/${encodeURIComponent(r.stateId ?? "")}${viewQuery(view.scope, view.curves)}`;
+  const firstViewHref = `${pathOf(id)}${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`;
+  const viewSwitch = (
+    <nav className="view-switch" aria-label="States view">
+      <a href={firstViewHref} aria-current={view.all ? undefined : "page"} data-view="busiest">
+        Busiest {Math.min(BUSIEST, ranked.length) || BUSIEST}
+      </a>
+      <a href={hrefOf(id, view, { all: true })} aria-current={view.all ? "page" : undefined} data-view="all">
+        All {plural(allRows.length, "state")}
+      </a>
+    </nav>
+  );
+
   const renderRow = (r: Row) => {
     const findingCounts = (r.stateId ? byState.get(r.stateId)?.counts : undefined) ?? emptyFindingCounts();
     return (
@@ -466,7 +535,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
     <>
       <Crumbs here={`${viewportLabel} · States`} set={setCrumb} />
       <div className="title-row">
-        <h1>States · {shown}</h1>
+        <h1 id="page-title">States · {shown}</h1>
         {stale && <StaleBadge reason={stale} remeasure />}
         {/* ui-measure-action: Measure / Re-measure and its inline JobProgress (view 5b). */}
         <MeasureButton id={id} kind="snapshot" measured={scores.kind !== "not-measured"} initialJob={activeMeasureJobFor(id)} />
@@ -495,26 +564,112 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         <span className="mono">{id}</span> · Scores: <span data-scores>{scoresLabel(scores)}</span>
       </p>
 
+      {!view.all && set && (
+        <div className="view-bar">
+          <MemberNav set={set} id={id} view={view} />
+          {viewSwitch}
+        </div>
+      )}
+      {(view.all || !set) && <div className="view-bar">{viewSwitch}</div>}
+      <Verdict
+        v={verdict}
+        label="States verdict"
+        extra={
+          // The table view keeps its own notice with the full words; the first view says it here, once.
+          !checked && !view.all ? <span>{findings.status === "missing" ? NOT_CHECKED : "Quality findings could not be read"}</span> : undefined
+        }
+      />
+      {!view.all && (
+        <>
+          {scores.kind === "not-measured" && (
+            <p className="notice" role="note" data-not-measured>
+              Not measured yet. Measure this snapshot to fill the table.
+            </p>
+          )}
+          {scores.kind === "unsupported" && (
+            <p className="notice" role="note">
+              Re-measure needed: this snapshot&apos;s scores file is from another version of Ariadne.
+            </p>
+          )}
+          {(scores.kind === "unavailable" || scores.kind === "refused") && (
+            <p className="notice" role="note">
+              Could not read the scores of this snapshot, so only its states are listed.
+            </p>
+          )}
+          {busiest.length > 0 && (
+            <section aria-labelledby="busiest-heading" data-busiest-list>
+              <h2 id="busiest-heading" className="section-head">
+                Busiest {busiest.length} <span className="muted">by controls above the fold</span>
+                {quantiles && <Explain e={EXPLAIN.quintile} />}
+              </h2>
+              <ol className="cards cards-5">
+                {busiest.map(({ r }, i) => {
+                  const shot = r.stateId ? shots.get(r.stateId) : undefined;
+                  return (
+                    <li key={r.key} className="card" data-busiest={i + 1} data-state-id={r.stateId ?? undefined}>
+                      {shot && r.stateId && (
+                        <ScreenshotThumb
+                          src={`/api/screenshot/${encodeURIComponent(id)}/${encodeURIComponent(r.stateId)}`}
+                          href={stateHref(r)}
+                          alt={`${viewportLabel} screenshot of “${r.title || r.route}”`}
+                          foldWidth={vpW || shot.w}
+                          foldHeight={vpH || shot.h}
+                        />
+                      )}
+                      <span className="card-rank">#{i + 1}</span>
+                      <h3 className="card-title">
+                        {r.stateId ? (
+                          <a className="mono" href={stateHref(r)}>
+                            {r.route || "(no route)"}
+                          </a>
+                        ) : (
+                          <span className="mono">{r.route || "(no route)"}</span>
+                        )}
+                      </h3>
+                      <p className="card-sub" data-how>
+                        {label(r) || "—"}
+                      </p>
+                      <p className="chip-row">
+                        {CARD_LEAVES.map((leafId) => {
+                          const c = leafCell(r, leafId, "fold");
+                          const q = quintileOf(r, leafId);
+                          return c.kind === "value" ? (
+                            <span key={leafId} className="q-chip" data-leaf={leafId}>
+                              {q !== null && <span className="q-tag">Q{q}</span>}
+                              <span>
+                                {c.value} {unitWord(leafId)}
+                              </span>
+                              {q !== null && <span className="sr-only">, quintile {q} of 5</span>}
+                            </span>
+                          ) : (
+                            <span key={leafId} className="q-chip" data-leaf={leafId} data-none>
+                              {c.words}
+                            </span>
+                          );
+                        })}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          )}
+          <p className="more-link">
+            <a className="btn" href={hrefOf(id, view, { all: true })} data-all-states>
+              <Icon name="table" />
+              All {plural(allRows.length, "state")}
+            </a>{" "}
+            <span className="muted">table, scope, curves, group by route, columns</span>
+          </p>
+          <div className="export-bar">
+            <CopyLink />
+          </div>
+        </>
+      )}
+
+      {view.all && (<>
       <section className="context-bar panel" aria-label="View options">
-        {set && (
-          <nav className="member-tabs" aria-label="Members">
-            <ul>
-              {set.viewports.map((v) => (
-                <li key={v.name}>
-                  {v.snapshotId && isSnapshotId(v.snapshotId) ? (
-                    <a className="tab" href={hrefOf(v.snapshotId, view)} aria-current={v.snapshotId === id ? "page" : undefined} data-member={v.name}>
-                      {v.name} {v.width}×{v.height}
-                    </a>
-                  ) : (
-                    <span className="tab tab-off" data-member={v.name}>
-                      {v.name}: not crawled
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
+        {set && <MemberNav set={set} id={id} view={view} />}
         <form method="get" action={pathOf(id)} className="view-form">
           <Hidden v={view} omit={["scope", "curves", "group", "findings"]} />
           <fieldset className="scope-field">
@@ -610,8 +765,10 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       {rows.length === 0 ? (
         <p className="empty panel">{view.findings ? "No states match this findings filter." : "This snapshot has no states."}</p>
       ) : (
+        <>
+        <ExportBar tableId="states-table" name={[set ? `${set.target}-${set.role}` : "", viewportLabel, "states"]} what="states table" />
         <div className="table-scroll states-scroll" role="region" aria-labelledby="states-caption" tabIndex={0}>
-          <table className="facts states-table">
+          <table className="facts states-table" id="states-table">
             <caption id="states-caption">
               {view.findings ? `${shown} states` : plural(rows.length, "state")} · {viewportLabel} · {SCOPE_LABEL[view.scope]}
             </caption>
@@ -706,7 +863,32 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
             )}
           </table>
         </div>
+        </>
       )}
+      </>)}
     </>
+  );
+}
+
+/** The member switcher: the set's other viewports, keeping this view's parameters. */
+function MemberNav({ set, id, view }: { set: SetViewports; id: string; view: View }) {
+  return (
+    <nav className="member-tabs" aria-label="Members">
+      <ul>
+        {set.viewports.map((v) => (
+          <li key={v.name}>
+            {v.snapshotId && isSnapshotId(v.snapshotId) ? (
+              <a className="tab" href={hrefOf(v.snapshotId, view)} aria-current={v.snapshotId === id ? "page" : undefined} data-member={v.name}>
+                {v.name} {v.width}×{v.height}
+              </a>
+            ) : (
+              <span className="tab tab-off" data-member={v.name}>
+                {v.name}: not crawled
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

@@ -14,6 +14,7 @@ import { formatTime, text } from "@/lib/format";
 import { isTargetSlug, type OverlayPriority } from "@/lib/read";
 import { isKnownTarget, readTargetOverlay } from "@/lib/targets";
 import { PrioritiesEditor, type PriorityRow } from "../../../components/PrioritiesEditor";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Priorities · Ariadne" };
@@ -31,17 +32,9 @@ function row(p: OverlayPriority): PriorityRow {
   };
 }
 
-function Breadcrumb({ target }: { target: string }) {
-  return (
-    <nav className="breadcrumb" aria-label="Breadcrumb">
-      <ol>
-        <li>
-          <a href="/">Crawl sets</a>
-        </li>
-        <li aria-current="page">Priorities · {target}</li>
-      </ol>
-    </nav>
-  );
+/** The page's back link (pass 1: one back link replaces the breadcrumb). `target` is kept for the callers. */
+function Breadcrumb(_: { target: string }) {
+  return <BackLink href="/sets" label="Sets" />;
 }
 
 export default async function PrioritiesPage({ params }: { params: Promise<{ target: string }> }) {
@@ -54,7 +47,7 @@ export default async function PrioritiesPage({ params }: { params: Promise<{ tar
     return (
       <>
         <Breadcrumb target={target} />
-        <h1>Priorities · {target}</h1>
+        <h1 id="page-title">Priorities · {target}</h1>
         <section className="panel" aria-labelledby="overlay-error-heading" data-overlay-error={read.kind}>
           <h2 id="overlay-error-heading" className="section-heading">
             Could not read the overlay
@@ -84,7 +77,7 @@ export default async function PrioritiesPage({ params }: { params: Promise<{ tar
     <>
       <Breadcrumb target={target} />
       <div className="title-row">
-        <h1>Priorities · {target}</h1>
+        <h1 id="page-title">Priorities · {target}</h1>
         <span className="muted" data-rule-count={rules.length}>
           {rules.length === 1 ? "1 rule" : `${rules.length} rules`} · overlay order
         </span>

@@ -41,8 +41,7 @@ test.afterAll(() => {
 /** The controls of the several-matches compare page, chooser closed, in document order (one entry per Tab stop). */
 const CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  'link "Crawl sets"',
-  'link "cmp · signed-out"',
+  'link "Back to cmp · signed-out"',
   'radio "Above the fold"',
   'combobox "Curves"',
   'button "Apply"',
@@ -51,6 +50,8 @@ const CONTROLS: Expected[] = [
   'link "desktop 1440×900 screenshot of “Plans B”"',
   'link "full page"',
   'button "tablet 768×1024 · 2 same-route states▾"',
+  // Pass 2 (explain terms where they appear): the Q1–Q5 legend under the columns has its "?".
+  'summary "What is Q1 to Q5?"',
 ];
 
 const kb = new KeyboardChecks("viewport-compare");

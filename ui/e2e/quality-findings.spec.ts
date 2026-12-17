@@ -7,8 +7,10 @@ import type { RunsSummary } from "./fixtures/make-runs";
 import { DECIDED, FLAGGED, makeQualitySet, ONE_SET, RANDOM, REPRESENTATIVE, SECRET, SKIPPED, UNSAMPLED } from "./fixtures/quality-set";
 import { MOBILE_STATES, TABLE_DESKTOP_ID, TABLE_MOBILE_ID, TABLE_SET_ID } from "./fixtures/table-set";
 
-const states = (id: string) => `/snapshots/${id}/states`;
-const detail = (id: string, state: string) => `${states(id)}/${state}`;
+// The States table (pass 2: its full table is the "All N states" view, ?view=all; the first view is the
+// verdict and the busiest cards). The findings column, its filter and the quality notices live there.
+const states = (id: string) => `/snapshots/${id}/states?view=all`;
+const detail = (id: string, state: string) => `/snapshots/${id}/states/${state}`;
 const quality = `/sets/${TABLE_SET_ID}/quality`;
 let fixture: ReturnType<typeof makeQualitySet>;
 let runs: RunsSummary;
@@ -258,15 +260,19 @@ for (const width of [1440, 390]) {
         await page.screenshot({ path: testInfo.outputPath(`${url === quality ? "quality" : url.includes(FLAGGED.id) ? "detail" : "states"}-${width}.png`), fullPage: true });
         await checkLayout(page, control, width === 390);
         if (url === quality) {
-          // Every crumb's text, the unlinked current one too, sits on one line.
-          const middles = await page.locator(".breadcrumb li").evaluateAll((items) => items.map((item) => {
+          // The back link (pass 1: it replaced the three crumbs) sits on one line: its visible text is one
+          // line box, level with its icon.
+          const back = await page.locator("[data-back]").evaluate((a) => {
+            const label = [...a.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim() !== "");
             const range = document.createRange();
-            range.selectNodeContents(document.createTreeWalker(item, NodeFilter.SHOW_TEXT).nextNode()!);
-            const { top, height } = range.getBoundingClientRect();
-            return top + height / 2;
-          }));
-          expect(middles).toHaveLength(3);
-          expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
+            range.setStartBefore(label[0]);
+            range.setEndAfter(label[label.length - 1]);
+            const text = range.getBoundingClientRect();
+            const icon = a.querySelector("svg")!.getBoundingClientRect();
+            return { lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size, text: text.top + text.height / 2, icon: icon.top + icon.height / 2 };
+          });
+          expect(back.lines).toBe(1);
+          expect(Math.abs(back.text - back.icon)).toBeLessThanOrEqual(3);
         }
         await expect(page.locator("body")).not.toContainText(SECRET);
         if (url.includes(FLAGGED.id)) {

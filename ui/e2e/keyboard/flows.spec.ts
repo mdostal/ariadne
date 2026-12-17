@@ -15,7 +15,8 @@ import { FL6_MEMBERS, FL6_SET_ID, FLA_MEMBERS, FLA_SET_ID, FLOW_CURVES, FLW_MEMB
 import { checkFocusVisible, checkNoTrap, checkTabOrder, fail, focusLandsOn, KeyboardChecks, openPage, SHELL_CONTROLS, tabTo, type Expected } from "./keyboard";
 
 const REPO = path.resolve(__dirname, "..", "..", "..");
-const PAGE_URL = `/sets/${FLW_SET_ID}/flows`;
+// The full Flows table (pass 2: ?view=all; the first view is the verdict and the ranked cards).
+const PAGE_URL = `/sets/${FLW_SET_ID}/flows?view=all`;
 /** The column the focus-after-action test sorts by: steps at the first member (desktop), shown by default. */
 const SORT_COL = "m0:path.steps";
 
@@ -45,19 +46,25 @@ test.afterAll(() => {
 /** The controls of the flw set's Flows table, in document order (one entry per Tab stop). */
 const CONTROLS: Expected[] = [
   ...SHELL_CONTROLS,
-  'link "Crawl sets"',
-  'link "flw · signed-out"',
+  'link "Back to flw · signed-out"',
   'link "Members"',
   'link "Features"',
   'link "Flows"',
   'link "Suggestions"',
   'link "Quality"',
   'link "Priorities of flw"',
+  // Pass 2: the view switch (the ranked cards or this full table).
+  'link "Ranked"',
+  'link "Full table"',
   'combobox "Curves"',
   'checkbox "Include auto flows (4)"',
   'checkbox "Group by kind"',
   'button "Apply"',
   'button "Columns · Flows"',
+  // Pass 2: the Q1–Q5 legend's "?" and the export bar (CSV of this table, copy link).
+  'summary "What is Q1 to Q5?"',
+  'button "Download CSV"',
+  'button "Copy link"',
   'region "5 flows · desktop 1440×900 · tablet 768×1024 · mobile 390×844"',
   'button "Flow, sort ascending"',
   'button "Kind, sort ascending"',

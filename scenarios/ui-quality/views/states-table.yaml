@@ -14,6 +14,9 @@
 # Checks left out: 6 (no screenshot or thumbnail). Check 4 applies: the row header is sticky
 # (states-table.css). Tests: keyboard is gated by ui/e2e/keyboard/states-table.spec.ts and
 # keyboard/measure.spec.ts.
+# Primary (self-redesign pass 3): since pass 2 the route opens on its verdict view (the busiest states
+# as cards), and the full table is ?view=all; `primary` names that first view, so check 11 and capture
+# measure it, not #main.
 schema: 1
 id: states-table
 kind: route
@@ -21,7 +24,7 @@ source: ui/app/snapshots/[id]/states/page.tsx
 route: /snapshots/{snapshotId}/states
 seed: worst-case
 page_states: { loaded: states-table.loaded, empty: states-table.empty, error: states-table.error, partial: states-table.partial, stale: states-table.stale, not-measured: states-table.not-measured }
-primary: ".states-table"
+primary: "[data-busiest-list]"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11]

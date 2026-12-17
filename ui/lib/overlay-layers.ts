@@ -122,6 +122,26 @@ export function controlsLayer(s: Pick<State, "controls">): OverlayLayer {
   };
 }
 
+/**
+ * The Risky layer (pass 2, option C "Findings first"): the risky controls only, never pressed by the
+ * crawler, each keeping the tag it has in the Controls layer (C6, C8, …), so the two layers name a control
+ * the same way. Hidden risky controls are listed, not drawn, as in the Controls layer.
+ */
+export function riskyLayer(s: Pick<State, "controls">): OverlayLayer {
+  const controls = controlsLayer(s);
+  let n = 0;
+  const tags = new Map<number, string>();
+  for (const { item, index } of readingOrder(controls.items)) if (!item.hidden && !item.noBox) tags.set(index, `C${++n}`);
+  return {
+    id: "risky",
+    name: "Risky, never pressed",
+    letter: "R",
+    empty: "No risky control on this state.",
+    legend: CONTROLS_LEGEND.filter((l) => l.kind === "risky"),
+    items: controls.items.flatMap((item, index) => (item.kind === "risky" ? [{ ...item, tag: tags.get(index) }] : [])),
+  };
+}
+
 /** Control counts by kind for the facts panel: every control counts under its kind; `hidden` counts the hidden ones again. */
 export function controlCounts(s: Pick<State, "controls">): Record<ControlKind | "hidden" | "total", number> {
   const counts = { total: 0, link: 0, action: 0, input: 0, risky: 0, hidden: 0 };
