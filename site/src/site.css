@@ -467,13 +467,29 @@ pre:focus-visible {
 .docs {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr) 220px;
-  gap: var(--space-8);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "side head toc" "side main toc";
+  column-gap: var(--space-8);
   max-width: 1440px;
   margin: 0 auto;
   padding: 0 var(--space-6);
 }
 .docs.no-toc {
   grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-areas: "side head" "side main";
+}
+.docs-side {
+  grid-area: side;
+}
+.docs-head {
+  grid-area: head;
+  width: 100%;
+  max-width: 880px;
+  justify-self: center;
+  padding-top: var(--space-8);
+}
+.docs-head h1 {
+  margin-bottom: 0;
 }
 .docs-side {
   position: sticky;
@@ -544,13 +560,15 @@ pre:focus-visible {
   padding-left: var(--space-3);
 }
 .docs-main {
+  grid-area: main;
   min-width: 0;
   width: 100%;
   max-width: 880px;
   justify-self: center;
-  padding: var(--space-8) 0 var(--space-12);
+  padding: var(--space-6) 0 var(--space-12);
 }
 .docs-toc {
+  grid-area: toc;
   position: sticky;
   top: var(--header-h);
   align-self: start;
@@ -559,8 +577,7 @@ pre:focus-visible {
   padding: var(--space-8) 0;
   scrollbar-width: thin;
 }
-.docs-toc h2,
-.toc-inline summary {
+.docs-toc > summary {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: var(--font-weight-medium);
@@ -596,46 +613,59 @@ pre:focus-visible {
   color: var(--ink);
   border-left-color: var(--thread);
 }
-.toc-inline {
-  display: none;
-  border: 1px solid var(--hair);
-  background: var(--paper-raised);
-  margin: 0 0 var(--space-8);
-}
-.toc-inline summary {
+.docs-toc > summary {
+  list-style: none;
+  cursor: pointer;
   display: flex;
   align-items: center;
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  margin: 0;
-  cursor: pointer;
+  min-height: 32px;
 }
-.toc-inline .toc {
-  padding: 0 var(--space-4) var(--space-4);
-  max-height: 60vh;
-  overflow-y: auto;
-}
-.toc-inline .toc a {
-  font-size: 1rem;
-  padding-top: 6px;
-  padding-bottom: 6px;
+.docs-toc > summary::-webkit-details-marker {
+  display: none;
 }
 @media (max-width: 1240px) {
   .docs,
   .docs.no-toc {
     grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "side head" "side toc" "side main";
   }
   .docs-toc {
-    display: none;
+    position: static;
+    max-height: none;
+    width: 100%;
+    max-width: 880px;
+    justify-self: center;
+    margin-top: var(--space-6);
+    padding: 0;
+    border: 1px solid var(--hair);
+    background: var(--paper-raised);
   }
-  .toc-inline {
-    display: block;
+  .docs-toc > summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 var(--space-4);
+    margin: 0;
+    list-style: revert;
+  }
+  .docs-toc .toc {
+    padding: 0 var(--space-4) var(--space-4);
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  .docs-toc .toc a {
+    font-size: 1rem;
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 }
 @media (max-width: 860px) {
   .docs,
   .docs.no-toc {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas: "side" "head" "toc" "main";
     gap: 0;
     padding: 0 var(--space-4);
   }
@@ -677,7 +707,7 @@ pre:focus-visible {
   .docs-side details > summary {
     min-height: 44px;
   }
-  .docs-main {
+  .docs-head {
     padding-top: var(--space-6);
   }
 }
@@ -711,25 +741,6 @@ pre:focus-visible {
 .prose h3,
 .prose h4 {
   position: relative;
-}
-.prose .anchor {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  min-height: 24px;
-  vertical-align: middle;
-  margin-left: var(--space-1);
-  color: var(--steel-text);
-  text-decoration: none;
-  opacity: 0;
-  font-weight: 400;
-}
-.prose h2:hover .anchor,
-.prose h3:hover .anchor,
-.prose h4:hover .anchor,
-.prose .anchor:focus-visible {
-  opacity: 1;
 }
 .prose p,
 .prose ul,

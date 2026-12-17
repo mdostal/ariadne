@@ -2,8 +2,9 @@
 import { SITE, ICON, foldSvg } from '../templates.mjs';
 
 export function homeBody(b, hl) {
+  // Each screenshot links to the full-size file, for reading on a phone.
   const img = (name, w, h, alt) =>
-    `<img src="${b}img/${name}.webp" width="${w}" height="${h}" alt="${alt}" loading="lazy" decoding="async">`;
+    `<a href="${b}img/${name}.webp"><img src="${b}img/${name}.webp" width="${w}" height="${h}" alt="${alt}" loading="lazy" decoding="async"></a>`;
   const cmd = (s) => `<pre class="cmd" tabindex="0"><code class="language-sh">${hl(s, 'sh')}</code></pre>`;
   const quick = `git clone https://github.com/mdostal/ariadne.git
 cd ariadne
@@ -11,7 +12,8 @@ npm install
 npx playwright install chromium
 
 # Map: crawl your running app at two viewports
-npx tsx src/cli.ts crawl --config configs/my-app.json --viewports desktop,mobile
+npx tsx src/cli.ts crawl --config configs/my-app.json \\
+  --viewports desktop,mobile
 
 # Measure: controls, words, depth, fields and a 0-100 score per screen
 npx tsx src/cli.ts digest --config configs/my-app.json runs/<snapshot-id>

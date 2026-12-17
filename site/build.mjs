@@ -153,7 +153,7 @@ function renderMarkdown(src, rel) {
         if (n) id = `${id}-${n}`;
         headings.push({ depth, id, text, html: inner });
         if (depth === 1) return `<h1 id="${id}">${inner}</h1>\n`;
-        return `<h${depth} id="${id}">${inner}<a class="anchor" href="#${id}" aria-label="Link to this section">#</a></h${depth}>\n`;
+        return `<h${depth} id="${id}">${inner}</h${depth}>\n`;
       },
       link({ href, title, tokens }) {
         const inner = this.parser.parseInline(tokens);
@@ -276,12 +276,16 @@ function tocHtml(headings) {
 }
 
 // The sidebar is open on wide screens and a closed menu on narrow ones (set before first paint).
-const sideScript = `<script>(function(){var s=document.querySelector('[data-docs-side]');if(!s)return;var m=matchMedia('(max-width: 860px)');function f(){if(m.matches)s.removeAttribute('open');else s.setAttribute('open','')}f();m.addEventListener('change',f)})()</script>\n`;
+const sideScript = `<script>(function(){function k(sel,q){var s=document.querySelector(sel);if(!s)return;var m=matchMedia(q);function f(){if(m.matches)s.removeAttribute('open');else s.setAttribute('open','')}f();m.addEventListener('change',f)}k('[data-docs-side]','(max-width: 860px)');k('[data-docs-toc]','(max-width: 1240px)')})()</script>\n`;
 
 function docsPage({ path, title, description, current, content, toc, extraMeta = '' }) {
-  const tocAside = toc ? `<aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><nav class="toc">${toc}</nav></aside>` : '';
-  const tocInline = toc ? `<details class="toc-inline"><summary>On this page</summary><nav class="toc" aria-label="On this page, inline">${toc}</nav></details>` : '';
-  const body = `<div class="docs${toc ? '' : ' no-toc'}">${sidebar(current)}${sideScript}<div class="docs-main"><article class="prose">${tocInline}${content}</article>${extraMeta}</div>${tocAside}</div>`;
+  // One table of contents: a sticky column on wide screens, a closed "On this page" box under the title
+  // on narrow ones (grid areas in site.css; the script below opens or closes it before first paint).
+  const tocBox = toc ? `<details class="docs-toc" open data-docs-toc><summary>On this page</summary><nav class="toc" aria-label="On this page">${toc}</nav></details>` : '';
+  const m = content.match(/<h1[^>]*>[\s\S]*?<\/h1>\n?/);
+  const head = m ? `<div class="docs-head"><div class="prose">${m[0]}</div></div>` : '';
+  const rest = m ? content.replace(m[0], '') : content;
+  const body = `<div class="docs${toc ? '' : ' no-toc'}">${sidebar(current)}${head}${tocBox}${sideScript}<div class="docs-main"><article class="prose">${rest}</article>${extraMeta}</div></div>`;
   return P({ path, title, description, body, nav: 'docs', bodyClass: 'is-docs' });
 }
 

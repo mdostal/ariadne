@@ -44,7 +44,8 @@
           on = a;
           const box = toc.getBoundingClientRect();
           const r = a.getBoundingClientRect();
-          if (r.top < box.top || r.bottom > box.bottom) a.scrollIntoView({ block: 'nearest' });
+          // Scroll the contents list itself, never the page.
+          if (r.top < box.top || r.bottom > box.bottom) toc.scrollTop += r.top - box.top - box.height / 3;
         }
       },
       { rootMargin: '-64px 0px -70% 0px' },
