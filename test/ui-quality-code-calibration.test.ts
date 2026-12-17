@@ -2,7 +2,7 @@
 // checked on made-up results, the section on the committed ones, and the measuring on small local pages in a real
 // browser (a loopback server; no sandbox instance, no model, no key). The live run over the 52 pages is the story's
 // test record; its results are committed, and the section of docs/ui-quality/calibration.md must be what they give.
-// Every file this test writes is under a temporary folder below /pantheon (the lane's TMPDIR).
+// Every file this test writes is under a temporary folder below the host root (the lane's TMPDIR).
 // Spec: .pHive/epics/ui-quality-passes/specs/code-calibration.feature
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,13 +20,14 @@ import {
 } from '../scripts/ui-quality/code-calibration.ts';
 import { DEFECT_IDS, loadSet, SET_REL, type DefectId, type InstanceState, type Job, type PwLaunch } from '../scripts/ui-quality/make-calibration.ts';
 import { CHECKS } from '../src/quality/rules.ts';
+import { HOST_SCRATCH, HOST_SHARED, underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const at = (rel: string): string => join(REPO, rel);
 const SET_TEXT = readFileSync(at(SET_REL), 'utf8');
 const set = loadSet(at(SET_REL));
 
-assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
+assert.ok(underRoot(resolve(tmpdir())), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-code-calibration-'));
 after(() => rmSync(BASE, { recursive: true, force: true }));
 
@@ -312,7 +313,7 @@ describe('measuring (a real browser on loopback pages)', () => {
     assert.equal(await go({ env: { GEMINI_API_KEY: 'not-a-real-key' } }), EXIT.refused);
     assert.match(said.at(-1) ?? '', /key-in-environment.*GEMINI_API_KEY/);
     assert.ok(!said.join().includes('not-a-real-key'), 'the value is never printed');
-    for (const to of ['/tmp/x', '/pantheon/shared/x', '/pantheon/scratch/../shared/x']) {
+    for (const to of ['/tmp/x', `${HOST_SHARED}/x`, `${HOST_SCRATCH}/../shared/x`]) {
       assert.equal(await go({}, to), EXIT.refused, to);
       assert.match(said.at(-1) ?? '', /out-outside-scratch/);
     }

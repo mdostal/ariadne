@@ -202,6 +202,7 @@ import { checkQuoted, FindingError } from './findings.ts';
 import { PUBLICATION_FILE, publicationPending, publishJudgments, recoverJudgedPublication, takeLock, writeDurable, type PublishHooks } from './judged-publish.ts';
 import { JUDGED_FILE, readPublishedJudged } from '../../src/quality/judged-publication.ts';
 import { writeTarget } from '../../src/paths.ts';
+import { hostRoot } from '../../src/host-root.mjs';
 import {
   assertNoSecrets, parseTriageFile, TriageError, TriageSecError,
   type TriageCaptureIndexFile, type TriageCrawlJudged,
@@ -211,9 +212,9 @@ import {
 // the callers of this module keep their imports.
 export { EXIT, instanceHash, Refusal, SEED_REL, sha256, under, type InstanceState };
 
-export const DEFAULT_SANDBOX_ROOT = '/pantheon/scratch/ariadne/ui-sandbox';
-export const SIMMAN_WORKTREES = '/pantheon/code/worktrees/simman';
-export const SCRATCH_ROOT = '/pantheon/scratch/ariadne/ui-quality';
+export const DEFAULT_SANDBOX_ROOT = join(hostRoot(), 'scratch', 'ariadne', 'ui-sandbox');
+export const SIMMAN_WORKTREES = join(hostRoot(), 'code/worktrees/simman');
+export const SCRATCH_ROOT = join(hostRoot(), 'scratch/ariadne/ui-quality');
 export const PIN_REL = 'scenarios/ui-quality/simman.pin';
 export const OWNER_REL = 'docs/ui-quality/owner-decisions.md';
 export const LOCK_HASH_REL = 'node_modules/.uiq-package-lock.sha256';
@@ -352,7 +353,7 @@ export function productionDeps(): Deps {
       },
     }),
     childPath: `${dirname(node)}:/usr/bin:/bin`,
-    playwrightBrowsers: browsers && resolve(browsers).startsWith('/pantheon/') ? resolve(browsers) : undefined,
+    playwrightBrowsers: browsers && resolve(browsers).startsWith(`${hostRoot()}/`) ? resolve(browsers) : undefined,
     say: (l) => process.stderr.write(`judge-session: ${l}\n`),
     sandboxScript: join(REPO_ROOT, 'scripts', 'ui-sandbox.sh'),
     prlimit: PRLIMIT,

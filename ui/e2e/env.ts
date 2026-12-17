@@ -1,9 +1,10 @@
 // Paths and ports shared by playwright.config.ts and the specs. One slot number sets all of them, so
 // up to three runs of the suite fit on the host at once (one per slot, each in its own checkout).
-// Everything the e2e writes lives under $TMPDIR (scripts/env.sh puts it under /pantheon), in one
+// Everything the e2e writes lives under $TMPDIR (scripts/env.sh puts it under the host root, /pantheon on dragon), in one
 // directory per slot, so the web server and every worker agree on it.
 import os from "node:os";
 import path from "node:path";
+import { hostRoot } from "../../src/host-root.mjs";
 
 /**
  * The slot: ARIADNE_E2E_SLOT, 1 when it is not set. Only 1, 2 and 3 exist: a slot takes three ports
@@ -46,4 +47,4 @@ export const STUB_BIN = path.resolve(__dirname, "fixtures", "bin", "ariadne");
  * The slot's lock, taken by playwright.config.ts for the whole run. It is one fixed place for the
  * host, not under $TMPDIR: lanes have different temp directories and share the ports.
  */
-export const SLOT_LOCK = `/pantheon/scratch/ariadne/ui-quality/slots/slot-${E2E_SLOT}.lock`;
+export const SLOT_LOCK = `${hostRoot()}/scratch/ariadne/ui-quality/slots/slot-${E2E_SLOT}.lock`;

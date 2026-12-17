@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HOST_SCRATCH } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PRINT = "import('./ui/e2e/env.ts').then((m) => console.log(JSON.stringify(m.default ?? m)))";
@@ -64,7 +65,7 @@ for (const { slot, ports, root } of SLOTS) {
     for (const [name, tail] of [['E2E_HOME', 'home'], ['E2E_RUNS', 'runs'], ['RUNS_SUMMARY', 'make-runs.json'], ['STUB_LOG', 'stub.log'], ['SERVER_LOG', 'server.log']] as const) {
       assert.equal(e[name], join(e.E2E_ROOT, tail), name);
     }
-    assert.equal(e.SLOT_LOCK, `/pantheon/scratch/ariadne/ui-quality/slots/slot-${slot}.lock`);
+    assert.equal(e.SLOT_LOCK, `${HOST_SCRATCH}/ariadne/ui-quality/slots/slot-${slot}.lock`);
   });
 }
 

@@ -52,8 +52,9 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hostRoot } from '../../src/host-root.mjs';
 
-export const HOST_LEDGER = '/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl';
+export const HOST_LEDGER = join(hostRoot(), 'shared/ariadne/ui-quality/spend-ledger.jsonl');
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const LIMITS_REL = 'scenarios/ui-quality/spend-limits.json';
 export const COPY_REL = 'docs/ui-quality/spend-ledger.jsonl';

@@ -36,6 +36,7 @@ import { recalMain, RECAL_EXIT } from '../scripts/ui-quality/calibration-table.t
 import { buildScorecard, InputError, readGradedSession, readJudgeSettings, REFERENCE_REL, renderMarkdown } from '../scripts/ui-quality/scorecard.ts';
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
 import { readOverlayTriageOptions, readTriageConfig, triageCrawl, writeTriageFile } from '../src/quality/triage.ts';
+import { HOST_ROOT, HOST_SCRATCH, reEscape } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
@@ -694,18 +695,18 @@ describe('flayr-judge-once: tiling (decision 31)', () => {
     assert.deepEqual([row.images, row.full_page_images, row.viewport_only_images, row.unjudged], [3, 1, 2, 1]);
   });
 
-  test('the run folders do not change: hashes before and after are written and equal; tiles are new files under /pantheon/scratch', () => {
+  test('the run folders do not change: hashes before and after are written and equal; tiles are new files under the host scratch', () => {
     const { list: l } = readTileList(LIST);
     for (const r of l.runs) {
       assert.equal(r.unchanged, true);
       const b = readFileSync(r.hashes_before, 'utf8');
       assert.equal(b, readFileSync(r.hashes_after, 'utf8'));
       assert.match(b, /graph\.json/);
-      assert.ok(r.hashes_before.startsWith('/pantheon/scratch/'));
+      assert.ok(r.hashes_before.startsWith(`${HOST_SCRATCH}/`));
     }
-    assert.ok(l.root.startsWith('/pantheon/scratch/'));
+    assert.ok(l.root.startsWith(`${HOST_SCRATCH}/`));
     const dir = makeRun('desktop', 40, 30, [{ id: 'a', route: '/home', h: 30 }]);
-    assert.throws(() => makeTileList({ runs: [dir], cap: 3, minLast: 0.25, out: '/pantheon/code/not-here' }, tileDeps(join(SCRATCH, 'x'))), /\[out-outside-scratch\]/);
+    assert.throws(() => makeTileList({ runs: [dir], cap: 3, minLast: 0.25, out: join(HOST_ROOT, 'code/not-here') }, tileDeps(join(SCRATCH, 'x'))), /\[out-outside-scratch\]/);
     assert.throws(() => makeTileList({ runs: [dir], cap: 3, minLast: 0.25, out: join(SCRATCH, 'list') }, tileDeps(join(SCRATCH, 'x'))), /\[out-not-empty\]/);
   });
 
@@ -1787,7 +1788,7 @@ describe('flayr-judge-once: findings, the record and the report', () => {
     assert.match(md, /seeded with sample data/);
     assert.match(md, /### `\/studio`/);
     assert.match(md, /### `\/home`/);
-    assert.match(md, /tile `\/pantheon\/scratch\/[^`]+desktop-s2-0\.png`; source `[^`]+s2\.webp`/);
+    assert.match(md, new RegExp(`tile \`${reEscape(HOST_SCRATCH)}/[^\`]+desktop-s2-0\\.png\`; source \`[^\`]+s2\\.webp\``));
     assert.match(md, /`mobile` `m2` `\/chat`: no image: the capture failed/);
     assert.match(md, /\| `\/home` \| 1 \| 1 \|/);
     assert.match(md, /> text: Overlapping controls; see www`\.`example\.invalid/, 'quoted data cannot form an autolink');
@@ -2546,7 +2547,7 @@ describe('triage-and-judge review round 1 regressions', () => {
     assert.throws(() => readOverlay(badKnowledge, criteria), /knowledge must be new or returning/);
 
     // Validate EVERY persona in ALL THREE committed overlays directly against pinned SimMan parsePersona (when pinned worktree exists)
-    const simmanJudge = '/pantheon/code/worktrees/simman/integration-judge/engine/judge.mjs';
+    const simmanJudge = join(HOST_ROOT, 'code/worktrees/simman/integration-judge/engine/judge.mjs');
     if (existsSync(simmanJudge)) {
       assert.equal(git(dirname(simmanJudge), ['rev-parse', 'HEAD']), readFileSync(join(REPO, 'scenarios/ui-quality/simman.pin'), 'utf8').trim());
       const { parsePersona } = await import(pathToFileURL(simmanJudge).href);

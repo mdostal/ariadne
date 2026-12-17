@@ -13,6 +13,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { underHostRoot } from "../../src/host-root.mjs";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import type { JobErrorCode, JobStatus } from "../../src/jobs.ts";
 import type { Graph } from "../../src/model.ts";
@@ -205,7 +206,7 @@ test.afterAll(() => {
   console.log(`[metric] ui.axe_violations.crawl_progress = ${violations}`);
   // AC7: the e2e wrote no tracked file; everything it wrote is under ARIADNE_HOME and the runs root.
   expect(gitStatus()).toBe(gitBefore);
-  expect(E2E_HOME.startsWith("/pantheon/")).toBe(true);
+  expect(underHostRoot(E2E_HOME)).toBe(true);
 });
 
 test("AC8: idle with an empty queue: the designed sentence, axe-clean", async ({ page }) => {

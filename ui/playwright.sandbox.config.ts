@@ -47,6 +47,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { hostRoot, underHostRoot } from "../src/host-root.mjs";
 import { defineConfig, devices, type Project } from "@playwright/test";
 import { loadBrowserInputs } from "./e2e/mobile/inputs";
 import { readSandboxState } from "./e2e/sandbox-state";
@@ -115,11 +116,12 @@ const projects: Project[] = state.perfOnly ? [perfProject] : [
 /**
  * Where Playwright writes (test output, .last-run.json, the unit tests' planted files): a folder under
  * the lane's TMPDIR, never under ui/, so a sandbox run and the existing suite (whose output is
- * ui/test-results) never meet in one checkout. TMPDIR must lie under /pantheon (host rule; scripts/env.sh).
+ * ui/test-results) never meet in one checkout. TMPDIR must lie under the host root (/pantheon on dragon; host rule; scripts/env.sh).
  */
 function outputDir(): string {
   const tmp = fs.realpathSync(os.tmpdir());
-  if (!tmp.startsWith("/pantheon/")) throw new Error(`TMPDIR ${tmp} is not under /pantheon/; run through scripts/env.sh (host rule)`);
+  const root = hostRoot();
+  if (!underHostRoot(tmp, root)) throw new Error(`TMPDIR ${tmp} is not under ${root}/; run through scripts/env.sh (host rule)`);
   return path.join(tmp, "ariadne-ui-sandbox-results");
 }
 

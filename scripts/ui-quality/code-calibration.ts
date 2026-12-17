@@ -49,6 +49,7 @@ import { checkRunDir } from '../../src/quality/cli.ts';
 import { FINDINGS_FILE, type FindingsFile } from '../../src/quality/findings.ts';
 import type { CheckId, FindingClass, FindingSeverity } from '../../src/quality/rules.ts';
 import { makeSafety } from '../../src/safety.ts';
+import { hostRoot } from '../../src/host-root.mjs';
 import { signatureOf, signatureParts } from '../../src/signature.ts';
 import {
   checkState, DEFAULT_SANDBOX_ROOT, DEFECT_IDS, KEY_VARS, loadSet, Refusal, renderWith, REPO_ROOT, resolveJobs, SET_REL, sha256,
@@ -58,7 +59,7 @@ import {
 export const DOC_REL = 'docs/ui-quality/calibration.md';
 /** The results behind the committed section: a copy of the story run's results.json. */
 export const RECORD_REL = '.pHive/episodes/ui-quality-passes/code-calibration/results.json';
-export const DEFAULT_OUT = '/pantheon/scratch/ariadne/ui-quality/code-calibration';
+export const DEFAULT_OUT = join(hostRoot(), 'scratch/ariadne/ui-quality/code-calibration');
 export const RESULTS_KIND = 'ariadne-code-calibration';
 export const EXIT = { ok: 0, refused: 1, usage: 2, failed: 3, differs: 4 } as const;
 
@@ -361,7 +362,7 @@ export function productionDeps(): Deps {
 async function run(stateFile: string, out: string, deps: Deps): Promise<number> {
   const held = KEY_VARS.filter((k) => (deps.env[k] ?? '') !== '');
   if (held.length > 0) throw new Refusal('key-in-environment', `a key variable is set (${held.join(', ')}); this script needs none`);
-  if (!underScratch(out)) throw new Refusal('out-outside-scratch', `--out ${out} does not resolve under /pantheon/scratch/`);
+  if (!underScratch(out)) throw new Refusal('out-outside-scratch', `--out ${out} does not resolve under ${join(hostRoot(), 'scratch')}/`);
   const setFile = join(deps.repoRoot, SET_REL);
   const set = loadSet(setFile);
   const state = await deps.checkState(stateFile, { repoRoot: deps.repoRoot, sandboxRoot: deps.sandboxRoot });
@@ -437,12 +438,12 @@ async function run(stateFile: string, out: string, deps: Deps): Promise<number> 
   return EXIT.ok;
 }
 
-/** `p` (links followed, missing tail allowed) lies under /pantheon/scratch/. */
+/** `p` (links followed, missing tail allowed) lies under <host root>/scratch/ (/pantheon/scratch/ on dragon). */
 function underScratch(p: string): boolean {
   let probe = resolve(p);
   while (!existsSync(probe)) probe = dirname(probe);
   const real = join(realpathSync(probe), relative(probe, resolve(p)));
-  return real.startsWith('/pantheon/scratch/');
+  return real.startsWith(`${join(hostRoot(), 'scratch')}/`);
 }
 
 /** results.json's text: one line per image. */
