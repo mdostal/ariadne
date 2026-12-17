@@ -1,0 +1,435 @@
+<section class="hero" id="top">
+ <div class="wrap">
+  <div class="fold">
+   {{FOLD}}
+   <button class="replay" type="button" data-replay="story-fold">Replay the fold</button>
+  </div>
+  <div>
+   <p class="status"><i></i>Three passes done · measured and parity-checked</p>
+   <h1>Ariadne judged its own UI, then rebuilt it, <span class="thread">three times</span></h1>
+   <p class="lead">Ariadne is an open-source tool that crawls a web app, maps every screen and scores how complex each one is. We pointed it at its own interface. Each pass it measured the problems, drew three designs, had a simulated panel pick one, rebuilt the UI with tests, measured again with the same crawl, and checked that no feature was lost.</p>
+   <div class="tiles">
+    <div class="tile"><p class="lab">Heavy page states, desktop</p><div class="num">20<span class="arrow">→</span>1</div><p class="note">pass 0 → pass 3, page-only</p></div>
+    <div class="tile"><p class="lab">Phone pages wider than the screen</p><div class="num">66<span class="arrow">→</span>0</div><p class="note">page states, pass 0 → pass 3; 0 at 720 and 200 % zoom too</p></div>
+    <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span>0</div><p class="note">major target-size findings, pass 0 → pass 3</p></div>
+    <div class="tile"><p class="lab">Features lost</p><div class="num">0</div><p class="note">parity check, all three passes; retirements named</p></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="block" id="method">
+ <div class="wrap">
+  <p class="eyebrow">Method</p>
+  <h2>One loop, run once per pass</h2>
+  <p>Every pass runs the same seven steps against the same sandbox. The sandbox serves made-up apps ("seedapp", "worstcase", "fixture") behind a network stub that blocks every outside request, so every screenshot here is fixture data.</p>
+  <ol class="method" aria-label="The loop">
+   <li><b>Crawl</b><span>Ariadne crawls its own UI at 1440, 720 and 390 px. Same seed, same 260-state budget every pass.</span></li>
+   <li><b>Score</b><span>A digest score per screen (controls, words, fields, sections, depth, dialogs), plus overflow, target size, contrast and axe.</span></li>
+   <li><b>3 options</b><span>Three different designs, mocked as static pages and measured with the same collector.</span></li>
+   <li><b>30 simulated judges</b><span>Invented personas, role-played by a model. Directional, not user research.</span></li>
+   <li><b>Build</b><span>The winner plus the grafts the panel asked for, with unit and browser tests.</span></li>
+   <li><b>Re-measure</b><span>The same crawl again, compared per viewport and on matched routes.</span></li>
+   <li><b>Parity check</b><span><code>ariadne parity</code> and a live control inventory: nothing lost, every retirement named.</span><span class="loop">↺ the next pass starts from here</span></li>
+  </ol>
+  <div class="callout"><p><strong>Read every number with three caveats.</strong> From pass 1 on, the crawler also opens the new Go to dialog on almost every page, which inflates the pass-0-method mean; this story leads with page-only figures. The crawl stops at 260 states, so the mix of sampled pages shifts between passes; matched-route figures correct for that. The panel is simulated. Details in <a href="#caveats">Caveats</a>.</p></div>
+ </div>
+</section>
+
+<section class="block" id="brand">
+ <div class="wrap">
+  <p class="eyebrow">Brand</p>
+  <h2>A thread through the tangle</h2>
+  <p>The redesign started with a brand: Ariadne had no logo or colour of its own. Ariadne keeps the Pantheon family look (paper and ink, hairlines, square corners, brass focus ring) and adds one colour, Rose Madder, used for "the thread": the main action, links, the active tab, the highlighted route and the logo.</p>
+
+  <h3>Twelve candidates, three directions</h3>
+  <p>An image model drew four takes on each of three directions from the brand brief: a labyrinth with a thread, a ball of thread, and an A monogram with a thread.</p>
+  <figure class="shot" style="max-width:760px"><a href="img/brand-logo-candidates.webp"><img src="img/brand-logo-candidates.webp" width="1036" height="866" loading="lazy" alt="Twelve logo candidates in a 3 by 4 grid: row 1 labyrinths with a rose thread, row 2 balls of thread, row 3 A monograms with a thread loop."></a><figcaption>Row 1: labyrinth + thread (1.0–1.3). Row 2: ball of thread (2.0–2.3). Row 3: A monogram + thread (3.0–3.3).</figcaption></figure>
+
+  <h3>The maze detour</h3>
+  <p>The owner first liked 1.1, an A inside a maze. We tried to make it honest: three image edits asking for a true, solvable labyrinth, then four mazes built in code whose only route traces an A, with the crossbar as a dead end that ends in a dot. They worked as mazes. They were also busy at favicon size, and a maze says "this is hard", which is the opposite of what Ariadne is for.</p>
+  <figure class="shot" style="max-width:760px"><a href="img/brand-maze-exploration.webp"><img src="img/brand-maze-exploration.webp" width="1036" height="584" loading="lazy" alt="Top row: candidate 1.1 and three image edits of it. Bottom row: four generated mazes whose solution path, drawn in rose, traces a capital A."></a><figcaption>Top: 1.1 and three image edits. Bottom: four built mazes; the rose path is the only route through.</figcaption></figure>
+
+  <h3>The choice: 3.0</h3>
+  <p>The owner chose 3.0 because "it takes messy UIs and helps us create better". It is a heavy ink A with a Rose Madder thread that loops once through it and ends in a node. It was redrawn by hand as a vector; the wordmark is Jost SemiBold, outlined.</p>
+  <div class="pairs-2">
+   <figure class="shot"><a href="img/brand-chosen.webp"><img src="img/brand-chosen.webp" width="528" height="290" loading="lazy" alt="Left: candidate 3.0 as the image model drew it. Right: the same mark redrawn as a clean vector."></a><figcaption>3.0 as generated, and redrawn as vector.</figcaption></figure>
+   <figure class="shot"><img src="img/ariadne-lockup.svg" width="280" height="92" loading="lazy" alt="The Ariadne lockup: the A mark and the wordmark Ariadne." style="width:100%;max-width:420px;margin:var(--space-8) auto"><figcaption>The lockup (<a href="img/ariadne-lockup.svg">SVG</a>, <a href="img/ariadne-lockup.webp">PNG</a>, <a href="img/ariadne-mark.svg">mark</a>).</figcaption></figure>
+  </div>
+
+  <h3>The fold</h3>
+  <p>The fold animation tells the same story in 2.8 seconds: a tangle of lines folds into the A's two legs, then the thread pulls through and out to the node. Messy UI in, clear structure out. It is the logo at the top of this page (press "Replay the fold"). In the product it plays once, on the first-run home only; with reduced motion it shows the final frame.</p>
+  <figure class="shot"><a href="img/brand-fold-frames.webp"><img src="img/brand-fold-frames.webp" width="1200" height="200" loading="lazy" alt="Six frames of the fold: a tangle of ink and rose lines resolves into the A and its thread loop ending in a dot."></a><figcaption>Six frames of the fold. Standalone: <a href="img/ariadne-fold.html">ariadne-fold.html</a> (click it to replay).</figcaption></figure>
+
+  <h3>Palette</h3>
+  <p>Each colour has a light and a dark value; dark follows the OS (or the Theme button above). Every text pair is WCAG AA in both themes. The data palettes (blue for "relative", orange for "score") are not brand colours and stayed as they were.</p>
+  <div class="swatches">
+   <div class="sw-card"><div class="chip" style="background:var(--madder)"></div><div class="t"><strong>Rose Madder</strong> the thread<code>#932c66 / #e48dbf</code></div></div>
+   <div class="sw-card"><div class="chip" style="background:var(--verdigris-text)"></div><div class="t"><strong>Verdigris</strong> selection<code>#3c665f / #6fa89d</code></div></div>
+   <div class="sw-card"><div class="chip" style="background:var(--brass)"></div><div class="t"><strong>Brass</strong> focus ring<code>#a8783a / #c99a5c</code></div></div>
+   <div class="sw-card"><div class="chip" style="background:var(--ink)"></div><div class="t"><strong>Ink</strong> text, strokes<code>#1e2225 / #e7e9ea</code></div></div>
+   <div class="sw-card"><div class="chip" style="background:var(--paper)"></div><div class="t"><strong>Paper</strong> page<code>#eaecec / #14171a</code></div></div>
+   <div class="sw-card"><div class="chip" style="background:var(--madder-soft)"></div><div class="t"><strong>Madder Wash</strong> callouts<code>#f5e2ec / #2d1c27</code></div></div>
+  </div>
+
+  <h3>Tokens</h3>
+  <p>The brand became <code>tokens.css</code>: one file of CSS custom properties that the UI now opens with, and that this page is styled with.</p>
+  <div class="typo">
+   <div><div class="d">Jost</div><small>Display: page titles, section heads, the wordmark. Uppercase, +0.02em.</small></div>
+   <div><div class="b">Source Sans 3</div><small>Reading text, with tabular figures in tables.</small></div>
+   <div><div class="m">Source Code Pro</div><small>Labels, raw values, routes, CLI text.</small></div>
+  </div>
+  <div class="scale" aria-label="Type scale">
+   <div><span style="font-size:12px">Aa</span><small>12</small></div><div><span style="font-size:13px">Aa</span><small>13</small></div><div><span style="font-size:15px">Aa</span><small>15</small></div><div><span style="font-size:18px">Aa</span><small>18</small></div><div><span style="font-size:22px">Aa</span><small>22</small></div><div><span style="font-size:28px">Aa</span><small>28</small></div><div><span style="font-size:36px">Aa</span><small>36</small></div><div><span style="font-size:48px">Aa</span><small>48</small></div>
+  </div>
+  <div class="spacing" aria-label="Spacing scale, 4 px grid">
+   <div><i style="width:4px;height:4px"></i><small>4</small></div><div><i style="width:8px;height:8px"></i><small>8</small></div><div><i style="width:12px;height:12px"></i><small>12</small></div><div><i style="width:16px;height:16px"></i><small>16</small></div><div><i style="width:24px;height:24px"></i><small>24</small></div><div><i style="width:32px;height:32px"></i><small>32</small></div><div><i style="width:48px;height:48px"></i><small>48</small></div><div><i style="width:64px;height:64px"></i><small>64</small></div>
+  </div>
+  <p class="note">Also in the file: square corners by default (2 px buttons, 4 px cards), a 2 px thread stroke, a 2 px brass focus ring, motion durations including the fold timeline, and a reduced-motion block that zeroes them.</p>
+ </div>
+</section>
+
+<!-- ============================== PASS 1 ============================== -->
+<section class="block pass" id="pass-1" data-pass="1">
+ <div class="wrap">
+  <p class="eyebrow">Pass 1 of 3 · shell, home, brand</p>
+  <h2>Pass 1: from a wall of tables to an inbox</h2>
+  <p>Pass 0 was measurement only: Ariadne crawled its own UI and wrote down what hurt. Pass 1 took the app shell (header, navigation, breadcrumbs), the information architecture and the home page.</p>
+
+  <h3>The problem (pass 0)</h3>
+  <div class="tiles">
+   <div class="tile"><p class="lab">Home page</p><div class="num">69</div><p class="note">controls, 1,951 words, 21 full tables; 13.0 screens long on a phone</p></div>
+   <div class="tile"><p class="lab">Phone states wider than the screen</p><div class="num">66 of 181</div><p class="note">the flows table was 5,323 px wide at every viewport</p></div>
+   <div class="tile"><p class="lab">Phone header</p><div class="num">201 px</div><p class="note">of an 844 px screen; chrome-share fired on 71 phone states</p></div>
+   <div class="tile"><p class="lab">Undersized targets, desktop</p><div class="num">594</div><p class="note">mostly the shell: "3 jobs running" pill, breadcrumbs</p></div>
+  </div>
+  <p>Also: navigation was duplicated ("Crawl sets" twice on every page), status badges were scattered with no summary, snapshot pages were four clicks deep, and the phone got the desktop UI unchanged. What already worked: 0 contrast failures in light and dark, 0 dead ends.</p>
+  <figure class="shot"><a href="img/p0-problems.webp"><img src="img/p0-problems.webp" width="1502" height="958" loading="lazy" alt="Pass 0 screens: the home page as a long stack of tables, the phone home spilling past the screen edge, the app graph with three rows of filters and a hairball of edges, and the 5323-pixel-wide flows table."></a><figcaption>Pass 0, before. Source: <code>pass-0/key-screens/</code>.</figcaption></figure>
+
+  <h3>Three options</h3>
+  <figure class="shot"><a href="img/p1-options-contact.webp"><img src="img/p1-options-contact.webp" width="2400" height="541" loading="lazy" alt="Three home page mockups side by side: A with a left rail and a list of sets, B with a slim top bar and a list of targets, C with a Needs attention inbox."></a><figcaption>The three homes at 1440 px, as mockups.</figcaption></figure>
+  <div class="opts">
+   <div class="opt"><h4>A · Thread rail</h4><p>A left rail that is both navigation and breadcrumb. Mockup: 27 home controls, 112 px of phone chrome.</p></div>
+   <div class="opt"><h4>B · Scope bar + Go to</h4><p>One 52 px bar of switchers and a Ctrl K "Go to" palette. Mockup: 41 controls, 52 px of phone chrome.</p></div>
+   <div class="opt win"><span class="tag">Chosen</span><h4>C · Inbox first</h4><p>Home answers "what needs me?": every problem as a row ending in its action. Mockup: 35 controls, 1.4 / 2.4 / 3.1 screens.</p></div>
+  </div>
+
+  <h3>The panel</h3>
+  <p class="sim">Simulated panel · directional, not user research</p>
+  <p>Thirty invented judges (engineers, designers, founders, accessibility and QA people, at their own viewport) were role-played by a model from the screenshots. Each scored each option 1–7 on five criteria and picked a favourite.</p>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
+   <caption>Pass 1 · simulated panel, 30 judges · mean 1–7</caption>
+   <thead><tr><th>Option</th><th>Find</th><th>Clarity</th><th>Calm</th><th>Trust</th><th>Fit</th><th>Overall</th><th>Favourite</th></tr></thead>
+   <tbody>
+    <tr><th>A · Thread rail</th><td>5.13</td><td>4.70</td><td>5.70</td><td>4.90</td><td>5.57</td><td>5.20</td><td>6</td></tr>
+    <tr><th>B · Scope bar + Go to</th><td>5.13</td><td>4.47</td><td>5.67</td><td>4.90</td><td>5.57</td><td>5.15</td><td>10</td></tr>
+    <tr class="win"><th>C · Inbox first</th><td>5.40</td><td>5.47</td><td>4.27</td><td>5.10</td><td>5.83</td><td>5.21</td><td>14</td></tr>
+   </tbody></table></div>
+  <p>C won on favourites (14 of 30) and on findability, clarity, trust and fit, and it led at 720 and on the phone. The overall means were a tie. C's weak spot was calm (4.27): pills in four colours and a button on every row. Grafts the panel asked for, with judge counts: B's Go to palette (4), metric explanations in place (4), an impact-first verdict line (4), earlier sets per target (3), A's compact rows and filter for the full set list (2). C served desktop multi-target users worst.</p>
+
+  <h3>What was built</h3>
+  <ul class="tight">
+   <li><strong>Brand:</strong> <code>tokens.css</code> as the UI palette, self-hosted Jost / Source Sans 3 / Source Code Pro, the logo and app icon, and the fold on the first-run home. Every status pill is now one calm style: neutral fill, colour on the icon only (the panel's calm complaint).</li>
+   <li><strong>Shell:</strong> three 56 px tabs (Inbox, Sets, Jobs); the Progress tab and the jobs pill merged into Jobs; one back link replaces every breadcrumb.</li>
+   <li><strong>Inbox</strong> at <code>/</code>: a verdict sentence, worst first, then groups in severity order (Jobs, Crawls to finish, Scores to refresh, Not measured, To review), each item ending in the action the product already had.</li>
+   <li><strong>Grafts:</strong> Go to (Ctrl/Cmd K, navigation only, read-only API); "?" explainers quoted from the docs; <code>/sets</code> with compact rows, a filter and earlier sets folded per target.</li>
+   <li><strong>Tests:</strong> 340 browser tests passed; no guarded test deleted, each moved with its feature. Four commits.</li>
+  </ul>
+
+  <h3>Before and after</h3>
+  <figure class="shot"><a href="img/p1-pair-home-1440.webp"><img src="img/p1-pair-home-1440.webp" width="1772" height="596" loading="lazy" alt="Desktop 1440: before, the home page with stacked tables of crawl sets; after, the Needs attention inbox with a verdict sentence and grouped items with action buttons."></a><figcaption>Home at 1440: 21 set tables → a verdict and the items that need action.</figcaption></figure>
+  <div class="pairs-three">
+   <figure class="shot"><a href="img/p1-pair-home-720.webp"><img src="img/p1-pair-home-720.webp" width="908" height="596" loading="lazy" alt="Split pane 720: before, the home tables wrapping; after, the inbox."></a><figcaption>Home at 720.</figcaption></figure>
+   <figure class="shot"><a href="img/p1-pair-home-390.webp"><img src="img/p1-pair-home-390.webp" width="544" height="596" loading="lazy" alt="Phone 390: before, a header with three wrapped rows; after, a single 57 px header and the inbox."></a><figcaption>Home at 390: the header drops from about 200 px to 57.</figcaption></figure>
+   <figure class="shot"><a href="img/p1-pair-state-390.webp"><img src="img/p1-pair-state-390.webp" width="544" height="596" loading="lazy" alt="State page at 390: before and after the new shell."></a><figcaption>State page at 390.</figcaption></figure>
+  </div>
+  <figure class="shot"><a href="img/p1-pair-flows-1440.webp"><img src="img/p1-pair-flows-1440.webp" width="1772" height="596" loading="lazy" alt="Flows table at 1440: before, a table cut off at the right edge of a 5323 px page; after, the table inside the page with its columns in a scroll region."></a><figcaption>Flows at 1440: the page no longer scrolls sideways.</figcaption></figure>
+
+  <h3>Measured result</h3>
+  <p>The same crawl as pass 0: same seed, same budget, same code for the crawler and every stage.</p>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
+   <caption>Pass 0 → pass 1 · source: pass-1/judge/compare.md</caption>
+   <thead><tr><th>Measure</th><th>1440</th><th>720</th><th>390</th></tr></thead>
+   <tbody>
+    <tr><th>Heavy page states</th><td class="good">20 → 4</td><td class="good">20 → 4</td><td class="good">19 → 4</td></tr>
+    <tr><th>States with horizontal overflow</th><td class="good">12 → 0</td><td class="good">20 → 0</td><td class="good">66 → 4</td></tr>
+    <tr><th>Header height, mean px</th><td>52 → 57</td><td class="good">111 → 57</td><td class="good">201 → 57</td></tr>
+    <tr><th>Chrome-share states</th><td>0 → 0</td><td>0 → 0</td><td class="good">71 → 0</td></tr>
+    <tr><th>Target-size majors</th><td class="good">594 → 44</td><td class="good">566 → 44</td><td class="good">528 → 33</td></tr>
+    <tr><th>axe nodes (target-size)</th><td>66 → 70</td><td>69 → 70</td><td class="good">191 → 74</td></tr>
+    <tr><th>Mean score, page-only</th><td class="good">21.1 → 19.3</td><td class="good">21.0 → 19.5</td><td class="good">20.7 → 19.5</td></tr>
+    <tr><th>Mean score, same definition as pass 0</th><td class="bad">21.1 → 23.3</td><td class="bad">21.0 → 23.5</td><td class="bad">20.7 → 23.5</td></tr>
+   </tbody></table></div>
+  <p>The home itself: 69 controls and 1,951 words became an inbox with 46 controls and 438 words, 1.6 / 2.8 / 3.6 screens long (pass 0: 5.8 / 10.4 / 13.0). That is longer than the mockup predicted (35 controls, 3.1 screens on a phone), because the real inbox holds 22 items. The full set list on <code>/sets</code> has 43 controls.</p>
+
+  <h3>Parity</h3>
+  <p><strong>Nothing was lost.</strong> <code>ariadne parity</code> registered 262 features in the pass-0 UI and checked them against the pass-1 source and crawl. It flagged 29 as "gone". Every one is an intended retirement from the IA map: the "Crawl sets" breadcrumbs and back links (now one back link per page), the "N jobs running" pill (now the Jobs tab) and the "Pantheon Ariadne" brand name (now "Ariadne"). The live inventory grew from 292 to 346 distinct controls; 50 source features are new. Three IA-map promises were not built yet and are listed as such, not as losses.</p>
+
+  <h3>What it broke, and what fixed it</h3>
+  <div class="broke">
+   <div><h4>Broke in pass 1</h4><ul class="tight">
+    <li>The Go to dialog became a crawl target: 107 of 260 states per member are "page + open dialog". Under pass 0's definition the mean score rose by about 2.3.</li>
+    <li>Go to is one action from every page, so every page gained about 1.7 points on the <code>modals</code> term.</li>
+    <li>One dead end at 390: a Go to dialog captured while loading, with no close button. Touch users were stuck.</li>
+    <li>Target-size minors at 720 and 390 rose to 1,823 and 1,406, mostly the 40 px Go to list rows.</li>
+    <li>The worst pages were now page bodies pass 1 did not touch: app graph 33.7, states table 32.0, Jobs 29.6.</li>
+   </ul></div>
+   <div><h4>Fixed in pass 2</h4><ul class="tight">
+    <li>Go to got a visible Close button, and Back (the phone's system Back included) now closes it.</li>
+    <li>On the 98 routes matched across all three passes the mean went 18.0 → 19.6 → 18.2: the folds in pass 2 paid back most of the Go to cost.</li>
+    <li>The states table, app graph and Jobs were the pass-2 targets: 32.0 → 22.3, 33.7 → 27.1, 29.6 → 24.3 on matched routes.</li>
+    <li>Text under minimum size at 720 / 390 fell from 186 to 133 / 134.</li>
+   </ul></div>
+  </div>
+ </div>
+</section>
+
+<!-- ============================== PASS 2 ============================== -->
+<section class="block pass" id="pass-2" data-pass="2">
+ <div class="wrap">
+  <p class="eyebrow">Pass 2 of 3 · data views</p>
+  <h2>Pass 2: every data view opens on a verdict</h2>
+  <p>Pass 2 took the data views: the states table, the app graph, the Jobs page, the flows table and the set and state pages. Pass 1's shell stayed as built.</p>
+
+  <h3>The problem (after pass 1)</h3>
+  <div class="tiles">
+   <div class="tile"><p class="lab">App graph</p><div class="num">33.7</div><p class="note">worst page, 42 controls, three rows of filters</p></div>
+   <div class="tile"><p class="lab">States table</p><div class="num">1,592</div><p class="note">words on one screen; score 32.0</p></div>
+   <div class="tile"><p class="lab">State page tags</p><div class="num">70–74</div><p class="note">axe nodes per viewport, all from overlapping C1–C12 tags</p></div>
+   <div class="tile"><p class="lab">Jobs page</p><div class="num">29.6</div><p class="note">job facts repeated, the enqueue form always open</p></div>
+  </div>
+  <figure class="shot"><a href="img/p1-problems.webp"><img src="img/p1-problems.webp" width="1640" height="1108" loading="lazy" alt="Pass 1 screens: the states table dense with numbers, the app graph with filters above the canvas, the state page with tiny overlapping tags on a blank preview, and the Jobs page with repeated fact tiles."></a><figcaption>After pass 1, before pass 2. Source: <code>pass-1/judge/key-screens/</code> and the pass-1 crawl.</figcaption></figure>
+
+  <h3>Three options</h3>
+  <figure class="shot" style="max-width:960px"><a href="img/p2-options-contact.webp"><img src="img/p2-options-contact.webp" width="1400" height="1443" loading="lazy" alt="Mockups of the state page and app graph for options A (split view), B (route groups) and C (verdict first)."></a><figcaption>State detail and app graph for each option, 1440 px mockups.</figcaption></figure>
+  <div class="opts">
+   <div class="opt"><h4>A · Split view</h4><p>List + detail on every data view; the state is the detail, screenshot first. Predicted score sum: 367.6.</p></div>
+   <div class="opt"><h4>B · Route groups</h4><p>The route is the unit: states, edges and items fold under their route. Predicted: 388.1.</p></div>
+   <div class="opt win"><span class="tag">Chosen</span><h4>C · Verdict first</h4><p>Each view opens on one sentence and the worst few; raw tables one click down. Predicted: 361.0 (lowest).</p></div>
+  </div>
+  <p class="note">Predicted sums add the 18 view × viewport scores, computed by swapping each mockup's collected controls, words, sections and fields into Ariadne's own score formula. Lower is better.</p>
+
+  <h3>The panel</h3>
+  <p class="sim">Simulated panel · directional, not user research</p>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
+   <caption>Pass 2 · simulated panel, same 30 judges · mean 1–7</caption>
+   <thead><tr><th>Option</th><th>Find</th><th>Clarity</th><th>Calm</th><th>Trust</th><th>Fit</th><th>Overall</th><th>Favourite</th></tr></thead>
+   <tbody>
+    <tr><th>A · Split view</th><td>4.43</td><td>4.10</td><td>5.07</td><td>4.20</td><td>5.23</td><td>4.61</td><td>7</td></tr>
+    <tr><th>B · Route groups</th><td>4.23</td><td>4.17</td><td>3.60</td><td>4.60</td><td>4.60</td><td>4.24</td><td>9</td></tr>
+    <tr class="win"><th>C · Verdict first</th><td>5.10</td><td>5.27</td><td>4.87</td><td>4.57</td><td>5.10</td><td>4.98</td><td>14</td></tr>
+   </tbody></table></div>
+  <p>C led overall and in every judge group except accessibility and QA, where it tied B and got no favourites. Judges quoted its sentences ("3 of 4 flows reach their goal"). Grafts, with judge counts: B's route structure (4), cut noise (4), explain terms in place (3), export and raw access (3), change since the previous crawl (3).</p>
+
+  <h3>What was built</h3>
+  <ul class="tight">
+   <li><strong>One verdict per view,</strong> from fixed sentence templates over numbers the page already had: no clock, no randomness, the same input gives the same sentence (unit-tested).</li>
+   <li><strong>States:</strong> the verdict and the 5 busiest states as cards; "All N states" opens the old table, unchanged.</li>
+   <li><strong>State page:</strong> opens on the "Risky, never pressed" layer (3 tags, not 15), a Findings card first, sibling-state tabs, Facts and Metric tree folded.</li>
+   <li><strong>App graph:</strong> verdict and hotspot chips (hub, most reached, partial); inferred edges off by default; filters in an Explore fold; the hub marked by a double ring and the word "hub", not colour alone; a Routes graph, the default on phones.</li>
+   <li><strong>Flows:</strong> ranked cards with the route path and a ✓/✗ per viewport. <strong>Set page:</strong> one meta line, a verdict with links, an "In short" column and a Graph link per member. <strong>Jobs:</strong> a verdict when a job is stalled, a quiet "Cancel the stalled job", a log link, the enqueue form folded while jobs run.</li>
+   <li><strong>Grafts:</strong> Download CSV, Copy link and Copy finding (client-side, no new server route); "?" on Q1–Q5 and on inferred edges; change since the previous crawl on set, States and Graph.</li>
+   <li><strong>Tests:</strong> 352 browser tests passed; the unit suite passed in every file (2,216 / 2,216). Six commits.</li>
+  </ul>
+
+  <h3>Before and after</h3>
+  <figure class="shot"><a href="img/p2-pair-graph-1440.webp"><img src="img/p2-pair-graph-1440.webp" width="1772" height="596" loading="lazy" alt="App graph at 1440: before, filter rows and a dense canvas of solid and dashed edges; after, a verdict sentence, three hotspot chips and a calmer canvas with inferred edges hidden."></a><figcaption>App graph at 1440.</figcaption></figure>
+  <div class="pairs-three">
+   <figure class="shot"><a href="img/p2-pair-graph-720.webp"><img src="img/p2-pair-graph-720.webp" width="908" height="596" loading="lazy" alt="App graph at 720, before and after."></a><figcaption>App graph at 720.</figcaption></figure>
+   <figure class="shot"><a href="img/p2-pair-graph-390.webp"><img src="img/p2-pair-graph-390.webp" width="544" height="596" loading="lazy" alt="App graph at 390: before, filters fill the first screen; after, the verdict and hotspot chips come first."></a><figcaption>App graph at 390.</figcaption></figure>
+   <figure class="shot"><a href="img/p2-pair-states-390.webp"><img src="img/p2-pair-states-390.webp" width="544" height="596" loading="lazy" alt="States at 390: before, the table's scope and curves controls fill the first screen; after, the verdict and the first busiest card."></a><figcaption>States at 390.</figcaption></figure>
+  </div>
+  <figure class="shot"><a href="img/p2-pair-state-1440.webp"><img src="img/p2-pair-state-1440.webp" width="1772" height="596" loading="lazy" alt="State page at 1440: before, twelve overlapping tags on the preview and a long items table; after, a verdict naming 3 risky controls, sibling tabs, and a Findings card."></a><figcaption>State page at 1440.</figcaption></figure>
+  <div class="pairs-narrow">
+   <figure class="shot"><a href="img/p2-pair-state-720.webp"><img src="img/p2-pair-state-720.webp" width="908" height="596" loading="lazy" alt="State page at 720, before and after."></a><figcaption>State page at 720.</figcaption></figure>
+   <figure class="shot"><a href="img/p2-pair-state-390.webp"><img src="img/p2-pair-state-390.webp" width="544" height="596" loading="lazy" alt="State page at 390, before and after."></a><figcaption>State page at 390.</figcaption></figure>
+  </div>
+  <figure class="shot"><a href="img/p2-pair-states-1440.webp"><img src="img/p2-pair-states-1440.webp" width="1772" height="596" loading="lazy" alt="States at 1440: before, a dense table of 20 states with many numeric columns; after, a verdict and five cards of the busiest states."></a><figcaption>States at 1440: 1,592 words → 246.</figcaption></figure>
+  <figure class="shot"><a href="img/p2-pair-jobs-1440.webp"><img src="img/p2-pair-jobs-1440.webp" width="1772" height="596" loading="lazy" alt="Jobs at 1440: before, Crawl progress with an open enqueue form; after, Jobs opening on '1 job needs you' with a quiet cancel button."></a><figcaption>Jobs at 1440.</figcaption></figure>
+  <figure class="shot"><a href="img/p2-pair-flows-1440.webp"><img src="img/p2-pair-flows-1440.webp" width="1772" height="596" loading="lazy" alt="Flows at 1440: before, a wide table of flows with coloured quintile cells; after, a verdict and ranked flow cards."></a><figcaption>Flows at 1440: a verdict and ranked cards; the full table is one click down.</figcaption></figure>
+
+  <h3>Measured result</h3>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
+   <caption>Rebuilt views, pass 1 → pass 2 · same routes, page states · source: pass-2/judge/compare.md</caption>
+   <thead><tr><th>View (matched routes)</th><th>Score 1440</th><th>Score 390</th><th>Words 1440</th><th>Predicted 1440 (C)</th></tr></thead>
+   <tbody>
+    <tr><th>States table (3)</th><td class="good">32.0 → 22.3</td><td class="good">32.2 → 21.7</td><td>1,592 → 246</td><td>21.3</td></tr>
+    <tr><th>Jobs (2)</th><td class="good">29.6 → 24.3</td><td class="good">28.9 → 23.5</td><td>382 → 360</td><td>18.4</td></tr>
+    <tr><th>Flows (17)</th><td class="good">23.6 → 17.5</td><td class="good">23.8 → 17.6</td><td>228 → 145</td><td>18.4</td></tr>
+    <tr><th>App graph (1)</th><td class="good">33.7 → 27.1</td><td class="good">33.5 → 28.2</td><td>384 → 320</td><td>20.1</td></tr>
+    <tr><th>State page (3)</th><td class="good">29.8 → 25.6</td><td class="good">29.8 → 25.3</td><td>562 → 300</td><td>19.6</td></tr>
+    <tr><th>Set page (17)</th><td class="bad">17.6 → 18.9</td><td class="bad">17.8 → 18.8</td><td>138 → 176</td><td>23.2</td></tr>
+   </tbody></table></div>
+  <p>The graph, the state page and Jobs landed 5–7 points above the mockup's prediction. The build kept things the mockup had dropped: the list, search and details beside the graph canvas (for keyboard and screen-reader parity), the unfolded items list on the state page, and the running job card. The set page rose because each member gained a Graph link and an "In short" line.</p>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
+   <caption>Whole crawl, pass 1 → pass 2 · source: pass-2/judge/compare.md</caption>
+   <thead><tr><th>Measure</th><th>1440</th><th>720</th><th>390</th></tr></thead>
+   <tbody>
+    <tr><th>Heavy page states</th><td class="good">4 → 2</td><td class="good">4 → 2</td><td class="good">4 → 2</td></tr>
+    <tr><th>axe nodes (target-size)</th><td class="good">70 → 6</td><td class="good">70 → 6</td><td class="good">74 → 6</td></tr>
+    <tr><th>Words on the 10 worst page states</th><td class="good">920 → 579</td><td class="good">918 → 551</td><td class="good">916 → 564</td></tr>
+    <tr><th>Mean score, page-only</th><td class="good">19.3 → 18.6</td><td class="good">19.5 → 18.7</td><td class="good">19.5 → 18.7</td></tr>
+    <tr><th>Page states with horizontal overflow</th><td class="bad">0 → 1</td><td class="bad">0 → 3</td><td class="bad">4 → 6</td></tr>
+    <tr><th>Target-size majors</th><td class="bad">44 → 61</td><td class="bad">44 → 63</td><td class="bad">33 → 61</td></tr>
+    <tr><th>Chrome-share states</th><td>0 → 0</td><td>0 → 0</td><td class="bad">0 → 2</td></tr>
+   </tbody></table></div>
+
+  <h3>Parity</h3>
+  <p><strong>Nothing was lost.</strong> Pass 1 → 2: <code>ariadne parity</code> passed, 0 unexplained of 277 features (273 the same, 1 renamed, 36 new). Pass 0 → 2 flags the same 29 retirements as pass 1, and no others. The live inventory grew to 399 distinct controls. Intended retirements, per the IA map: the set page's fact tiles became one meta line, the attention strip became the verdict's links, inferred edges are off by default, the state page opens on Risky, Facts and the Metric tree fold, the graph filters live in Explore, and the full tables sit behind a view switch. Promises not built yet (a full-width graph canvas, a merged jobs list, 25-row pages, a verdict on App overview and Compare) are listed as open, not as losses.</p>
+
+  <h3>What it broke, and what fixes it</h3>
+  <div class="broke">
+   <div><h4>Broke in pass 2</h4><ul class="tight">
+    <li>Horizontal overflow came back: a flow card prints a 120-character route without breaking it (pages 1,661 / 750 / 742 px wide), and at 390 the "All 20 states" button is 401 px wide.</li>
+    <li>Target-size majors rose 44 → 61: the "/" link on the busiest cards is 8 × 17 px; flow card titles are 21 px tall.</li>
+    <li>Chrome-share fired on 2 phone states: flow pages with six members stack six full-width member links.</li>
+    <li>The set page scores about 1.2 higher. <code>/sets</code> is now the heaviest page body no pass has rebuilt (43 controls, 5.5 screens on a phone).</li>
+   </ul>
+   <figure class="shot" style="margin:var(--space-3) 0 0;max-width:300px"><a href="img/p2-broke-flows-390.webp"><img src="img/p2-broke-flows-390.webp" width="497" height="596" loading="lazy" alt="Ranked flows at 390: the page runs past the 390 px line because one long route does not wrap."></a><figcaption>The line marks the 390 px screen edge.</figcaption></figure>
+   </div>
+   <div><h4>Fixed in pass 3</h4><ul class="tight">
+    <li>Long routes, the States button and Go to now wrap: no sideways scroll at 390, 720 or 360.</li>
+    <li>Every target is at least 24 px, 44 px on touch, the "/" link and flow titles included.</li>
+    <li>Flow pages' member links are one scrolling tab row; chrome-share is 0.</li>
+    <li><code>/sets</code> is one row per target, 5.5 → 3.4 screens on a phone, though still 41–44 controls.</li>
+    <li>Touch fields are 16 px; the a11y-tree snapshots and geometry known-failures were regenerated. Calibration images and the <code>/sets</code> quality view are still open.</li>
+   </ul></div>
+  </div>
+ </div>
+</section>
+
+<!-- ============================== PASS 3 ============================== -->
+<section class="block pass" id="pass-3" data-pass="3">
+ <div class="wrap">
+  <p class="eyebrow">Pass 3 of 3 · phone, split pane, accessibility</p>
+  <h2>Pass 3: one shell for the phone, the split pane and 200 % zoom</h2>
+  <p>Pass 3 took the small screens: the phone (390 px, touch), the 720 px split pane, and that same pane at 200 % zoom, which leaves 360 × 450 CSS px. It also had to fix what pass 2 broke and build what passes 1 and 2 promised but left open.</p>
+
+  <h3>The problem (after pass 2)</h3>
+  <div class="tiles">
+   <div class="tile"><p class="lab">Flows at 390</p><div class="num">742 px</div><p class="note">wide: one long route did not wrap (1,661 px at 1440)</p></div>
+   <div class="tile"><p class="lab">Inbox at 390</p><div class="num">3.6</div><p class="note">screens long, 46 controls</p></div>
+   <div class="tile"><p class="lab">Small targets</p><div class="num">61</div><p class="note">major target-size findings per viewport, up from 44</p></div>
+   <div class="tile"><p class="lab">/sets</p><div class="num">43</div><p class="note">controls: the heaviest page no pass had rebuilt</p></div>
+  </div>
+  <figure class="shot"><a href="img/p2-problems.webp"><img src="img/p2-problems.webp" width="1149" height="1272" loading="lazy" alt="Pass 2 screens: ranked flows at 390 running past the screen edge, a long inbox at 390, the app graph at 720 with the drawing below the list, and the /sets page at 1440 with many rows of links."></a><figcaption>After pass 2, before pass 3. Source: <code>pass-2/judge/key-screens/</code>.</figcaption></figure>
+
+  <h3>Three options</h3>
+  <figure class="shot" style="max-width:760px"><a href="img/p3-options-contact.webp"><img src="img/p3-options-contact.webp" width="1400" height="2483" loading="lazy" alt="Mockups for options A, B and C: the inbox at 390, state detail at 390 and flows at 360 CSS px."></a><figcaption>Inbox at 390, state detail at 390 and flows at 200 % zoom, for each option.</figcaption></figure>
+  <div class="opts">
+   <div class="opt"><h4>A · Reflow by container</h4><p>Same pages and the same layout; every block picks its layout from its own width. Shortens nothing: 218 controls and 18.9 screens across 8 views at 390.</p></div>
+   <div class="opt win"><span class="tag">Chosen</span><h4>B · Bottom bar + sheets</h4><p>Under 760 px an app shell: tabs in a bottom bar, rows that open sheets (Back closes them), sheets docked beside the list from 1100 px. 149 controls, 12.3 screens.</p></div>
+   <div class="opt"><h4>C · One column, sticky verdict</h4><p>One column; the verdict sticks as a one-line bar; every block is a fold that says what is inside. 178 controls, 11.9 screens.</p></div>
+  </div>
+  <p class="note">All three mockups met the same floor before judging: no sideways scroll at 390, 720 or 360, targets of 44 px on touch and 24 px otherwise, fields of 16 px.</p>
+
+  <h3>The panel</h3>
+  <p class="sim">Simulated panel · directional, not user research</p>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
+   <caption>Pass 3 · simulated panel, same 30 judges · mean 1–7</caption>
+   <thead><tr><th>Option</th><th>Find</th><th>Clarity</th><th>Calm</th><th>Trust</th><th>Fit</th><th>Overall</th><th>Favourite</th></tr></thead>
+   <tbody>
+    <tr><th>A · Reflow</th><td>4.63</td><td>5.23</td><td>3.03</td><td>5.07</td><td>4.57</td><td>4.51</td><td>6</td></tr>
+    <tr class="win"><th>B · Bottom bar + sheets</th><td>5.40</td><td>4.87</td><td>5.17</td><td>4.60</td><td>5.50</td><td>5.11</td><td>14</td></tr>
+    <tr><th>C · One column</th><td>4.63</td><td>4.47</td><td>6.13</td><td>4.57</td><td>4.77</td><td>4.91</td><td>10</td></tr>
+   </tbody></table></div>
+  <p>B won overall, but its lead came from the 20 judges at 1440. The judges who work at 720 and at 200 % zoom, the pass's own target, preferred C (5.37 against B's 4.91), and so did the accessibility and QA judges. One judge who works only at 200 % zoom scored B 3.8 and C 5.4. So the build took B and gave it C's labelled header at phone width, and A's reflow rules inside the blocks. Grafts, with judge counts: set sections as one visible tab row (7), drop the review tags (4), keep the full verdict sentence (3), no icon-only meaning (3), change since the previous crawl (3), actions on the "Needs you" rows (2).</p>
+
+  <h3>What was built</h3>
+  <ul class="tight">
+   <li><strong>One shell, three widths, CSS only.</strong> Above 760 px, the desktop bar. From 421 to 760 px, a bottom bar with an icon over each word, never icon-only, every tab at least 44 px; in a short window it becomes one 44 px row. At 420 px and narrower, C's labelled header: Inbox, Sets and Jobs as words with counts, scrolling away with the page.</li>
+   <li><strong>Rows open sheets.</strong> Every list row is one link. A sheet has its own address (<code>#name-key</code>), so it can be linked and reloaded. From 1100 px it docks beside the list; narrower, it is a dialog that takes focus, makes the page behind it inert, and closes with Back, Esc or Close, returning focus to the row.</li>
+   <li><strong>Inbox:</strong> rows grouped Needs you, Crawls to finish, Scores to refresh, Not measured, To review. Needs-you rows carry Open job and, for a stalled job, Cancel. A quiet Quality line closes the page. The side column retired into the tab counts.</li>
+   <li><strong>Jobs:</strong> the one merged list promised since pass 1 (Needs you, Running, Queued, Recent); each job appears once, and its numbers are said once, in its sheet. The tab now says "2 not responding, 1 queued", not "3 running".</li>
+   <li><strong>/sets:</strong> one row per target; its sheet lists every crawl of that target with the change since the previous one ("6 fewer states than the previous crawl").</li>
+   <li><strong>Flows and graph:</strong> every ✓/✗ names its viewport; long routes wrap; the graph's Nodes choice lives in the URL; at 900 px and narrower the drawing comes before the list; route labels never overlap (unit-tested).</li>
+   <li><strong>The accessibility floor:</strong> 24 px targets everywhere and 44 px on touch, 16 px fields so phones do not zoom on focus, no sideways scroll at 390, 720 or 360, 12 px as the smallest text, skip links to the graph and to the findings, every <code>main</code> named by its page title, no motion under reduced motion.</li>
+   <li><strong>Tests:</strong> 368 browser tests passed, including new shell (10) and accessibility-floor (3) specs. Unit suite: every file passes (2,220 / 2,220; one test timed out under load and passed 21 / 21 alone). Sandbox families: a11y tree 20, geometry 226, sweep 198, gesture 43 passed. Thirteen commits.</li>
+  </ul>
+
+  <h3>Before and after</h3>
+  <figure class="shot"><a href="img/p3-pair-inbox-1440.webp"><img src="img/p3-pair-inbox-1440.webp" width="1772" height="596" loading="lazy" alt="Inbox at 1440: before, rows with buttons and a side column of jobs and sets; after, one-line rows with the first job's sheet docked on the right."></a><figcaption>Inbox at 1440: the side column became a docked sheet.</figcaption></figure>
+  <div class="pairs-2">
+   <figure class="shot"><a href="img/p3-pair-inbox-390.webp"><img src="img/p3-pair-inbox-390.webp" width="690" height="1456" loading="lazy" alt="Inbox at 390, first two screens: before, each item is a card with a large button; after, compact rows with more groups visible and the Quality line at the end."></a><figcaption>Inbox at 390, two screens: 3.57 → 2.06 screens long, 46 → 31 controls.</figcaption></figure>
+   <figure class="shot"><a href="img/p3-pair-sets-390.webp"><img src="img/p3-pair-sets-390.webp" width="690" height="1456" loading="lazy" alt="/sets at 390, first two screens, before and after: one row per target instead of every set."></a><figcaption>/sets at 390, two screens: 5.49 → 3.43 screens long.</figcaption></figure>
+  </div>
+  <div class="pairs-narrow">
+   <figure class="shot"><a href="img/p3-pair-graph-720.webp"><img src="img/p3-pair-graph-720.webp" width="908" height="596" loading="lazy" alt="App graph at 720: before, the list fills the first screen; after, the drawing comes first and the bottom bar holds the tabs."></a><figcaption>App graph at 720: the drawing first.</figcaption></figure>
+   <figure class="shot"><a href="img/p3-pair-flows-390.webp"><img src="img/p3-pair-flows-390.webp" width="544" height="596" loading="lazy" alt="Ranked flows at 390, before and after; after, the page fits the screen."></a><figcaption>Flows at 390: 742 px wide → fits.</figcaption></figure>
+  </div>
+  <div class="pairs-2">
+   <figure class="shot"><a href="img/p3-pair-inbox-720.webp"><img src="img/p3-pair-inbox-720.webp" width="908" height="596" loading="lazy" alt="Inbox at 720, before and after, with the bottom bar."></a><figcaption>Inbox at 720.</figcaption></figure>
+   <figure class="shot"><a href="img/p3-pair-jobs-720.webp"><img src="img/p3-pair-jobs-720.webp" width="908" height="596" loading="lazy" alt="Jobs at 720: before, separate sections that repeat the job's facts; after, one grouped list of jobs."></a><figcaption>Jobs at 720: one list.</figcaption></figure>
+  </div>
+  <figure class="shot"><a href="img/p3-zoom-360.webp"><img src="img/p3-zoom-360.webp" width="1820" height="596" loading="lazy" alt="Four pages at 360 CSS px, which is 720 px at 200 % zoom: inbox, flows, state detail and app graph, each with the labelled header and no sideways scroll."></a><figcaption>200 % zoom, 360 CSS px: inbox, flows, state detail and graph. None scrolls sideways.</figcaption></figure>
+
+  <h3>Measured result</h3>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data">
+   <caption>Whole crawl, pass 2 → pass 3 · page states unless marked · source: pass-3/judge/compare.md</caption>
+   <thead><tr><th>Measure</th><th>1440</th><th>720</th><th>390</th></tr></thead>
+   <tbody>
+    <tr><th>States with horizontal overflow (all crawled states)</th><td class="good">1 → 0</td><td class="good">5 → 0</td><td class="good">9 → 0</td></tr>
+    <tr><th>Target-size majors (all crawled states)</th><td class="good">61 → 0</td><td class="good">63 → 0</td><td class="good">61 → 0</td></tr>
+    <tr><th>Text under the minimum size</th><td class="good">27 → 0</td><td class="good">133 → 0</td><td class="good">134 → 0</td></tr>
+    <tr><th>axe nodes (target-size)</th><td class="good">6 → 2</td><td class="good">6 → 4</td><td class="good">6 → 4</td></tr>
+    <tr><th>Heavy page states</th><td class="good">2 → 1</td><td class="good">2 → 1</td><td class="good">2 → 1</td></tr>
+    <tr><th>Words on the 10 worst page states</th><td class="good">579 → 489</td><td class="good">551 → 502</td><td class="good">564 → 515</td></tr>
+    <tr><th>Header height</th><td>57 px → 57 px</td><td>57 px → 48 px + 57 px bar</td><td class="good">57 px → 49 px</td></tr>
+    <tr><th>Mean score, page-only</th><td class="bad">18.6 → 19.2</td><td class="bad">18.7 → 19.0</td><td class="bad">18.7 → 18.9</td></tr>
+    <tr><th>Same routes, page body only</th><td>13.9 → 14.0</td><td>14.1 → 14.1</td><td>14.0 → 14.1</td></tr>
+   </tbody></table></div>
+  <p>The accessibility floor is the clearest result of the four passes: no sideways scroll, no small target and no undersized text at any width, with contrast still clean in light and dark on 180–191 audited states per viewport. A separate probe of 19 views at five sizes found the same at 200 % zoom; only State detail at 320 px is still 29 px too wide. Every page starts with "Skip to content".</p>
+  <p>The page-only mean rose slightly. That is not the pages getting heavier: this crawl reached the States table, App overview, App graph and Compare only from their own start URLs, one click deep instead of three or four, which moves their depth and dialog terms by 1.5–5.7 with the pages unchanged. With those two terms removed, the same routes score 14.0 / 14.1 / 14.1, flat against pass 2 and 1.0–1.8 points lighter than pass 0. Inside that, the inbox fell 3.5–4.0 points and Jobs on narrow screens 0.7.</p>
+  <figure class="shot" style="max-width:760px"><a href="img/p3-bottombar-720.webp"><img src="img/p3-bottombar-720.webp" width="904" height="596" loading="lazy" alt="Inbox and flows at 720 scrolled to the end: the last content sits about 25 px above the bottom bar."></a><figcaption>The bottom bar hides nothing: on all 19 views, scrolled to the end, the last content clears it by 24.6–25.5 px.</figcaption></figure>
+
+  <h3>Parity</h3>
+  <p><strong>Nothing was lost.</strong> Pass 2 → 3 flags six items: three are the planned retirement of the inbox side column, one moved into the Sets sheets, and two are renamed labels on controls that are still live. Pass 0 → 3 flags 28, all of them pass 1's named retirements; the 29th, "Open set", is now found as moved. Every inbox action was found inside its row's sheet by a live inventory.</p>
+
+  <h3>What it broke, and what is left</h3>
+  <div class="broke">
+   <div><h4>Broke or got worse in pass 3</h4><ul class="tight">
+    <li>At 720 the fixed chrome is now 105 px (top bar 48 + bottom bar 57), against 57 px in pass 2. It hides nothing at the end of a page, but at the top of a long page the bar covers the last 57 px of the first screen.</li>
+    <li>Jobs at 1440 rose 24.3 → 26.6: the docked sheet of the first job repeats the job's numbers in fact tiles and has two Cancel buttons.</li>
+    <li>The body reserves 56 px for a 57 px bar. Nothing is hidden, because the footer has room to spare, but it is 1 px short by the letter of the rule.</li>
+   </ul></div>
+   <div><h4>Open after launch</h4><ul class="tight">
+    <li><code>/sets</code> is still the heaviest page (41–44 controls): each target row has a row link and an "Open set" link.</li>
+    <li>On the graph at 390 the drawing starts about one screen down.</li>
+    <li>State detail: cropping the screenshot, telling identical sibling tabs apart, and 29 px of overflow at 320 px.</li>
+    <li>Verdicts for Compare and App overview, change since the previous crawl on Flows and Quality, the <code>/sets</code> quality view (needs a new seed), calibration images.</li>
+   </ul></div>
+  </div>
+ </div>
+</section>
+
+<section class="block" id="results">
+ <div class="wrap">
+  <p class="eyebrow">Cumulative results</p>
+  <h2>Pass by pass, per viewport</h2>
+  <p>Four measures from the same crawl, one chart each. Lower is better in all four.</p>
+  <ul class="legend"><li><i class="sw s1440"></i>1440 desktop</li><li><i class="sw s720"></i>720 split pane</li><li><i class="sw s390"></i>390 phone</li></ul>
+  <div class="charts">
+   <figure class="chartfig" id="chart-heavyPages"><figcaption><strong>Heavy page states</strong><span>Page states the digest marks heavy, per viewport. Lower is better. Go to dialog states left out.</span></figcaption><svg class="chart" viewBox="0 0 520 250" role="img" aria-labelledby="heavyPages-t heavyPages-d"><title id="heavyPages-t">Heavy page states</title><desc id="heavyPages-d">Page states the digest marks heavy, per viewport. Lower is better. Go to dialog states left out.. Values in the table below.</desc><line class="grid" x1="40" x2="510" y1="216.0" y2="216.0"/><text class="tick" x="34" y="220.0" text-anchor="end">0</text><line class="grid" x1="40" x2="510" y1="165.5" y2="165.5"/><text class="tick" x="34" y="169.5" text-anchor="end">5</text><line class="grid" x1="40" x2="510" y1="115.0" y2="115.0"/><text class="tick" x="34" y="119.0" text-anchor="end">10</text><line class="grid" x1="40" x2="510" y1="64.5" y2="64.5"/><text class="tick" x="34" y="68.5" text-anchor="end">15</text><line class="grid" x1="40" x2="510" y1="14.0" y2="14.0"/><text class="tick" x="34" y="18.0" text-anchor="end">20</text><line class="base" x1="40" x2="510" y1="216.0" y2="216.0"/><text class="xlab" x="98.8" y="238" text-anchor="middle">Pass 0</text><path class="bar s1440" d="M63.8 216.0V18.0Q63.8 14.0 67.8 14.0H81.8Q85.8 14.0 85.8 18.0V216.0Z"/><rect class="hit" x="62.8" y="14" width="24" height="202" data-tip="Pass 0 · 1440 desktop: 20"><title>Pass 0 · 1440 desktop: 20</title></rect><text class="val" x="74.8" y="9.0" text-anchor="middle">20</text><path class="bar s720" d="M87.8 216.0V18.0Q87.8 14.0 91.8 14.0H105.8Q109.8 14.0 109.8 18.0V216.0Z"/><rect class="hit" x="86.8" y="14" width="24" height="202" data-tip="Pass 0 · 720 split pane: 20"><title>Pass 0 · 720 split pane: 20</title></rect><text class="val" x="98.8" y="9.0" text-anchor="middle">20</text><path class="bar s390" d="M111.8 216.0V28.1Q111.8 24.1 115.8 24.1H129.8Q133.8 24.1 133.8 28.1V216.0Z"/><rect class="hit" x="110.8" y="14" width="24" height="202" data-tip="Pass 0 · 390 phone: 19"><title>Pass 0 · 390 phone: 19</title></rect><text class="val" x="122.8" y="19.1" text-anchor="middle">19</text><text class="xlab" x="216.2" y="238" text-anchor="middle">Pass 1</text><path class="bar s1440" d="M181.2 216.0V179.6Q181.2 175.6 185.2 175.6H199.2Q203.2 175.6 203.2 179.6V216.0Z"/><rect class="hit" x="180.2" y="14" width="24" height="202" data-tip="Pass 1 · 1440 desktop: 4"><title>Pass 1 · 1440 desktop: 4</title></rect><path class="bar s720" d="M205.2 216.0V179.6Q205.2 175.6 209.2 175.6H223.2Q227.2 175.6 227.2 179.6V216.0Z"/><rect class="hit" x="204.2" y="14" width="24" height="202" data-tip="Pass 1 · 720 split pane: 4"><title>Pass 1 · 720 split pane: 4</title></rect><path class="bar s390" d="M229.2 216.0V179.6Q229.2 175.6 233.2 175.6H247.2Q251.2 175.6 251.2 179.6V216.0Z"/><rect class="hit" x="228.2" y="14" width="24" height="202" data-tip="Pass 1 · 390 phone: 4"><title>Pass 1 · 390 phone: 4</title></rect><text class="xlab" x="333.8" y="238" text-anchor="middle">Pass 2</text><path class="bar s1440" d="M298.8 216.0V199.8Q298.8 195.8 302.8 195.8H316.8Q320.8 195.8 320.8 199.8V216.0Z"/><rect class="hit" x="297.8" y="14" width="24" height="202" data-tip="Pass 2 · 1440 desktop: 2"><title>Pass 2 · 1440 desktop: 2</title></rect><path class="bar s720" d="M322.8 216.0V199.8Q322.8 195.8 326.8 195.8H340.8Q344.8 195.8 344.8 199.8V216.0Z"/><rect class="hit" x="321.8" y="14" width="24" height="202" data-tip="Pass 2 · 720 split pane: 2"><title>Pass 2 · 720 split pane: 2</title></rect><path class="bar s390" d="M346.8 216.0V199.8Q346.8 195.8 350.8 195.8H364.8Q368.8 195.8 368.8 199.8V216.0Z"/><rect class="hit" x="345.8" y="14" width="24" height="202" data-tip="Pass 2 · 390 phone: 2"><title>Pass 2 · 390 phone: 2</title></rect><text class="xlab" x="451.2" y="238" text-anchor="middle">Pass 3</text><path class="bar s1440" d="M416.2 216.0V209.9Q416.2 205.9 420.2 205.9H434.2Q438.2 205.9 438.2 209.9V216.0Z"/><rect class="hit" x="415.2" y="14" width="24" height="202" data-tip="Pass 3 · 1440 desktop: 1"><title>Pass 3 · 1440 desktop: 1</title></rect><text class="val" x="427.2" y="200.9" text-anchor="middle">1</text><path class="bar s720" d="M440.2 216.0V209.9Q440.2 205.9 444.2 205.9H458.2Q462.2 205.9 462.2 209.9V216.0Z"/><rect class="hit" x="439.2" y="14" width="24" height="202" data-tip="Pass 3 · 720 split pane: 1"><title>Pass 3 · 720 split pane: 1</title></rect><text class="val" x="451.2" y="200.9" text-anchor="middle">1</text><path class="bar s390" d="M464.2 216.0V209.9Q464.2 205.9 468.2 205.9H482.2Q486.2 205.9 486.2 209.9V216.0Z"/><rect class="hit" x="463.2" y="14" width="24" height="202" data-tip="Pass 3 · 390 phone: 1"><title>Pass 3 · 390 phone: 1</title></rect><text class="val" x="475.2" y="200.9" text-anchor="middle">1</text></svg></figure>
+   <figure class="chartfig" id="chart-hOverflowPages"><figcaption><strong>Pages wider than the screen</strong><span>Page states with horizontal overflow, per viewport. Lower is better. Dialog states left out.</span></figcaption><svg class="chart" viewBox="0 0 520 250" role="img" aria-labelledby="hOverflowPages-t hOverflowPages-d"><title id="hOverflowPages-t">Pages wider than the screen</title><desc id="hOverflowPages-d">Page states with horizontal overflow, per viewport. Lower is better. Dialog states left out.. Values in the table below.</desc><line class="grid" x1="40" x2="510" y1="216.0" y2="216.0"/><text class="tick" x="34" y="220.0" text-anchor="end">0</text><line class="grid" x1="40" x2="510" y1="165.5" y2="165.5"/><text class="tick" x="34" y="169.5" text-anchor="end">20</text><line class="grid" x1="40" x2="510" y1="115.0" y2="115.0"/><text class="tick" x="34" y="119.0" text-anchor="end">40</text><line class="grid" x1="40" x2="510" y1="64.5" y2="64.5"/><text class="tick" x="34" y="68.5" text-anchor="end">60</text><line class="grid" x1="40" x2="510" y1="14.0" y2="14.0"/><text class="tick" x="34" y="18.0" text-anchor="end">80</text><line class="base" x1="40" x2="510" y1="216.0" y2="216.0"/><text class="xlab" x="98.8" y="238" text-anchor="middle">Pass 0</text><path class="bar s1440" d="M63.8 216.0V189.7Q63.8 185.7 67.8 185.7H81.8Q85.8 185.7 85.8 189.7V216.0Z"/><rect class="hit" x="62.8" y="14" width="24" height="202" data-tip="Pass 0 · 1440 desktop: 12"><title>Pass 0 · 1440 desktop: 12</title></rect><text class="val" x="74.8" y="180.7" text-anchor="middle">12</text><path class="bar s720" d="M87.8 216.0V169.5Q87.8 165.5 91.8 165.5H105.8Q109.8 165.5 109.8 169.5V216.0Z"/><rect class="hit" x="86.8" y="14" width="24" height="202" data-tip="Pass 0 · 720 split pane: 20"><title>Pass 0 · 720 split pane: 20</title></rect><text class="val" x="98.8" y="160.5" text-anchor="middle">20</text><path class="bar s390" d="M111.8 216.0V53.3Q111.8 49.3 115.8 49.3H129.8Q133.8 49.3 133.8 53.3V216.0Z"/><rect class="hit" x="110.8" y="14" width="24" height="202" data-tip="Pass 0 · 390 phone: 66"><title>Pass 0 · 390 phone: 66</title></rect><text class="val" x="122.8" y="44.3" text-anchor="middle">66</text><text class="xlab" x="216.2" y="238" text-anchor="middle">Pass 1</text><line class="zero s1440" x1="181.2" x2="203.2" y1="215.0" y2="215.0"/><rect class="hit" x="180.2" y="14" width="24" height="202" data-tip="Pass 1 · 1440 desktop: 0"><title>Pass 1 · 1440 desktop: 0</title></rect><line class="zero s720" x1="205.2" x2="227.2" y1="215.0" y2="215.0"/><rect class="hit" x="204.2" y="14" width="24" height="202" data-tip="Pass 1 · 720 split pane: 0"><title>Pass 1 · 720 split pane: 0</title></rect><path class="bar s390" d="M229.2 216.0V209.9Q229.2 205.9 233.2 205.9H247.2Q251.2 205.9 251.2 209.9V216.0Z"/><rect class="hit" x="228.2" y="14" width="24" height="202" data-tip="Pass 1 · 390 phone: 4"><title>Pass 1 · 390 phone: 4</title></rect><text class="xlab" x="333.8" y="238" text-anchor="middle">Pass 2</text><path class="bar s1440" d="M298.8 216.0V216.0Q298.8 213.5 301.3 213.5H318.2Q320.8 213.5 320.8 216.0V216.0Z"/><rect class="hit" x="297.8" y="14" width="24" height="202" data-tip="Pass 2 · 1440 desktop: 1"><title>Pass 2 · 1440 desktop: 1</title></rect><path class="bar s720" d="M322.8 216.0V212.4Q322.8 208.4 326.8 208.4H340.8Q344.8 208.4 344.8 212.4V216.0Z"/><rect class="hit" x="321.8" y="14" width="24" height="202" data-tip="Pass 2 · 720 split pane: 3"><title>Pass 2 · 720 split pane: 3</title></rect><path class="bar s390" d="M346.8 216.0V204.8Q346.8 200.8 350.8 200.8H364.8Q368.8 200.8 368.8 204.8V216.0Z"/><rect class="hit" x="345.8" y="14" width="24" height="202" data-tip="Pass 2 · 390 phone: 6"><title>Pass 2 · 390 phone: 6</title></rect><text class="xlab" x="451.2" y="238" text-anchor="middle">Pass 3</text><line class="zero s1440" x1="416.2" x2="438.2" y1="215.0" y2="215.0"/><rect class="hit" x="415.2" y="14" width="24" height="202" data-tip="Pass 3 · 1440 desktop: 0"><title>Pass 3 · 1440 desktop: 0</title></rect><text class="val" x="427.2" y="211.0" text-anchor="middle">0</text><line class="zero s720" x1="440.2" x2="462.2" y1="215.0" y2="215.0"/><rect class="hit" x="439.2" y="14" width="24" height="202" data-tip="Pass 3 · 720 split pane: 0"><title>Pass 3 · 720 split pane: 0</title></rect><text class="val" x="451.2" y="211.0" text-anchor="middle">0</text><line class="zero s390" x1="464.2" x2="486.2" y1="215.0" y2="215.0"/><rect class="hit" x="463.2" y="14" width="24" height="202" data-tip="Pass 3 · 390 phone: 0"><title>Pass 3 · 390 phone: 0</title></rect><text class="val" x="475.2" y="211.0" text-anchor="middle">0</text></svg></figure>
+   <figure class="chartfig" id="chart-axe"><figcaption><strong>axe WCAG 2.2 issues</strong><span>In-crawl axe nodes, all states, per viewport. Every node in every pass is the target-size rule. Lower is better.</span></figcaption><svg class="chart" viewBox="0 0 520 250" role="img" aria-labelledby="axe-t axe-d"><title id="axe-t">axe WCAG 2.2 issues</title><desc id="axe-d">In-crawl axe nodes, all states, per viewport. Every node in every pass is the target-size rule. Lower is better.. Values in the table below.</desc><line class="grid" x1="40" x2="510" y1="216.0" y2="216.0"/><text class="tick" x="34" y="220.0" text-anchor="end">0</text><line class="grid" x1="40" x2="510" y1="165.5" y2="165.5"/><text class="tick" x="34" y="169.5" text-anchor="end">50</text><line class="grid" x1="40" x2="510" y1="115.0" y2="115.0"/><text class="tick" x="34" y="119.0" text-anchor="end">100</text><line class="grid" x1="40" x2="510" y1="64.5" y2="64.5"/><text class="tick" x="34" y="68.5" text-anchor="end">150</text><line class="grid" x1="40" x2="510" y1="14.0" y2="14.0"/><text class="tick" x="34" y="18.0" text-anchor="end">200</text><line class="base" x1="40" x2="510" y1="216.0" y2="216.0"/><text class="xlab" x="98.8" y="238" text-anchor="middle">Pass 0</text><path class="bar s1440" d="M63.8 216.0V153.3Q63.8 149.3 67.8 149.3H81.8Q85.8 149.3 85.8 153.3V216.0Z"/><rect class="hit" x="62.8" y="14" width="24" height="202" data-tip="Pass 0 · 1440 desktop: 66"><title>Pass 0 · 1440 desktop: 66</title></rect><text class="val" x="74.8" y="144.3" text-anchor="middle">66</text><path class="bar s720" d="M87.8 216.0V150.3Q87.8 146.3 91.8 146.3H105.8Q109.8 146.3 109.8 150.3V216.0Z"/><rect class="hit" x="86.8" y="14" width="24" height="202" data-tip="Pass 0 · 720 split pane: 69"><title>Pass 0 · 720 split pane: 69</title></rect><text class="val" x="98.8" y="141.3" text-anchor="middle">69</text><path class="bar s390" d="M111.8 216.0V27.1Q111.8 23.1 115.8 23.1H129.8Q133.8 23.1 133.8 27.1V216.0Z"/><rect class="hit" x="110.8" y="14" width="24" height="202" data-tip="Pass 0 · 390 phone: 191"><title>Pass 0 · 390 phone: 191</title></rect><text class="val" x="122.8" y="18.1" text-anchor="middle">191</text><text class="xlab" x="216.2" y="238" text-anchor="middle">Pass 1</text><path class="bar s1440" d="M181.2 216.0V149.3Q181.2 145.3 185.2 145.3H199.2Q203.2 145.3 203.2 149.3V216.0Z"/><rect class="hit" x="180.2" y="14" width="24" height="202" data-tip="Pass 1 · 1440 desktop: 70"><title>Pass 1 · 1440 desktop: 70</title></rect><path class="bar s720" d="M205.2 216.0V149.3Q205.2 145.3 209.2 145.3H223.2Q227.2 145.3 227.2 149.3V216.0Z"/><rect class="hit" x="204.2" y="14" width="24" height="202" data-tip="Pass 1 · 720 split pane: 70"><title>Pass 1 · 720 split pane: 70</title></rect><path class="bar s390" d="M229.2 216.0V145.3Q229.2 141.3 233.2 141.3H247.2Q251.2 141.3 251.2 145.3V216.0Z"/><rect class="hit" x="228.2" y="14" width="24" height="202" data-tip="Pass 1 · 390 phone: 74"><title>Pass 1 · 390 phone: 74</title></rect><text class="xlab" x="333.8" y="238" text-anchor="middle">Pass 2</text><path class="bar s1440" d="M298.8 216.0V213.9Q298.8 209.9 302.8 209.9H316.8Q320.8 209.9 320.8 213.9V216.0Z"/><rect class="hit" x="297.8" y="14" width="24" height="202" data-tip="Pass 2 · 1440 desktop: 6"><title>Pass 2 · 1440 desktop: 6</title></rect><path class="bar s720" d="M322.8 216.0V213.9Q322.8 209.9 326.8 209.9H340.8Q344.8 209.9 344.8 213.9V216.0Z"/><rect class="hit" x="321.8" y="14" width="24" height="202" data-tip="Pass 2 · 720 split pane: 6"><title>Pass 2 · 720 split pane: 6</title></rect><path class="bar s390" d="M346.8 216.0V213.9Q346.8 209.9 350.8 209.9H364.8Q368.8 209.9 368.8 213.9V216.0Z"/><rect class="hit" x="345.8" y="14" width="24" height="202" data-tip="Pass 2 · 390 phone: 6"><title>Pass 2 · 390 phone: 6</title></rect><text class="xlab" x="451.2" y="238" text-anchor="middle">Pass 3</text><path class="bar s1440" d="M416.2 216.0V216.0Q416.2 214.0 418.3 214.0H436.2Q438.2 214.0 438.2 216.0V216.0Z"/><rect class="hit" x="415.2" y="14" width="24" height="202" data-tip="Pass 3 · 1440 desktop: 2"><title>Pass 3 · 1440 desktop: 2</title></rect><text class="val" x="427.2" y="209.0" text-anchor="middle">2</text><path class="bar s720" d="M440.2 216.0V216.0Q440.2 212.0 444.2 212.0H458.2Q462.2 212.0 462.2 216.0V216.0Z"/><rect class="hit" x="439.2" y="14" width="24" height="202" data-tip="Pass 3 · 720 split pane: 4"><title>Pass 3 · 720 split pane: 4</title></rect><text class="val" x="451.2" y="207.0" text-anchor="middle">4</text><path class="bar s390" d="M464.2 216.0V216.0Q464.2 212.0 468.2 212.0H482.2Q486.2 212.0 486.2 216.0V216.0Z"/><rect class="hit" x="463.2" y="14" width="24" height="202" data-tip="Pass 3 · 390 phone: 4"><title>Pass 3 · 390 phone: 4</title></rect><text class="val" x="475.2" y="207.0" text-anchor="middle">4</text></svg></figure>
+   <figure class="chartfig" id="chart-scoreMeanPages"><figcaption><strong>Mean complexity score, page-only</strong><span>Mean digest score of page states, per viewport. Lower is better. Read with the caveats below.</span></figcaption><svg class="chart" viewBox="0 0 520 250" role="img" aria-labelledby="scoreMeanPages-t scoreMeanPages-d"><title id="scoreMeanPages-t">Mean complexity score, page-only</title><desc id="scoreMeanPages-d">Mean digest score of page states, per viewport. Lower is better. Read with the caveats below.. Values in the table below.</desc><line class="grid" x1="40" x2="510" y1="216.0" y2="216.0"/><text class="tick" x="34" y="220.0" text-anchor="end">0</text><line class="grid" x1="40" x2="510" y1="175.6" y2="175.6"/><text class="tick" x="34" y="179.6" text-anchor="end">5</text><line class="grid" x1="40" x2="510" y1="135.2" y2="135.2"/><text class="tick" x="34" y="139.2" text-anchor="end">10</text><line class="grid" x1="40" x2="510" y1="94.8" y2="94.8"/><text class="tick" x="34" y="98.8" text-anchor="end">15</text><line class="grid" x1="40" x2="510" y1="54.4" y2="54.4"/><text class="tick" x="34" y="58.4" text-anchor="end">20</text><line class="grid" x1="40" x2="510" y1="14.0" y2="14.0"/><text class="tick" x="34" y="18.0" text-anchor="end">25</text><line class="base" x1="40" x2="510" y1="216.0" y2="216.0"/><text class="xlab" x="98.8" y="238" text-anchor="middle">Pass 0</text><path class="bar s1440" d="M63.8 216.0V49.5Q63.8 45.5 67.8 45.5H81.8Q85.8 45.5 85.8 49.5V216.0Z"/><rect class="hit" x="62.8" y="14" width="24" height="202" data-tip="Pass 0 · 1440 desktop: 21.1"><title>Pass 0 · 1440 desktop: 21.1</title></rect><text class="val" x="74.8" y="40.5" text-anchor="middle">21.1</text><path class="bar s720" d="M87.8 216.0V50.3Q87.8 46.3 91.8 46.3H105.8Q109.8 46.3 109.8 50.3V216.0Z"/><rect class="hit" x="86.8" y="14" width="24" height="202" data-tip="Pass 0 · 720 split pane: 21.0"><title>Pass 0 · 720 split pane: 21.0</title></rect><text class="val" x="98.8" y="41.3" text-anchor="middle">21.0</text><path class="bar s390" d="M111.8 216.0V52.7Q111.8 48.7 115.8 48.7H129.8Q133.8 48.7 133.8 52.7V216.0Z"/><rect class="hit" x="110.8" y="14" width="24" height="202" data-tip="Pass 0 · 390 phone: 20.7"><title>Pass 0 · 390 phone: 20.7</title></rect><text class="val" x="122.8" y="43.7" text-anchor="middle">20.7</text><text class="xlab" x="216.2" y="238" text-anchor="middle">Pass 1</text><path class="bar s1440" d="M181.2 216.0V64.1Q181.2 60.1 185.2 60.1H199.2Q203.2 60.1 203.2 64.1V216.0Z"/><rect class="hit" x="180.2" y="14" width="24" height="202" data-tip="Pass 1 · 1440 desktop: 19.3"><title>Pass 1 · 1440 desktop: 19.3</title></rect><path class="bar s720" d="M205.2 216.0V62.4Q205.2 58.4 209.2 58.4H223.2Q227.2 58.4 227.2 62.4V216.0Z"/><rect class="hit" x="204.2" y="14" width="24" height="202" data-tip="Pass 1 · 720 split pane: 19.5"><title>Pass 1 · 720 split pane: 19.5</title></rect><path class="bar s390" d="M229.2 216.0V62.4Q229.2 58.4 233.2 58.4H247.2Q251.2 58.4 251.2 62.4V216.0Z"/><rect class="hit" x="228.2" y="14" width="24" height="202" data-tip="Pass 1 · 390 phone: 19.5"><title>Pass 1 · 390 phone: 19.5</title></rect><text class="xlab" x="333.8" y="238" text-anchor="middle">Pass 2</text><path class="bar s1440" d="M298.8 216.0V69.7Q298.8 65.7 302.8 65.7H316.8Q320.8 65.7 320.8 69.7V216.0Z"/><rect class="hit" x="297.8" y="14" width="24" height="202" data-tip="Pass 2 · 1440 desktop: 18.6"><title>Pass 2 · 1440 desktop: 18.6</title></rect><path class="bar s720" d="M322.8 216.0V68.9Q322.8 64.9 326.8 64.9H340.8Q344.8 64.9 344.8 68.9V216.0Z"/><rect class="hit" x="321.8" y="14" width="24" height="202" data-tip="Pass 2 · 720 split pane: 18.7"><title>Pass 2 · 720 split pane: 18.7</title></rect><path class="bar s390" d="M346.8 216.0V68.9Q346.8 64.9 350.8 64.9H364.8Q368.8 64.9 368.8 68.9V216.0Z"/><rect class="hit" x="345.8" y="14" width="24" height="202" data-tip="Pass 2 · 390 phone: 18.7"><title>Pass 2 · 390 phone: 18.7</title></rect><text class="xlab" x="451.2" y="238" text-anchor="middle">Pass 3</text><path class="bar s1440" d="M416.2 216.0V64.9Q416.2 60.9 420.2 60.9H434.2Q438.2 60.9 438.2 64.9V216.0Z"/><rect class="hit" x="415.2" y="14" width="24" height="202" data-tip="Pass 3 · 1440 desktop: 19.2"><title>Pass 3 · 1440 desktop: 19.2</title></rect><text class="val" x="427.2" y="55.9" text-anchor="middle">19.2</text><path class="bar s720" d="M440.2 216.0V66.5Q440.2 62.5 444.2 62.5H458.2Q462.2 62.5 462.2 66.5V216.0Z"/><rect class="hit" x="439.2" y="14" width="24" height="202" data-tip="Pass 3 · 720 split pane: 19.0"><title>Pass 3 · 720 split pane: 19.0</title></rect><text class="val" x="451.2" y="57.5" text-anchor="middle">19.0</text><path class="bar s390" d="M464.2 216.0V67.3Q464.2 63.3 468.2 63.3H482.2Q486.2 63.3 486.2 67.3V216.0Z"/><rect class="hit" x="463.2" y="14" width="24" height="202" data-tip="Pass 3 · 390 phone: 18.9"><title>Pass 3 · 390 phone: 18.9</title></rect><text class="val" x="475.2" y="58.3" text-anchor="middle">18.9</text></svg></figure>
+  </div>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="data"><caption>Chart data (source: pass-3/judge/compare.json)</caption><thead><tr><th>Measure · viewport</th><th>Pass 0</th><th>Pass 1</th><th>Pass 2</th><th>Pass 3</th></tr></thead><tbody><tr><th scope=row>Heavy page states · 1440</th><td>20</td><td>4</td><td>2</td><td>1</td></tr><tr><th scope=row>Heavy page states · 720</th><td>20</td><td>4</td><td>2</td><td>1</td></tr><tr><th scope=row>Heavy page states · 390</th><td>19</td><td>4</td><td>2</td><td>1</td></tr><tr><th scope=row>Pages wider than the screen · 1440</th><td>12</td><td>0</td><td>1</td><td>0</td></tr><tr><th scope=row>Pages wider than the screen · 720</th><td>20</td><td>0</td><td>3</td><td>0</td></tr><tr><th scope=row>Pages wider than the screen · 390</th><td>66</td><td>4</td><td>6</td><td>0</td></tr><tr><th scope=row>axe WCAG 2.2 issues · 1440</th><td>66</td><td>70</td><td>6</td><td>2</td></tr><tr><th scope=row>axe WCAG 2.2 issues · 720</th><td>69</td><td>70</td><td>6</td><td>4</td></tr><tr><th scope=row>axe WCAG 2.2 issues · 390</th><td>191</td><td>74</td><td>6</td><td>4</td></tr><tr><th scope=row>Mean complexity score, page-only · 1440</th><td>21.1</td><td>19.3</td><td>18.6</td><td>19.2</td></tr><tr><th scope=row>Mean complexity score, page-only · 720</th><td>21.0</td><td>19.5</td><td>18.7</td><td>19.0</td></tr><tr><th scope=row>Mean complexity score, page-only · 390</th><td>20.7</td><td>19.5</td><td>18.7</td><td>18.9</td></tr><tr><th scope=row>Mean score, 61 matched routes · 1440</th><td>17.6</td><td>19.8</td><td>18.3</td><td>18.7</td></tr><tr><th scope=row>Mean score, 73 matched routes · 720</th><td>18.4</td><td>20.1</td><td>18.4</td><td>18.8</td></tr><tr><th scope=row>Mean score, 73 matched routes · 390</th><td>18.3</td><td>20.1</td><td>18.4</td><td>18.7</td></tr><tr><th scope=row>Mean score, same definition as pass 0 · 1440</th><td>21.1</td><td>23.3</td><td>22.8</td><td>22.6</td></tr><tr><th scope=row>Mean score, same definition as pass 0 · 720</th><td>21.0</td><td>23.5</td><td>22.8</td><td>22.1</td></tr><tr><th scope=row>Mean score, same definition as pass 0 · 390</th><td>20.7</td><td>23.5</td><td>22.8</td><td>22.0</td></tr></tbody></table></div>
+ </div>
+</section>
+
+<section class="block" id="caveats">
+ <div class="wrap">
+  <p class="eyebrow">Caveats</p>
+  <h2>How far to trust these numbers</h2>
+  <ul class="tight">
+   <li><strong>The Go to dialog inflates the pass-0-method mean.</strong> From pass 1 on, about 100 of every 260 crawled states are "a page with Go to open". They count in their page's template, as pass 0's method says, and they carry the dialog's list. That is why the same-definition mean rose from 21.1 to 23.3, then 22.8 and 22.6 (1440). The story leads with page-only figures, which leave those states out.</li>
+   <li><strong>Page-only figures move with the sample.</strong> The crawl stops at 260 states, depth 4. Pass 0's frontier ran dry at about 180; from pass 1 on every crawl hit the cap, so fewer deep pages were sampled (state detail: 22, then 9, then 3 states), and in pass 2 the new flow cards drew 33 flow pages into the sample. On the 61–73 routes matched in all four passes, the page-body score (depth and dialog terms removed) went 15.1 → 14.8 → 13.9 → 14.0 at 1440: about 1–2 points lighter than where it started. The score counts controls, words and fields; the wins it does not see show up in heavy pages, overflow, header height, target size and axe.</li>
+   <li><strong>Crawl caps and start URLs.</strong> Some pages were not reachable from <code>/</code> in pass 0 (app overview, graph, flow detail, not-found) and were crawled from their own start URL; their depth term differs between passes.</li>
+   <li><strong>Pass 3 crawled under heavy load.</strong> The host's load average was 50–124. The 390 crawl was stopped by a tool time limit at 67 states and resumed from its checkpoint. All 10 "dead ends" in pass 3 are replays that failed under load, not pages without a way out. The main crawl did not reach the States table, App overview, App graph or Compare; those came from their own start URLs, which lowers their scores by 1.5–5.7 with the pages unchanged.</li>
+   <li><strong>One sandbox, one seed.</strong> Fixture data, a deny-all network stub, the same seed every pass. Contrast was audited on 154–191 states per viewport (0 failures every pass); states reached by a click, including every dialog state, were not contrast-audited. axe found only the target-size rule in every pass.</li>
+   <li><strong>Predictions are not measurements.</strong> Option scores come from mockups and were checked against the built UI afterwards; the gaps are shown in pass 2.</li>
+   <li><strong>The panel is simulated.</strong> Thirty invented judges, role-played by a model. Their scores are directional, not user research.</li>
+  </ul>
+ </div>
+</section>

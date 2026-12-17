@@ -1,0 +1,162 @@
+// The landing page.
+import { SITE, ICON, foldSvg } from '../templates.mjs';
+
+export function homeBody(b, hl) {
+  const img = (name, w, h, alt) =>
+    `<img src="${b}img/${name}.webp" width="${w}" height="${h}" alt="${alt}" loading="lazy" decoding="async">`;
+  const cmd = (s) => `<pre class="cmd" tabindex="0"><code class="language-sh">${hl(s, 'sh')}</code></pre>`;
+  const quick = `git clone https://github.com/mdostal/ariadne.git
+cd ariadne
+npm install
+npx playwright install chromium
+
+# Map: crawl your running app at two viewports
+npx tsx src/cli.ts crawl --config configs/my-app.json --viewports desktop,mobile
+
+# Measure: controls, words, depth, fields and a 0-100 score per screen
+npx tsx src/cli.ts digest --config configs/my-app.json runs/<snapshot-id>
+
+# Chart: the whole app as one graph, as a static site
+npx tsx src/cli.ts chart runs/<snapshot-id> --out chart/
+
+# Review it all in the UI (listens on 127.0.0.1 only)
+npm --prefix ui install && npm --prefix ui run build
+npx tsx src/cli.ts ui`;
+
+  return `<section class="hero" aria-labelledby="hero-title">
+ <div class="wrap">
+  <div class="fold">
+   ${foldSvg('fold')}
+   <button class="replay" type="button" data-replay="fold">Replay the fold</button>
+  </div>
+  <div>
+   <a class="release" href="${SITE.release}"><i></i>Release ${SITE.version} · MIT · open source</a>
+   <h1 id="hero-title">Walk the whole app <span class="thread">before your users do</span></h1>
+   <p class="lead">Ariadne crawls a running web app as each role, at every viewport. It records every screen and every control, scores how complex each screen and flow is, and charts the app as one graph. Then it guides people and agents through it, and tells you what each release changed.</p>
+   <div class="cta">
+    <a class="btn btn-solid" href="#quickstart">Get started</a>
+    <a class="btn btn-line" href="${b}docs/">Read the docs</a>
+    <a class="btn btn-line" href="${SITE.repo}">${ICON.github}View on GitHub</a>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="what" aria-labelledby="what-title">
+ <div class="wrap">
+  <p class="eyebrow">What it does</p>
+  <h2 id="what-title">One thread through the labyrinth</h2>
+  <p class="intro">Five stages, each a command. Every number Ariadne reports carries its unit, its scope and the leaves under it, so you can check how it was measured. Every screenshot below is Ariadne's own review UI, showing made-up fixture apps.</p>
+  <ol class="stages">
+   <li class="stage" id="map">
+    <div>
+     <h3>Map<small>Crawl every role and viewport</small></h3>
+     <p>Playwright drives a real browser through your running app: signed out, or as a test user for each role, at desktop, tablet, phone or any size. Each screen state is stored with every control's role, name, selector and box on the page, and every action that leads from one state to the next.</p>
+     <p>The crawl is read-only. It never presses delete, pay, publish or anything else that looks risky; it marks those controls instead.</p>
+     ${cmd('npx tsx src/cli.ts crawl --config configs/my-app.json \\\n  --viewports desktop,tablet,mobile')}
+     <a class="more" href="${b}docs/graph-schema/">The graph schema</a>
+    </div>
+    <figure class="shot">${img('map-state', 1200, 833, 'A state page in the Ariadne UI: a verdict line, 12 controls with 11 above the fold and 3 risky controls never pressed, the screenshot with the controls marked, and a findings list.')}<figcaption>One screen state: 12 controls, 11 above the fold, and 3 risky controls the crawl never pressed, marked on the screenshot.</figcaption></figure>
+   </li>
+   <li class="stage" id="measure">
+    <div>
+     <h3>Measure<small>Score every screen and flow</small></h3>
+     <p>For each screen: controls in total and above the fold, words, sections, form fields (required and optional), depth from the start, dialogs, links out, and contrast in light and dark. These add up to a 0 to 100 complexity score, with the weights in config.</p>
+     <p>For each flow, such as "sign up and publish a first post": steps, clicks, typing, screens, branches, dead ends and a predicted time.</p>
+     ${cmd('npx tsx src/cli.ts digest --config configs/my-app.json runs/<snapshot-id>')}
+     <a class="more" href="${b}docs/measures/">Every measure, defined</a>
+    </div>
+    <figure class="shot">${img('measure-states', 1200, 890, 'The states page of a crawl: a verdict naming the busiest screen with 14 controls above the fold, and cards of the five busiest screens with their control, action and link counts.')}<figcaption>The five busiest screens of a crawl, ranked by controls above the fold.</figcaption></figure>
+   </li>
+   <li class="stage" id="chart">
+    <div>
+     <h3>Chart<small>See the whole app as one graph</small></h3>
+     <p>Screens are nodes, coloured by complexity and sized by control count. Actions are edges. Filter for "controls &gt; 100", "flows &gt; 10 steps" or dead ends, search, and open any screen to see its screenshot, controls and measures.</p>
+     <p>The chart is a static site: it opens from a file and publishes anywhere.</p>
+     ${cmd('npx tsx src/cli.ts chart runs/<snapshot-id> --out chart/')}
+     <a class="more" href="${b}docs/chart/">How the chart works</a>
+    </div>
+    <figure class="shot">${img('chart-graph', 1200, 1167, 'The app graph of a fixture app: a verdict that there are no dead ends and / is the hub, chips for the hub and the most reached page, a list of 20 states, the graph drawing and a legend.')}<figcaption>A fixture app as a graph: 20 states, 74 edges, and a one-line verdict. No dead ends; <code>/</code> is the hub.</figcaption></figure>
+   </li>
+   <li class="stage" id="guide">
+    <div>
+     <h3>Guide<small>Answer "how do I…" with a route</small></h3>
+     <p>The graph becomes memory. Ask for a goal and get the shortest route from the current screen. Every step carries the control's selector, label, Playwright locator and placement.</p>
+     <p>A small client script highlights the next control on the live page and moves on as the person acts. An MCP server gives agents the same answer. The guide never presses anything; risky last steps are left to the person.</p>
+     ${cmd('npx tsx src/cli.ts guide route --config configs/my-app.json \\\n  runs/<snapshot-id> --goal "open the revenue report"')}
+     <a class="more" href="${b}docs/guide/">The guide and its MCP server</a>
+    </div>
+    <figure class="shot">${img('guide-flow', 1200, 917, 'A flow page: "Open the quarterly revenue breakdown", with two predicted times, steps, clicks and typing counts, and a table of each step: the screen, the link to click and its predicted time.')}<figcaption>A flow resolved to its route: each step's screen, the control to press and its predicted time.</figcaption></figure>
+   </li>
+   <li class="stage" id="diff">
+    <div>
+     <h3>Diff<small>Know what each release changed</small></h3>
+     <p>Re-crawl after a release and compare with the last snapshot of the same target, role and viewport. The report names the screens and routes added or removed, the screens that got more or less complex, the flows that got longer or shorter, and new contrast failures, risky controls and dead ends.</p>
+     <p>It writes <code>diff.json</code> and a markdown report for the release ticket.</p>
+     ${cmd('npx tsx src/cli.ts diff --config configs/my-app.json \\\n  --previous runs/<new-snapshot-id>')}
+     <a class="more" href="${b}docs/diff/">The release diff</a>
+    </div>
+    <figure class="shot">${img('diff-passes', 1200, 828, 'Four bar charts, pass 0 to pass 3 at three viewports: heavy page states fall from 20 to 1, pages wider than the screen from 66 to 0 on phone, axe issues from 191 to 4, and the mean score from 21.1 to 19.2.')}<figcaption>The same crawl after each redesign pass of Ariadne's own UI. Lower is better in all four.</figcaption></figure>
+   </li>
+  </ol>
+  <div class="parity">
+   <div>
+    <h3>Redesigning? Check nothing was lost</h3>
+    <p><code>ariadne parity</code> reads a Next.js app's source, keeps a register of every feature, and checks a branch against it. A redesign cannot quietly drop a page, a dialog or a setting: every retirement has to be named.</p>
+   </div>
+   <a class="btn btn-line" href="${b}story/#method">See it in the story</a>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="quickstart" aria-labelledby="qs-title">
+ <div class="wrap">
+  <p class="eyebrow">Quickstart</p>
+  <h2 id="qs-title">From clone to chart</h2>
+  <div class="qs">
+   <div>
+    <p class="needs">You need Node 22.5 or newer, Git, and a web app running somewhere your machine can reach.</p>
+    <ol>
+     <li>Clone the repository and install it, with Playwright's Chromium.</li>
+     <li>Write a crawl config: copy one from <a href="${SITE.tree('configs')}"><code>configs/</code></a>, then set <code>startUrl</code>, the role and the budget.</li>
+     <li>Crawl, measure and chart.</li>
+     <li>Open the review UI to read the results.</li>
+    </ol>
+    <p>Signed-in crawls, pinned preview deployments and long resumable crawls are in the <a href="${b}docs/">docs</a>.</p>
+   </div>
+   <pre tabindex="0" aria-label="Quickstart commands"><code class="language-sh">${hl(quick, 'sh')}</code></pre>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="story" aria-labelledby="story-title">
+ <div class="wrap teaser">
+  <div>
+   <p class="eyebrow">Dogfood</p>
+   <h2 id="story-title">It judged its own UI, then rebuilt it</h2>
+   <p>We pointed Ariadne at its own review UI. Each pass it measured the problems, drew three designs, had a simulated panel pick one, rebuilt the UI with tests, measured again with the same crawl, and checked that no feature was lost. Three passes, pass 0 to pass 3:</p>
+   <div class="tiles">
+    <div class="tile"><p class="lab">Heavy page states, desktop</p><div class="num">20<span class="arrow">→</span>1</div><p class="note">page-only</p></div>
+    <div class="tile"><p class="lab">Phone pages wider than the screen</p><div class="num">66<span class="arrow">→</span>0</div><p class="note">0 at 720 and 200 % zoom too</p></div>
+    <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span>0</div><p class="note">major target-size findings</p></div>
+    <div class="tile"><p class="lab">Features lost</p><div class="num">0</div><p class="note">parity check, all three passes</p></div>
+   </div>
+   <p><span class="sim">Simulated panel</span> The judges were thirty invented personas, role-played by a model: directional, not user research.</p>
+   <a class="btn btn-solid" href="${b}story/">Read the story ${ICON.arrow}</a>
+  </div>
+  <figure class="shot">${img('story-home-pair', 1772, 596, 'Desktop 1440: before, the home page with stacked tables of crawl sets; after, the Needs attention inbox with a verdict line.')}<figcaption>Pass 1 at 1440 px: before, the home page as stacked tables of crawl sets; after, the "Needs attention" inbox.</figcaption></figure>
+ </div>
+</section>
+
+<section class="band" aria-labelledby="links-title">
+ <div class="wrap">
+  <p class="eyebrow">Get it</p>
+  <h2 id="links-title" class="vh">Links</h2>
+  <div class="links">
+   <a href="${SITE.repo}"><strong>${ICON.github} GitHub</strong><span>The source, issues and pull requests. MIT licence.</span></a>
+   <a href="${b}docs/"><strong>Docs</strong><span>Crawling, measures, flows, the chart, the guide, the diff, and every decision.</span></a>
+   <a href="${SITE.release}"><strong>Release ${SITE.version}</strong><span>Release notes and what changed.</span></a>
+  </div>
+ </div>
+</section>`;
+}
