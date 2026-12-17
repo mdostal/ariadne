@@ -194,13 +194,33 @@ function insideGitWorktree(dir: string): boolean {
   }
 }
 
-/** Check the host file: present, a regular file (not a link), mode 0600, outside every git worktree. */
+/** `file` is ignored by the git worktree it lies in (`git check-ignore` exits 0), so it cannot be committed by mistake. */
+function ignoredByWorktree(file: string): boolean {
+  try {
+    execFileSync('git', ['-C', dirname(file), 'check-ignore', '-q', '--', file], {
+      stdio: 'ignore', env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A host file inside a git worktree is refused unless that worktree ignores it. On a machine without
+ * /pantheon the host root is <repo>/.scratch/host (src/host-root.mjs), which .gitignore covers.
+ */
+export function hostInWorktree(host: string): boolean {
+  return insideGitWorktree(dirname(host)) && !ignoredByWorktree(host);
+}
+
+/** Check the host file: present, a regular file (not a link), mode 0600, outside every git worktree or ignored by it. */
 export function checkHost(host: string): void {
   if (!existsSync(host)) throw new LedgerError('host-missing', `the host ledger ${host} is missing; a missing ledger never starts a fresh count`);
   const st = lstatSync(host);
   if (!st.isFile()) throw new LedgerError('host-not-regular', `${host} is not a regular file`);
   if ((st.mode & 0o777) !== 0o600) throw new LedgerError('host-mode', `${host} must have mode 0600`);
-  if (insideGitWorktree(dirname(host))) throw new LedgerError('host-in-worktree', `${host} lies inside a git worktree`);
+  if (hostInWorktree(host)) throw new LedgerError('host-in-worktree', `${host} lies inside a git worktree that does not ignore it`);
 }
 
 function rawLines(file: string): string[] {
