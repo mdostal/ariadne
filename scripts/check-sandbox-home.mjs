@@ -6,13 +6,15 @@
 //   node scripts/check-sandbox-home.mjs          checks $HOME when it is the env.sh sandbox HOME
 //   node scripts/check-sandbox-home.mjs <dir>    checks <dir>
 import { readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { hostRoot } from '../src/host-root.mjs';
 
 // Entries allowed in the sandbox HOME. Starts empty on purpose: add a name only with a comment
 // saying which tool writes it and why that cannot be redirected, and record it in the story or D4.
 const ALLOW = [];
 
-const DEFAULT_SANDBOX = '/pantheon/scratch/ariadne/sandbox-home';
+// <root>/scratch/ariadne/sandbox-home: /pantheon/scratch/ariadne/sandbox-home on dragon.
+const DEFAULT_SANDBOX = join(hostRoot(), 'scratch', 'ariadne', 'sandbox-home');
 const sandbox = resolve(process.env.ARIADNE_SANDBOX_HOME || DEFAULT_SANDBOX);
 const home = process.env.HOME ? resolve(process.env.HOME) : '';
 const dir = process.argv[2] ? resolve(process.argv[2]) : home;

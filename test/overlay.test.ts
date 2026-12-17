@@ -2,7 +2,7 @@
 // checkpoint re-read that re-scores the frontier on an overlayHash change, and determinism per
 // (configHash, overlayHash). Specs: .pHive/epics/ui-complexity-scoring/specs/target-overlay-cli.feature.
 //
-// Every test points ARIADNE_HOME at a fresh directory under TMPDIR (/pantheon, scripts/env.sh), for
+// Every test points ARIADNE_HOME at a fresh directory under TMPDIR (the host root, scripts/env.sh), for
 // this process (the module and in-process crawls) and for the CLI processes it spawns (argv arrays,
 // no shell).
 import { after, before, test } from 'node:test';
@@ -26,6 +26,7 @@ import { acquireLock } from '../src/lock.ts';
 import type { Graph } from '../src/model.ts';
 import { writePrivateAtomic } from '../src/paths.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
+import { underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GOLDEN = JSON.parse(readFileSync(join(REPO, 'test/fixtures/golden/bfs-order.json'), 'utf8')) as { discovery: string[]; explore: string[] };
@@ -500,8 +501,8 @@ test('AC5 + AC9 + [SEC MOD-9]: a priority written mid-crawl re-scores at the nex
   const blocked = r.graph.edges.filter((e) => !e.activated && e.risk);
   for (const n of ['Delete everything', 'Partner site', 'Get started', 'Checkout']) assert.ok(blocked.some((e) => e.label.includes(n)), n);
   assert.ok(blocked.every((e) => e.to === null), 'never pressed');
-  // The overlay lives under ARIADNE_HOME (/pantheon), never in the repo.
-  assert.ok(home.startsWith('/pantheon/') && existsSync(join(home, 'targets', 'fixture', 'overlay.json')));
+  // The overlay lives under ARIADNE_HOME (under the host root), never in the repo.
+  assert.ok(underRoot(home) && existsSync(join(home, 'targets', 'fixture', 'overlay.json')));
   assert.equal(gitStatus(), gitBefore, 'git status is unchanged');
 });
 

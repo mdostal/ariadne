@@ -263,7 +263,7 @@ test('round-2 review N7: role.signIn.noClerkPaths entries must be anchored, and 
 
 test('signInErrors (continued): testingToken defaults and a role with signIn needs a storageState', () => {
   assert.equal(resolveSignIn({ email: 'a', testingToken: { tokenEnv: 'T' } as SignInConfig['testingToken'] }).testingToken.secretKeyEnv, 'CLERK_SECRET_KEY');
-  const role = { name: 'trial', storageState: '/pantheon/x.json', signIn: { email: 'a+clerk_test@x.test' } };
+  const role = { name: 'trial', storageState: '/srv/ariadne/x.json', signIn: { email: 'a+clerk_test@x.test' } };
   assert.ok(buildConfig({ target: 't', startUrl: 'http://127.0.0.1:1/', role }));
   assert.throws(() => buildConfig({ target: 't', startUrl: 'http://127.0.0.1:1/', role: { ...role, storageState: null } }), /storageState is required with role\.signIn/);
   assert.throws(() => buildConfig({ target: 't', startUrl: 'http://127.0.0.1:1/', role, safety: { blockMutatingRequests: false } } as Parameters<typeof buildConfig>[0]), /blockMutatingRequests must stay true/);

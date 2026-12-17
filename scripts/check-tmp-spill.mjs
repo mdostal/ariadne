@@ -7,7 +7,8 @@
 //   node scripts/check-tmp-spill.mjs start [--marker <file>]
 //   node scripts/check-tmp-spill.mjs check [--marker <file>] [--uid <n>] [<dir>...]
 //
-// The marker defaults to $TMPDIR/ariadne-tmp-spill-start.json and must be under /pantheon/. `check`
+// The marker defaults to $TMPDIR/ariadne-tmp-spill-start.json and must be under the host root
+// (src/host-root.mjs: /pantheon on dragon). `check`
 // scans the given directories (default /tmp and /var/tmp; top level only) and removes the marker.
 // With no marker it checks nothing: the run did not start through `npm test`. --uid checks as that
 // uid instead of this process's; the unit test uses it to show other owners' entries are ignored.
@@ -25,6 +26,7 @@
 import { lstatSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { hostRoot, underHostRoot } from '../src/host-root.mjs';
 
 // Names Chromium and Playwright create in a temp directory: a new one fails the run.
 const FAIL = [
@@ -53,8 +55,9 @@ for (let i = 0; i < rest.length; i++) {
 marker = resolve(marker);
 
 if (mode === 'start') {
-  if (!marker.startsWith('/pantheon/')) {
-    console.error(`check-tmp-spill: marker ${marker} is not under /pantheon/ (host rule); run tests via scripts/env.sh`);
+  const root = hostRoot();
+  if (!underHostRoot(marker, root)) {
+    console.error(`check-tmp-spill: marker ${marker} is not under ${root}/ (host rule); run tests via scripts/env.sh`);
     process.exit(1);
   }
   mkdirSync(dirname(marker), { recursive: true });

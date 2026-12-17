@@ -29,6 +29,7 @@ import { priorityId, UnsupportedOverlayError, type Overlay } from '../src/crawl/
 import { suggestionId } from '../src/measure/suggest.ts';
 import { sampleGraph } from './helpers.ts';
 import { bareSpecifiers, importsOf, walkImports } from './import-walk.ts';
+import { HOST_ROOT, underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = (...parts: string[]): string => join(REPO, 'src', ...parts);
@@ -1299,8 +1300,8 @@ test('loadOverlay (target-overlay-cli): null when overlay.json is absent, the pa
 
 // ---------- AC7: host rule ----------
 
-test('every fixture of this file was written under os.tmpdir(), which is under /pantheon', () => {
-  assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), `TMPDIR is ${tmpdir()}: run tests via scripts/env.sh`);
+test('every fixture of this file was written under os.tmpdir(), which is under the host root', () => {
+  assert.ok(underRoot(tmpdir()), `TMPDIR is ${tmpdir()}, outside ${HOST_ROOT}: run tests via scripts/env.sh`);
   assert.ok(made.length > 0);
   for (const d of made) assert.ok(d.startsWith(resolve(tmpdir()) + sep), d);
 });

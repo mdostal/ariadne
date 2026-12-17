@@ -33,12 +33,14 @@ import {
 } from './findings.ts';
 import { routePath } from './rules.ts';
 import { credentialIn } from './findings-format.ts';
+import { hostRoot } from '../host-root.mjs';
 
 export const TRIAGE_SCHEMA = 1;
 export const TRIAGE_KIND = 'ariadne-triage';
 export const TRIAGE_FILE = 'triage.json';
 export const TRIAGE_CONFIG_REL = 'scenarios/ui-quality/triage.yaml';
-export const TRIAGE_OUT_ROOT = '/pantheon/scratch';
+/** The default triage --out root: <host root>/scratch (src/host-root.mjs), /pantheon/scratch on dragon. */
+export const TRIAGE_OUT_ROOT = join(hostRoot(), 'scratch');
 export const DEFAULT_MIN_LAST_FRACTION = 0.25;
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -856,7 +858,7 @@ export function parseTriageFile(text: string): TriageFile {
 }
 
 /**
- * Writes triage.json into a new or empty folder under `root` (default /pantheon/scratch/). `inputs` are the folders
+ * Writes triage.json into a new or empty folder under `root` (default TRIAGE_OUT_ROOT). `inputs` are the folders
  * the triage read: an --out that is, holds or lies in one of them is refused before anything is created.
  */
 export function writeTriageFile(outDir: string, text: string, opts: { root?: string; inputs?: readonly string[] } = {}): string {

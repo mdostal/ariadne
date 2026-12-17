@@ -1,6 +1,6 @@
 // crawl-run-queue: the run queue and its one worker (C9) on the local fixture app.
 // Every test uses its own temp ARIADNE_HOME, a temp ARIADNE_LOCK (never the machine lock) and temp
-// runs roots, all under TMPDIR (/pantheon through scripts/env.sh).
+// runs roots, all under TMPDIR (the host root, through scripts/env.sh).
 // Spec: .pHive/epics/ui-complexity-scoring/specs/crawl-run-queue.feature
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';

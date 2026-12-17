@@ -4,7 +4,7 @@
 // measure picking accepted flows up. Specs: .pHive/epics/ui-complexity-scoring/specs/flows-accept-cli.feature.
 // The hostile-input rows of loadSuggestions are in READ_INPUT_CASES (test/read.test.ts).
 //
-// Every test points ARIADNE_HOME and ARIADNE_RUNS at fresh directories under TMPDIR (/pantheon,
+// Every test points ARIADNE_HOME and ARIADNE_RUNS at fresh directories under TMPDIR (the host root,
 // scripts/env.sh), for this process and for the CLI processes it spawns (argv arrays, no shell).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,6 +30,7 @@ import { writeGraphJson } from '../src/store.ts';
 import { sampleGraph } from './helpers.ts';
 import { createReadApi, NotFoundError } from '../src/read/index.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
+import { underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -742,7 +743,7 @@ test('AC7 + AC8: an accept during a running fixture crawl changes the frontier a
   assert.equal(api.loadScores(run.graph.snapshot.id, { curves: 'none' }).stale, 'measure-config-changed');
   assert.equal(cli(env, ['measure', run.runDir, '--show', '--json']).json?.error?.code, 'stale-graph');
 
-  // The overlay lives under ARIADNE_HOME (/pantheon), never in the repo.
-  assert.ok(env.home.startsWith('/pantheon/') && existsSync(overlayFile(env, 'fixture-v2')));
+  // The overlay lives under ARIADNE_HOME (under the host root), never in the repo.
+  assert.ok(underRoot(env.home) && existsSync(overlayFile(env, 'fixture-v2')));
   assert.equal(gitStatus(), gitBefore, 'git status is unchanged');
 });
