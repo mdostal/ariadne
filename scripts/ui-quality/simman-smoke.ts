@@ -115,6 +115,7 @@ import { hostname, userInfo } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { hostRoot } from '../../src/host-root.mjs';
 import {
   asksWithScore, checkIndex, checkJudgeReport, checkOwnerDecision, checkState, checkStorageStatePath, checkWorktree, closeSession, envWithoutKeys, EXIT,
   installSignalHandlers, instanceHash, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, readChildJson, Refusal, resolveKey, runChild, sha256, track,
@@ -244,6 +245,9 @@ export function pageText(html: string): string {
 /** The deny strings: the fixed four, plus each non-blank, non-# line of the deny file. */
 export function denyStrings(repoRoot: string): string[] {
   const fixed = ['/home/', userInfo().username, hostname(), '/pantheon/shared/'];
+  // The real host root's shared folder too, when the root is not /pantheon (the literal above stays: it is the dragon path).
+  const sharedDir = `${hostRoot()}/shared/`;
+  if (!fixed.includes(sharedDir)) fixed.push(sharedDir);
   const f = join(repoRoot, DENY_REL);
   const lines = existsSync(f) ? readFileSync(f, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l.length > 0 && !l.startsWith('#')) : [];
   return [...new Set([...fixed, ...lines])].filter((s) => s.length > 0);
@@ -861,7 +865,7 @@ export const RUBRIC_REL = 'scenarios/ui-quality/rubric.yaml';
 export const JUDGE_USAGE_RE = /simman judge <image>\.\.\. --rubric <file> --persona <file> --view <id>/;
 
 function npm(s: Session, wt: string, label: string, args: string[]): { code: number | null; out: string } {
-  const cache = process.env.npm_config_cache && resolve(process.env.npm_config_cache).startsWith('/pantheon/') ? resolve(process.env.npm_config_cache) : join(s.dir, 'npm-cache');
+  const cache = process.env.npm_config_cache && resolve(process.env.npm_config_cache).startsWith(`${hostRoot()}/`) ? resolve(process.env.npm_config_cache) : join(s.dir, 'npm-cache');
   const env: Record<string, string> = {
     PATH: s.deps.childPath, HOME: s.home, TMPDIR: s.tmp, npm_config_cache: cache, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
     npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false',

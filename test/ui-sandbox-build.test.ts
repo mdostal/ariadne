@@ -3,7 +3,7 @@
 // "ACn" below is the n-th acceptance criterion of the story. test/ui-sandbox.test.ts (story
 // sandbox-start-fail-closed) is not edited; this file carries its own small helpers.
 //
-// Everything lives in one folder under $TMPDIR (scripts/env.sh puts it under /pantheon), removed in
+// Everything lives in one folder under $TMPDIR (scripts/env.sh puts it under the host root, /pantheon on dragon), removed in
 // after(). No Next build runs here:
 //  - `build` runs in a scratch git repository holding a copy of the script, both stubs and a tiny npm
 //    project (no dependencies) whose `npm run build` writes a stand-in standalone server; so the real
@@ -23,6 +23,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'ui-sandbox.sh');
@@ -32,7 +33,7 @@ const REAL_CLI = join(REPO, 'bin', 'ariadne.js'); // never run
 const KEYS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'];
 const SHA_RE = /^[0-9a-f]{40}$/;
 
-assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
+assert.ok(underRoot(resolve(tmpdir())), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-ui-sandbox-build-'));
 const ROOT = join(BASE, 'root'); // start --build tests (the repository's script, planted builds)
 const BROOT = join(BASE, 'build-root'); // build tests (the scratch repository's script)

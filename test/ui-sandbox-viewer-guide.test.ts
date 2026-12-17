@@ -3,7 +3,7 @@
 // build SHA, and `start --with-viewer-guide` serves them. Specs: .pHive/epics/ui-quality-passes/specs/sandbox-viewer-guide.feature.
 //
 // No crawl and no browser run here. Every root is a folder of this file's own under $TMPDIR (scripts/env.sh puts it
-// under /pantheon), removed in after(). `seed` runs a stand-in generator (UIQ_SANDBOX_SEED_GENERATOR) that writes a
+// under the host root, /pantheon on dragon), removed in after(). `seed` runs a stand-in generator (UIQ_SANDBOX_SEED_GENERATOR) that writes a
 // small seed whose one snapshot is a minimal schema-2 graph, and a stand-in checkout (UIQ_SANDBOX_CHART_REPO) whose
 // bin/ariadne.js stands in for `ariadne chart` and `ariadne guide serve` and records how it was run. `start --build`
 // serves a stand-in build folder of the repository's HEAD (its stubs are the commit's, its server.js a stand-in). The
@@ -21,6 +21,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'ui-sandbox.sh');
@@ -30,7 +31,7 @@ const REPO_HEAD = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding
 const PORT_MIN = 3310;
 const PORT_MAX = 3399;
 
-assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
+assert.ok(underRoot(resolve(tmpdir())), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-ui-sandbox-vg-'));
 const GEN = join(BASE, 'gen.cjs');
 const CHART_REPO = join(BASE, 'chart-repo');

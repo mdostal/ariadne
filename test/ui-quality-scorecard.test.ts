@@ -1,7 +1,7 @@
 // scorecard-builder: the scorecard builder (contract C13, scripts/ui-quality/scorecard.ts) and the finding id rule,
 // reader, validator and write functions (contract C12, scripts/ui-quality/findings.ts).
 // Spec: .pHive/epics/ui-quality-passes/specs/scorecard-builder.feature. Test names start with the AC number.
-// Every file this test writes is under a temporary folder below /pantheon (the lane's TMPDIR); the builder is
+// Every file this test writes is under a temporary folder below the host root (the lane's TMPDIR); the builder is
 // given a temporary ledger and a temporary output folder, never docs/ or the host ledger.
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,6 +21,7 @@ import {
 } from '../scripts/ui-quality/scorecard.ts';
 import { loadSizes, loadViews, readYaml, VIEW_IDS, VIEWS_DIR } from '../scripts/ui-quality/manifest.ts';
 import type { LedgerPaths } from '../scripts/ui-quality/ledger.ts';
+import { underRoot } from './helpers/host-root.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const FX = (p: string): string => fileURLToPath(new URL(`./fixtures/ui-quality/${p}`, import.meta.url));
@@ -1139,9 +1140,9 @@ describe('a scorecard built from the fixtures', () => {
     assert.match(md, /\| loaded \| phone-check-in \| readability \| light \| phone \| not asked \(decision 32\) \| 4 \[4 to 4\] at stop 0 \| not asked \(decision 32\) \| not asked \(decision 32\) \|/);
   });
 
-  test('AC13 the test wrote only below /pantheon; nothing under docs/ changed and the ledger gained no line', () => {
-    assert.ok(tmpdir().startsWith('/pantheon/'), `TMPDIR is ${tmpdir()}`);
-    for (const d of made) assert.ok(d.startsWith('/pantheon/'), d);
+  test('AC13 the test wrote only below the host root; nothing under docs/ changed and the ledger gained no line', () => {
+    assert.ok(underRoot(tmpdir()), `TMPDIR is ${tmpdir()}`);
+    for (const d of made) assert.ok(underRoot(d), d);
     assert.deepEqual(docsSnapshot(), DOCS_BEFORE);
     assert.equal(readFileSync(LEDGER.host, 'utf8'), LEDGER_BEFORE, 'the builder sums the ledger and never appends');
   });

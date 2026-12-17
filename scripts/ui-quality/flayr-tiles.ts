@@ -51,6 +51,7 @@ import { parseArgs } from 'node:util';
 import { committedSeedAtHead, EXIT, headFile, Refusal, sha256, STUB_OF, under } from './instance.ts';
 import { FORBIDDEN_CHAR } from './findings.ts';
 import { hasParentComponent, pathsOverlap, writeTarget } from '../../src/paths.ts';
+import { hostRoot } from '../../src/host-root.mjs';
 import { readYaml } from './manifest.ts';
 import { ATTEMPTS, judgeReservationUsd, ONE_RUN_STORIES } from './ledger.ts';
 import {
@@ -72,7 +73,7 @@ export const FLAYR_STORY: string = ONE_RUN_STORIES[0]!;
 export const TILE_STORIES = ['e2e-self-grade', 'e2e-public-sample', 'flayr-full'] as const;
 export type TileStory = (typeof TILE_STORIES)[number];
 /** Where tiles and tile lists may be written: a new file under /pantheon scratch (the story's criterion 2). */
-export const TILE_ROOT = '/pantheon/scratch';
+export const TILE_ROOT = join(hostRoot(), 'scratch');
 /** src/pin.ts PREVIEW_ENV_RE: Vercel names the GitHub deployment environment "Preview" (or "Preview – <project>"). */
 export const PREVIEW_ENV_RE = /^Preview( [–-] [A-Za-z0-9._-]+)?$/;
 /**
@@ -1852,7 +1853,7 @@ export function main(argv: readonly string[], deps?: TileDeps, out: (s: string) 
     if (v.dry) {
       const runs = checkRuns(v.run.map((r) => resolve(r)));
       const before = runs.map((r) => folderHashes(r.dir).join('\n'));
-      const dd = deps ?? productionTileDeps(process.env.TMPDIR ?? '/pantheon/scratch/tmp');
+      const dd = deps ?? productionTileDeps(process.env.TMPDIR ?? join(hostRoot(), 'scratch/tmp'));
       const rubric = join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml');
       const overlay = readOverlay(resolve(v.overlay ?? join(REPO, OVERLAY_REL)), rubricCriteria(rubric));
       const minLast = v['min-last-fraction'] === undefined ? overlay.tiling.min_last_fraction : Number(v['min-last-fraction']);

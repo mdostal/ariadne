@@ -11,6 +11,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { underHostRoot } from "./host-root";
 import { expect, test, type Page } from "@playwright/test";
 import type { JobErrorCode, JobStatus } from "../../src/jobs.ts";
 import { ERROR_TEXT } from "../lib/job-messages";
@@ -100,7 +101,7 @@ test.afterAll(() => {
   console.log(`[metric] ui.axe_violations.measure_action = ${violations}`);
   // AC8: the e2e wrote no tracked file; every job file is under ARIADNE_HOME.
   expect(gitStatus()).toBe(gitBefore);
-  expect(E2E_HOME.startsWith("/pantheon/")).toBe(true);
+  expect(underHostRoot(E2E_HOME)).toBe(true);
 });
 
 test("AC1: Re-measure on a stale snapshot: POST -> {ok, jobId}, queued -> running -> done via useJob, refresh, badge gone", async ({ page }) => {

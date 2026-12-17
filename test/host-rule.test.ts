@@ -1,5 +1,6 @@
-// Host rule (dragon): nothing an agent-run Ariadne command writes may land outside /pantheon, and
-// what Ariadne writes is private. Specs: .pHive/epics/ui-complexity-scoring/specs/host-rule-env.feature.
+// Host rule: nothing an agent-run Ariadne command writes may land outside the host root, and what
+// Ariadne writes is private. The host root (src/host-root.mjs) is ARIADNE_HOST_ROOT, else /pantheon
+// when it exists (dragon), else <repo>/.scratch/host; every guard here is measured against it. Specs: .pHive/epics/ui-complexity-scoring/specs/host-rule-env.feature.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
@@ -20,15 +21,21 @@ import { buildConfig } from '../src/config.ts';
 import { crawl, resumeDirFor } from '../src/crawler.ts';
 import { readGraphJson, writeGraphJson, writeGraphSqlite } from '../src/store.ts';
 import { startFixture } from './fixtures/server.ts';
+import { hostRoot, LOCAL_ROOT } from '../src/host-root.mjs';
+import { canonicalPath, DRAGON_ROOT, hostDefaults, HOST_ROOT, HOST_SCRATCH, reEscape, underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ENV_SH = join(REPO, 'scripts', 'env.sh');
 const GUARD = 'host rule: run tests via scripts/env.sh';
 const HOST_VARS = ['TMPDIR', 'ARIADNE_HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'npm_config_cache', 'UV_CACHE_DIR', 'ARIADNE_SANDBOX_HOME'] as const;
-/** A path outside /pantheon that cannot be created (/ is not writable), so a mistake here spills nothing. */
+/** A path outside the host root that cannot be created (/ is not writable), so a mistake here spills nothing. */
 const OUTSIDE = '/nonexistent-ariadne';
-
-const underPantheon = (p: string | undefined): boolean => !!p && resolve(p).startsWith('/pantheon/');
+/** The defaults env.sh derives from the root of this run. */
+const DEFAULTS = hostDefaults(HOST_ROOT);
+/** "Not under <root>/", as env.sh and the check scripts say it. */
+const NOT_UNDER = new RegExp(`not under ${reEscape(HOST_ROOT)}/`);
+/** <root>/../../<tail>: starts with the root but resolves to /<tail>, outside it. */
+const viaRoot = (tail: string): string => `${HOST_ROOT}${'/..'.repeat(HOST_ROOT.split('/').filter(Boolean).length)}/${tail}`;
 const mode = (p: string): number => statSync(p).mode & 0o777;
 
 /** A fresh temp directory under TMPDIR, removed when this file's tests are done. */
@@ -100,10 +107,10 @@ test(GUARD, () => {
   const outside = [
     ['HOME', process.env.HOME],
     ['TMPDIR', tmpdir()],
-  ].filter(([, v]) => !underPantheon(v));
+  ].filter(([, v]) => !underRoot(v));
   assert.equal(
     outside.length, 0,
-    `run tests via scripts/env.sh, e.g. "scripts/env.sh npm test" (outside /pantheon: ${outside.map(([k, v]) => `${k}=${v}`).join(', ')})`,
+    `run tests via scripts/env.sh, e.g. "scripts/env.sh npm test" (outside ${HOST_ROOT}: ${outside.map(([k, v]) => `${k}=${v}`).join(', ')})`,
   );
 });
 
@@ -140,7 +147,7 @@ test('host rule: the pretest check stops plain `npm test` before any test file r
   assert.equal(check({}).status, 0);
   assert.equal(check({}).stderr, '');
 
-  // The real thing: `npm test` with HOME outside /pantheon. npm runs pretest first; it fails, so the
+  // The real thing: `npm test` with HOME outside the root. npm runs pretest first; it fails, so the
   // test runner never starts (no test output) and nothing is written to the caller's temp directory.
   // (The marker stops a chain of nested runs if the pretest script is ever removed.)
   if (process.env.ARIADNE_NESTED_NPM_TEST) return;
@@ -233,38 +240,76 @@ test('check-tmp-spill fails on Chromium and Playwright entries this uid created 
   // The marker itself obeys the host rule.
   const outside = run('start', '--marker', `${OUTSIDE}/start.json`);
   assert.equal(outside.status, 1);
-  assert.match(outside.stderr, /not under \/pantheon\//);
+  assert.match(outside.stderr, NOT_UNDER);
   assert.ok(!existsSync(OUTSIDE));
 });
 
 // ---------- AC3: scripts/env.sh ----------
 
-test('env.sh exports the defaults under /pantheon, creates them and keeps the caller HOME for reference', () => {
+test('on dragon (root /pantheon) the defaults are the /pantheon paths used before the root existed', () => {
+  assert.equal(DRAGON_ROOT, '/pantheon');
+  assert.deepEqual(hostDefaults('/pantheon'), {
+    TMPDIR: '/pantheon/scratch/tmp',
+    ARIADNE_HOME: '/pantheon/shared/ariadne/home',
+    PLAYWRIGHT_BROWSERS_PATH: '/pantheon/scratch/ms-playwright',
+    npm_config_cache: '/pantheon/cache/npm',
+    UV_CACHE_DIR: '/pantheon/cache/uv',
+    ARIADNE_SANDBOX_HOME: '/pantheon/scratch/ariadne/sandbox-home',
+  });
+});
+
+test('hostRoot: ARIADNE_HOST_ROOT first (canonical), else /pantheon when it exists, else <repo>/.scratch/host', () => {
+  const base = tmp('hostroot');
+  assert.equal(hostRoot({ ARIADNE_HOST_ROOT: join(base, 'a', '..', 'r') }), join(base, 'r'));
+  symlinkSync(base, join(base, 'link'));
+  assert.equal(hostRoot({ ARIADNE_HOST_ROOT: join(base, 'link', 'r') }), join(base, 'r'));
+  assert.throws(() => hostRoot({ ARIADNE_HOST_ROOT: 'relative/root' }), /not an absolute path/);
+  assert.throws(() => hostRoot({ ARIADNE_HOST_ROOT: '/' }), /not allowed/);
+  assert.throws(() => hostRoot({ ARIADNE_HOST_ROOT: '/..' }), /not allowed/);
+  const unset = hostRoot({});
+  assert.equal(unset, existsSync('/pantheon') && statSync('/pantheon').isDirectory() ? '/pantheon' : canonicalPath(LOCAL_ROOT));
+  assert.equal(hostRoot({ ARIADNE_HOST_ROOT: '' }), unset, 'an empty value is the same as unset');
+  assert.equal(LOCAL_ROOT, join(REPO, '.scratch', 'host'));
+  assert.match(readFileSync(join(REPO, '.gitignore'), 'utf8'), /^\.scratch\/$/m, '.scratch/ is ignored');
+});
+
+test('ui/e2e/host-root.ts (CommonJS for Playwright) resolves the root as src/host-root.mjs does', async () => {
+  const ui = await import('../ui/e2e/host-root.ts');
+  const base = tmp('uiroot');
+  symlinkSync(base, join(base, 'link'));
+  for (const env of [{}, { ARIADNE_HOST_ROOT: '' }, { ARIADNE_HOST_ROOT: join(base, 'a', '..', 'r') }, { ARIADNE_HOST_ROOT: join(base, 'link', 'r') }]) {
+    assert.equal(ui.hostRoot(env), hostRoot(env), JSON.stringify(env));
+  }
+  for (const bad of ['relative', '/']) {
+    assert.throws(() => ui.hostRoot({ ARIADNE_HOST_ROOT: bad }));
+    assert.throws(() => hostRoot({ ARIADNE_HOST_ROOT: bad }));
+  }
+  assert.equal(ui.underHostRoot(join(HOST_ROOT, 'x'), HOST_ROOT), true);
+  assert.equal(ui.underHostRoot(HOST_ROOT, HOST_ROOT), false);
+});
+
+test('env.sh exports the defaults under the root, creates them and keeps the caller HOME for reference', () => {
   const r = envSh(['env'], callerEnv());
   assert.equal(r.status, 0, r.stderr);
   const e = parseEnv(r.stdout);
   assert.deepEqual(
-    Object.fromEntries([...HOST_VARS, 'HOME', 'ARIADNE_REAL_HOME'].map((k) => [k, e[k]])),
+    Object.fromEntries([...HOST_VARS, 'HOME', 'ARIADNE_REAL_HOME', 'ARIADNE_HOST_ROOT'].map((k) => [k, e[k]])),
     {
-      TMPDIR: '/pantheon/scratch/tmp',
-      ARIADNE_HOME: '/pantheon/shared/ariadne/home',
-      PLAYWRIGHT_BROWSERS_PATH: '/pantheon/scratch/ms-playwright',
-      npm_config_cache: '/pantheon/cache/npm',
-      UV_CACHE_DIR: '/pantheon/cache/uv',
-      ARIADNE_SANDBOX_HOME: '/pantheon/scratch/ariadne/sandbox-home',
-      HOME: '/pantheon/scratch/ariadne/sandbox-home',
+      ...DEFAULTS,
+      HOME: DEFAULTS.ARIADNE_SANDBOX_HOME,
       ARIADNE_REAL_HOME: `${OUTSIDE}/caller-home`,
+      ARIADNE_HOST_ROOT: HOST_ROOT,
     },
   );
   for (const k of [...HOST_VARS, 'HOME'] as const) {
-    assert.ok(e[k].startsWith('/pantheon/'), `${k}=${e[k]}`);
+    assert.ok(underRoot(e[k]), `${k}=${e[k]}`);
     assert.ok(statSync(e[k]).isDirectory(), `${k} directory exists`);
   }
   assert.equal(mode(e.ARIADNE_HOME), 0o700);
   assert.equal(mode(e.HOME), 0o700);
 });
 
-test('env.sh honours overrides under /pantheon and makes ARIADNE_HOME and the sandbox HOME 0700 under umask 022', () => {
+test('env.sh honours overrides under the root and makes ARIADNE_HOME and the sandbox HOME 0700 under umask 022', () => {
   const base = tmp('envsh');
   const over = Object.fromEntries(HOST_VARS.map((k) => [k, join(base, 'new', k)]));
   mkdirSync(over.ARIADNE_HOME, { recursive: true });
@@ -290,21 +335,21 @@ test('env.sh passes the exit code through and prints usage without a command', (
   assert.match(none.stderr, /Usage/);
 });
 
-test('env.sh refuses a value outside /pantheon, names the variable and runs nothing', () => {
+test('env.sh refuses a value outside the root, names the variable and runs nothing', () => {
   const base = tmp('refuse');
   const cases: [string, string][] = [
     ...HOST_VARS.map((k): [string, string] => [k, `${OUTSIDE}/${k}`]),
-    ['TMPDIR', `/pantheon/../${OUTSIDE.slice(1)}/tmp`],
+    ['TMPDIR', viaRoot(`${OUTSIDE.slice(1)}/tmp`)],
     ['TMPDIR', 'relative/tmp'],
-    ['ARIADNE_HOME', '/pantheon'],
+    ['ARIADNE_HOME', HOST_ROOT],
     ['UV_CACHE_DIR', '/'],
-    // No default, but refused all the same when set outside /pantheon.
+    // No default, but refused all the same when set outside the root.
     ['ARIADNE_LOCK', `${OUTSIDE}/crawl.lock`],
     ['ARIADNE_LOCK', 'crawl.lock'],
     ['ARIADNE_RUNS', `${OUTSIDE}/runs`],
-    ['ARIADNE_RUNS', `/pantheon/../${OUTSIDE.slice(1)}/runs`],
+    ['ARIADNE_RUNS', viaRoot(`${OUTSIDE.slice(1)}/runs`)],
   ];
-  // A symlink under /pantheon that leads out of it is outside too.
+  // A symlink under the root that leads out of it is outside too.
   symlinkSync('/usr', join(base, 'out'));
   cases.push(['npm_config_cache', join(base, 'out', 'cache')]);
   for (const [k, v] of cases) {
@@ -312,14 +357,14 @@ test('env.sh refuses a value outside /pantheon, names the variable and runs noth
     const r = envSh(['sh', '-c', 'echo ran > "$0"', marker], callerEnv({ [k]: v }));
     assert.equal(r.status, 1, `${k}=${v} was accepted`);
     assert.match(r.stderr, new RegExp(`${k}=`), `stderr names ${k}: ${r.stderr}`);
-    assert.match(r.stderr, /not under \/pantheon\//);
+    assert.match(r.stderr, NOT_UNDER);
     assert.ok(!existsSync(marker), `${k}=${v}: the command ran`);
     assert.equal(r.stdout, '');
   }
   assert.ok(!existsSync(OUTSIDE));
 });
 
-test('env.sh keeps ARIADNE_LOCK and ARIADNE_RUNS under /pantheon, and leaves them unset when the caller did', () => {
+test('env.sh keeps ARIADNE_LOCK and ARIADNE_RUNS under the root, and leaves them unset when the caller did', () => {
   const show = ['sh', '-c', 'echo "lock=${ARIADNE_LOCK:-unset} runs=${ARIADNE_RUNS:-unset}"'];
   assert.equal(envSh(show, callerEnv()).stdout.trim(), 'lock=unset runs=unset');
   const base = tmp('lockruns');
@@ -334,33 +379,94 @@ test('env.sh sourced exports only: the shell keeps running, and a refusal return
   for (const [shell, flags] of [['bash', ['-c']], ['zsh', ['-fc']], ['sh', ['-c']]] as const) {
     const ok = spawnSync(shell, [...flags, script], { cwd: REPO, env: callerEnv(), encoding: 'utf8' });
     if ((ok.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') continue; // shell not installed
-    assert.equal(ok.stdout.trim(), 'rc=0 TMPDIR=/pantheon/scratch/tmp HOME=/pantheon/scratch/ariadne/sandbox-home', shell);
+    assert.equal(ok.stdout.trim(), `rc=0 TMPDIR=${DEFAULTS.TMPDIR} HOME=${DEFAULTS.ARIADNE_SANDBOX_HOME}`, shell);
     const bad = spawnSync(shell, [...flags, script], { cwd: REPO, env: callerEnv({ TMPDIR: `${OUTSIDE}/tmp` }), encoding: 'utf8' });
     assert.equal(bad.stdout.trim(), `rc=1 TMPDIR=${OUTSIDE}/tmp HOME=${OUTSIDE}/caller-home`, shell);
     assert.match(bad.stderr, /TMPDIR=/);
   }
 });
 
-test('env.sh drops an XDG base directory that points outside /pantheon', () => {
-  const r = envSh(
-    ['sh', '-c', 'echo "cache=${XDG_CACHE_HOME:-unset} config=${XDG_CONFIG_HOME:-unset}"'],
-    callerEnv({ XDG_CACHE_HOME: `${OUTSIDE}/.cache`, XDG_CONFIG_HOME: '/pantheon/scratch/tmp/xdg-config' }),
-  );
-  assert.equal(r.stdout.trim(), 'cache=unset config=/pantheon/scratch/tmp/xdg-config');
+test('env.sh derives every default from ARIADNE_HOST_ROOT, exports it, and measures the guard against it', () => {
+  const root = join(tmp('envroot'), 'root');
+  const r = envSh(['env'], callerEnv({ ARIADNE_HOST_ROOT: join(root, 'x', '..') }));
+  assert.equal(r.status, 0, r.stderr);
+  const e = parseEnv(r.stdout);
+  const want = hostDefaults(root);
+  for (const k of HOST_VARS) {
+    assert.equal(e[k], want[k], k);
+    assert.ok(statSync(e[k]).isDirectory(), `${k} directory exists`);
+  }
+  assert.equal(e.HOME, want.ARIADNE_SANDBOX_HOME);
+  assert.equal(e.ARIADNE_HOST_ROOT, root, 'the canonical root is exported');
+  // The run's own TMPDIR lies outside the new root: refused, with the new root named.
+  const marker = join(root, 'ran');
+  const bad = envSh(['sh', '-c', 'echo ran > "$0"', marker], callerEnv({ ARIADNE_HOST_ROOT: root, TMPDIR: DEFAULTS.TMPDIR }));
+  assert.equal(bad.status, 1, bad.stdout);
+  assert.match(bad.stderr, new RegExp(`TMPDIR=.* not under ${reEscape(root)}/`));
+  assert.ok(!existsSync(marker));
 });
 
-test('env.sh disables D-Bus session autolaunch unless the caller set one unix:path socket under /pantheon', () => {
+test('env.sh refuses a relative ARIADNE_HOST_ROOT or /, and runs nothing', () => {
+  const marker = join(tmp('badroot'), 'ran');
+  for (const v of ['relative/root', '/', '/..']) {
+    const r = envSh(['sh', '-c', 'echo ran > "$0"', marker], callerEnv({ ARIADNE_HOST_ROOT: v }));
+    assert.equal(r.status, 1, `ARIADNE_HOST_ROOT=${v} was accepted`);
+    assert.match(r.stderr, /ARIADNE_HOST_ROOT=.*absolute path other than \//);
+    assert.ok(!existsSync(marker), `ARIADNE_HOST_ROOT=${v}: the command ran`);
+  }
+});
+
+test('env.sh without ARIADNE_HOST_ROOT resolves the same root as src/host-root.mjs', (t) => {
+  const fallback = hostRoot({});
+  const base = tmp('noroot');
+  if (!underRoot(base) || !resolve(base).startsWith(`${fallback}/`)) {
+    t.skip(`this run's root ${HOST_ROOT} is not inside the default root ${fallback}`);
+    return;
+  }
+  // Every value pre-set under this run's TMPDIR, so the check creates nothing anywhere else.
+  const over = Object.fromEntries(HOST_VARS.map((k) => [k, join(base, k)]));
+  for (const [shell, args] of [['bash', [ENV_SH, 'env']], ['sh', ['-c', '. ./scripts/env.sh && env']], ['zsh', ['-fc', '. ./scripts/env.sh && env']]] as const) {
+    const r = spawnSync(shell, [...args], { cwd: REPO, env: callerEnv({ ...over, ARIADNE_HOST_ROOT: undefined }), encoding: 'utf8' });
+    if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') continue; // shell not installed
+    assert.equal(r.status, 0, `${shell}: ${r.stderr}`);
+    assert.equal(parseEnv(r.stdout).ARIADNE_HOST_ROOT, fallback, shell);
+  }
+});
+
+test('the pretest check measures HOME and TMPDIR against ARIADNE_HOST_ROOT', () => {
+  const other = join(tmp('otherroot'), 'root');
+  const r = spawnSync(process.execPath, ['scripts/check-test-env.mjs'], {
+    cwd: REPO, env: { ...process.env, ARIADNE_HOST_ROOT: other }, encoding: 'utf8',
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, new RegExp(`outside ${reEscape(other)}: HOME=`));
+  const rel = spawnSync(process.execPath, ['scripts/check-test-env.mjs'], {
+    cwd: REPO, env: { ...process.env, ARIADNE_HOST_ROOT: 'relative' }, encoding: 'utf8',
+  });
+  assert.equal(rel.status, 1);
+  assert.match(rel.stderr, /not an absolute path/);
+});
+
+test('env.sh drops an XDG base directory that points outside the root', () => {
+  const r = envSh(
+    ['sh', '-c', 'echo "cache=${XDG_CACHE_HOME:-unset} config=${XDG_CONFIG_HOME:-unset}"'],
+    callerEnv({ XDG_CACHE_HOME: `${OUTSIDE}/.cache`, XDG_CONFIG_HOME: `${DEFAULTS.TMPDIR}/xdg-config` }),
+  );
+  assert.equal(r.stdout.trim(), `cache=unset config=${DEFAULTS.TMPDIR}/xdg-config`);
+});
+
+test('env.sh disables D-Bus session autolaunch unless the caller set one unix:path socket under the root', () => {
   const show = ['sh', '-c', 'echo "$DBUS_SESSION_BUS_ADDRESS"'];
   const cases: [string | undefined, string][] = [
     [undefined, 'disabled:'],
     ['unix:path=/run/user/1000/bus', 'disabled:'],
     ['autolaunch:', 'disabled:'],
     ['disabled:', 'disabled:'],
-    ['unix:path=/pantheon/../run/user/1000/bus', 'disabled:'],
-    ['unix:path=/pantheon/scratch/bus;unix:path=/run/user/1000/bus', 'disabled:'],
-    ['unix:path=/pantheon/scratch/bus,guid=0', 'disabled:'],
-    ['unix:tmpdir=/pantheon/scratch', 'disabled:'],
-    ['unix:path=/pantheon/scratch/bus', 'unix:path=/pantheon/scratch/bus'],
+    [`unix:path=${viaRoot('run/user/1000/bus')}`, 'disabled:'],
+    [`unix:path=${HOST_SCRATCH}/bus;unix:path=/run/user/1000/bus`, 'disabled:'],
+    [`unix:path=${HOST_SCRATCH}/bus,guid=0`, 'disabled:'],
+    [`unix:tmpdir=${HOST_SCRATCH}`, 'disabled:'],
+    [`unix:path=${HOST_SCRATCH}/bus`, `unix:path=${HOST_SCRATCH}/bus`],
   ];
   for (const [given, want] of cases) {
     const r = envSh(show, callerEnv({ DBUS_SESSION_BUS_ADDRESS: given }));
@@ -410,19 +516,19 @@ test('playwright api: lossless WebP full-page screenshots and Request.isNavigati
 // ---------- AC5: roots and confinement ----------
 
 test('ariadneHome, homePath and runsRoot follow ARIADNE_HOME and ARIADNE_RUNS first', () => {
-  withEnv({ ARIADNE_HOME: '/pantheon/scratch/h', ARIADNE_RUNS: '/pantheon/scratch/r' }, () => {
-    assert.equal(ariadneHome(), '/pantheon/scratch/h');
-    assert.equal(homePath('targets', 'flayr'), '/pantheon/scratch/h/targets/flayr');
-    assert.equal(homePath(), '/pantheon/scratch/h');
-    assert.equal(runsRoot('elsewhere'), '/pantheon/scratch/r');
-    assert.equal(runsRoot(), '/pantheon/scratch/r');
+  withEnv({ ARIADNE_HOME: `${HOST_SCRATCH}/h`, ARIADNE_RUNS: `${HOST_SCRATCH}/r` }, () => {
+    assert.equal(ariadneHome(), `${HOST_SCRATCH}/h`);
+    assert.equal(homePath('targets', 'flayr'), `${HOST_SCRATCH}/h/targets/flayr`);
+    assert.equal(homePath(), `${HOST_SCRATCH}/h`);
+    assert.equal(runsRoot('elsewhere'), `${HOST_SCRATCH}/r`);
+    assert.equal(runsRoot(), `${HOST_SCRATCH}/r`);
     assert.throws(() => homePath('..', 'x'), PathEscapeError);
     assert.throws(() => homePath('targets', '../../x'), PathEscapeError);
   });
   withEnv({ ARIADNE_HOME: undefined, ARIADNE_RUNS: undefined }, () => {
     assert.equal(ariadneHome(), join(homedir(), '.ariadne'));
     assert.equal(runsRoot('out'), resolve('out'));
-    assert.equal(runsRoot('/pantheon/scratch/abs'), '/pantheon/scratch/abs');
+    assert.equal(runsRoot(`${HOST_SCRATCH}/abs`), `${HOST_SCRATCH}/abs`);
     assert.equal(runsRoot(), resolve('runs'));
   });
   // An empty value is the same as unset.

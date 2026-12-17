@@ -33,8 +33,8 @@ function cfgOf(role: Record<string, unknown>, outDir = tmp()): CrawlConfig {
     contrast: { themes: [{ name: 'light', localStorage: {}, colorScheme: 'light' }] },
   } as Parameters<typeof buildConfig>[0]);
 }
-const SIGN_IN = { storageState: '/pantheon/x/auth/trial.json', signIn: { email: 'a+clerk_test@x.test', allowedOrigins: ['http://127.0.0.1:9'] } };
-const STATE_ONLY = { storageState: '/pantheon/x/auth/trial.json' };
+const SIGN_IN = { storageState: '/srv/ariadne/x/auth/trial.json', signIn: { email: 'a+clerk_test@x.test', allowedOrigins: ['http://127.0.0.1:9'] } };
+const STATE_ONLY = { storageState: '/srv/ariadne/x/auth/trial.json' };
 
 /** A probe opener that must never be called. */
 function noProbe(): { calls: number; open: typeof openProbePage } {

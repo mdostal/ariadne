@@ -22,6 +22,7 @@ import type { Box, Control, Graph, Landmark, State } from '../src/model.ts';
 import { createReadApi } from '../src/read/index.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
 import { sampleGraph } from './helpers.ts';
+import { HOST_ROOT, underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CURVES_DIR = join(REPO, 'test', 'fixtures', 'curves');
@@ -648,8 +649,8 @@ test('AC8: an older scores.json (registry 2, Items leaves only) reads as leaves-
 
 // ---------- AC9: host rule ----------
 
-test('AC9: every directory this test made is under TMPDIR, which is under /pantheon', () => {
-  assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), `TMPDIR ${tmpdir()} is under /pantheon`);
+test('AC9: every directory this test made is under TMPDIR, which is under the host root', () => {
+  assert.ok(underRoot(tmpdir()), `TMPDIR ${tmpdir()} is under ${HOST_ROOT}`);
   assert.ok(made.length >= 1);
   for (const d of made) assert.ok(d.startsWith(resolve(tmpdir())), d);
   assert.ok(runDir.startsWith(resolve(tmpdir())), runDir);

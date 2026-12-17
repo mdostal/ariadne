@@ -198,7 +198,7 @@ test('AC1: state coverage follows the one coverage rule; the measure config hash
     { u: 'unexplored', a: 'partial', d: 'partial', c: 'complete', uc: 'unexplored' },
   );
   const rmc = resolvedMeasureConfig('t');
-  assert.equal(measureConfigHash({ ...rmc, sourcePath: '/pantheon/x/t.measure.json' }), measureConfigHash(rmc));
+  assert.equal(measureConfigHash({ ...rmc, sourcePath: '/srv/ariadne/x/t.measure.json' }), measureConfigHash(rmc));
   assert.notEqual(measureConfigHash({ ...rmc, levelsK: 4 }), measureConfigHash(rmc));
 });
 

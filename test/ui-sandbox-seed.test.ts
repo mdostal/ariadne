@@ -2,7 +2,7 @@
 // the seed half of `start`. Specs: .pHive/epics/ui-quality-passes/specs/sandbox-seed-freeze.feature.
 //
 // No crawl runs here. Every root is a folder of this file's own under $TMPDIR (scripts/env.sh puts it under
-// /pantheon), with its own archive folder (UIQ_SANDBOX_ARCHIVE) and its own committed id (<root>/seed.id),
+// the host root, /pantheon on dragon), with its own archive folder (UIQ_SANDBOX_ARCHIVE) and its own committed id (<root>/seed.id),
 // all removed in after(). `seed` runs a stand-in generator (UIQ_SANDBOX_SEED_GENERATOR) that writes a small
 // home/ and runs/ and prints an index summary as make-sandbox-seed.ts does; `start` serves a stand-in
 // server.js (UIQ_SANDBOX_BUILD) that answers / and lists the runs it was handed. The real seed's index is
@@ -19,6 +19,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HOST_ROOT, HOST_SCRATCH, HOST_SHARED, underRoot } from './helpers/host-root.ts';
 import { loadManifest } from '../scripts/ui-quality/manifest.ts';
 import { PAGE_STATES } from '../ui/e2e/fixtures/worst-case-set.ts';
 
@@ -26,11 +27,11 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'ui-sandbox.sh');
 const SEED_ID_FILE = join(REPO, 'scenarios', 'ui-quality', 'seed.id');
 const SEED_INDEX_COPY = join(REPO, 'scenarios', 'ui-quality', 'seed-index.json');
-const REAL_SEED_INDEX = '/pantheon/scratch/ariadne/ui-sandbox/seed/seed-index.json';
-const MACHINE_LOCK = '/pantheon/shared/ariadne/home/crawl.lock';
+const REAL_SEED_INDEX = `${HOST_SCRATCH}/ariadne/ui-sandbox/seed/seed-index.json`;
+const MACHINE_LOCK = `${HOST_SHARED}/ariadne/home/crawl.lock`;
 const KEYS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'];
 
-assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
+assert.ok(underRoot(resolve(tmpdir())), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-ui-sandbox-seed-'));
 const BUILD = join(BASE, 'build');
 const GEN = join(BASE, 'gen.cjs');
@@ -77,7 +78,7 @@ w("home/targets/tgt/overlay.json", "{}\\n");
 w("runs/snap-a/graph.json", JSON.stringify({ snapshot: { id: "snap-a" }, states: [{ id: "s1" }] }) + "\\n");
 w("runs/snap-a/scores.json", JSON.stringify({ flows: { "flow-1": { status: "resolved" } } }) + "\\n");
 w("runs/snap-a/screens/s1.webp", "not really an image\\n");
-const runDir = ${variant === 'abs-rundir' ? `"/pantheon/elsewhere/snap-a"` : '"snap-a"'};
+const runDir = ${variant === 'abs-rundir' ? `"${HOST_ROOT}/elsewhere/snap-a"` : '"snap-a"'};
 w("runs/sets/set-a/set.json", JSON.stringify({ setVersion: 1, id: "set-a", target: "tgt", configPath: "", members: [{ viewportName: "desktop", snapshotId: "snap-a", runDir, status: "complete" }] }, null, 2));
 const wc = ${JSON.stringify(WC_ENTRIES)};
 ${variant === 'bad-params' ? `wc["app-graph.loaded"] = { params: { snapshotId: "snap-missing" }, clock: "static" };` : ''}
@@ -304,7 +305,7 @@ describe('seed builds, indexes, freezes and archives one seed', () => {
     assert.equal(rec.home, join(seedFolder, 'home'));
     assert.equal(rec.runs, join(seedFolder, 'runs'));
     for (const e of rec.environ) {
-      assert.ok(!e.includes(MACHINE_LOCK) && !e.includes('/pantheon/shared/ariadne/home'), `the generator's environment names the machine-wide home: ${e}`);
+      assert.ok(!e.includes(MACHINE_LOCK) && !e.includes(`${HOST_SHARED}/ariadne/home`), `the generator's environment names the machine-wide home: ${e}`);
       assert.ok(!e.includes(canary), `the generator's environment names the caller's home: ${e}`);
       for (const k of KEYS) assert.ok(!e.startsWith(`${k}=`), `${k} reached the generator`);
     }

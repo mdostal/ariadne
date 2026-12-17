@@ -78,12 +78,13 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { fileURLToPath } from 'node:url';
 import { checkInstance, committedSeedAtHead, instanceHash, Refusal, SEED_INDEX_REL, SEED_REL, sha256 } from './instance.ts';
 import { fillRoute, loadSizes, loadViews, readYaml, type Size, type ViewEntry } from './manifest.ts';
+import { DRAGON_ROOT, hostRoot } from '../../src/host-root.mjs';
 
 export { committedSeedAtHead as committedSeedId, instanceHash, Refusal, SEED_INDEX_REL, SEED_REL, sha256 };
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const DEFAULT_SANDBOX_ROOT = '/pantheon/scratch/ariadne/ui-sandbox';
-export const DEFAULT_IMAGE_ROOT = '/pantheon/scratch/ariadne/ui-quality/calibration';
+export const DEFAULT_SANDBOX_ROOT = join(hostRoot(), 'scratch', 'ariadne', 'ui-sandbox');
+export const DEFAULT_IMAGE_ROOT = join(hostRoot(), 'scratch/ariadne/ui-quality/calibration');
 export const SET_REL = 'scenarios/ui-quality/calibration/set.yaml';
 export const RUBRIC_REL = 'scenarios/ui-quality/rubric.yaml';
 export const DESIGNER_REL = '.pHive/episodes/ui-quality-passes/calibration-set/designer-confirm.yaml';
@@ -307,7 +308,7 @@ export function underPantheon(p: string): boolean {
     tail.unshift(basename(probe));
     probe = dirname(probe);
   }
-  return join(realOr(probe), ...tail).startsWith('/pantheon/');
+  return join(realOr(probe), ...tail).startsWith(`${hostRoot()}/`);
 }
 
 /** Width and height from a PNG's IHDR chunk, or null when the file is not a PNG. */
@@ -824,7 +825,8 @@ export function validateSet(s: CalibrationSet, o: { repoRoot?: string; designer?
   const criteria = new Set(rubric.criteria.map((c) => c.id));
   const views = new Map<string, ViewEntry>(loadViews().map((v) => [v.id, v]));
   const idx = JSON.parse(readFileSync(join(repoRoot, SEED_INDEX_REL), 'utf8')) as { sets: Record<string, Record<string, { clock: string }>> };
-  if (!underPantheon(s.image_root)) p.push('image_root does not resolve under /pantheon/');
+  // The committed set names the dragon image root (/pantheon/...), valid on any machine; a set written elsewhere names its own host root.
+  if (!underPantheon(s.image_root) && !resolve(s.image_root).startsWith(`${DRAGON_ROOT}/`)) p.push(`image_root does not resolve under ${hostRoot()}/`);
   const byId = new Map<string, SetEntry>();
   for (const e of s.entries) {
     if (byId.has(e.id)) p.push(`${e.id} appears twice`);
@@ -988,8 +990,8 @@ async function run(argv: readonly string[], deps: Deps): Promise<number> {
   const held = KEY_VARS.filter((k) => (deps.env[k] ?? '') !== '');
   if (held.length > 0) throw new Refusal('key-in-environment', `a key variable is set (${held.join(', ')}); this script needs none`);
   const root = a.root ?? DEFAULT_IMAGE_ROOT;
-  if (!underPantheon(root)) throw new Refusal('root-outside-pantheon', `--root ${root} does not resolve under /pantheon/`);
-  if (!underPantheon(a.set)) throw new Refusal('set-outside-pantheon', `--set ${a.set} does not resolve under /pantheon/`);
+  if (!underPantheon(root)) throw new Refusal('root-outside-pantheon', `--root ${root} does not resolve under ${hostRoot()}/`);
+  if (!underPantheon(a.set)) throw new Refusal('set-outside-pantheon', `--set ${a.set} does not resolve under ${hostRoot()}/`);
   const existing = existsSync(a.set) ? loadSet(a.set) : null;
   if (a.verb === 'verify') {
     if (!existing) throw new Refusal('no-set', `${a.set} does not exist; run make first`);
