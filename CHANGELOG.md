@@ -79,9 +79,6 @@ Measured with the same crawl, from before pass 1 to after pass 3 (1440 / 720 / 3
   ([docs/quality.md](docs/quality.md)).
 - Crawl hardening: a dead or stuck page ends the step, not the session; queue waits, sign-in
   retries and robots outages are handled.
-- Runs on any machine: scripts and tests write under `ARIADNE_HOST_ROOT` (by default `/pantheon`
-  when it exists, else `<repo>/.scratch/host`). CI runs both typechecks and the unit suite on
-  Node 22 and 24 ([docs/contributing-tests.md](docs/contributing-tests.md)).
 - A project site on GitHub Pages: <https://mdostal.github.io/ariadne/>.
 
 ### Fixes
@@ -93,7 +90,8 @@ Measured with the same crawl, from before pass 1 to after pass 3 (1440 / 720 / 3
 
 - The test and dev tooling no longer assumes the maintainer's host: `ARIADNE_HOST_ROOT` picks
   where tests write (default `.scratch/host` in your checkout).
-- CI runs the typecheck and the unit suite on GitHub Actions.
+- CI runs both typechecks and the unit suite on GitHub Actions, on Node 22 and 24
+  ([docs/contributing-tests.md](docs/contributing-tests.md)).
 - The old project README is now [docs/reference.md](docs/reference.md).
 
 ## 0.2.0 (2026-12-02)
