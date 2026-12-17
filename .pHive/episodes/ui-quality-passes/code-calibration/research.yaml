@@ -1,0 +1,21 @@
+step_id: research
+status: completed
+timestamp: "2026-12-12T09:35:00Z"
+artifacts:
+  - scenarios/ui-quality/calibration/set.yaml
+  - scripts/ui-quality/make-calibration.ts
+  - docs/ui-quality/calibration.md
+  - src/browser/quality.js
+  - src/crawl/quality-facts.ts
+  - src/quality/rules.ts
+  - ui/e2e/mobile/geometry.spec.ts
+notes: >-
+  set.yaml holds 30 seeded images over seven kinds, 22 clean and 3 injection pairs, on seed 88105fd5 and build
+  5c08eca. make-calibration.ts's renderWith takes the browser launcher as an argument and calls screenshot only after
+  planting, the planter's own in-page check, the scroll to 0 and the settle wait, so a wrapper around the launcher can
+  measure the live page there without any change to that file. A failed planter check throws "the defect did not take".
+  The crawler's measurement is collect.js with quality.js, then axe in an isolated world; checkRunDir turns a run folder
+  into findings, so a page written as a one-state run folder goes through the same rules as `ariadne check`.
+  Hydrogen's row is in calibration.md section 5, between calibration-table.ts's markers. geometry.spec.ts called its own
+  probe() for every check and reset the scroll inside the page for 2, 9 and 10; quality.js never scrolls. The ui specs
+  load as CommonJS, so the spec reads quality.js as text instead of importing quality-facts.ts (an ES module).

@@ -1,0 +1,39 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T06:37:46Z"
+artifacts:
+  - test/ui-sandbox-build.test.ts
+checks:
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox.test.ts: exit 0, 37/37 pass (file unchanged)"
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox-build.test.ts: exit 0, 14/14 pass"
+  - "lane-env.sh ui2 npm run typecheck: exit 0"
+metric:
+  name: sandbox.builds_served_at_once
+  baseline: 1
+  measured: 2
+manual_run: >-
+  Two real Next builds with this script, in a scratch clone (UIQ_SANDBOX_ROOT under this story's scratch).
+  Commit A = 635c579 plus this script, with ui/e2e/known-failures removed in the scratch commit only,
+  because check-trace.mjs fails on the integration branch as it is (see research.yaml finding 3);
+  commit B = A with ui/e2e/fixtures/bin/ariadne-deny-all changed. Build A: 56 s at load average
+  50.95/32.12/31.74 (start) to 58.88/38.15/33.86 (end), 43 MB on disk (45412352 bytes). Build B: 32 s at
+  40.44/35.93/33.30 to 44.64/37.34/33.84, 43 MB (45412352 bytes). An instance of A (port 3310) answered 63
+  GETs during build B, all 200 with the same body once the per-request CSP nonce is normalized; every file
+  of builds/A kept its bytes, size, mode and mtime; A's ARIADNE_BIN stayed builds/A/bin/ariadne-deny-all
+  with the original bytes while builds/B carries the changed stub. An instance of B (port 3312) then
+  served beside A: both 200 at the same moment, each state.json naming its own build_sha and build_dir.
+  The scratch clone, root and builds were deleted afterwards. Kept builds expected in the plan: three
+  (baseline, round 1, final), about 45 MB each at this commit.
+review_fixes:
+  timestamp: "2026-12-02T07:05:16Z"
+  checks:
+    - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox.test.ts: exit 0, 37/37 pass (file unchanged)"
+    - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox-build.test.ts: exit 0, 20/20 pass"
+    - "lane-env.sh ui2 npm run typecheck: exit 0"
+  real_run: >-
+    With 0ff7397 cherry-picked (fb7c58e), a clean scratch clone at fb7c58e plus this commit's script
+    (scratch commit 262de34, ui/e2e/known-failures present): build exit 0, check-trace ok, 30 s at load
+    average 33.60/22.60/23.60 to 30.94/23.03/23.71, 43 MB (45412352 bytes); both installs with
+    --ignore-scripts (no allow-scripts warning); start --build --mode perf exit 0, GET / 200,
+    ARIADNE_BIN the build's bin/ariadne-deny-all, state build_sha and build_dir set; stop exit 0. The
+    scratch clone and root were deleted.

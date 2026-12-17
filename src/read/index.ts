@@ -39,6 +39,8 @@ import type { WalkthroughsFile } from '../crawl/walkthrough.ts';
 import { listJobsIn, loadJobIn, loadProgressIn, loadQueueIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, overlayFlowsIn, type FlowQuantiles, type LeafQuantiles, type LoadedScores } from './scores.ts';
+import { loadRunQualityIn } from './findings.ts';
+import type { RunQuality } from '../quality/viewer-types.ts';
 import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
 import { loadSetScoresIn } from './set-scores.ts';
 import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun, sameRouteIn } from './sets.ts';
@@ -55,6 +57,7 @@ export {
 export { CheckpointTooLargeError, CorruptJobError } from './queue.ts';
 export { UnsupportedFeaturesError, UnsupportedWalkthroughsError } from './artifacts.ts';
 export { OverlayError, UnsupportedOverlayError } from '../crawl/overlay-format.ts';
+export type { Finding, Findings, JudgedState, JudgedTile, Judgement, JudgementArtifact, QualityArtifact, RunQuality } from '../quality/viewer-types.ts';
 export type { Overlay, OverlayPriority } from '../crawl/overlay-format.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
 export type { QueueJob } from '../crawl/queue-types.ts';
@@ -120,6 +123,7 @@ export interface ReadApi {
   loadGraph(id: string): Graph;
   loadScores(id: string, o?: { curves?: CurvesSelection }): ScoredSnapshot & { stale: StaleReason | null };
   loadSetScores(setId: string): SetScoresFile;
+  loadRunQuality(id: string): RunQuality;
   loadFeatures(id: string): FeaturesFile | null;
   loadWalkthroughs(id: string): WalkthroughsFile | null;
   loadSuggestions(setId: string): SetSuggestion[];   // (Suggestion & { status: 'new' | 'accepted' | 'rejected'; viewports: string[] })[]
@@ -249,7 +253,7 @@ export interface SnapshotSummary {
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
   | 'loadFeatures' | 'loadWalkthroughs' | 'loadScreenshot' | 'leafQuantiles' | 'flowQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores' | 'loadOverlay'
-  | 'loadQueue' | 'loadProgress' | 'loadSuggestions'>;
+  | 'loadQueue' | 'loadProgress' | 'loadSuggestions' | 'loadRunQuality'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -529,6 +533,6 @@ export function createReadApi(
   return {
     listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
     loadWalkthroughs, loadScreenshot, leafQuantiles, flowQuantiles, loadSetViewports, sameRoute, loadSetScores, loadOverlay, loadQueue, loadProgress,
-    loadSuggestions,
+    loadSuggestions, loadRunQuality: (id: string) => loadRunQualityIn(root, id),
   };
 }

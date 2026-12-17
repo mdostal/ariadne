@@ -1,0 +1,8 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T20:40:00Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/sandbox-viewer-guide.feature
+notes:
+  - "One scenario or outline per acceptance criterion: the derived folder built once by the real commands outside the hashed seed (AC1, AC8); the three loopback URLs, null without the switch (AC2); each view after a goto alone (AC3, @real); 12 images and a fresh 18-view root (AC4, decision 24, @real); stop ends every process (AC5); the route capture alone (AC6); loopback-only and key-free with HOSTNAME and HOST set to 0.0.0.0 (AC7, SEC MOD-10); home/ and runs/ unchanged after the views (SEC MAJ-2); the consumer rule (review of sandbox-seed-freeze)."
+  - "Plus the capture review's round-2 leftovers (findings 9 to 13): CSS escapes and SVG data: URLs in the deny rule, goto_queries missing read as {}, the stable hash with a constant heartbeat, the parity of instance.ts and ui/e2e/sandbox-state.ts, and the PNG size check in judgedImages."

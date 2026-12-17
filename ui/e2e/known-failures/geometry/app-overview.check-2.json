@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "app-overview",
+  "check": "check-2",
+  "sizes": [
+    "phone",
+    "tablet",
+    "tablet-landscape"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-foundation",
+  "recorded": "2026-12-16",
+  "note": "At phone the labelled header's brand, three tabs and Go to touch (0px apart, under target_gap_px 8); at tablet and tablet-landscape the desktop banner's adjacent links do too (0px). One inline link in the structure sentence is 16px high (152x16 at phone, 184x16 at tablet, 40x16 at tablet-landscape), under the inline-link 24px; the section tabs sit 6.4px apart."
+}

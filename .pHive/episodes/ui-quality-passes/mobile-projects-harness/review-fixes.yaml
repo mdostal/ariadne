@@ -1,0 +1,12 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T18:10:00Z"
+artifacts: [ui/e2e/mobile/sweep.spec.ts, ui/e2e/sandbox-state.ts, ui/playwright.sandbox.config.ts, scripts/ui-quality/browser-inputs.ts, test/ui-sandbox-config.test.ts, .pHive/epics/ui-quality-passes/stories/perf-baseline-budgets.yaml]
+notes:
+  - "Major (stale C8 file behind a filter): sweepFileProblems runs at module level after the registration loop. With home.check-1.json planted to list desktop, --project phone, --grep 'home check-1' and --grep-invert unit --list each exit 1 before any test: 'the sweep's known-failure files do not hold: e2e/known-failures/sweep/home.check-1.json lists desktop, where no check of home check-1 is planned'. File restored. A page-less test plants a stale size, a check-5 file, a non-Step-6 fix_story and a scheme on check 1 and sees each named."
+  - "Perf exemption: local-real accepted only with mode perf, REAL-DATA, content_sha256 null, stub deny-all, seed_id null, no TEST-SEED/BUILD-OVERRIDE/test_seed; perfOnly then builds the perf project alone (config loaded in a child: projects ['perf']). Refusals tested: look, act, no marker, a hash, the e2e stub, a seed_id, TEST-SEED, test_seed, BUILD-OVERRIDE. perf-baseline-budgets.yaml says it relies on this."
+  - "Hash and index: content_sha256 recomputed over home/ and runs/ (refused on a changed or an added file, and when null on a fixture instance); seed-index.json must equal git show HEAD:scenarios/ui-quality/seed-index.json byte for byte, with exactly schema, seed_id and sets (missing, other bytes, extra key each refused)."
+  - "outputDir: $TMPDIR/ariadne-ui-sandbox-results (asserted in the config test). After the sweep, find ui -newer <marker> (outside node_modules) listed nothing."
+  - "Nits: a detached picker handle is taken again by position, else noted; a not-served skip names the C8 file it leaves unjudged (none at landing); browser-inputs.ts uses fileURLToPath."
+  - "Runs: npm run typecheck exit 0 (ui typecheck exit 0); ui-quality-thresholds 15/15; ui-sandbox-config 51/51; chart-site-quality 21/21; guide-client-quality 9/9; ui-quality-manifest + ui-motion-guard 60/60."
+  - "Sandbox sweep on a look instance from build ffec378 (scripts/ui-sandbox.sh build, then start --build ffec378a25db64d41b62232910a6f5f983c15c28 --mode look), seed 88105fd5: exit 0, 198 passed, 22 skipped (viewer and guide not served), 30 check runs under 11 files failed as expected, 301.0 s, load 67.37 -> 37.16. Instance stopped."

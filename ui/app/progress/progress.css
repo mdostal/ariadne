@@ -31,3 +31,8 @@
   .enqueue-choice label { min-height: 2.75rem; }
   .enqueue-field select, .enqueue-field input { min-height: 2.75rem; }
 }
+
+/* Pass 2: buttons in the queue and Recent share one width in em, so rows keep their shape at any zoom. */
+[data-section="queue"] .btn, [data-section="recent"] .btn, .job-btn { min-width: 6.5em; }
+[data-state="not-responding"] p { margin: 0 0 var(--space-2); }
+[data-state="not-responding"] p:last-child { margin: 0; }

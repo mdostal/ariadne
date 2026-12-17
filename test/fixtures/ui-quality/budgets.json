@@ -1,0 +1,12 @@
+{ "schema": 1, "budgets": [
+  { "id": "states-html-bytes", "metric": "html_bytes", "view": "states-table", "comparator": "<=",
+    "reference": "states-html-bytes@one-page", "factor": 1.10, "seed": "synthetic-5000",
+    "at_states": 5000, "asserted_in": "ui/e2e/perf/states-budget.spec.ts" },
+  { "id": "states-dom-nodes", "metric": "dom_nodes", "view": "states-table", "comparator": "<=",
+    "reference": "states-dom-nodes@one-page", "factor": 1.10, "seed": "synthetic-5000",
+    "at_states": 5000, "asserted_in": "ui/e2e/perf/states-budget.spec.ts" },
+  { "id": "graph-second-visit-layout-runs", "metric": "layout_runs", "view": "app-graph",
+    "comparator": "<=", "value": 0, "seed": "sandbox", "at_states": null,
+    "asserted_in": "ui/e2e/perf/graph-budget.spec.ts" },
+  { "id": "progress-polls-per-minute", "metric": "polls_per_minute", "view": "progress",
+    "comparator": "<=", "value": null, "seed": "sandbox", "at_states": null, "asserted_in": null } ] }

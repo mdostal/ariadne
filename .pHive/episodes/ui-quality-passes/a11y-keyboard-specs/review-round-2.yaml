@@ -1,0 +1,118 @@
+step_id: review
+round: 2
+status: passed
+timestamp: "2026-12-03T22:25:00Z"
+verdict: PASS
+reviewed: "git diff b2ed511..d874e7a (review fixes) and review-fixes.yaml, lane ui4, branch uq/a11y-keyboard-specs; round 1 (review.yaml) reviewed 9f8efd1..b2ed511"
+summary: >-
+  All eight findings the builder was asked to fix are closed; finding 8 was left alone as instructed.
+  I reproduced finding 5 before and after the fix with my own probe. The new plain Measure-set test
+  ends its job before the C8 Cancel run starts: in all three runs of keyboard/measure.spec.ts the job
+  read cancelled with pid null, and the next job started a second later without a 409. Run alone three
+  times, keyboard/measure.spec.ts passed 9 of 9 each time, and keyboard/ passed 36 of 36. The protected
+  files are unchanged against 9f8efd1. The one new finding is a non-blocking nit.
+round_1_findings:
+  - id: 1
+    result: closed
+    how: >-
+      set.keyboard.focus-after-action.json has fix_story intake, and intake is in STEP6_STORIES
+      (keyboard.ts:66-70). I read drift-measure-action.yaml:47-53: its DO NOT list forbids editing
+      JobProgress.tsx and changing the crawl set page. The only other story that names JobProgress.tsx,
+      a11y-motion-forced-colors, may change it only for the reduced-motion progress bar
+      (a11y-motion-forced-colors.yaml:140, :207), not for focus. The note is accurate.
+  - id: 2
+    result: closed
+    how: "The app-overview note now names overview/page.tsx as drift-measure-action's (vertical-plan.md:461), says the per-viewport form is outside that story's scope, and says the placeholder must be ordered after drift-measure-action."
+  - id: 3
+    result: closed
+    how: >-
+      measure.spec.ts:176 is a plain test() that asserts with expect(queued).toBeNull(), outside
+      KnownFailures.run, so the set file cannot absorb a failure there. The C8 run at :192 now covers
+      Cancel -> Run again only. --list shows 311 tests in 27 files, 36 under keyboard/, all chromium. The
+      feature file has a scenario for each.
+  - id: 4
+    result: closed
+    how: "A LIMIT comment at keyboard.ts:511-521, and the header (:11-13) points to it. The check is unchanged, as allowed."
+  - id: 5
+    result: closed
+    how: >-
+      Reproduced with my own probe (standalone chromium, page.route, temporary C8 roots). It ran
+      checkTabOrder under KnownFailures.run once with b2ed511's keyboard.ts and once with d874e7a's.
+      Case A, controls that change between loads with a home.keyboard.tab-order file present: before the
+      fix the result was "expected-failure" (the bug); after it, a rejection with a plain Error ("the
+      page's controls changed between two loads of ...; activation not measured"), isCheckFailure
+      false. Case B, the same page with no file: rejected both times. Case C, a measured failure on a
+      stable page with the file: absorbed both times. Case D, a stable page with the right list and no
+      file: held both times. Before: 2 failed, 2 passed; after: 4 passed.
+    permanent_test: >-
+      Not needed. The change is a three-line guard on a path that only a hydration race reaches, and
+      no real page in the suite takes it. A permanent test would need a new server-less Playwright
+      config for the keyboard family, which costs more than it protects. The feature file states the
+      behaviour, and this probe and the builder's both reproduced it.
+  - id: 6
+    result: closed
+    how: >-
+      Each focus-after-action test has a comment above it listing what it does not test, and each of
+      the 6 C8 notes adds that deleting the file does not make the view clean. I checked the lists
+      against each spec's control list. App overview: Curves Apply and the member links, and it has no
+      ColumnPicker. Compare: scope/Curves Apply and the ColumnPicker. Flow detail: the desktop and
+      mobile tabs; the "pressed:" boxes select an item and are not actions. All match.
+  - id: 7
+    result: closed
+    how: >-
+      The reasoning holds. The story's metric counts "each file under ui/e2e/keyboard/ whose four
+      assertions run" (story yaml:21), and home's run is crawl-sets.spec.ts's only focus-after-action
+      run, so a skip would drop the metric to 15 of 16. Criterion 4 owes a target only "on a view that
+      has one", and decision 27's not_applicable list covers check-N runs only. The guard still
+      asserts something: it fails if a sort, page change or write appears on Home. The title starts
+      "structural guard:" and the comment at crawl-sets.spec.ts:71-76 says "not a focus measurement",
+      which says plainly that no focus is measured. See new finding N1 for the metric record.
+  - id: 8
+    result: not_touched
+    how: "Unchanged, as instructed."
+  - id: 9
+    result: closed
+    how: "test.yaml:4-15 records 2b08763 on 08ad60f, rebased_to {ea08d56, b2ed511, 9f8efd1}, the review's 310 of 310 at b2ed511, and the fixes' 311 at d874e7a."
+new_findings:
+  - id: N1
+    severity: nit
+    where: .pHive/episodes/ui-quality-passes/a11y-keyboard-specs/test.yaml:44
+    issue: >-
+      The metric's how says each of the seven keyboard files has four assertions that ran, "focus-after-action
+      or its stated plain test". It does not say that crawl-sets.spec.ts's fourth assertion is the Home
+      structural guard, which measures no focus.
+    scenario: Someone reading 16 of 16 later takes crawl-sets.spec.ts as measuring focus after an action, when its set-page run lives in measure.spec.ts and its own run only guards that Home has no action.
+    fix: Add one clause to metric.how, e.g. "crawl-sets.spec.ts's focus-after-action is the Home structural guard (no action to measure; set's run is measure.spec.ts's)". Optional; it does not block.
+regression_checks:
+  plain_measure_set_test: >-
+    It cannot leave a job running or a lock held for the next test. Measure jobs take no lock. The stub
+    CLI holds queue/add.lock only for crawl-queue adds (fixtures/bin/ariadne:196-253). The route
+    refuses a second job only while one is active (api/measure/route.ts:45-47). Cancel goes through
+    POST /api/jobs/<id> -> `ariadne jobs cancel`, which writes state cancelled and pid null at once
+    (stub :80-87), and the test waits for the Cancelled badge before it ends. The Cancel click comes
+    before the expect, so a focus regression still ends the job. After each of the 3 runs, the jobs
+    folder held exactly three jobs: Re-measure done, then Measure set cancelled with pid null, then the
+    Cancel run's job cancelled one second later. No stub process from lane-ui4 was left running. If an
+    infrastructure fault made the badge or the Cancel click fail, the next C8 run would fail loudly with
+    a plain 409 Error (never absorbed), and afterAll ends every job, so nothing passes silently.
+  flakiness: "keyboard/measure.spec.ts alone 3 times: 9 passed each time (4.4m each, including the build). keyboard/ once: 36 passed."
+  full_suite: "Not rerun. The fix adds one test in keyboard/measure.spec.ts and otherwise changes comments and data. The builder's full run at d874e7a was 311 of 311, and nothing I found called for another run."
+protected_files: >-
+  git diff --name-only 9f8efd1..d874e7a lists only paths under ui/e2e/keyboard/, ui/e2e/known-failures/keyboard/
+  and .pHive/ (21 files, all insertions). The same diff restricted to ui/app, ui/lib,
+  ui/playwright.config.ts, ui/e2e/env.ts, ui/e2e/helpers.ts, ui/e2e/global-setup.ts, ui/e2e/mobile,
+  ui/e2e/*.spec.ts (the seven sibling specs and the rest), src, test and scripts is empty.
+commands:
+  # Every command through /pantheon/scratch/ariadne/execute/lane-env.sh ui4 unless noted.
+  - {cmd: "playwright test --config <probe>/old/probe.config.ts (b2ed511 keyboard.ts, standalone chromium, no server)", exit: 1, result: "2 failed, 2 passed: case A absorbed as expected-failure (finding 5 reproduced)", load_at_start: "16.49"}
+  - {cmd: "playwright test --config <probe>/new/probe.config.ts (d874e7a keyboard.ts)", exit: 0, result: "4 passed: case A rejects with a plain Error", load_at_start: "16.49"}
+  - {cmd: "npm run typecheck", exit: 0}
+  - {cmd: "npm --prefix ui run typecheck", exit: 0}
+  - {cmd: "node --import tsx --test test/ui-quality-thresholds.test.ts test/ui-quality-manifest.test.ts test/ui-quality-simman-public.test.ts", exit: 0, result: "97 of 97"}
+  - {cmd: "npm --prefix ui run test:e2e -- --list", exit: 0, result: "311 tests in 27 files; 36 under keyboard/; all [chromium]"}
+  - {cmd: "npm --prefix ui run test:e2e -- keyboard/measure.spec.ts (run 1)", exit: 0, result: "9 passed (4.4m)", load_at_start: "11.93"}
+  - {cmd: "npm --prefix ui run test:e2e -- keyboard/measure.spec.ts (run 2)", exit: 0, result: "9 passed (4.4m)", load_at_start: "16.05"}
+  - {cmd: "npm --prefix ui run test:e2e -- keyboard/measure.spec.ts (run 3)", exit: 0, result: "9 passed (4.4m)", load_at_start: "9.36"}
+  - {cmd: "npm --prefix ui run test:e2e -- keyboard/", exit: 0, result: "36 passed (5.2m)", load_at_start: "8.86"}
+not_run: "The unit shards (as instructed) and the full browser suite (not called for; see regression_checks.full_suite)."
+probes: "Kept in /pantheon/scratch/ariadne/uq/review/a11y-keyboard-specs/ and deleted after this marker was written."

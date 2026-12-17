@@ -1,0 +1,68 @@
+# progress: progress.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
+# Route /progress; page state progress.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
+# Required (story a11y-tree-snapshots, criterion 2): the skip link to #main; the banner with the brand
+# link and the navigation named "Primary"; main with every named landmark, the one level-1 heading,
+# every data table with its caption (1), and the view's controls by role and accessible name (every
+# button, link and form field outside the data-table bodies; every button and form field inside them;
+# the links of every table row on a small table, of the first linked row on a large one). A partial
+# match: the page may hold more. tree.spec.ts adds five counts: main#main as the skip-link target,
+# exactly one level-1 heading, no table beyond those listed, the Breadcrumb navigation exactly as
+# listed, and no link, button or form field without a name. The loopback tag (it prints the instance's
+# port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs Inbox, Sets and
+# Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. Needs you holds the
+# seed's stale running job (20261201T001400Z-stal, its heartbeat fixed in the past), so it reads the
+# same on every instance; the docked sheet shows it. The seed's Measure job is restamped as running when
+# the instance starts and moves from Running to Needs you once its heartbeat is over 2 minutes old, so
+# neither Running nor its row is required. Start or resume is folded while a job is active, so its form
+# is not required here (progress.spec.ts drives it).
+- link "Skip to content":
+  - /url: "#main"
+- banner:
+  - link "Ariadne"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - link /^Inbox( \d+ need attention)?$/
+      - listitem:
+        - link /^Sets( \d+ sets?)?$/
+      - listitem:
+        - link /^Jobs( .+)?$/
+  - button "Go to…"
+- main "Jobs":
+  - heading "Jobs" [level=1]
+  - region "Jobs verdict"
+  - region /^Needs you \d+$/:
+    - list:
+      - listitem:
+        - link "Crawl chunk · worstcase · queue · desktop Not responding · started 2026-12-01 00:14 UTC · last heartbeat 2026-12-01 00:20 UTC"
+        - 'link "Open job : Crawl chunk · worstcase · queue · desktop"'
+        - button "Cancel the stalled job Crawl chunk · worstcase · queue · desktop"
+  - region /^Queued · first in, first out \d+$/:
+    - list:
+      - listitem:
+        - link "#1 Crawl chunk Queued 2026-12-01 00:13 UTC · until empty · max 20"
+        - button "Cancel queued job 1, —"
+  - region /^Recent \d+$/:
+    - list:
+      - listitem:
+        - link "Crawl chunk · worstcase · signed-out · desktop desktop · cycle 0 · finished 2026-12-01 00:24 UTC Done"
+      - listitem:
+        - link "Crawl chunk · worstcase · queue · desktop desktop · cycle 0 · finished 2026-12-01 00:13 UTC Something went wrong in Ariadne"
+      - listitem:
+        - link "Crawl chunk · worstcase · queue — · cycle 0 · finished 2026-12-01 00:12 UTC Cancelled"
+  - region "Crawl chunk · worstcase · queue · desktop":
+    - paragraph:
+      - button "Cancel the stalled job"
+      - link "Open job"
+    - region "Job status":
+      - button "Cancel"
+    - definition:
+      - link "worstcase · queue"
+    - definition:
+      - link "20261201T001400Z-stal"
+    - definition:
+      - link "jobs/20261201T001400Z-stal.log"
+    - region "Members worstcase · queue":
+      - region "Members of the running crawl set worstcase · queue":
+        - table "Members of the running crawl set worstcase · queue":
+          - caption: Members of the running crawl set worstcase · queue

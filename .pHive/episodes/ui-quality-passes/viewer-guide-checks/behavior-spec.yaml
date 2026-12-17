@@ -1,0 +1,9 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T02:57:58Z"
+artifacts: [.pHive/epics/ui-quality-passes/specs/viewer-guide-checks.feature]
+notes:
+  - "Check ids: viewer.axe, check-2, check-3, viewer.reduced-motion (viewer); check-2, guide.stop-focus, guide.card-width, guide.reduced-motion, guide.axe (guide card)."
+  - "Target scope at phone: visible buttons, selects, non-checkbox inputs, chips (the label that is a checkbox's hit area) and sortable table headers; checkboxes are measured through their chip."
+  - "Axe tags: wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa (AA of 2.1 and 2.2 includes level A)."
+  - "Added beyond the criteria: a theme sanity check, a reader-rejects-malformed-file scenario, and an every-file-used scenario so a stale size or file cannot sit unnoticed."

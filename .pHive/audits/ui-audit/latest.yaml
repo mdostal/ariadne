@@ -1,0 +1,5 @@
+completed_at: "2026-12-02T05:44:37Z"
+report_path: ".pHive/audits/ui-audit/2026-12-02T054437/report.md"
+artifact_target: "implementation"
+findings_count: 60
+verdict: "needs_revision"

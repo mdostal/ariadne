@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "app-graph",
+  "check": "check-11",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-app-graph",
+  "recorded": "2026-12-16",
+  "note": "At phone the labelled header is 49px; with the back link, h1, the verdict, hotspots, the Explore fold and (canvas first since pass 3) the routes drawing before it, .graph-columns (the list) starts 1448 to 1868px down (172 to 221% of 844), over chrome_max_fraction_phone (40%)."
+}

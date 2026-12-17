@@ -30,6 +30,7 @@ import { FeaturesMemberTabs } from "../../../components/FeaturesMemberTabs";
 import { FeaturesTable, type FeatureRow } from "../../../components/FeaturesTable";
 import { SetTabs } from "../../../components/SetTabs";
 import "./features.css";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Features · Ariadne" };
@@ -152,19 +153,9 @@ export default async function FeaturesPage({ params, searchParams }: { params: P
 
   return (
     <>
-      <nav className="breadcrumb" aria-label="Breadcrumb">
-        <ol>
-          <li>
-            <a href="/">Crawl sets</a>
-          </li>
-          <li>
-            <a href={`/sets/${encodeURIComponent(set.id)}`}>{setLabel}</a>
-          </li>
-          <li aria-current="page">{here}</li>
-        </ol>
-      </nav>
+      <BackLink href={`/sets/${encodeURIComponent(set.id)}`} label={setLabel} />
       <div className="title-row">
-        <h1>
+        <h1 id="page-title">
           Features{features?.kind === "ok" && <span data-feature-count> · {featureList.length}</span>}
         </h1>
       </div>

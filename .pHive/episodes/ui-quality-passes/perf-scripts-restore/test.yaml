@@ -1,0 +1,35 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T08:40:00Z"
+artifacts:
+  - scripts/perf/README.md
+notes: >-
+  Checks derived from specs/perf-scripts-restore.feature. (1) Each script diffed against its fenced block in
+  audit.md: changed lines are imports or file paths that named lane-ops (0 in time-pages.sh and cpu-tree.sh,
+  2 in six scripts, 4 in axe-cost.mjs and run-fixtures.mts, 6 in bench-betweenness.ts) and, in
+  make-synth-set.mjs, the --states option (20 lines). The audit's own make-synth-set.mjs and the restored one
+  at K=4 wrote byte-identical graph.json for all three members and the same set.json (root path aside).
+  --states 1000 gave 1,000 states per member, 0 dangling edges, 0 dangling parents; --states 0 exits 2.
+  (2) The copy: set.json plus graph.json, checkpoint.json, robots.json per member, byte-identical to
+  lane-measure (cmp), 0 images, no screens/; after measure and chmod, 0 entries with a write bit.
+  (3) Starts with the copy: without --source exit 1 local-real-needs-source; --mode look and --mode act exit 1
+  local-real-needs-perf; --source without --data local-real exit 1 source-needs-local-real. The perf start
+  exited 0; state.json mode perf, stub deny-all, data local-real, content_sha256 null; REAL-DATA present;
+  instance runs identical to the copy (diff -rq) and nothing newer than state.json in it after all runs.
+  (4) Structure counts: rows 153/156/122; 57 elements per states-table row (direct count: min 57, max 58,
+  mean 57.12/57.03/57.02; marginal 57.12); 1,603 edges for 153 desktop states = 10.48 per state; x4 desktop
+  refused as too large at 6,412 edges; edges at 488/624 states 2,604/3,764; betweenness passes 23/38/44/51;
+  pretty graph.json limit between 8,200 and 8,500. All equal to the audit. (5) Bytes: B12 HTML 1,378 KB @153,
+  42 KB gz, 13,441 KB @1,530 equal at the audit's precision; differing figures (B14 total, B18, B19) have
+  named causes in the README. (6) Timings written with load1, none compared. (8) All twelve scripts exited 0
+  through the lane wrapper; a newer-than-marker search outside the scratch root found nothing after each.
+  (11) No image, video or trace under the scratch root outside the fixture crawl's 9 screenshots; no
+  index.json. Suites: `scripts/env.sh npm run typecheck` exit 0; `scripts/env.sh npm test` exit 0,
+  1274 tests, 1274 pass, 0 fail, 0 cancelled, 0 skipped (7,368 s, load1 31.4 at start, 56.9 at end).
+  git status --porcelain: only scripts/perf/ and this story's .pHive files.
+confirmation_on_fixed_build: >-
+  After commit 0ff7397 (the orchestrator's check-trace fix) was picked onto the lane, `ui-sandbox.sh build`
+  exited 0 (check-trace ok). A perf / local-real instance of that build serving runs-x1 gave the same rows
+  (153/156/122), 57 elements per row, HTML bytes and 1,603 drawn edges for 153 desktop states. A first start
+  with the whole 1 GB runs folder at load1 about 60 did not come up (home listing slower than start's 5 s
+  probe); it was stopped by its own PIDs and its folder removed.

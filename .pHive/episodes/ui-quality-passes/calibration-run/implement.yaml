@@ -1,0 +1,66 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-04T01:00:00Z"
+artifacts:
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/list-models.mjs
+  - scripts/ui-quality/ledger.ts
+  - scripts/ui-quality/instance.ts
+  - scripts/ui-quality/calibration-table.ts
+  - scenarios/ui-quality/judge-settings.yaml
+  - scenarios/ui-quality/calibration/reference.json
+  - docs/ui-quality/calibration.md
+  - docs/ui-quality/proof.md
+  - docs/ui-quality/spend-ledger.jsonl
+  - .pHive/episodes/ui-quality-passes/calibration-run/schema-check.mjs
+done:
+  - "Set mode, index (walk) mode, the injection checks, the one re-judge and --list-models in judge-session.ts; prices of the probed models in ledger.ts; exit codes 9 and 10 in instance.ts."
+  - "AC1: rubric.yaml and both personas load under the pinned judge (b260b746) with no change; check-content.ts: ALL CHECKS PASS."
+  - "Probes and pilots (proof.md 16 to 16.6); then three full sessions at five asks, 55 reports each, all exit 0: gemini-4-carbon calibration-run-20261203T231029Z-a203cd5b (USD 4.695996), gemini-4-hydrogen calibration-run-20261204T001529Z-ae924691 (USD 3.064408), gemini-3.8-flash calibration-run-20261204T004710Z-fb7001ff (USD 0.611289). gemini-4-neon probed and piloted, not calibrated (orchestrator's decision on cost)."
+  - "calibration-table.ts recomputes the tables, eligibility, choice and reference.json from the stored reports; the table in calibration.md is checked against it (--check, exit 0). Checked again independently from the raw reports (medians recomputed from scores, counted findings from findings): every number matches."
+  - "Chosen judge: gemini-4-hydrogen (the only eligible one of the three calibrated candidates: 20/22 caught, 0 false alarms of 22 clean, no injection pair differing, no token; USD 0.055717 per judged image). judge-settings.yaml and reference.json written."
+  - "Spend: story USD 10.561212; ledger 0.915716 before, 11.476928 after; committed copy rewritten by ledger.ts copy, a byte copy of the host file. Plan projection with the chosen judge USD 247.40 (347.08 with flayr): over USD 100; options reported in calibration.md 10.4 and 10.5; the judging track waits at checkpoint C2. No option chosen."
+history:
+  - "2026-12-03T23:05Z: stopped at the spend check before the full runs (spend-check.yaml, spend-check-2.yaml); resumed on the orchestrator's decision (story cap USD 30)."
+  - "The builder that ran the sessions was cut off by a provider rate limit while writing the records; the records, tests and commit were finished by a second builder with no model call."
+model_calls_after_sessions: none
+review_fixes_1:
+  timestamp: "2026-12-04T08:25:00Z"
+  review: "review.yaml of 2026-12-04 (verdict NEEDS_FIXES, reviewed 61d3dc0); no model call, no key, no vault access"
+  merged: "feat/ui-quality-passes at ceaf749 (merge commit 8db4d91; no rebase, plan decision 28 point 4)"
+  done:
+    - "Finding 1: walk mode takes --set: the set entries first, then the walked pairs, in one session, one reservation (kind judge), one model-version stop, the MOD-6 checks on the set entries (judge-session.ts buildJobs, setJobs)."
+    - "Finding 2: the PNG-size check of judgedImages is now checkImageSize, applied to every walked image (the index's sizes) and every set entry (C15's sizes table through loadSizes) before the key. The 55 stored calibration images pass it (checked for real against set.yaml's image_root)."
+    - "Finding 3: walk mode reads judge-settings.yaml at HEAD (applyJudgeSettings) and refuses a --provider, --model, --temperature, --thinking or --asks that differs; no override flag; session.json records the file's SHA-256. Set and view mode keep free flags. The scorecard refuses a report whose model.reported is not judge.reported_version (and, for regrade and final, one that reports none)."
+    - "Finding 4: calibration.md section 6 says the version rule cannot see an update behind the alias and names the per-session re-judge of the set as the drift guard."
+    - "Finding 5: 'the only eligible one of the three calibrated candidates' (calibration.md, judge-settings.yaml); the Neon decision (2026-12-03, orchestrator, cost, revisit condition) in calibration.md section 4 and spend-check-2.yaml rule_superseded; section 8 paragraph on moderate seeds and Hydrogen's near-binary scores; calibration-table.ts's not-calibrated note."
+    - "Nit 6: an --only holding one half of an injection pair is refused (exit 2)."
+    - "Nit 7: the injection rule is unchanged; the observation is planner finding 12 in calibration.md."
+    - "Nit 8: ledger.ts prices carry as_of and valid_until (gemini-3.8-flash until 2026-12-31); reserve and priceOf refuse after it (price-expired)."
+    - "Nit 9: the four refused Anthropic probes named as estimated lines (section 10.2); flayr's 530 / 704 marked unverified by review (section 10.3)."
+    - "calibration.md section 12: the reviewer's next measurement as a recommendation (not run); Evidence is now section 13."
+  not_changed: "spend-limits.json, the reservation arithmetic (checkpoint C2, planner finding 2), the injection rule, the stored sessions, lane-measure, the crawl lock."
+
+review_fixes_2:
+  timestamp: "2026-12-04T17:20:00Z"
+  review: "review.yaml round 2 (verdict needs_optimization, reviewed 02bfd42); no model call, no key, no vault access"
+  done:
+    - "A: walk mode requires --set (parseJudgeArgs need list and buildJobs, exit 2 before the key); session.json records kind grade. scorecard.ts readGradedSession reads the session.json beside every folder of reports and refuses a missing one or one without calibration_set; the set's own reports (judge-<set id>.json) are skipped, not graded (before this, a walk session's set reports would have been read as cells and refused for their context)."
+    - "B: view mode takes provider, model, temperature, thinking, asks and rejudge_unscored_fraction from judge-settings.yaml as walk mode does (SETTINGS_MODES); a differing --rejudge-unscored is refused in both. The proof session's use of view mode (proof-grade-home, docs/ui-quality/proof.md, the ui-sandbox tests) keeps free flags as proof mode (--proof): session kind proof, ledger kind smoke. Set mode keeps free flags, session kind calibration. The scorecard takes only kind grade in walk mode, settings_source the file, session.json settings equal to the file, and each report's model.requested, request (four keys) and asks per cell equal to the file."
+    - "C: in walk and view mode the first report whose model.reported is not judge.reported_version stops the session (exit 8, rule model-not-calibrated) with no re-judge; the change rule between two reports is unchanged, so probe (a) stops session 1 and its re-judge after one call."
+    - "Recalibration check: calibration-table.ts --recal <session folder> compares the set reports with reference.json (caught for seeded entries of the judged kinds, false alarm for clean entries; injection and measured entries outside the count) under recal_tolerance; prints the changes, writes recal.json beside session.json; exit 0 inside, 5 outside, 3 cannot compare, 2 usage. The scorecard reads recal.json (never recomputes) and refuses a missing one, one outside tolerance or one naming another session; with no --calibration file the header shows the current session's result."
+    - "D: calibration.md section 6 and the settings comment: the guard counts only caught / false-alarm status changes, tolerates 3, does not see a score shift that flips no status; every graded session holds the set."
+    - "E: the requested model's price must hold until now + invocations x 660 s (refused before the key, rule price-expires-in-session); a LedgerError after the key exits 4, not 1 (exitCodeFor), and session.json records stopped with the reason and the reports left."
+    - "F: on SIGINT or SIGTERM the session writes session.json with interrupted (the signal), the reports left and the settled numbers before it is closed; every other stop after the folder exists writes stopped. The scorecard refuses interrupted, stopped and discarded sessions."
+  not_changed: "spend-limits.json, the reservation arithmetic (checkpoint C2, planner finding 2), the injection rule, ledger.ts, the stored sessions (the --recal smoke ran on copies), lane-measure, the crawl lock."
+review_fixes_3:
+  timestamp: "2026-12-04T18:10:00Z"
+  review: "review.yaml round 3 (verdict needs_optimization, reviewed 9d9cd02); no model call, no key, no vault access"
+  done:
+    - "G: calibration-table.ts --recal takes no --against and no --settings (parseArgs options removed); recalMain reads the reference and the tolerance only from the committed files of its root (default this checkout; tests pass a stand-in root). scorecard.ts readGradedSession requires max_status_changes equal to the settings' recal_tolerance, status_changes within it, and reference_session equal to the session_id of the committed scenarios/ui-quality/calibration/reference.json (REFERENCE_PATH)."
+    - "Planner ruling (C10 amended): recal.json records bar_holds (usable_if with the injection pairs, as in eligibility) and bar_why_not; --recal exits 6 inside the tolerance with usable_if not holding (5 outside the tolerance decides first; recalExit); the scorecard refuses on bar_holds false. Wording updated in calibration.md section 6 and the judge-settings.yaml comment; the plan's contract file not edited."
+    - "H: readGradedSession refuses a session.json whose exit is not 0. judge-session.ts counts the cells of an image that fails (child exit non-zero or no JSON, implausible usage) as unscored (failed_cells; unscoredShare takes them), and runWithRejudge re-judges once a session that ended with exit 4 (not stopped) over the threshold. An image whose hash changed is not counted (a re-judge would meet it again); its session ends with exit 4."
+    - "I: session.json report_sha256 holds each listed report's SHA-256, taken as it is written (success, stop and signal paths). The scorecard grades only listed reports, refuses an unlisted judge-*.json, a listed report missing or with another SHA-256, and a set report not listed. --recal writes session_sha256 and set_reports (SHA-256 of session.json and of each set report read) and exits 3 when a set report's SHA-256 differs from session.json's; the scorecard recomputes both."
+    - "J: --calibration removed from the scorecard (ScorecardInputs.calibration, parseArgs, usage); the header shows the current session's recal.json. Fixture calibration-rejudge.json removed."
+    - "Fixtures test/fixtures/ui-quality/c4/{current,baseline}: set reports judge-cal-01/31/56.json, reports and report_sha256 in session.json, recal.json with the committed reference's session, session_sha256 and set_reports. Scorecard tests reseal copied folders they edit (reseal/rebind helpers). The calibration-run stand-in set has one seeded entry per judged kind (seven entries) so usable_if can hold on it; the fake provider can fail one image."
+  not_changed: "spend-limits.json, the reservation arithmetic, the injection rule, a tile mode for flayr-judge-once, two-build sessions for the regrade stories, ledger.ts, the stored sessions (--recal ran on copies), lane-measure, the crawl lock."

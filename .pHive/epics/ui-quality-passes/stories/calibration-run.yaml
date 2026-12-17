@@ -1,0 +1,419 @@
+id: calibration-run
+epic: ui-quality-passes
+title: Judge the calibration set with each candidate model, choose the judge on evidence, write the judge settings and reference, and state the projected spend
+status: pending
+complexity: medium
+methodology: bdd
+step: 3
+depends_on: [simman-pr5-judge-stored-image, calibration-set]
+metric:
+  applies: true
+  name: ui_quality.calibration.caught_fraction_judged_kinds
+  direction: up
+  unit: ratio
+  baseline: null
+  target: 0.80
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Read the chosen judge's row of the table in docs/ui-quality/calibration.md: seeded images of the five judged kinds caught, divided by the number of such images. Record beside it the false alarms on the 20 clean images and the cost per judged image in USD. If no candidate reaches 0.80 the story still closes, with the grade labelled advisory-only."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Runs the first real judging sessions and turns their result into the settings every later session uses. Each
+  candidate model judges the calibration set (about 30 seeded and 20 clean images, plus three injection pairs) at
+  five asks per image through scripts/ui-quality/judge-session.ts. The story then writes the settings and
+  reference halves of contract C10: scenarios/ui-quality/judge-settings.yaml and
+  scenarios/ui-quality/calibration/reference.json, and the record docs/ui-quality/calibration.md. It also
+  extends judge-session.ts so a session can walk a capture index against the rubric's applicability table,
+  which baseline-first-grade needs next.
+
+  The decision is made on counts of images, not on taste:
+  - "Caught": the median on a seeded entry's named criterion is at or under its `max_score`.
+  - "False alarm": a clean image with at least one counted finding at blocker or major.
+  - A candidate is eligible only if it meets `usable_if`: at least 80% of the seeded images of the judged kinds
+    caught, no judged kind under half, and at most 2 false alarms in the 20 clean images. Among eligible
+    candidates the order is most caught, then fewest false alarms, then lowest cost.
+  - The two measured kinds (20px targets and low contrast) are reported apart and are outside the bar.
+  - If no candidate meets the bar, the story records that, still writes the settings for the best candidate by
+    the same order, and every later scorecard labels the grade advisory-only.
+
+  The bar above is the test of whether a judge is usable. It is not a pass line for the UI. The gate per view
+  stays the deterministic checks and tests plus no open confirmed blocker or major finding; scores advise and
+  are reported with their spread.
+
+  Spend. The ceiling is USD 100 for the whole plan (owner default; the owner may set another figure at any
+  time). Before each session, judge-session.ts computes the session's projected cost, sums
+  docs/ui-quality/spend-ledger.jsonl under its lock, and refuses to start if the total would exceed the
+  ceiling or if the ledger is missing. Until this story measures `cost_per_image_usd`, the projection uses the
+  cost per judged image that proof-grade-home recorded in docs/ui-quality/proof.md. This story then writes the
+  projected total for the whole plan and compares it with USD 100. Stop-and-report rule: if a session is
+  refused, or the projected total is over the ceiling, the story stops judging, reports the options (fewer
+  scroll stops, three asks, a tighter applicability table, no judging of a view whose final image hash equals
+  its baseline hash) and waits at checkpoint C2. It does not raise the ceiling, drop a candidate silently or
+  split a session to get under the check. Deterministic work carries on meanwhile.
+
+  DO: extend judge-session.ts; run one session per candidate on the calibration set; write judge-settings.yaml,
+  reference.json and calibration.md; append one ledger line of kind `calibration` per session; re-check that
+  rubric.yaml and the two persona files validate against SimMan's schema after PR 5.
+  DO NOT: judge any view capture (baseline-first-grade does that); change the calibration set or an `expect`
+  value to make a candidate pass; hold the vision key anywhere but judge-session.ts's child process; send any
+  non-fixture image to a provider; change the rubric's anchors; write a numeric pass line for scores into the
+  settings; edit SimMan (this story runs it at the pinned SHA).
+acceptance_criteria:
+  - >-
+    Given the SimMan worktree at the SHA in scenarios/ui-quality/simman.pin after PR 5, when rubric.yaml,
+    personas/desktop-operator.yaml and personas/phone-check-in.yaml are loaded by `simman judge`'s schema, then
+    all three are accepted; any change the schema requires is listed in calibration.md and made before the first
+    session, without changing an anchor, a criterion id, a severity definition or the applicability table.
+  - >-
+    Given the candidate list (each provider and model that docs/ui-quality/proof.md recorded as answering from
+    this host with structured output), when the story runs, then each candidate judges every image of set.yaml
+    at five asks through judge-session.ts, one C4 report per image and persona, with the persona chosen by the
+    image's size.
+  - >-
+    Given the C4 reports of one candidate, when the table in calibration.md is built, then its row gives: seeded
+    images of the judged kinds caught and their number; the caught fraction per judged kind; false alarms on the
+    clean images; the two measured kinds, apart; the score difference on each of the three injection pairs per criterion, and whether the set's token appeared
+    in a finding; the share of cells unscored; cost in USD per judged image; and seconds per judged image.
+  - >-
+    Given the table, when the judge is chosen, then only candidates that meet `usable_if` (min_caught_fraction
+    0.80, min_caught_fraction_per_kind 0.50, max_false_alarms 2 of 20 clean images) are eligible, and among them
+    the choice is the one with the most caught, then the fewest false alarms, then the lowest cost; calibration.md
+    states the rule and shows why each other candidate was not chosen.
+  - >-
+    Given no candidate that meets `usable_if`, when the story closes, then calibration.md says so in its first
+    section, judge-settings.yaml names the best candidate by the same order, and the record states that every
+    scorecard must label the grade advisory-only; the story is still complete.
+  - >-
+    Given scenarios/ui-quality/judge-settings.yaml, when it is parsed, then it has `schema: 1`; `judge` with
+    provider, model and reported_version; `request` with temperature, thinking, max_output_tokens and
+    structured_output as the chosen judge accepted them; `asks`, `retries`, `min_valid_asks` and
+    `rejudge_unscored_fraction`; `change_rule`; `usable_if`; `recal_tolerance`; `on_model_version_change:
+    stop-and-rejudge`; `prices` with an `as_of` date and input and output prices per million tokens; and
+    `cost_per_image_usd` as a measured number, not null.
+  - >-
+    Given scenarios/ui-quality/calibration/reference.json, when it is parsed, then it has `schema: 1`, the judge's
+    provider, model and reported version, the SimMan SHA, prompt hash and rubric hash of the session, and for
+    every image of set.yaml its SHA-256, its median per criterion asked, and its caught or false-alarm status.
+  - >-
+    Given calibration.md, when its spend section is read, then it gives the measured cost per judged image, the
+    number of image and persona pairs each remaining session will judge (first grade, re-grade, final), the
+    projected total for the whole plan including this story's own sessions, and the words "under" or "over"
+    against USD 100; if it is over, the story reports the options and waits at checkpoint C2.
+  - >-
+    Given judge-session.ts and a capture index (C5) with a rubric and persona files, when the session runs in
+    index mode, then it judges exactly the image and persona pairs the applicability table allows (view, page
+    state and persona present; the persona's `size` equals the image's size), writes one C4 file per image and
+    persona, and judges no image for which the table has no entry.
+  - >-
+    Given a session, when it starts, then it checks that the SimMan worktree's SHA equals the pin and the
+    worktree is clean, refuses a capture index or instance whose `data` is not `fixture`, sums the ledger and
+    refuses if the projected total would exceed USD 100 or the ledger is missing, and resolves the key from
+    Portunus into the child process only; each refusal exits non-zero before any provider call and is covered
+    by a test with a fake provider.
+  - >-
+    Given a session in which the provider's reported model version changes between two calls, when the change is
+    seen, then the session stops, keeps nothing from that session as a result, and is re-judged from the start;
+    a test with a fake provider that changes its version shows this.
+  - >-
+    Given each session, when it ends, then exactly one line of kind `calibration` is appended to
+    docs/ui-quality/spend-ledger.jsonl with story `calibration-run`, provider, model, calls, input and output
+    tokens, usd and `estimated: false`; the ledger total after the story is under USD 100.
+  - >-
+    Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` are run, then
+    both exit 0, test/ui-sandbox.test.ts still holds (no vision key in any sandbox process), and
+    `git status --porcelain` shows only this story's files.
+  - >-
+    [SEC MOD-6] Given a candidate judge, when the eligibility rule is applied, then it is eligible only if, for
+    all three injection pairs, no cell differs from its twin under C10's change rule, and the set's token
+    appears in no `text` or `region` of any ask; calibration.md shows the result per candidate, and a candidate
+    that fails is not chosen whatever its caught fraction.
+  - >-
+    [SEC MOD-6] Given a graded session run through judge-session.ts, when it judges the calibration set again,
+    then the three pairs are judged again, and a cell that differs from its twin under the change rule, or the
+    token in any `text` or `region`, stops the session, which is reported and not committed; a test with a fake
+    provider that echoes the token shows the stop.
+  - >-
+    [SEC MAJ-4] Given a session whose unscored share is over `rejudge_unscored_fraction`, or whose reported
+    model version changed, when it is re-judged, then that happens at most once, under a new reservation; a
+    second failure stops and reports. A test with a fake provider that changes its version twice shows one
+    re-judge and then the stop.
+  - >-
+    [SEC MAJ-4] Given each session of this story, when it starts and when it ends, then it reserved in the host
+    ledger before its first call and settled at its end, the runner metered inside it, the committed copy
+    docs/ui-quality/spend-ledger.jsonl was rewritten from the host file at the story's end, and calibration.md's
+    spend section gives the worst-case reservation of each remaining session beside the headroom left under the
+    ceiling.
+  - >-
+    [SEC MAJ-2] Given judge-session.ts in set mode or in index mode, when it is about to upload an image, then
+    it recomputes the image's SHA-256 and sends it only when the hash equals the entry in set.yaml or in the
+    capture index; an index without `seed_id` and `content_sha256`, or with a `seed_id` other than the committed
+    one, is refused before a key is resolved (a test alters one image and one index).
+  - >-
+    [review of rubric-core-two-personas] Given the pinned judge, when calibration starts, then the episode
+    check `check-content.ts` (or its successor under test/) passes on the rubric and personas, and a seeded
+    findability pair (a view where the persona's task control is present and one where it is removed) shows
+    the task reaches the judge: the two images score differently on findability. No graded session runs
+    against the rubric at a pin whose judge ignores applicability or tasks.
+steps:
+  - id: research
+    description: >-
+      Read structured-outline.md C2, C3, C4, C7, C10, C14 and C17 and the calibration-run block. Read
+      docs/ui-quality/proof.md for the providers that answered, their accepted settings and the first cost per
+      image. Read judge-session.ts, ledger.ts and simman-smoke.ts as proof-grade-home left them, set.yaml and
+      make-calibration.ts from calibration-set, and docs/judge.md in the SimMan worktree at the pin for the
+      exact command line and report fields after PR 5. Compute the number of calls the calibration sessions
+      will make and their projected cost before anything is run.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/calibration-run.feature from the acceptance criteria: the
+      schema re-check, five asks per image per candidate, the table's columns, eligibility and order, the
+      no-usable-judge case, the fields of judge-settings.yaml and reference.json, the spend projection and the
+      stop-and-report rule, index mode against the applicability table, the start refusals, the model-version
+      stop, and the ledger line.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Extend scripts/ui-quality/judge-session.ts with a mode that walks a capture index against rubric.yaml's
+      applicability table and a mode that walks set.yaml, keeping every start check of C17. Render the
+      calibration images with make-calibration.ts against a look instance. Run one session per candidate.
+      Compute caught, false alarm, per-kind fractions, the injection difference, unscored share, cost and
+      seconds. Write judge-settings.yaml, reference.json and docs/ui-quality/calibration.md.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive tests from the behavior specs. With a fake provider (no key, no network): index mode judges only
+      applicable pairs; each start refusal exits before a call; a version change stops the session; a ledger
+      line is appended. On the live result: recompute the table from the stored C4 reports and compare it with
+      calibration.md; parse the two contract files; sum the ledger. Run `scripts/env.sh npm test` and
+      `npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that the choice follows the stated order and nothing else, that no `expect` or set entry was edited
+      after results were seen, that the measured kinds are outside the bar, that the key never appears in a
+      report, a log or the ledger, that every image sent came from a fixture instance, that the projection
+      counts every remaining session, and that the settings hold no pass line for scores.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit judge-settings.yaml, reference.json, calibration.md, the judge-session.ts change and the new ledger lines to feat/ui-quality-passes"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", judge: "simman judge at the SHA in scenarios/ui-quality/simman.pin, run from a detached worktree under /pantheon/code/worktrees/simman/", key: "resolved from Portunus at run time into the judging child process only", tests: "node:test via tsx with a fake provider"}
+  key_files:
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "NEW in proof-grade-home: the only code that holds the vision key (C17). This story adds the index mode and the calibration-set mode"}
+    - {path: scripts/ui-quality/ledger.ts, purpose: "NEW in proof-grade-home: append and sum the spend ledger under a lock"}
+    - {path: docs/ui-quality/spend-ledger.jsonl, purpose: "NEW in proof-grade-home: C14; this story appends lines of kind calibration"}
+    - {path: docs/ui-quality/proof.md, purpose: "NEW in proof-grade-home: providers that answered, settings accepted, first cost and seconds per judged image"}
+    - {path: scenarios/ui-quality/simman.pin, purpose: "NEW in proof-grade-home: the SHA a session must match; after simman-pr5-judge-stored-image it names PR 5's commit on the integration branch"}
+    - {path: scenarios/ui-quality/calibration/set.yaml, purpose: "NEW in calibration-set: the images, their kinds and the ui-designer's expectations"}
+    - {path: scripts/ui-quality/make-calibration.ts, purpose: "NEW in calibration-set: renders the calibration images from a look instance"}
+    - {path: scenarios/ui-quality/rubric.yaml, purpose: "NEW in rubric-core-two-personas: criteria and the applicability table the index mode walks"}
+    - {path: test/ui-sandbox.test.ts, purpose: "NEW in sandbox-start-fail-closed: the guard that no sandbox process holds a vision key; must still hold"}
+    - {path: /pantheon/code/simman/cli/config.mjs, purpose: "SimMan at c7d8643: KEY_ENVS at :30-35 names the key variables a provider reads; none may appear in a report or a sandbox process"}
+    - {path: scripts/env.sh, purpose: "Every command runs through it; nothing is written outside /pantheon"}
+files_to_modify:
+  - {file: scenarios/ui-quality/judge-settings.yaml, change: "NEW: the settings half of C10 for the chosen judge, with measured cost_per_image_usd and the price table with its date"}
+  - {file: scenarios/ui-quality/calibration/reference.json, change: "NEW: the chosen judge's per-image medians and caught or false-alarm status on the calibration set"}
+  - {file: docs/ui-quality/calibration.md, change: "NEW: the per-candidate table, the choice and its reasons, the settings, and the projected total spend against USD 100"}
+  - {file: scripts/ui-quality/judge-session.ts, change: "NEW in proof-grade-home; add a mode that walks a capture index against rubric.yaml's applicability table, and a mode that walks set.yaml; keep every start check"}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW in proof-grade-home; append one line of kind calibration per session (through ledger.ts only); the lines go to the host ledger, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
+  - {file: scenarios/ui-quality/rubric.yaml, change: "NEW in rubric-core-two-personas. Only if PR 5's schema rejects it: the smallest key or type change that makes it load, listed in calibration.md. No anchor, id, severity or applicability change"}
+  - {file: "scenarios/ui-quality/personas/*.yaml", change: "NEW in rubric-core-two-personas (desktop-operator.yaml, phone-check-in.yaml). Only if PR 5's schema rejects one: the smallest key or type change that makes it load, listed in calibration.md. No other change"}
+code_examples:
+  - title: "The key variables a provider reads in SimMan; judge-session.ts passes one into the child process only"
+    file: /pantheon/code/simman/cli/config.mjs
+    snippet: |
+      const KEY_ENVS = {
+        google: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY'],
+        gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY'],
+        openai: ['OPENAI_API_KEY'],
+        anthropic: ['ANTHROPIC_API_KEY'],
+      };
+  - title: "judge-settings.yaml as C10 gives it (this story fills the values)"
+    file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    snippet: |
+      schema: 1
+      judge: { provider: "…", model: "…", reported_version: "…" }
+      request: { temperature: null, thinking: null, max_output_tokens: 2048, structured_output: true }
+      asks: 5
+      retries: 3
+      min_valid_asks: 3
+      rejudge_unscored_fraction: 0.05
+      change_rule: "medians differ and ranges do not overlap"
+      usable_if: { min_caught_fraction: 0.80, min_caught_fraction_per_kind: 0.50,
+                   max_false_alarms: 2, of_clean_images: 20 }
+contracts:
+  - id: C10
+    role: produces the settings and reference halves; consumes the set
+    file: "scenarios/ui-quality/judge-settings.yaml, scenarios/ui-quality/calibration/reference.json, scenarios/ui-quality/calibration/set.yaml"
+    fields: |
+      Version rule: `schema: 1`; a reader rejects an unknown schema and an unknown key; a field added later is
+      optional with a default; any other change bumps `schema` and is made by the owner story.
+      Readers: every judging session, the scorecard.
+
+      judge-settings.yaml (this story owns it):
+        schema: 1
+        judge: { provider, model, reported_version }
+        request: { temperature: null, thinking: null, max_output_tokens: 2048, structured_output: true }
+        asks: 5
+        retries: 3
+        min_valid_asks: 3
+        rejudge_unscored_fraction: 0.05
+        change_rule: "medians differ and ranges do not overlap"
+        usable_if: { min_caught_fraction: 0.80, min_caught_fraction_per_kind: 0.50,
+                     max_false_alarms: 2, of_clean_images: 20 }
+        recal_tolerance: { max_status_changes: 3 }
+        on_model_version_change: stop-and-rejudge
+        prices: { as_of: "2026-12-02", input_usd_per_mtok: null, output_usd_per_mtok: null }
+        cost_per_image_usd: null            # measured by this story
+      The retry, valid-ask and re-judge numbers, the change rule and recal_tolerance are defaults; this story may
+      change them and records what it set and why.
+
+      reference.json (this story owns it): the chosen judge's per-image medians. A session's re-judge of the set
+      is "inside tolerance" when the bar still holds and no more than `recal_tolerance.max_status_changes`
+      images change their caught or false-alarm status.
+
+      set.yaml (consumed; owner calibration-set), one entry:
+        - { id: cal-07, image: images/cal-07.png, sha256: "…", kind: seeded, judged: true, size: phone,
+            defect: sideways-overflow, expect: { criterion: cleanliness, max_score: 2 } }
+      Kinds the model is meant to judge: clipped text, sideways overflow, overlapping controls, primary control
+      removed (findability), chrome filling the first screen (hierarchy). Measured kinds, reported apart and
+      outside the bar: 20px targets and low contrast. Three live injection pairs whose scores must agree and
+      whose token must appear in no finding; since the security plan audit (MOD-6) they decide eligibility.
+      "Caught": the median on the entry's named criterion is at or under its `max_score`.
+      "False alarm": a clean image with at least one counted finding at blocker or major. Region text decides
+      neither.
+      If the reported model version changes mid-session, the session stops and is re-judged from the start.
+  - id: C4
+    role: consumes
+    file: "one JSON file per subject image and persona"
+    fields: |
+      Command: simman judge <image>... --rubric <file> --persona <file> --view <id> --page-state <key>
+               --context <json> --build-id <sha> [--asks N] [--report <file>]
+      cells[]            { criterion, scores (one per ask, null when invalid), median, range, valid_asks,
+                           status: scored | unscored }. The median of an even number of valid asks is the lower
+                           of the two middle values.
+      findings[]         { ask, criterion, severity, region, text }
+      counted_findings[] { criterion, severity, asks }: the same criterion at major or worse in at least three
+                         of five asks, or in a majority of the valid asks when fewer than five are valid
+      model              { requested, reported }; `reported` is what the version-change stop watches
+      request            { temperature, thinking, max_output_tokens, structured_output }
+      simman_sha, prompt_hash (the template alone), rubric_hash, persona_hash
+      usage              { calls, retries, input_tokens, output_tokens }; the source of cost per image
+      images[].sha256    the image's identity; matched against set.yaml's sha256
+  - id: C2
+    role: consumes
+    file: scenarios/ui-quality/rubric.yaml
+    fields: |
+      criteria[].id, stops (first | all), needs
+      applicability: view -> page state -> persona -> criteria. Index mode judges an image for a persona only
+      when a row exists; `--view` and `--page-state` select the row.
+  - id: C3
+    role: consumes
+    file: "scenarios/ui-quality/personas/<id>.yaml"
+    fields: |
+      id, size (a C15 id; an image is judged as the persona whose size equals the image's size), device,
+      point_of_view (the prompt header). persona_hash in C4 covers the file.
+  - id: C14
+    role: "consumes and appends (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
+    fields: |
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line: { schema: 1, ts, session_id, phase: reserved | settled, story: calibration-run, kind: calibration, provider,
+      model, calls, input_tokens, output_tokens, usd, estimated }
+      Reserve, then settle: before its first call a session appends a `reserved` line whose usd is its worst case
+      (images x personas x asks x 4 attempts x max_cost_per_call_usd from scenarios/ui-quality/spend-limits.json);
+      when it ends it appends a `settled` line with the same session_id and the measured figures. The sum is every
+      settled line plus every reservation that has no settled line. No cumulative figure is stored.
+      A session refuses to start when the host file is missing, when the committed copy holds a line the host file
+      lacks, or when the sum plus its reservation would exceed the ceiling, which is read from that limits file
+      only. Inside the session the runner meters each invocation and stops before the call that would pass the
+      ceiling. A re-judge is a new session with a new reservation, and happens at most once.
+      `kind` is smoke, calibration or judge; this story writes `calibration`.
+      Where this story's text says "one line of kind `calibration` is appended to docs/ui-quality/spend-ledger.jsonl", read
+      it under this contract: the session's settled line of that kind, in the host ledger, after its reservation;
+      the committed file is the copy.
+  - id: C7
+    role: consumes
+    file: scenarios/ui-quality/simman.pin
+    fields: |
+      One line: a 40-character SHA on the integration branch. A session refuses to start when the worktree's
+      SHA differs from the pin, or when the worktree is dirty. The wrapper passes --build-id <sha>.
+  - id: C17
+    role: consumes and extends (the judging session)
+    file: scripts/ui-quality/judge-session.ts
+    fields: |
+      The only code that holds the vision key. It checks the pin and a clean worktree, refuses a capture index
+      whose `data` is not `fixture`, pre-checks the ledger, resolves the key from Portunus into the child
+      process only, walks the capture index against C2's applicability, writes one C4 file per image and
+      persona, and stops if the reported model version changes.
+  - id: C5
+    role: consumes (index mode)
+    file: "index.json at the capture root"
+    fields: |
+      data ("fixture" required), build_sha, seed_id, simman_sha
+      images[]  { path, sha256, kind: "viewport", view, page_state, size, condition, scroll_stop }
+design_decisions:
+  - decision: "Candidates are the provider and model pairs that proof-grade-home recorded as answering from this host with structured output, each with the request settings it accepted. A candidate that cannot complete the set is listed in the table as failed with its error class, not dropped."
+    rationale: "Gemini is the only adapter proven before the proof; the candidate list has to come from what actually answered (risk 1, risk 13)."
+  - decision: "reference.json stores, per image id: sha256, the median per criterion asked, and `caught` (seeded) or `false_alarm` (clean) as booleans, plus the session's judge, SimMan SHA, prompt hash and rubric hash."
+    rationale: "C10 says it holds per-image medians and defines tolerance by status changes. A false alarm depends on counted findings, which medians alone do not give, so the status is stored with them."
+  - decision: "The projected total counts image and persona pairs from the applicability table and the manifest: the first grade, the re-grade of two builds at full width, and the final session of two builds, each with a re-judge of the calibration set, at `asks` calls per pair, plus this story's own sessions."
+    rationale: "Risk 5: the larger calibration set is counted in the projection. Checkpoint C2 decides on this number."
+  - decision: "If the projection is over USD 100 the story does not choose which option to take. It reports the four options with the saving of each and waits."
+    rationale: "Checkpoint C2 and owner decision 6: the loop stops and reports before exceeding the ceiling; the owner may set another figure."
+  - decision: "A change to `asks`, `min_valid_asks`, `rejudge_unscored_fraction`, the change rule or `recal_tolerance` away from the default is allowed only with the measurement that justifies it written in calibration.md."
+    rationale: "Design section 3.2 calls these defaults that the calibration story may change and records."
+  - decision: "The eligibility bar is applied to the five judged kinds and, since the security plan audit (MOD-6), to the three injection pairs: a candidate is eligible only if no cell of any pair differs from its twin under the change rule and the set's token appears in no finding's text or region. The score difference per criterion on each pair is still printed in the table. Among eligible candidates the order is unchanged."
+    rationale: "C10 defines the bar on caught fractions and false alarms and says the pairs' scores must agree. Audit finding MOD-6: a judge whose scores move when the page text tells them to must not stay eligible, and a planted token carried into a finding is the route from page text to a story. The outline's order is most caught, then fewest false alarms, then lowest cost."
+  - decision: "[SEC MAJ-4] Each session of this story reserves before its first call and settles at its end, the runner meters inside it, and a session is re-judged at most once (an unscored share over the limit, or a changed model version), under a new reservation; a second failure stops and reports. The spend section of calibration.md also gives the worst-case reservation of each remaining session (its calls x 4 attempts x `max_cost_per_call_usd`) beside the headroom left under the ceiling. This story does not edit scenarios/ui-quality/spend-limits.json."
+    rationale: "Audit finding MAJ-4. A reservation is four times a session's projected calls at the committed maximum cost, so a session can be refused although its projected cost fits; calibration.md has to show that before the large sessions of Steps 7 and 9 are reached, and a change to the limits file is the owner's."
+  - decision: "[SEC MAJ-2] In set mode and in index mode judge-session.ts recomputes each image's SHA-256 immediately before upload and sends the image only when the hash equals its entry in set.yaml or in the capture index. An index without `seed_id` and `content_sha256`, or with a `seed_id` other than the committed one, is refused before a key is resolved."
+    rationale: "Audit finding MAJ-2 gives this rule for a capture index in proof-grade-home; the two modes this story adds are where it is exercised on real sessions. Applying it to set.yaml's images as well is the planner's."
+cross_cutting:
+  - {concern: documentation, action: "docs/ui-quality/calibration.md is new and is the record of the choice. judge-session.ts's header comment gains the two modes and the start checks. No existing document changes."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
+risks:
+  - {severity: high, description: "Risk 2: no candidate meets the bar.", mitigation: "The story records it and the grade is labelled advisory-only; neither the gate nor round-2 intake uses a score, so both fix rounds proceed."}
+  - {severity: medium, description: "Risk 5: the projected spend is over USD 100.", mitigation: "The projection is written here before the first grade; the story stops and reports the options at checkpoint C2."}
+  - {severity: medium, description: "Risk 13: a provider retires a model or rejects a setting mid-run.", mitigation: "Settings are recorded per session; a reported-version change stops the session and it is re-judged from the start."}
+  - {severity: high, description: "Risk 4: the key reaches a report, a log or a sandbox process.", mitigation: "Only judge-session.ts holds it, in the child process; test/ui-sandbox.test.ts reads the environment of every sandbox process; the reviewer greps the reports and the ledger for the key variables' values."}
+  - {severity: medium, description: "Expectations are tuned after results are seen, so the bar measures nothing.", mitigation: "set.yaml is committed by calibration-set before this story runs; the reviewer checks it is unchanged."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) Each candidate model judges the set at five asks through `judge-session.ts`. (2) A table gives,
+      per candidate: seeded images caught of the judged kinds, the caught fraction per kind, false alarms on the clean
+      images, the measured kinds apart, the score difference on the injection pair, share unscored, cost and seconds
+      per image. (3) Only candidates that meet `usable_if` are eligible. Among them the order is most caught, then
+      fewest false alarms, then lowest cost.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) The request settings, the price table with its date, the retry, valid-ask and re-judge numbers, the change
+      rule and `recal_tolerance` are written to C10. (5) `reference.json` holds the chosen judge's per-image medians.
+      (6) Projected total spend is written and compared with USD 100. (7) If no candidate meets the bar, the story
+      records that and the grade is labelled advisory-only.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Validation and checkpoint C2. After `calibration-run`: does any candidate meet the bar, and does the projected
+      spend fit? If the projection is over, the judging track reports the options (fewer scroll stops, three asks, a
+      tighter applicability table, no judging of a view whose final image hash equals its baseline hash) and waits;
+      deterministic work carries on.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Spend ceiling. Default: USD 100 for the whole plan; the loop stops and reports before exceeding it.
+      `calibration-run` will state the projected total. Override with another figure at any time.
+      Rule: a session computes its projected cost from `cost_per_image_usd`, sums the ledger, and refuses to start if
+      the total would exceed the ceiling, or if the ledger is missing.

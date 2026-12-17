@@ -1,0 +1,26 @@
+step_id: research
+status: completed
+timestamp: "2026-12-04T00:00:00Z"
+artifacts:
+  - scripts/ui-quality/ledger.ts
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/flayr-tiles.ts
+  - scripts/ui-quality/flayr-judge.ts
+  - test/ui-quality-calibration-run.test.ts
+  - test/ui-quality-flayr-judge.test.ts
+  - test/ui-sandbox.test.ts
+notes: >-
+  Where the old rule (images x asks x 4 x max_cost_per_call_usd) is computed: ledger.ts reserve (usd = calls x max);
+  judge-session.ts main (worstCalls = jobs x asks x ATTEMPTS, every mode; the tile pre-check "reservation-does-not-fit");
+  flayr-tiles.ts gateFigures (reservation_usd = images x worst); flayr-judge.ts project/reservationWords (through
+  gateFigures). Where it is tested: flayr-judge.test.ts project (1266, the 13-exit at USD 90), makeGate at USD 90, the
+  tile pre-check at USD 90 (USD 14.40), the tile session's reserved calls; calibration-run walk (reserved calls only);
+  ui-sandbox.test.ts reserves through reserve() with calls only (proof mode, kind smoke: unchanged).
+  Consequences found: (1) a reserved line keeps estimated true but its usd is no longer calls x max, so readHost's
+  estimated-line rule is kept for settled lines and bounded (0 < usd <= calls x max) for reserved lines; (2) settleSplit
+  refused a settlement above the reservation, which the new rule allows by one invocation; (3) gateFigures' projection
+  (images x c + allowance x worst) is always above the new reservation (1.5 x images x c) at the committed settings, so
+  flayr-judge's exit 13 (reservation does not fit while the projection fits) is unreachable; (4) in a fresh tile run the
+  self-stop at the reservation comes before the spend stop (projection + one worst case) for any size; (5) a failed
+  invocation is metered at its worst case (USD 1.20 at five asks), more than a small session's whole reservation, so the
+  self-stop ends a small session after one failure.

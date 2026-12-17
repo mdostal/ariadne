@@ -1,0 +1,20 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T12:12:00Z"
+artifacts:
+  - "simman:engine/__tests__/phone-auth-block.test.mjs (+21 tests)"
+  - "simman:cli/__tests__/phone-auth-block.test.mjs (+11 tests)"
+  - "simman:cli/__tests__/synthesize-phone-auth-block.test.mjs (+3 tests)"
+  - "test/ui-sandbox.test.ts (+9 tests in 'simman-pr2-read-only: the smoke run')"
+commands:
+  - {cmd: "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 lane-env.sh ops npm --prefix <feat/read-only> ci --ignore-scripts --no-audit --no-fund", exit: 0}
+  - {cmd: "node --test engine/__tests__/phone-auth-block.test.mjs (4 repeats)", exit: 0, pass: "53 of 53 each time (32 held at 066ba6f, 21 new), 0 skipped (real Chromium ran)"}
+  - {cmd: "node --test cli/__tests__/phone-auth-block.test.mjs", exit: 0, pass: "47 of 47 (36 held, 11 new)"}
+  - {cmd: "node --test cli/__tests__/synthesize-phone-auth-block.test.mjs", exit: 0, pass: "16 of 16 (13 held, 3 new)"}
+  - {cmd: "lane-env.sh ops npm --prefix <feat/read-only> test @af73b01", exit: 0, pass: "309 of 309 (274 at 066ba6f)"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "51 of 51 (42 held, 9 new)"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12 of 12 (lints the new smoke scenario)"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+notes:
+  - "A narrower --test-name-pattern fails '[SEC MAJ-3] step 1 fails unless npm test ran …' on the untouched HEAD file too: it reads the stand-in sandbox folder an earlier test creates. Run the whole proof-grade-home block."
+  - "The public check refused the first SimMan commit for a localhost-with-port literal in a new assertion; it was rewritten and the unpushed commit amended before any push."

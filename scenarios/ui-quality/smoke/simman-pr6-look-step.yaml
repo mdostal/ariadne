@@ -1,0 +1,19 @@
+# The smoke run of story simman-pr6-look-step (contract C17), run by scripts/ui-quality/simman-smoke.ts on a `look`
+# instance with data `fixture` and no key:
+#   simman-smoke.ts --story simman-pr6-look-step --mode look --scenario <this file> --device 1440x900 \
+#     --color-scheme light --color-scheme dark ...
+# The pinned SimMan's usage lists --color-scheme, and this scenario has no `vision` step, so each run gets
+# --read-only, --allow-origin for the instance's origins, --skip-verify, --report, --build-id and its
+# --color-scheme, and holds no key. The view is the seed's worst-case states table (C1 view states-table,
+# page state loaded), long enough to scroll at 1440x900. The look stores one viewport image per stop:
+# states-table/0.png, 1.png and 2.png for stops 0, 0.5 and 1; three per scheme, six in all, the three of each
+# scheme pairwise different. It names no rubric and no persona (the lint refuses that): judging comes later, on
+# the stored images. The base URL comes from the instance's state.json through `--base-url`, never from here.
+id: smoke-pr6-look-step
+steps:
+  - action: Open the states table of the worst-case desktop snapshot
+    expected: The states table is shown
+    do: { goto: "/snapshots/worstcase-signed-out-desktop-20261201T000000Z/states" }
+  - action: Look at the states table at the top, the middle and the bottom
+    expected: One viewport image is stored at each of the three scroll stops
+    do: { look: states-table, stops: [0, 0.5, 1] }

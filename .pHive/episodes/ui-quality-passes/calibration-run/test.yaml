@@ -1,0 +1,81 @@
+step_id: test
+status: completed
+timestamp: "2026-12-04T01:30:00Z"
+model_calls: none
+artifacts:
+  - test/ui-quality-calibration-run.test.ts
+  - docs/ui-quality/calibration.md
+commands:
+  - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit: 0, pass: 26, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 35, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, pass: 45, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-quality-capture.test.ts", exit: 0, pass: 33, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-sandbox.test.ts", exit: 0, pass: 167, fail: 0, note: "no vision key in any sandbox process" }
+  - { cmd: "npm run typecheck", exit: 0 }
+  - { cmd: "npm --prefix ui run typecheck", exit: 0 }
+  - { cmd: "calibration-table.ts --check docs/ui-quality/calibration.md (three sessions, Neon pilot)", exit: 0 }
+  - { cmd: "ledger.ts copy; cmp with the host file", exit: 0, note: "byte copy, 6 lines added, none removed" }
+  - { cmd: "scripts/env.sh node scripts/test-shard.mjs 1/3", exit: 1, pass: 452, fail: 0, note: "exit 1 only from check-tmp-spill: five /tmp/playwright-artifacts-* directories written by another session during the run (known host problem); every test passed" }
+  - { cmd: "scripts/env.sh node scripts/test-shard.mjs 2/3", exit: 0, pass: 784, fail: 0 }
+  - { cmd: "scripts/env.sh node scripts/test-shard.mjs 3/3", exit: 0, pass: 470, fail: 0, skipped: 1, note: "t-042 skip: this host captures the long page too fast to hold a navigation" }
+live_result:
+  - "Tables recomputed from the stored C4 reports by calibration-table.ts and, independently, from the raw reports (medians from scores, counted findings from findings): every number in calibration.md matches."
+  - "judge-settings.yaml read by the scorecard's strict reader; reference.json holds all 55 images; the chosen judge's row of calibration.md recomputed from reference.json."
+  - "Ledger: host sum 11.476928 (under USD 100); this story 10.561212."
+review_fixes_1:
+  timestamp: "2026-12-04T16:45:00Z"
+  model_calls: none
+  commit_under_test: 1e6b478
+  new_tests_shown_failing_first: "each fix disabled in turn on the fixed tree: walk+set off -> 4 fail (the three finding-1 tests and the walk size test); size check off -> 2 fail; settings off -> 2 fail in calibration-run and 1 in scorecard; --only pairs off -> 1 fail; price validity off -> 1 fail; fixed files restored byte for byte (cmp) before the runs below"
+  real_images: "the 55 images of set.yaml (image_root /pantheon/scratch/ariadne/ui-quality/calibration) all pass checkImageSize"
+  commands:
+    - { cmd: "npm run typecheck", exit: 0 }
+    - { cmd: "npm --prefix ui run typecheck", exit: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit: 0, pass: 34, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, pass: 45, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 36, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: 12, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-capture.test.ts", exit: 0, pass: 38, fail: 0 }
+    - { cmd: "node --import tsx --test --test-name-pattern='judge|key|vision|ledger|price' test/ui-sandbox.test.ts", exit: 0, pass: 83, fail: 0 }
+    - { cmd: "calibration-table.ts --check docs/ui-quality/calibration.md (three sessions, Neon pilot)", exit: 0 }
+    - { cmd: "scripts/env.sh node scripts/test-shard.mjs 1/3", load_1min_at_start: 13.07, exit: 0, pass: 466, fail: 0 }
+    - { cmd: "scripts/env.sh node scripts/test-shard.mjs 2/3", load_1min_at_start: 13.34, exit: 0, pass: 604, fail: 0 }
+    - { cmd: "scripts/env.sh node scripts/test-shard.mjs 3/3", load_1min_at_start: 6.32, exit: 1, pass: 660, fail: 0, note: "exit 1 only from check-tmp-spill: 15 /tmp/playwright-artifacts-* directories (e.g. -1pbEPc, -8G2tVO, -JY6rls) appeared during the run; the lane wrapper sets TMPDIR under /pantheon; known host problem; every test passed" }
+review_fixes_2:
+  timestamp: "2026-12-04T17:35:00Z"
+  model_calls: none
+  new_tests_shown_failing_first: "each fix disabled in turn on the fixed tree, the matching tests run, the files restored byte for byte (cmp) after each case: A runner (--set) -> 1 fail; A scorecard (session.json, calibration_set) -> 1 fail; A scorecard set-report skip -> 1 fail; B view-mode settings -> 1 fail; B rejudge threshold -> 2 fail; B scorecard kind/mode -> 1 fail in scorecard, 1 in calibration-run; B report request/model/asks -> 1 fail; C first other model -> 2 fail; E start window -> 1 fail; E exit 4 and session.json -> 1 fail; F runner signal record -> 1 fail; F scorecard interrupted -> 1 + 1 fail; recal scorecard requirement -> 1 + 2 fail; recal compare -> 1 fail"
+  recal_smoke: "on copies (session.json and judge-cal-*.json) of the stored sessions under /pantheon/scratch/ariadne/uq/calibration-run/recal-smoke; the stored folders untouched: Hydrogen ae924691 0 status changes, exit 0; Flash fb7001ff 9 (clean images now false-alarmed), exit 5; Carbon a203cd5b 15, exit 5"
+  commands:
+    - { cmd: "npm run typecheck", exit: 0 }
+    - { cmd: "npm --prefix ui run typecheck", exit: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit: 0, pass: 44, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, pass: 45, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 41, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0 }
+    - { cmd: "node --import tsx --test --test-name-pattern='judge|key|vision|ledger|price' test/ui-sandbox.test.ts", load_1min_at_start: 12.77, exit: 0, pass: 83, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-sandbox.test.ts (whole file, touched)", load_1min_at_start: 11.62, exit: 0, pass: 167, fail: 0 }
+    - { cmd: "calibration-table.ts --set ... (Carbon, Flash, Hydrogen sessions, Neon pilot) --check docs/ui-quality/calibration.md", exit: 0 }
+    - { cmd: "calibration-table.ts --recal <copy of Hydrogen session> --set scenarios/ui-quality/calibration/set.yaml", exit: 0 }
+  shards: "not run: two other lanes hold the shard slots; the orchestrator runs them on the integration branch after the merge"
+review_fixes_3:
+  timestamp: "2026-12-04T18:15:00Z"
+  model_calls: none
+  new_tests_shown_failing_first: "each fix disabled in turn on the fixed tree (a one-off script in scratch), the matching tests run by name, the file restored byte for byte (SHA-256 compared): G scorecard checks -> scorecard [finding G] 1 fail, calibration-run [G] 1 fail; G CLI flags -> [recal] outside 1 fail; usable_if scorecard refusal -> scorecard [planner ruling] 1 fail, calibration-run [usable_if] exit-6 test 1 fail; usable_if exit 6 -> both calibration-run usable_if tests fail; H scorecard exit -> scorecard [finding H] 1 fail, calibration-run probe P2 1 fail; H runner failed cells -> calibration-run [H] re-judge 1 fail, ui-sandbox 'unknown call counts' 1 fail; I scorecard -> scorecard [finding I] 1 fail, calibration-run [I] 1 fail; I --recal hash check -> calibration-run [I] 1 fail; J -> scorecard [finding J] 1 fail"
+  recal_on_copies: "copies under /pantheon/scratch/ariadne/uq/calibration-run/recal-copies; stored folders untouched (no recal.json in them): Hydrogen ae924691 exit 0 (0 changes, usable_if holds); Flash fb7001ff exit 5 (9 changes, usable_if does not hold: 9 false alarms); Carbon a203cd5b exit 5 (15 changes, usable_if does not hold: 13 false alarms)"
+  commands:
+    - { cmd: "npm run typecheck", exit: 0 }
+    - { cmd: "npm --prefix ui run typecheck", exit: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit: 0, pass: 50, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, pass: 45, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 46, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0 }
+    - { cmd: "node --import tsx --test --test-name-pattern='judge|key|vision|ledger|price|proof' test/ui-sandbox.test.ts", load_1min_at_start: 7.83, exit: 0, pass: 130, fail: 0 }
+    - { cmd: "calibration-table.ts --set ... (Carbon, Flash, Hydrogen sessions, Neon pilot) --check docs/ui-quality/calibration.md", exit: 0 }
+    - { cmd: "calibration-table.ts --recal <copy of Hydrogen ae924691>", exit: 0 }
+    - { cmd: "calibration-table.ts --recal <copy of Flash fb7001ff>", exit: 5 }
+    - { cmd: "calibration-table.ts --recal <copy of Carbon a203cd5b>", exit: 5 }
+    - { cmd: "sha256 docs/ui-quality/spend-ledger.jsonl vs git show 9d9cd02:docs/ui-quality/spend-ledger.jsonl", result: "identical, 4e7782bf..." }
+  shards: "not run, as the prompt said: the orchestrator runs them on the integration branch after the merge"

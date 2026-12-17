@@ -36,7 +36,11 @@ export interface GraphView extends GraphFilters {
   color: string;
   scope: GraphScope;
   curves: string;
+  /** Pass 3: the Nodes choice (`?nodes=states|routes`), kept in the URL once chosen; absent means the width's default. */
+  nodes?: "states" | "routes" | null;
 }
+
+export const asNodes = (v: unknown): "states" | "routes" | null => (v === "routes" ? "routes" : v === "states" ? "states" : null);
 
 export const asCoverageFilter = (v: unknown): CoverageFilter => (COVERAGE_FILTERS.includes(v as CoverageFilter) ? (v as CoverageFilter) : "all");
 export const asBand = (v: unknown): Band => (BANDS.includes(v as Band) ? (v as Band) : "all");
@@ -112,6 +116,7 @@ export function graphQuery(v: GraphView, scopeCurves: string): string {
   if (v.cov !== "all") q.set("cov", v.cov);
   if (v.prefix) q.set("prefix", v.prefix);
   if (v.band !== "all") q.set("band", v.band);
+  if (v.nodes) q.set("nodes", v.nodes);
   const s = q.toString();
   return s ? `?${s}` : "";
 }

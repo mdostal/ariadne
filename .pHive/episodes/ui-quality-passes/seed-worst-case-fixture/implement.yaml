@@ -1,0 +1,13 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T06:43:07Z"
+artifacts:
+  - ui/e2e/fixtures/worst-case-set.ts
+  - ui/e2e/fixtures/make-worst-case-set.ts
+notes: >-
+  worst-case-set.ts holds the ids, the 15-state catalogue, the eight sets, the flows, features, suggestions,
+  priorities, jobs and the 56 page-state keys (data only; runtime import of hostile.ts alone, a type import
+  of suggestions-set.ts). make-worst-case-set.ts writes runs/ and home/ and prints the summary; it reuses
+  suggestionOf (make-suggestions-set.ts), sampleGraph, ENGINES, suggestionsFile, priorityId and
+  validateOverlay, and changes no existing file. runDir in set.json is the snapshot id, so two runs are
+  byte-identical.

@@ -1,0 +1,25 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T18:40:00Z"
+artifacts:
+  - test/ui-quality-capture.test.ts
+results:
+  unit_file: "lane-env.sh ui node --import tsx --test test/ui-quality-capture.test.ts: exit 0, 26/26 (stand-ins only; negative control: with the page-origin check and the mode check removed, the MAJ-1 and act/perf tests fail, 0/2)"
+  related: "test/ui-quality-manifest.test.ts 57/57; test/ui-quality-scenario-lint.test.ts 12/12"
+  full_suite: "scripts/env.sh node scripts/test-shard.mjs 1/3: 552/552; 2/3: 550/550; 3/3: 379/379 (each exit 0). The first run of shard 1 failed 1 test: the manifest's single-reader rule found capture.ts and the test naming the views folder and sizes.yaml; both now take those paths from manifest.ts's exports."
+  typecheck: "npm run typecheck: exit 0"
+real_capture:
+  first:
+    root: /pantheon/scratch/ariadne/ui-quality/captures/0d0e7061c72caf1dab348318c2baa5aa595c8951
+    build_sha: 0d0e7061c72caf1dab348318c2baa5aa595c8951
+    result: "exit 4: 416 stored of 424. The four progress runs were refused by the page-text rule (SEC MOD-9): the page read 'started by hand on dragon' (ui/app/progress/page.tsx:259), the host name. A real finding, fixed upstream in 5c08eca ('on this machine')."
+  second:
+    root: /pantheon/scratch/ariadne/ui-quality/captures/5c08ecadcd00be052c0ec42204166fd298a04c7d
+    build_sha: 5c08ecadcd00be052c0ec42204166fd298a04c7d
+    seed_id: 88105fd51c50c4f3bea731cec38141bd0bb05b082609038afc00e3de7708891d
+    content_sha256: 68392805e36ed8749d4b21c22ffe8095f16b76753f1e7472c242157b12cc6bc8
+    simman_sha: 59fb947feae171adc1a5ac3e1de08cf6cc09f110
+    manifest_sha256: 27c60e6f6d8cb8fadab31c0fcf37a1e0bb64b66c23383c4ffa32ea43738cf21c
+    result: "exit 0: 424 stored of 424 (212 runs, 0 failed). Skipped: job.running (clock: restamped); viewer-graph, viewer-table, guide-card (no URL in the state file)."
+    hand_checks: "every sha256 matches; every 0.png is exactly width x scale by height x scale for its size; every full.png at least that, 114 taller than the viewport (the full-page kind is proven on views taller than the viewport); 212 run reports name simman_sha 59fb947, read_only true, skip_verify true, no usage; folders 0700, files 0600; no key variable in the environment of the capture or its children; the instance stopped after."
+    evidence_listed: "not-found at 4 sizes (step 0: the 404 itself, 1 console error and 1 failed request); progress at 4 sizes (steps 1-2: 2 or 3 failed requests during the capture steps). Cited by report path and step only."

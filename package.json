@@ -36,9 +36,11 @@
     "typescript": "^5.7.0"
   },
   "devDependencies": {
+    "@types/js-yaml": "4.0.9",
     "@types/node": "^22.10.0",
     "graphology": "0.26.0",
     "graphology-metrics": "2.4.2",
-    "graphology-types": "0.24.8"
+    "graphology-types": "0.24.8",
+    "js-yaml": "4.3.2"
   }
 }

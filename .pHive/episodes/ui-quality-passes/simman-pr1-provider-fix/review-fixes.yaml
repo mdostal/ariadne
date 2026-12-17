@@ -1,0 +1,40 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T10:22:24Z"
+artifacts:
+  - "simman:engine/providers.mjs"
+  - "simman:cli/config.mjs"
+  - "simman:engine/__tests__/providers.test.mjs"
+  - "simman:cli/__tests__/config.test.mjs"
+  - "simman:docs/providers.md"
+  - "simman:simman.config.example.yaml"
+  - "simman:CHANGELOG.md"
+  - scenarios/ui-quality/simman.pin
+simman:
+  pr: https://github.com/firefly-events/simman/pull/3
+  pr_head_sha: 066ba6f6b0d6fd035aeb04a57049c0495455e35b
+  previous_pr_head: 967ddc6a5c8d14ecccfeaea9829c88fc3c76d13d
+  integration_head: 0e06c4933bbddfc6b3f3cf628b3d88ddb40656a4
+  previous_pin: a8715c429dafad3a07b0c9683d29e579a840eb33
+  merge: "git merge --no-ff feat/provider-defaults; parents a8715c4 and 066ba6f"
+fixes:
+  - "MINOR errorReason: case-insensitive; dropped if any 8-character run occurs in the key (a shorter reason if it occurs whole); reads code/type/status from error and top level. Tests: 'bad_'+24 chars of a Google-shaped key, the key in lower and upper case, 'e'+63 chars of a long key, an 8-char middle fragment, a fragment in code or type (falls through to a clean field), a URL-encoded key (status alone, nothing leaked), and through each adapter."
+  - "MINOR per-role maxTokens read and checked (whole number 1..131072). Tests: reaches the anthropic and google request for that role only; anthropic maxTokens 8192 + thinking 4096 sends both; budget >= maxTokens or < 1024 refused."
+  - "NIT top-level endpoint rejected when every role resolves to a hosted provider (default google, --provider, or the file's provider); still accepted when a role is local (it serves that role) and under --local. The coordinator asked to reject it whenever the resolved provider is hosted; rejecting it also when a local role uses it would break a valid config, so that case is kept."
+  - "NIT a 2xx non-JSON reply throws '<label> HTTP <status> (invalid JSON)'. The text is read and parsed directly when the response offers text(), else json() in the same try; other suites' fakes implement json() only. Test: a body starting with a stand-in key, for all four adapters."
+  - "NIT bounds as config errors: temperature 0..1 anthropic, 0..2 others; thinking budget 0..131072; anthropic budget 0 or 1024..maxTokens-1. Tests for each."
+pushes:
+  - {refspec: "HEAD:refs/heads/feat/provider-defaults", kind: "fast-forward 967ddc6..066ba6f, no force", public_check: "clean, exit 0 (first run on an unpushed commit flagged a 'sk-' shaped stand-in key in a test; renamed and amended before any push)", hook: "--check from the plan worktree held; the hook's own check clean"}
+  - {refspec: "HEAD:refs/heads/integration/judge", kind: "fast-forward a8715c4..0e06c49 (merge commit), no force", public_check: "--range a8715c4..0e06c49: clean, exit 0", hook: "--check held"}
+ls_remote: "main and HEAD c7d8643, tags v0.1.1 1da9d33 and v0.2.0 c15b52f unchanged; moved only feat/provider-defaults 967ddc6->066ba6f, integration/judge a8715c4->0e06c49, refs/pull/3/head and /merge"
+pin_move: "0e06c49 is a descendant of a8715c4 and reachable from origin/integration/judge after a fetch; package.json and package-lock.json unchanged since c7d8643; version 0.2.0 on 066ba6f and 0e06c49; detached worktree at 0e06c49 installed with npm ci --ignore-scripts (PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1), lock hash written, npm test 325/325 with the canary"
+smoke: "not run: the default Google request shape is unchanged (maxOutputTokens 2048, thinkingBudget 0, no temperature); the fixes change config validation, error text and success parsing only. No ledger line; spend 0."
+commands:
+  - {cmd: "node --test cli/__tests__/config.test.mjs @066ba6f", exit: 0, pass: "22/22"}
+  - {cmd: "node --test cli/__tests__/doctor.test.mjs @066ba6f", exit: 0, pass: "11/11"}
+  - {cmd: "node --test engine/__tests__/providers.test.mjs @066ba6f", exit: 0, pass: "37/37"}
+  - {cmd: "scripts/env.sh npm --prefix <feat/provider-defaults> test @066ba6f", exit: 0, pass: "274/274"}
+  - {cmd: "scripts/env.sh npm --prefix <integration-judge> test @0e06c49", exit: 0, pass: "325/325, judge canary passed"}
+  - {cmd: "scripts/env.sh npm --prefix <pin-0e06c49> test", exit: 0, pass: "325/325, judge canary passed"}
+  - {cmd: "node --import tsx --test test/ui-quality-scenario-lint.test.ts (Ariadne)", exit: 0, pass: "12/12"}
+  - {cmd: "npm run typecheck (Ariadne)", exit: 0}

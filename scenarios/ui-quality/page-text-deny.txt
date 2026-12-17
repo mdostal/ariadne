@@ -1,0 +1,17 @@
+# Strings that must not appear in the text of a page whose image is kept (audit finding MOD-9).
+# One string per line, compared without regard to case; blank lines and lines starting with # are
+# ignored. The wrappers also refuse /home/, the OS user name, the host name and /pantheon/shared/
+# without a line here. Read by scripts/ui-quality/simman-smoke.ts (and capture.ts from
+# capture-route-views).
+/root/
+/tmp/
+/var/tmp/
+/pantheon/code/
+/pantheon/shared/
+.portunus
+.config/gcloud
+ARIADNE_REAL_HOME
+PORTUNUS_HOME
+_API_KEY=
+BEGIN PRIVATE KEY
+BEGIN OPENSSH PRIVATE KEY

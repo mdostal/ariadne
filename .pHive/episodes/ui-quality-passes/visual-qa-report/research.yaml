@@ -1,0 +1,10 @@
+step_id: research
+status: completed
+timestamp: "2026-12-05T00:58:00Z"
+artifacts: []
+notes:
+  - "Hive 2.16.0 visual-qa skill (skills/visual-qa/SKILL.md) read with its prompt hive/references/ui-prompts/visual-qa.md, the ui-designer persona's work-report format and ui-skill-gates.md. Gates pass: .pHive/design/index.yaml and .pHive/project-profile.yaml both exist. Step 3 of the skill spawns a ui-designer subagent; this builder may start none, so the builder ran the procedure itself as the ui-designer."
+  - "index.yaml: one brief (ariadne-ui-g1), fidelity.full = Epic 1 views (items 1-11, item 12 control-box layer, item 18 app graph, shell, job progress); wireframe_only = items 13-17, 12b/12c, 18b. Brief section 5 (route map) and section 6 read; 29 images under v1-views/ (01-palettes is the palette sheet; 02-21 full fidelity; 22-29 Epic 2)."
+  - "Three capture roots under /pantheon/scratch/ariadne/ui-quality/captures/: 0d0e706, 5c08eca (SimMan 59fb947) and 4a8ab68 (SimMan b260b74). All three index.json read data: fixture, mode: look. Decision 24 names the fresh root at the current pin covering all 18 views as the one judged; that is 4a8ab68 (436 images, 56 desktop light full.png). Only 4a8ab68 is used."
+  - "Every full.png cited was re-hashed with SHA-256 and matches its index entry."
+  - "Item 1c (minimal states index) has no wireframe image of its own and was replaced by item 5; listed as not compared."

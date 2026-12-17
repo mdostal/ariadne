@@ -4,15 +4,23 @@ discovered: "2026-11-19T00:00:00Z"
 source: "README.md + docs/decisions.md + docs/graph-schema.md + codebase scan (no CLAUDE.md in repo)"
 
 project_type: consumer-app
-has_ui: true            # every Pantheon god ships a full running UI app; Ariadne's is not built yet (CLI only today)
+has_ui: true            # the UI is built: a localhost Next.js app (ui/, `ariadne ui`), the chart viewer (src/viewer) and the guide client (src/guide-client)
 
 ui_plan:
-  # Follow the Pantheon sibling pattern (see /pantheon/code/portunus and /pantheon/code/mnemosyne).
+  # Built. Follows the Pantheon sibling pattern (see /pantheon/code/portunus and /pantheon/code/mnemosyne).
+  status: built
+  interfaces:
+    - path: ui/
+      what: "Localhost-only Next.js app (standalone build, `ariadne ui`, default port 3200): sets, snapshots, the App graph, screenshots, the States and Flows tables, viewport compare, scores, priorities, jobs"
+    - path: src/viewer
+      what: "Chart viewer: plain browser script over Cytoscape, written into each chart site (docs/chart.md)"
+    - path: src/guide-client
+      what: "Guide client: plain browser JavaScript embedded in a target page, no build step (docs/guide.md)"
   app: "Localhost-only web app (Next.js, as in portunus/ui) for the whole-app graph, screenshots, per-screen and per-flow scores and diffs"
-  desktop_shell: "Tauri (as in portunus/ui/src-tauri and mnemosyne/src-tauri)"
-  installer: "curl … install.sh | bash that installs the CLI + MCP + agent skills (as in portunus)"
-  entry_points_planned: [cli, ui-app, mcp-server]
-  ui_tests: "Playwright e2e (as in portunus/ui/e2e). Ariadne should also be able to crawl and score its own UI."
+  desktop_shell: "Tauri (as in portunus/ui/src-tauri and mnemosyne/src-tauri); planned, not built"
+  installer: "curl … install.sh | bash that installs the CLI + MCP + agent skills (as in portunus); planned, not built"
+  entry_points: [cli, ui-app, chart-viewer, guide-client, guide-mcp-server]   # guide-mcp-server: `ariadne guide mcp` (src/guide-mcp.ts)
+  ui_tests: "Playwright e2e in ui/e2e (`npm --prefix ui run test:e2e`) and source guards in test/ui-*.test.ts. Ariadne should also be able to crawl and score its own UI."
   references:
     - /pantheon/code/portunus/ui
     - /pantheon/code/mnemosyne/ui
@@ -50,7 +58,7 @@ claude_md_summary: |
 
 tech_stack:
   languages: [typescript, javascript]
-  frameworks: [playwright]
+  frameworks: [playwright, Next.js]
   build_tools: [tsx, tsc]
   package_managers: [npm]
   versions:
@@ -58,15 +66,17 @@ tech_stack:
     playwright: "1.64.1"
     typescript: "^5.7.0"
     tsx: "^4.20.0"
+    next: "16.4.6"
+    react: "19.2.8"
+    cytoscape: "3.35.0"
+    elkjs: "0.10.2 (root), 0.12.1 (ui)"
+    "@axe-core/playwright": "4.14.0"
+    colorjs.io: "0.7.1"
+    driver.js: "1.14.0"
   planned:   # from D0, not yet in the repo
-    - "@axe-core/playwright"
     - "accessibility-checker (IBM)"
-    - colorjs.io
-    - cytoscape + elkjs
-    - driver.js
     - "@playwright/mcp"
     - "PostHog API (real-traffic edge weights, later)"
-    - "Next.js (UI app, Pantheon pattern)"
     - "Tauri (desktop shell, Pantheon pattern)"
 
 structure:

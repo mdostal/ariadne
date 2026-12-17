@@ -1,0 +1,18 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T10:02:48Z"
+artifacts:
+  - "simman:cli/__tests__/config.test.mjs"
+  - "simman:cli/__tests__/doctor.test.mjs"
+  - "simman:engine/__tests__/providers.test.mjs"
+commands:
+  - {cmd: "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <PR worktree> ci --ignore-scripts --no-audit --no-fund", exit: 0}
+  - {cmd: "node --test cli/__tests__/config.test.mjs (PR worktree, through the lane wrapper)", exit: 0, pass: "18 of 18 (9 held at c7d8643, 9 new)"}
+  - {cmd: "node --test cli/__tests__/doctor.test.mjs", exit: 0, pass: "11 of 11 (7 held at c7d8643, 4 new)"}
+  - {cmd: "node --test engine/__tests__/providers.test.mjs", exit: 0, pass: "32 of 32 (7 held at c7d8643, 25 new)"}
+  - {cmd: "scripts/env.sh npm --prefix <PR worktree> test", exit: 0, pass: "265 of 265 (227 at c7d8643)"}
+  - {cmd: "node --import tsx --test test/ui-quality-scenario-lint.test.ts (Ariadne)", exit: 0, pass: "12 of 12 (walks scenarios/ui-quality/, so it lints the new smoke scenario)"}
+  - {cmd: "npm run typecheck (Ariadne)", exit: 0}
+notes:
+  - "Request bodies are captured through a faked global fetch; no network. The stand-in key is a fixed non-secret string."
+  - "js-yaml 4.2.0 -> 4.3.2 (three high advisories) is NOT in this PR: AC SEC MOD-3 requires no change to package.json dependencies at the new pin, and simman-smoke.ts checkPinMove refuses a dependency change the story does not name under simman_package_changes. It needs its own story (or this story's file to name 'dependencies')."

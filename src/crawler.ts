@@ -700,6 +700,7 @@ export class Crawler {
   private mutAllow: RegExp[] = [];
   /** The browser's user agent; the redirect walker of non-GET fetch/XHR requests sends it too. */
   private userAgent = '';
+  private loadedStorage = false;
   /** The CDP session that checks this page's document redirect hops (onPausedResponse). */
   private cdp!: CDPSession;
   /** The browser-wide CDP session that judges every request of every target (onPausedRequest, D3). */
@@ -1500,6 +1501,12 @@ export class Crawler {
       serviceWorkers: 'block',
     }), launchMs, null);
     this.context.once('close', () => { this.contextClosed = true; });
+    // Sticky across resumes. Older snapshots without the field stay unknown until a context does load storage. A fresh
+    // crawl has no snapshot yet: newSnapshot() reads the flag.
+    if (this.cfg.role.storageState != null) {
+      this.loadedStorage = true;
+      if (this.graph !== undefined) this.graph.snapshot.usedStorageState = true;
+    }
     this.context.setDefaultNavigationTimeout(this.cfg.politeness.navigationTimeoutMs);
     this.context.setDefaultTimeout(this.cfg.politeness.settleTimeoutMs + 2000);
     const startOrigin = this.startOrigin;
@@ -2058,6 +2065,8 @@ export class Crawler {
       startUrl: this.cfg.startUrl,
       appVersion: this.opts.appVersion ?? null,
       role: this.cfg.role.name,
+      // True once a browser context of this session was created with a storage state: one that never launches loaded none.
+      usedStorageState: this.loadedStorage,
       viewport: snapshotViewport(this.vp),
       crawlSet: this.opts.crawlSet ?? null,
       mode: this.mode,

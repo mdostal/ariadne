@@ -1,0 +1,247 @@
+id: clean-checks-gesture-lazy
+epic: ui-quality-passes
+title: Clean checks 5 and 6, the two time-based ones (scroll ownership with a synthesized gesture, lazy thumbnails)
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [mobile-projects-harness]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.gesture_lazy.unstable_results_in_20_runs
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/mobile/gesture-lazy.spec.ts 20 times against one sandbox instance on the loaded host (--repeat-each 20) and count the tests whose result differs between runs. Also record `ls ui/e2e/known-failures/gesture-lazy/*.json | wc -l`, the family's count at landing."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Writes ui/e2e/mobile/gesture-lazy.spec.ts: check 5 (at most one vertical scroll owner per phone screen,
+  and a scroll gesture that starts on the map or the screenshot moves the page) and check 6 (thumbnails
+  load lazily, images far below the viewport are not requested on first load, and placeholders reserve
+  their aspect ratio). It runs through the sandbox config against a sandbox instance. It also measures
+  Chromium's lazy-load margin on this build and writes it to C9 as lazy_distance_px. Every current
+  failure is recorded in a known-failure file (C8) under ui/e2e/known-failures/gesture-lazy/. Nothing is
+  repaired here.
+
+  Why: on a phone the graph canvas and the screenshot region capture the scroll gesture today
+  (.shot-scroll is 80vh with overflow auto, .items-scroll 60vh, .graph-items 62vh), so a thumb that
+  lands on them cannot move the page. Thumbnails carry no loading attribute (ScreenshotThumb.tsx:47), so
+  a compare view requests every screenshot at once. Both checks are time-based, which is why they sit in
+  their own story with a 20-run stability count.
+
+  Contracts: consumes C1 and C9. Sets `lazy_distance_px` in C9. Produces C8 files in family
+  `gesture-lazy`, one per view and check, so check 5 and check 6 never share a file. The fields are
+  inlined under `contracts`.
+
+  Decisions that bind it:
+  - The gesture goes over CDP and the test polls for the scroll position. It sleeps for no fixed time.
+  - The gesture test runs in the `phone` and the `tablet` project, because the Explore switch of
+    mobile-app-graph applies wherever the pointer is coarse.
+  - Until lazy_distance_px is written, check 6's distance test is skipped and listed. A skipped test
+    never counts as holding.
+  - A test that fails only sometimes goes to triage. It is not retried until it holds.
+  - The full-screen viewer is excepted from the scroll-owner count.
+
+  DO: gesture-lazy.spec.ts, the C8 files of family `gesture-lazy`, and the one key lazy_distance_px in
+  scenarios/ui-quality/thresholds.yaml.
+  DO NOT: change any other key of thresholds.yaml; change any file under ui/app or ui/lib (the inner
+  scroll regions and the missing loading attribute are fixed by the view stories and
+  perf-screenshot-route); add `retries` to the config or a retry loop to a test; use waitForTimeout as
+  the way a gesture test passes; edit a C1 file; write .pHive/triage/queue.yaml.
+acceptance_criteria:
+  - >-
+    [Check 5, owners] Given a view whose entry lists check 5, when the spec counts the elements that
+    scroll vertically on the first screen in the phone project, then the count is at most
+    scroll_owners_max_phone (1). An open full-screen viewer is not counted.
+  - >-
+    [Check 5, gesture] Given the app-graph view and the state-detail view in the `phone` and in the
+    `tablet` project, when a scroll gesture is synthesized over CDP starting on the graph canvas, and
+    another starting on the screenshot, then `window.scrollY` changes. The test polls for the new
+    position and contains no fixed sleep.
+  - >-
+    [Check 6, attribute and ratio] Given a view that shows thumbnails and whose entry lists check 6,
+    when the page loads, then every thumbnail image carries `loading="lazy"` and every placeholder
+    reserves its aspect ratio (the box has its final width and height before the image arrives).
+  - >-
+    [Check 6, distance] Given lazy_distance_px in C9, when a view with thumbnails first loads, then no
+    request is made for an image whose top edge is further below the viewport than lazy_distance_px.
+    Given lazy_distance_px is null, when the spec runs, then this test is reported as skipped and listed
+    with the threshold's name.
+  - >-
+    Given this build's Chromium, when the story measures the lazy-load margin (the largest distance
+    below the viewport at which a `loading="lazy"` image is still requested on first load), then the
+    measured value is written to `lazy_distance_px` in scenarios/ui-quality/thresholds.yaml with the
+    Chromium build and the method in a comment, and no other key of the file changes.
+  - >-
+    Given the finished spec, when it is run 20 times on the loaded host against one sandbox instance,
+    then every test gives the same result in all 20 runs, and the load average is recorded. A test whose
+    result differs between runs is named for triage, is marked skipped and listed with that reason, and
+    is not retried until it holds.
+  - >-
+    Given every failure found at landing, when the story closes, then each has one C8 file under
+    ui/e2e/known-failures/gesture-lazy/ named <view>.check-5.json or <view>.check-6.json; no file names
+    both checks; `fix_story` is the view's Step 6 story for check 5, `perf-screenshot-route` for check
+    6, or `intake`; and the sandbox run holds with the files in place.
+  - >-
+    Given the story's changes, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and
+    the sandbox config's run finish, then each exits 0, and `git status --porcelain` shows only
+    ui/e2e/mobile/gesture-lazy.spec.ts, files under ui/e2e/known-failures/gesture-lazy/ and
+    scenarios/ui-quality/thresholds.yaml.
+steps:
+  - id: research
+    description: >-
+      Read ui/playwright.sandbox.config.ts, ui/e2e/mobile/known-failures.ts and
+      scenarios/ui-quality/thresholds.yaml as mobile-projects-harness left them. Read the scroll regions
+      the check will find (ScreenshotOverlay.css lines 82-84 and 175, graph.css line 104, flows.css line
+      46), the graph canvas (AppGraph.tsx line 772, data-graph-canvas) and ScreenshotThumb.tsx. Confirm
+      that Input.synthesizeScrollGesture works over a CDP session in headless Chromium at this
+      Playwright version; if it does not, report before writing the spec.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specs from the acceptance criteria before any code: the owner count, the two
+      gesture starts in two projects, the lazy attribute, the reserved ratio, the distance test with a
+      set and a null threshold, and the 20-run stability rule.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write ui/e2e/mobile/gesture-lazy.spec.ts. Measure Chromium's lazy-load margin on this build and
+      write lazy_distance_px into thresholds.yaml. Run the spec against a sandbox instance and write one
+      C8 file per failing view and check under ui/e2e/known-failures/gesture-lazy/. Change no file under
+      ui/app or ui/lib.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behavior specs. Run the spec 20 times on the loaded host
+      (--repeat-each 20) and record, per test, how many runs held and the load average. Run
+      `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that gesture tests poll and never sleep for a fixed time, that no retry was added, that
+      check 5 and check 6 have separate C8 files, that only lazy_distance_px changed in thresholds.yaml,
+      that an unstable test is listed for triage and skipped rather than retried, and that no file under
+      ui/app or ui/lib changed.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes with the measured lazy-load margin, the 20-run table and any test named for triage in the commit message."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", runtime: "Node >= 22.5", browser: "playwright 1.64.1 and @playwright/test 1.64.1 (Chromium, CDP session for the gesture)", ui: "Next.js 16.4.6 standalone (ui/)", tests: "Playwright Test through ui/playwright.sandbox.config.ts"}
+  key_files:
+    - {path: ui/app/components/ScreenshotOverlay.css, purpose: "The inner scroll regions check 5 counts: .shot-scroll (lines 82-84, 80vh) and .items-scroll (line 175, 60vh)"}
+    - {path: ui/app/components/graph.css, purpose: ".graph-items at line 104 (62vh, overflow-y auto), a second scroll owner on app-graph"}
+    - {path: ui/app/components/AppGraph.tsx, purpose: "The canvas element (data-graph-canvas, line 772) the first gesture starts on"}
+    - {path: ui/app/components/ScreenshotOverlay.tsx, purpose: "The screenshot region (.shot-scroll, lines 218 and 303) the second gesture starts on"}
+    - {path: ui/app/components/ScreenshotThumb.tsx, purpose: "The thumbnail: an SVG spacer reserves the ratio, the img at line 47 has no loading attribute"}
+    - {path: ui/e2e/mobile/known-failures.ts, purpose: "From mobile-projects-harness: the C8 reader and rule. NEW in this plan, not in the tree at 7567073; read only"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "From mobile-projects-harness: C9. NEW in this plan, not in the tree at 7567073. This story writes one key of it"}
+contracts:
+  - id: C1
+    role: consumes
+    file: "scenarios/ui-quality/views/<view>.yaml, read only through scripts/ui-quality/manifest.ts"
+    fields: >-
+      id; route; seed; page_states; sizes; checks (a view runs check 5 or check 6 only when its entry
+      lists it). The route parameters come from the seed index (C16) through the loader.
+  - id: C9
+    role: consumes, and sets lazy_distance_px
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: >-
+      scroll_owners_max_phone: 1; lazy_distance_px: null until this story writes the measured value;
+      check_sizes: check-5 [phone, tablet]. Check 6 is not in check_sizes, so it runs at every size the
+      view's entry lists. A reader that meets a null threshold skips that test and lists it as skipped;
+      a skipped test never counts as holding. The file carries `schema: 1`; this story changes no other
+      key.
+  - id: C8
+    role: produces (files of family gesture-lazy)
+    file: "ui/e2e/known-failures/gesture-lazy/<view>.<check-id>.json"
+    fields: >-
+      schema (1); family (gesture-lazy); view (a C1 id); check (check-5 or check-6, never both in one
+      file); sizes (C15 ids); scheme (null); fix_story; recorded (date); note. Rule: while the file
+      exists the check is expected to fail at the listed sizes; the run fails if it holds there while
+      the file exists; with no file, a failing check fails the run.
+files_to_modify:
+  - {file: ui/e2e/mobile/gesture-lazy.spec.ts, change: "NEW: check 5 (owner count; CDP gesture from the canvas and from the screenshot, polled) and check 6 (lazy attribute, reserved ratio, distance), settled through the C8 helper"}
+  - {file: ui/e2e/known-failures/gesture-lazy/, change: "NEW folder: one <view>.check-5.json or <view>.check-6.json per failing view and check found at landing"}
+  - {file: scenarios/ui-quality/thresholds.yaml, change: "NEW in this plan (created by mobile-projects-harness). One key only: lazy_distance_px, from null to the measured Chromium lazy-load margin, with the method in a comment"}
+code_examples:
+  - title: "The thumbnail today: the spacer reserves the ratio, the image has no loading attribute (check 6 is expected to fail on it)"
+    file: ui/app/components/ScreenshotThumb.tsx
+    snippet: |
+      const w = foldWidth > 0 ? foldWidth : 16;
+      const h = foldHeight > 0 ? foldHeight : 10;
+      return (
+        <a className="thumb" href={href} data-ready={ready ? "" : undefined}>
+          <span className="thumb-frame">
+            <svg className="thumb-spacer" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" focusable="false" />
+            <img ref={image} src={src} alt={alt} onError={() => setBroken(true)} data-thumb />
+          </span>
+        </a>
+      );
+  - title: "Polling for a state instead of sleeping, the pattern the gesture test follows"
+    file: ui/e2e/graph.spec.ts
+    snippet: |
+      await expect.poll(async () => (await fills(page)).get(S[13])?.outline).toBe("dotted");
+  - title: "A fixed wait in an existing spec: the pattern this story must not use for a gesture"
+    file: ui/e2e/jobs.spec.ts
+    snippet: |
+      // Playwright refuses to click an aria-disabled control, so press it from the keyboard.
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(button).toBeFocused();
+      await page.waitForTimeout(300);
+      expect(stubCalls().length).toBe(before);
+design_decisions:
+  - decision: "The gesture is Chromium's Input.synthesizeScrollGesture sent over a CDP session of the page, with the start point at the centre of the canvas or of the screenshot; the assertion is expect.poll on window.scrollY."
+    rationale: "Design discussion 3.5: the gesture goes over CDP and the test polls for the scroll position, because it is time-based."
+  - decision: "The owner count uses scroll_owners_max_phone in the phone project. The gesture test runs in phone and tablet (C9 check_sizes for check-5)."
+    rationale: "The threshold is defined for a phone screen; the outline's criterion 2 names both projects for the gesture."
+  - decision: "A vertical scroll owner is an element, or the document, whose computed overflow-y is auto or scroll and whose scrollHeight exceeds its clientHeight, and that intersects the first screen."
+    rationale: "It is what 'one scroll owner' means in the mobile pattern for State detail; the outline gives the count and the exception, not the measure, so the story states it once here."
+  - decision: "A test whose result differs across the 20 runs is marked skipped and listed with the reason 'unstable, sent to triage', and is named in the integrate commit message. This story does not write .pHive/triage/queue.yaml."
+    rationale: "The outline sends such a test to triage and forbids retrying it; the triage queue is written only by the intake stories and the final story. A skipped test never counts as holding."
+  - decision: "fix_story is the view's Step 6 story for check 5 (mobile-app-graph, mobile-state-detail, mobile-flow-detail, mobile-viewport-compare). For check 6 it is the story that makes that view's images lazy: perf-screenshot-route for viewport-compare, mobile-flow-detail for flow-detail, mobile-state-detail for state-detail. `intake` where no story is named."
+    rationale: "Planner ruling: the story that makes a check hold deletes that check's C8 file. perf-screenshot-route edits ScreenshotThumb.tsx (the compare view only); the images of flow-detail and state-detail are drawn by ScreenshotOverlay.tsx, which their view stories edit. The check-5 files belong to the view stories."
+cross_cutting: []
+risks:
+  - {severity: medium, description: "Risk 8: host load makes a time-based test unstable.", mitigation: "Polling with no fixed sleep; 20 runs on the loaded host; an unstable test goes to triage and is skipped and listed, never retried into holding."}
+  - {severity: medium, description: "A synthesized scroll gesture over CDP may not work headless (an assumption of the plan).", mitigation: "The research step checks it first. If it does not work, check 5 falls back to asserting touch-action and overflow styles, and the story records that."}
+  - {severity: low, description: "Chromium's lazy-load margin differs from the recalled figure of about 1,250px, or varies with connection type.", mitigation: "The story measures it on this build and records the method; until the key is written the distance test is a listed skip."}
+  - {severity: low, description: "Two stories write thresholds.yaml (this one and, later, mobile-foundation).", mitigation: "This story changes one key; mobile-foundation runs in Step 6 after it and replaces the values in one commit."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (2) A synthesized scroll gesture over CDP that starts on the graph canvas, and one that starts on
+      the screenshot, changes `window.scrollY`, in the `phone` and the `tablet` project. The test polls
+      for the position and sleeps for no fixed time.
+      (5) The spec is run 20 times on the loaded host; a test that fails only sometimes goes to triage
+      and is not retried until it holds.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Contracts:** consumes C1, C9. Sets `lazy_distance_px` in C9. Produces C8 files, one per view
+        and check, so check 5 and check 6 never share a file.
+      (4) The story measures Chromium's lazy-load margin on this build and writes `lazy_distance_px`;
+      until then check 6's distance test is skipped and listed.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      6. Thumbnails carry `loading="lazy"`, images beyond a stated distance are not requested on first
+         load, and placeholders reserve their aspect ratio. The sweep story sets the distance after
+         confirming Chromium's lazy-load margin (the architect recalls about 1,250px; unverified).
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      | A synthesized scroll gesture over CDP works headless | ASSUMED |
+      Standard in Chromium. If false, check 5 falls back to asserting touch-action and overflow
+      styles |

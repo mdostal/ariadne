@@ -1,0 +1,9 @@
+run_id: plan-ui-quality-passes-20261201
+skill: plan
+timestamp: "2026-12-01T23:20:00Z"
+gate_lift_fired: false
+methodology: bdd
+methodology_source: epic-yaml
+story_specs_produced: 63
+nonsensical_defaults: []
+warnings_emitted: 0

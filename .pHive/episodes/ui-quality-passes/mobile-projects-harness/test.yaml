@@ -1,0 +1,15 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T17:50:00Z"
+artifacts: [ui/e2e/mobile/sweep.spec.ts, test/ui-sandbox-config.test.ts, test/ui-quality-thresholds.test.ts]
+metric: {name: ui_quality.known_failure_files.sweep, value: 11, note: "count at landing; the first recorded value"}
+notes:
+  - "Sandbox sweep, 3 workers, instance i-3311 (look, fixture, build d211bca, seed 88105fd5), 220 tests: run 1 with no C8 files exit 1, 29 failed / 169 passed / 22 skipped, 351.9 s, load 26.81 -> 76.10; run 2 with the 11 files exit 0, 198 passed / 22 skipped, 261.9 s, load 47.40 -> 81.04; run 3 exit 0, 198 passed / 22 skipped, 306.2 s, load 89.26 -> 28.75. The same 29 tests failed in run 1 and failed as expected in runs 2 and 3: no load-only failure. Budget 600 s (config header)."
+  - "The 22 skips are viewer-graph, viewer-table and guide-card: viewer_url and guide_host_url are null on this instance (sandbox-viewer-guide is pending). The reporter lists each."
+  - "Pointer test: (pointer: coarse) true in phone, tablet, tablet-landscape, reflow; false in half-window and desktop (6 of 6 pass)."
+  - "Live negative proof (files restored afterwards): a planted not-found.check-1.json listing phone failed with 'holds, but e2e/known-failures/sweep/not-found.check-1.json says it fails there. Delete ...'; with home.check-1.json moved aside, home check-1 failed at phone, half-window and reflow with 'no known-failure file sweep/home.check-1.json expects it'. Exit 1, 4 failed, 5 passed."
+  - "Existing suite, wcag22aa added to the default tags: exit 1, 3 failed (axe target-size: metric-tree.spec.ts:379, state-detail.spec.ts:303, viewport-switcher.spec.ts:120), 13 did not run, 259 passed. The default was put back."
+  - "Existing suite, final (lane-env, slot 1): exit 0, 275 passed (14.2m), 15:18:20Z to 15:32:32Z, load 7.80 -> 87.31. Its --list before and after: 275 tests in 20 files, identical; none under mobile/, a11y-tree/, a11y-modes/ or perf/."
+  - "playwright --config playwright.sandbox.config.ts --list: projects phone (54 tests), tablet (49), tablet-landscape (1), half-window (49), reflow (19), desktop (48); perf matches e2e/perf/, which holds no spec yet."
+  - "Unit suite, three shards through lane-env: 1/3 exit 0, 502/502 (1929.7 s, 15:38:04Z-16:10:14Z, load 24.59 -> 29.90); 2/3 exit 0, 469/469 (16:10:40Z-16:40:57Z, load 29.06 -> 23.08); 3/3 exit 0, 531/531 (16:41:15Z-17:46:07Z, load 23.06 -> 25.42). Total 1502 pass, 0 fail, 0 skipped; host-rule checks held."
+  - "npm run typecheck: exit 0. npm --prefix ui run typecheck: exit 0."

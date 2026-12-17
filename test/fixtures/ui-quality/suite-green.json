@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "build_sha": "4c1d2e3f40516273849506a7b8c9d0e1f2a3b4c5",
+  "recorded": "2026-12-03T09:00:00Z",
+  "configs": [
+    {
+      "config": "ui/playwright.config.ts",
+      "held": true
+    },
+    {
+      "config": "ui/playwright.sandbox.config.ts",
+      "held": true
+    }
+  ],
+  "covered": [
+    {
+      "view": "flows-table",
+      "checks": [
+        "check-1@desktop",
+        "check-1@phone",
+        "check-1@tablet",
+        "check-1@half-window",
+        "check-2@desktop",
+        "check-2@phone",
+        "check-2@tablet",
+        "check-2@half-window",
+        "check-3@desktop",
+        "check-3@phone",
+        "check-3@tablet",
+        "check-3@half-window",
+        "check-4@desktop",
+        "check-4@phone",
+        "check-4@tablet",
+        "check-4@half-window",
+        "check-5@desktop",
+        "check-5@phone",
+        "check-5@tablet",
+        "check-5@half-window",
+        "check-7@desktop",
+        "check-7@phone",
+        "check-7@tablet",
+        "check-7@half-window",
+        "check-8@desktop",
+        "check-8@phone",
+        "check-8@tablet",
+        "check-8@half-window",
+        "check-9@desktop",
+        "check-9@phone",
+        "check-9@tablet",
+        "check-9@half-window",
+        "check-10@desktop",
+        "check-10@phone",
+        "check-10@tablet",
+        "check-10@half-window",
+        "check-11@desktop",
+        "check-11@phone",
+        "check-11@tablet",
+        "check-11@half-window"
+      ],
+      "tests": [
+        "tree",
+        "modes",
+        "keyboard"
+      ]
+    }
+  ]
+}

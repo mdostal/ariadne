@@ -1,0 +1,10 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-05T02:53:29Z"
+artifacts: [src/quality/rules.ts, src/quality/findings.ts, src/quality/cli.ts, src/cli.ts, docs/quality.md]
+notes:
+  - "src/quality/rules.ts: the stored-data rules as pure functions over a parsed graph; every threshold a named constant; dead ends from measureConnectivity (the measure library), heavy screens from measures.json or measureScreens with DEFAULTS.measure."
+  - "src/quality/findings.ts: the Q1 file (ids, tiles, sort order), the C12 character rule, the SEC scan (query text, email-shaped string, sign-in address, cookie names) and the reader's version rule (parseFindingsFile)."
+  - "src/quality/cli.ts: ariadne check <run-dir|set-dir|set-id>; every member is checked in memory before any write, then findings.json is written by writePrivateAtomic (temp file in the same folder, rename, 0600)."
+  - "src/cli.ts: four lines (header comment, import, usage, dispatch). No crawler, collector, schema or graph-schema.md change."
+  - "Cookie names are matched as Set-Cookie, a Cookie: or Cookie= header, __session and __clerk, so a 'Cookie settings' button is not refused."

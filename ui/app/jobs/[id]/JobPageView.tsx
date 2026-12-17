@@ -63,9 +63,9 @@ export function JobPageView({ initial, resume = null }: { initial: PublicJob; re
   if (missing) {
     return (
       <>
-        <h1>Not found</h1>
+        <h1 id="page-title">Not found</h1>
         <p>
-          Nothing here: no job with this id in ARIADNE_HOME. <a href="/">Back to Crawl sets</a>
+          Nothing here: no job with this id in ARIADNE_HOME. <a href="/progress">Back to Jobs</a>
         </p>
       </>
     );
@@ -74,7 +74,7 @@ export function JobPageView({ initial, resume = null }: { initial: PublicJob; re
   return (
     <>
       <div className="title-row">
-        <h1>{jobTitle(job)}</h1>
+        <h1 id="page-title">{jobTitle(job)}</h1>
         <JobBadge job={job} />
       </div>
       <JobProgress
@@ -88,7 +88,7 @@ export function JobPageView({ initial, resume = null }: { initial: PublicJob; re
       />
       {refusal && <EnqueueRefusal code={refusal.code} jobId={refusal.jobId} reason={refusal.reason} />}
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Job facts">
-        <table className="facts">
+        <table className="facts job-facts">
           <caption className="sr-only">Job facts</caption>
           <thead>
             <tr>

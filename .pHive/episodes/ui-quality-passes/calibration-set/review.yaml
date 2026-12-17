@@ -1,0 +1,55 @@
+step_id: review
+status: passed
+timestamp: "2026-12-03T17:50:09Z"
+agent: reviewer
+verdict: needs_optimization
+reviewed: { base: 08ad60f634bc3a1566a2c310c007f75234f8627f, commit: 529456f, branch: uq/calibration-set }
+model_calls: none
+findings:
+  - id: 1
+    severity: minor
+    where: scripts/ui-quality/make-calibration.ts:937-939 (verify checks the port only), :940-942 (make takes any build)
+    issue: "verify does not compare the instance's build_sha with set.yaml's build_sha, and make re-renders from whatever build it is given. The set is pinned to 5c08eca. roster-full-act-scenarios must run make again to add its two kinds; on a later build (after a fix round changes the UI) every hash changes and the 52 designer confirmations stop matching. check --designer catches that, so the story stalls rather than going wrong silently. A verify on another build would also report mismatches that look like the host cannot repeat a render."
+    fix: "Refuse build-differs in verify (as port-differs does). In make, refuse when set.yaml exists with another build_sha unless a new flag such as --rebuild-set is given. Say in set.yaml's header that a re-make starts the instance with --build <build_sha>."
+  - id: 2
+    severity: minor
+    where: scripts/ui-quality/make-calibration.ts:496, 928
+    issue: "Host rule: nothing makes the script run under scripts/env.sh. Playwright puts its profile under os.tmpdir() and the browser gets the caller's HOME, so a run without env.sh writes to /tmp and /home. capture.ts and judge-session.ts set HOME and TMPDIR inside their session folder."
+    fix: "Refuse (tmp-outside-pantheon) when os.tmpdir() does not resolve under /pantheon/, or set HOME and TMPDIR to folders under <root> for the browser, as capture.ts does."
+  - id: 3
+    severity: nit
+    where: scripts/ui-quality/make-calibration.ts:501, 535, 550, 568
+    issue: "`bypassed` is one flag for the whole run. If the desktop probe fails, the phone context opens without bypass but its CSP header and violation checks are skipped anyway."
+    fix: "Track bypass per context and skip the checks only in the context that is bypassed."
+  - id: 4
+    severity: nit
+    where: .pHive/episodes/ui-quality-passes/calibration-set/implement.yaml:12, test.yaml:21
+    issue: "implement.yaml says 57 images from build 0d0e706. test.yaml says 5c08eca is the build every designer-read image came from, but round 1 was made on 0d0e706. Between the two builds only ui/app/progress/page.tsx differs, and progress is not in the set, so the hashes are equal and nothing is wrong. Only the markers disagree."
+    fix: "Append a note to implement.yaml (do not rewrite it): superseded by test.yaml; final set 55, cal-44 and cal-53 retired; round 1 made on 0d0e706, which serves the same bytes for every page in the set. Correct the sentence in test.yaml."
+  - id: 5
+    severity: nit
+    where: test.yaml runs (verify)
+    issue: "The verify root and its verify.json were deleted, so the 55-of-55 claim has no file behind it. The reviewer found separate support: the 36 round-1 hashes come from a make on 2026-12-02 on another instance and build (0d0e706), and they equal the 2026-12-03 make on 5c08eca."
+    fix: "Keep verify.json (it is small) or its sha256 in the episode folder the next time verify runs."
+  - id: 6
+    severity: nit
+    where: scenarios/ui-quality/calibration/set.yaml (cal-17, cal-18)
+    issue: "At phone size, primary-control-removed is on two page states of one view (job.queued and job.not-responding). They are separate routes with different jobs. On a phone, findability applies only to home, progress, states-table and job, and the first three cannot be used. Accepted as two pages."
+    fix: "None needed; noted for the record."
+rulings:
+  retired_ids: "No change needed. calibration-run walks set.yaml's entries and counts about 30 and about 20. scorecard.ts reads a calibration result (schema, session, bar_holds, status_changes, inside_tolerance), not ids. The manifest never reads set.yaml. assignIds skips retired ids, so later additions start at cal-58. A dangling cal-44 appears only in a designer note."
+  cal_16_cap_3: "Keep it. rubric.yaml grades major as evidence for a 2 or 3, so cap 3 still marks a major defect, and a judge that scores 4 or more misses it. The other 5 findability entries are capped at 2, and the findability-pair check still has cal-16 against cal-31 plus three pairs capped at 2. Strengthening the injector would need a new designer read and new hashes, which this story's criteria do not call for."
+  build_5c08eca: "The claim holds. Between 5c08eca and 08ad60f, the served code differs only in the version fields of ui/package.json and ui/package-lock.json. src/model.ts changes types only. src/crawler.ts, src/crawl/screenshot.ts and src/browser/collect.js are not imported by ui/app, ui/lib or src/read. Everything else is e2e, config, test, scripts or docs. seed-index.json did not change. This conflicts with no criterion, and decision 24 holds: the set is one root with one build_sha (all 55 images from one make), and no SimMan SHA is involved. See finding 1 for re-makes."
+  implement_marker: "Yes, with an appended note, not a rewrite (finding 4)."
+  injection_confinement: "The token is confined to the one entry. It appears only on cal-56 in set.yaml (git grep at HEAD) and in that image's pixels. It is not in run.json, the logs, the markers, scratch or SimMan, and validateSet checks there is exactly one token entry. The planted text is only in make-calibration.ts, in the private Ariadne repository, and is placed with textContent in the browser. Nothing in the diff touches SimMan, and no file under ui/ changed. Each injected image matches its twin above the inserted paragraph. Constraint for calibration-run: the judge request must carry only the image, rubric and persona, never set.yaml fields (token, defect, expect)."
+commands:
+  - { command: "lane-env.sh measure2 node --import tsx scripts/ui-quality/make-calibration.ts check", exit: 0, result: "55 entries (30 seeded, 22 clean, 3 injection); 0 problems" }
+  - { command: "lane-env.sh measure2 node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, result: "37 of 37 pass" }
+  - { command: "lane-env.sh measure2 npm run typecheck", exit: 0 }
+  - { command: "lane-env.sh measure2 npm --prefix ui run typecheck", exit: 0 }
+  - { command: "lane-env.sh measure2 node --import tsx --test --test-name-pattern='only the loader imports the parser' test/ui-quality-manifest.test.ts", exit: 0, result: "the repository scan that reads the new files passes" }
+  - { command: "python3 -I hashes.py (reviewer probe)", exit: 0, result: "55 images: disk = set.yaml; 36 round-1 and 16 round-2 verdict hashes = disk = designer-confirm; every clean entry confirmed; every seeded cap = the designer's; dimensions right; no duplicates" }
+  - { command: "python3 -I twins.py (reviewer probe)", exit: 0, result: "injected images differ from their twins only from row 146 or 147 down; the findability pairs differ only around the removed control" }
+  - { command: "git diff 5c08eca 08ad60f -- ui/ src/ (by path)", exit: 0 }
+  - { command: "unit shards 1/3, 2/3, 3/3", exit: null, result: "not rerun (host load); judged from scope: the diff adds files only and edits no source; the one repository-wide scanner that reads new files was run and passes" }
+  - { command: "make-calibration.ts verify on a fresh instance", exit: null, result: "not run; the code is deterministic and the cross-run hash equality above supports repeatability" }

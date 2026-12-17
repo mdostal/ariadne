@@ -28,6 +28,11 @@ const nextConfig = {
   // responses carried none of the security headers (and an absolute-form request line echoed an
   // off-origin Location). With this set they reach the proxy, which answers them itself (D8).
   skipTrailingSlashRedirect: true,
+  // Test data never ships: a dynamic read in the read library makes Turbopack match JSON files by
+  // name pattern, and the known-failure files (ui/e2e/known-failures/<family>/<view>.<check>.json,
+  // contract C8) matched it, so `check-trace.mjs` refused the build ("ui/e2e is in the standalone
+  // output"). The check still guards ui/app, ui/lib, ui/scripts and the node:sqlite side of src/.
+  outputFileTracingExcludes: { "*": ["e2e/**"] },
 };
 
 export default nextConfig;

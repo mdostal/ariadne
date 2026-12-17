@@ -1,0 +1,6 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T01:02:19Z"
+artifacts: [ui/e2e/env.ts, ui/playwright.config.ts, ui/e2e/global-setup.ts, ui/e2e/read-bridge.spec.ts, test/ui-e2e-slots.test.ts]
+notes:
+  - "ui/e2e/read-bridge.spec.ts is outside the story's file list: its one assertion on the runs root's name is in a commit of its own, so it can be dropped without the harness change."

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "progress",
+  "check": "check-2",
+  "sizes": [
+    "phone",
+    "tablet",
+    "tablet-landscape"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-foundation",
+  "recorded": "2026-12-16",
+  "note": "At phone the labelled header's brand, three tabs and Go to touch (0px apart, under target_gap_px 8); at tablet and tablet-landscape the desktop banner's adjacent links do too (0px). The job rows (a.row) are 1px apart, and a Needs-you or queued row touches its Open job and Cancel buttons."
+}

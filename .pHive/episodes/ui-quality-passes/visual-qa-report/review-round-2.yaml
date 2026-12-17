@@ -1,0 +1,12 @@
+step_id: review
+round: 2
+status: passed
+timestamp: "2026-12-05T02:21:00Z"
+verdict: PASS
+reviewer: orchestrator (narrow re-check of the six round-1 points on 14ec367)
+notes: >-
+  All six round-1 points are closed. The 31 records parse, none carries an id, and every image_sha256 matches a
+  fresh hash of its desktop light full.png in the 4a8ab68 capture root. Two measurements were re-read from the
+  images: the States table context bar (panel y 249-439, identity line y 204-219, first data row about y 611)
+  and the App overview partial notice (bold lead, no icon, y 437-475). Both match the report. The overlay-box
+  point is recorded as a fixture artefact with the seed lines that cause it.

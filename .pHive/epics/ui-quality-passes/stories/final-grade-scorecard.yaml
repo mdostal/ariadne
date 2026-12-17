@@ -1,0 +1,465 @@
+id: final-grade-scorecard
+epic: ui-quality-passes
+title: Final capture, one judging session of the final build at the baseline's image keys (decision 32), the before-and-after scorecard, the design of record and the closing of findings
+status: pending
+complexity: medium
+methodology: bdd
+step: 9
+depends_on: [regrade-round-1, fix-r2-01, fix-r2-02, fix-r2-03, fix-r2-04, fix-r2-05, fix-r2-06]
+metric:
+  applies: true
+  name: ui_quality.final.views_gate_met
+  direction: up
+  unit: count
+  baseline: null
+  target: 18
+  window: "epic close"
+  source:
+    kind: manual
+    ref: "Count the views that read 'gate met' in docs/ui-quality/scorecard-final.json; the baseline is the count regrade-round-1 recorded. Record beside it the number of files left under ui/e2e/known-failures/ (each must carry a triage id) and the total vision spend in USD summed from docs/ui-quality/spend-ledger.jsonl, which must be under 100. A view that ended with leftovers does not fail the story; it is named with its failing checks."
+  verify_at: "epic close"
+  owner: tester
+description: |
+  Decision 32 (2026-12-04), rulings 2 to 4, amends this story; where the text below differs, this paragraph wins.
+  - Captured: the final build as capture-route-views captured the baseline (every view, page state and C1 size at
+    stop 0, light), which also gives the design-of-record images; no full-width roster capture, no act pairs.
+  - Judged: the final build only, at the image keys baseline-first-grade judged (its committed triage list, as
+    desktop-operator and phone-check-in, stop 0) with at least the criteria asked there, plus any page state a Step
+    6 or round-2 story added, plus the 55 calibration images as the drift guard. The baseline images are not
+    re-judged (this amends decision 18).
+  - The before column: baseline-first-grade's stored C4 reports, paired cell by cell only when both sessions'
+    calibration re-judges are inside tolerance and the sessions share `model.reported`, `prompt_hash`, `rubric_hash`
+    and the persona hash; otherwise both values are printed with "not paired" and the reason.
+  - Spend: projected USD 5.70, stop line USD 6.50 (decision 32's table), reservation images x 1.5 x
+    cost_per_image_usd; over the stop line the story stops for the planner without a call.
+
+  Closes the grading loop. It captures the final build at full width, runs one judging session that judges the
+  final images and re-judges the unfixed build's images beside them, and commits the before-and-after scorecard
+  that the owner asked for: docs/ui-quality/scorecard-final.md and scorecard-final.json (contract C13, final).
+  It also commits the design of record (one final screenshot per view per size, and a "before" image for the six
+  mobile views), closes contract C12 so every finding ends fixed, triaged or rejected, completes the triage
+  entries for leftovers, and adds a short README section.
+
+  When it runs: after the six round-2 placeholders are complete or closed, or straight after regrade-round-1 if
+  its stop rule fired and Step 8 was skipped (the placeholders are then closed as skipped). There is no third
+  fix round. Leftovers go to triage.
+
+  Placeholders: depends_on lists fix-r2-01 to fix-r2-06. A placeholder fix story that fix-round-2-intake
+  closed as deferred (its file reads `status: deferred` with a `deferred` block, and the intake record
+  lists it), or that regrade-round-1's stop rule named as skipped, counts as satisfied; this story does not
+  wait for it.
+
+  What the scorecard says:
+  - For each view: "gate met" or "ended with leftovers", with the failing checks named. The gate is: every
+    check and test in the view's C1 entry holds at the final build SHA, and no finding at blocker or major with
+    confirmation `check` or `agent` is open. Nothing else. Scores never change a gate, and this story adds no
+    numeric pass line.
+  - For each cell of both builds: a median with its range and scroll stop, or "unscored"; `changed` and
+    `direction` by the change rule. Worse cells are printed as plainly as better ones. The grade advises, and
+    the owner's reading can overrule any finding.
+  - The header: both build SHAs, the seed id, capture and judging SimMan SHAs, the prompt, rubric and persona
+    hashes, the reported model version, the judge settings, the suite run at each build SHA, the sizes tested
+    with the words "emulation only", total spend, and upstream changes as "not this epic's change".
+  - Done items 3 to 5 of the design discussion (Clean, Performance, Reports), each as "met" or "deferred in
+    writing". Done items 1 (Capability) and 2 (Scorecard) cannot be deferred; this story is where they are met.
+
+  Spend. The ceiling is USD 100 for the whole plan (owner default). Before the session starts,
+  judge-session.ts computes its projected cost from `cost_per_image_usd`, sums
+  docs/ui-quality/spend-ledger.jsonl under its lock, and refuses to start if the total would exceed the ceiling
+  or if the ledger is missing. Stop-and-report rule: if the session is refused, or a re-judge would take the
+  total over the ceiling, the story stops, reports the options (fewer scroll stops, three asks, a tighter
+  applicability table, no judging of a view whose final image hash equals its baseline hash) and waits for the
+  owner. It does not raise the ceiling, and it does not publish a scorecard built from two sessions. The ledger
+  total is printed on the scorecard.
+
+  DO: build and capture the final tree; one session over the final index at the baseline's keys (decision 32);
+  the two scorecard files; the design-of-record images; the last update of findings.json; the triage entries;
+  the README section; the SimMan state checks; a clean-up list that is acted on only after the owner signs.
+  DO NOT: fix anything; start another fix round; delete scratch images, kept builds or the seed archive before
+  the owner has signed the scorecard; commit any image that is not from fixture data; set `fixed` without the
+  evidence C12 requires; copy findings text anywhere but quoted fields; merge a SimMan PR or push a `v*` tag;
+  change the rubric, the personas, the judge settings or the reference.
+acceptance_criteria:
+  - >-
+    Given the final branch tip, when `scripts/ui-sandbox.sh build` is run and look and act instances are started
+    from the frozen seed, then the final capture (decision 32: every view, page state and C1 size at stop 0, light;
+    no act pairs) has `data: fixture`, the same `seed_id` as the baseline captures and the same image count as the
+    baseline index baseline-first-grade judged, or each difference is named with the manifest change that caused it.
+  - >-
+    Given the one judging session, when its C4 reports are read, then `model.reported`, `prompt_hash`,
+    `rubric_hash` and `simman_sha` each have exactly one value, the calibration set was re-judged in it and is
+    inside `recal_tolerance`, a reported-version change stopped and restarted the session, and (decision 32) the
+    before column comes from baseline-first-grade's stored reports, a cell paired only when the two sessions agree on
+    those values and the persona hash and both re-judges are inside tolerance, else marked "not paired".
+  - >-
+    Given baseline-first-grade's committed triage list (decision 32), when scorecard-final.json is read, then every
+    cell that list asked is present for the final build with a median, range and stop 0 or "unscored", beside its
+    baseline value; other applicable cells read "not asked (decision 32)"; `changed` and `direction` follow the change
+    rule where the cell is paired; unscored cells are at or under `rejudge_unscored_fraction` or the session was
+    re-judged; before the session the projection was at or under USD 6.50, else the story stopped for the planner.
+  - >-
+    Given the full run of both Playwright configs and `npm test` at the final build SHA, the C8 files present
+    and findings.json, when the scorecard is built, then each of the 18 views reads "gate met" or "ended with
+    leftovers", each view with leftovers names its failing checks as check and size and its open confirmed
+    findings by id, and no view's wording depends on a score.
+  - >-
+    Given docs/ui-quality/design-of-record/, when it is listed, then it holds one PNG per view per size of that
+    view's C1 entry, named <view>-<size>.png, each taken from the final capture (so from an instance with
+    `data: fixture`), each file's SHA-256 listed on the scorecard beside the capture image it was copied from.
+  - >-
+    Given docs/ui-quality/design-of-record/baseline/, when it is listed, then it holds the baseline image of
+    each of the six views app-graph, state-detail, states-table, flows-table, viewport-compare and flow-detail at
+    sizes phone (390 wide) and tablet (768 wide), twelve files named <view>-<size>.png, copied from the baseline
+    capture.
+  - >-
+    Given every triage entry this epic wrote for a finding or a failed check, when it is read in
+    .pHive/triage/queue.yaml, then it has the finding's text as quoted data, its region, the image SHA-256, the
+    path of the view's committed final screenshot, and the manifest entry, seed id and build SHA that regenerate
+    the image; an entry missing any of these is completed by this story.
+  - >-
+    Given docs/ui-quality/findings.json after this story, when it is read, then no record has status `open`
+    without a `triage_id`: each is `fixed` with a `closed_by` build and the evidence C12 requires recorded on
+    the scorecard, or `triaged` with a `triage_id`, or `rejected`; and every file still under
+    ui/e2e/known-failures/ names a triage id.
+  - >-
+    Given the ledger, when the session ends, then one line of kind `judge` with story `final-grade-scorecard` was
+    appended, the scorecard prints the ledger total, and the total is under USD 100; a refused session made no
+    provider call and the story stopped and reported.
+  - >-
+    Given the scorecard's closing section, when it is read, then done items 3 (Clean), 4 (Performance) and 5
+    (Reports) of the design discussion each read "met" or "deferred in writing" with the triage ids or report
+    paths that support it, and items 1 and 2 read "met".
+  - >-
+    Given the SimMan repository firefly-events/simman, when its state is checked, then the seven PRs are open in
+    stacked order (PR 1 on main, PR n on PR n-1's branch), every SHA that scenarios/ui-quality/simman.pin has
+    ever held is an ancestor of the integration branch tip (so the branch was never rewritten), no `v*` tag was
+    pushed since c7d8643, and the pin names the SHA this session judged with; the commands and their output are
+    kept in the test record.
+  - >-
+    Given the README, when its new section is read, then it says in a few lines how to run the sandbox script,
+    the two Playwright configs and a grading session, and where the scorecard lives; every path it names exists.
+  - >-
+    Given the story's end, when scratch is listed, then the capture roots, the kept build directories and the
+    seed archive under /pantheon/shared/ariadne/ui-quality/seed-archive/ are all still present; the scorecard
+    has an owner sign-off line that is empty; and a clean-up list names each path to delete once the owner has
+    signed.
+  - >-
+    Given the committed files, when they are searched, then they hold no mean, total, pass mark or threshold on
+    a score, the header says "emulation only", and findings text appears only as quoted data;
+    `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` exit 0, and
+    test/ui-quality-story-quoting.test.ts holds.
+  - >-
+    [SEC MAJ-4] Given this story's session, when its unscored share is over `rejudge_unscored_fraction` or its
+    reported model version changed, then it is re-judged at most once, under a new reservation in the ledger; a
+    second failure stops the story, which reports and commits no scorecard.
+  - >-
+    [SEC MAJ-4] Given the session, when it starts and when it ends, then a `reserved` line was appended to the
+    host ledger before its first call and a `settled` line of kind `judge` at its end, the runner stopped before
+    any call that would pass the ceiling, and the committed copy was rewritten from the host file at the story's
+    end (`git diff` of docs/ui-quality/spend-ledger.jsonl shows only added lines).
+  - >-
+    [SEC MOD-6] Given the three injection pairs of the calibration set, when they are judged again inside this
+    session, then no cell differs from its twin under the change rule and the set's token appears in no `text`
+    or `region` of any ask; a hit stops the session, which is reported and not committed as a scorecard.
+  - >-
+    [a11y-contrast-stage-report] Given the contrast stage's measured values, when this story builds its scorecard,
+    then it passes `--measured .pHive/audits/contrast-stage/<latest>/measured.json` (the folder latest at the build
+    being graded), so readability cells carry the labelled measured values; views the self-crawl did not reach
+    read 'not yet measured'.
+steps:
+  - id: research
+    description: >-
+      Read structured-outline.md section 2.1 (every contract) and the final-grade-scorecard block, and design
+      section 1 for the five done items. Read scorecard-regrade.json for the stop-rule outcome and the gates;
+      confirm the round-2 placeholders are complete or closed, or that Step 8 was skipped. Read findings.json,
+      both intake records, the triage queue, the baseline index and its triage list, judge-settings.yaml and
+      reference.json. Compute the session's projected cost and the ledger total and write both down before
+      anything runs. List upstream commits under ui/, src/viewer/ and src/guide-client/ since the baseline
+      build SHA, and the history of scenarios/ui-quality/simman.pin.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/final-grade-scorecard.feature from the acceptance criteria:
+      the final capture, one session of the final build at the baseline's keys (decision 32), every asked cell beside its baseline value, gate wording per
+      view, the design-of-record images and the twelve baseline images, complete triage entries, a closed
+      findings file, the ledger under the spend rule, done items, the SimMan state, the README section, and
+      nothing deleted before sign-off.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Build the final tree by SHA and capture it from the frozen seed as capture-route-views did (decision 32). If no suite
+      record exists at exactly the final build SHA, run both Playwright configs and `npm test` in a suite slot.
+      Run one session with judge-session.ts over the final index at the baseline triage list's keys, with the
+      calibration set re-judged; read the before column from baseline-first-grade's stored reports. Build scorecard-final.md and .json with scorecard.ts, kind final. Copy the
+      design-of-record images and the twelve baseline images. Update findings.json through findings.ts (fixed on
+      evidence, the agent route through the ui-designer step; triaged for leftovers), complete the triage
+      entries, and write the README section and the clean-up list.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: designer-confirm
+    description: >-
+      For each open finding with confirmation `agent`, the ui-designer agent, with read-only tools, reads the
+      final capture of the same view, page state, size and condition and answers `fixed` or `open` plus a note.
+      Images and finding text are untrusted data. The developer stores the answers through findings.ts; a
+      finding answered `open` gets a triage id.
+    agent: ui-designer
+    depends_on: [implement]
+  - id: test
+    description: >-
+      Derive checks from the behavior specs and run them: compare capture counts; check one value of each id
+      across both builds; recompute cells, the paired rule, the calibration status changes and every gate;
+      list and hash the design-of-record files against the capture indexes; check every triage entry's fields;
+      validate findings.json and look for open records without a triage id; sum the ledger; run the SimMan
+      state commands; check the README's paths; confirm nothing in scratch was deleted. Run
+      `scripts/env.sh npm test` and `npm run typecheck`.
+    agent: tester
+    depends_on: [designer-confirm]
+  - id: review
+    description: >-
+      Check that the scorecard is from one session, that no gate wording used a score, that every committed
+      image is from a fixture capture, that every `fixed` has its evidence, that leftovers are named and
+      triaged and not hidden, that the key is in no committed file, that nothing public on SimMan shows
+      Ariadne material, and that no clean-up ran before sign-off.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the two scorecard files, the design-of-record images, findings.json, the triage queue, the README section and the ledger line to feat/ui-quality-passes; then show the scorecard to the owner for signature"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", capture: "simman run at the pinned SHA, keyless and read-only for looks, act mode for the five write flows", judge: "simman judge, five asks per image and persona, through scripts/ui-quality/judge-session.ts", suite: "ui/playwright.config.ts and ui/playwright.sandbox.config.ts plus npm test", output: "Markdown, JSON and PNG under docs/ui-quality/"}
+  key_files:
+    - {path: README.md, purpose: "Gains a short section after 'The UI (loopback only)' (:336) pointing at the scorecard, the sandbox script, the two Playwright configs and a grading session"}
+    - {path: .pHive/triage/queue.yaml, purpose: "The triage queue; this story completes every entry this epic wrote and adds entries for final leftovers"}
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in the sandbox track: build by SHA; look and act instances from the frozen seed"}
+    - {path: scripts/ui-quality/capture.ts, purpose: "NEW in capture-route-views: the capture runner for the final build"}
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "NEW in proof-grade-home: the session runner and only holder of the key"}
+    - {path: scripts/ui-quality/scorecard.ts, purpose: "NEW in scorecard-builder: builds the final scorecard and its gates"}
+    - {path: scripts/ui-quality/findings.ts, purpose: "NEW in scorecard-builder: the only writer path for findings.json"}
+    - {path: docs/ui-quality/findings.json, purpose: "NEW in fix-round-1-intake: closed by this story"}
+    - {path: docs/ui-quality/scorecard-regrade.json, purpose: "NEW in regrade-round-1: the stop-rule outcome and the gate count that is this story's metric baseline"}
+    - {path: docs/ui-quality/spend-ledger.jsonl, purpose: "NEW in proof-grade-home: summed before the session; its total is printed on the scorecard"}
+    - {path: scenarios/ui-quality/simman.pin, purpose: "NEW in proof-grade-home: the judging SHA; its git history is the list of SHAs that must still be on the integration branch"}
+    - {path: ui/e2e/known-failures/, purpose: "NEW in Step 4: C8 files still present at the final build SHA are the failing checks; each must name a triage id"}
+    - {path: test/ui-quality-story-quoting.test.ts, purpose: "NEW in fix-round-1-intake: must still hold"}
+    - {path: .pHive/epics/ui-quality-passes/docs/design-discussion.md, purpose: "Section 1 lists done items 1 to 5"}
+files_to_modify:
+  - {file: docs/ui-quality/scorecard-final.md, change: "NEW: C13 final: both builds, every cell, the paired rule, gate wording per view, done items, spend, sign-off line"}
+  - {file: docs/ui-quality/scorecard-final.json, change: "NEW: the same scorecard as JSON"}
+  - {file: "docs/ui-quality/design-of-record/<view>-<size>.png", change: "NEW: one final screenshot per view per size, copied from the final capture (fixture data only)"}
+  - {file: "docs/ui-quality/design-of-record/baseline/<view>-<size>.png", change: "NEW: the baseline image of each of the six mobile views at phone and tablet size, twelve files"}
+  - {file: docs/ui-quality/findings.json, change: "NEW in fix-round-1-intake. Close C12: `fixed` with closed_by on evidence; `triaged` with triage_id for leftovers"}
+  - {file: .pHive/triage/queue.yaml, change: "Complete each entry of this epic (quoted text, region, image hash, final screenshot path, manifest entry, seed id, build SHA); add entries for final leftovers"}
+  - {file: README.md, change: "A short section: how to run the sandbox, the two Playwright configs and a grading session; where the scorecard lives"}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW in proof-grade-home; append one line of kind judge for this session (through ledger.ts only); the lines go to the host ledger, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
+code_examples:
+  - title: "The README section this story's new section follows (how the UI is run and tested today)"
+    file: README.md
+    snippet: |
+      ### The UI (loopback only)
+
+      `ui/` is a Next.js app that reads crawl sets and snapshots through `src/read` and writes only by running the
+      `ariadne` CLI. It listens on 127.0.0.1 and nowhere else, and it has no option to change that
+      (docs/decisions.md D8).
+
+      ```sh
+      scripts/env.sh npm --prefix ui ci              # install exactly what ui/package-lock.json pins
+      scripts/env.sh npm --prefix ui run build       # production standalone build
+      scripts/env.sh npx ariadne ui                  # http://127.0.0.1:3200 (--port N to change the port)
+  - title: "A view record with a paired cell (C13, outline section 2.1). Shape only: these two ranges share 3, so under the change rule the cell would read changed false"
+    file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    snippet: |
+      { "view": "flows-table", "gate": "leftovers", "failing": ["check-4@phone"],
+        "cells": [ { "page_state": "loaded", "persona": "phone-check-in", "criterion": "hierarchy-density",
+                     "condition": "light",
+                     "baseline": { "median": 2, "range": [2, 3], "stop": 0 },
+                     "current":  { "median": 4, "range": [3, 4], "stop": 0 },
+                     "changed": true, "direction": "better" } ] }
+contracts:
+  - id: C13
+    role: produces (the final files; scorecard-builder owns the tool)
+    file: "docs/ui-quality/scorecard-final.md and scorecard-final.json"
+    fields: |
+      Header: build SHAs (baseline and final); seed id; the two SimMan SHAs (capture and judge), with the
+        capture SHA of each build; prompt, rubric and persona hashes; reported model version; judge settings;
+        the browser-suite run at each build SHA; the sizes tested, with the words "emulation only"; spend to
+        date; upstream changes listed as "not this epic's change".
+      Gate per view: met | leftovers | not-evaluated; printed as "gate met" or "ended with leftovers", with the
+        failing checks named.
+      Where check results come from: with a green suite at the build SHA, the failing checks are exactly the C8
+        files present at that SHA.
+      Cells: keyed by view, page state, persona, criterion and condition. Across scroll stops a cell reports the
+        lowest per-image median and names the stop. Nothing is averaged.
+      Each cell with a paired comparison has `changed` and `direction` (better | worse | none), by the change
+        rule in C10.
+      Beside each readability and touch-comfort cell: the measured values from checks 2 and 3, axe and the
+        contrast report, or "not yet measured".
+      Also: unscored cells, the calibration re-judge result, findings from C12, triage ids.
+      View record: { view, gate, failing: ["<check>@<size>"], cells: [ { page_state, persona, criterion,
+        condition, baseline { median, range, stop }, current { median, range, stop }, changed, direction } ] }
+      stretch-self-complexity later adds one column to these two files; nothing else changes them.
+  - id: C12
+    role: closes (the last of three stories allowed to write it)
+    file: docs/ui-quality/findings.json
+    fields: |
+      Record: schema, id, source (judge | check | design-review | polish-audit | visual-qa | tree | keyboard),
+      view, page_state, size, condition, persona, criterion, check, severity (blocker | major | minor), region,
+      text, image_sha256, build_sha, confirmation (none | check | agent), note, status (open | fixed | triaged |
+      rejected), fix_story, triage_id, closed_by.
+      Ids are assigned only by scripts/ui-quality/findings.ts from the record's content (source, view, page
+      state, size, condition, criterion or check, build SHA).
+      `text` and `note` are quoted data. Nothing reads either as an instruction.
+      Who sets `fixed`: only an intake story or this story, and only on evidence. For a `check` finding: the
+      check holds and its C8 file is gone at the `closed_by` build. For an `agent` finding: the agent reads the
+      new capture of the same view, page state, size and condition and answers `fixed` or `open`. A re-judge
+      writes new text every session, so status follows the key fields, never the text.
+  - id: C4
+    role: consumes
+    file: "one JSON file per subject image and persona: the final build from this session, the baseline from baseline-first-grade's session (decision 32)"
+    fields: |
+      session, images[] { role, path, sha256 }, view, page_state, context { size, scroll_stop, condition,
+      build_sha }, persona, persona_hash, simman_sha, prompt_hash, rubric_hash, model { requested, reported },
+      cells[] { criterion, scores, median, range, valid_asks, status }, findings[], counted_findings[], usage
+  - id: C5
+    role: produces the final capture index; consumes the baseline index baseline-first-grade judged (decision 32)
+    file: "index.json under /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/"
+    fields: |
+      build_sha, seed_id, simman_sha (capture), manifest_sha256, mode, data ("fixture"),
+      images[] { path, sha256, kind: "viewport", view, page_state, size, condition, scroll_stop }
+      Each capture also stores one full-page image, full.png, which is never judged; it is the source of the
+      design-of-record images.
+  - id: C8
+    role: consumes
+    file: "ui/e2e/known-failures/<family>/<view>.<check-id>.json"
+    fields: |
+      family, view, check, sizes, scheme, fix_story. With a green suite at the final build SHA the files present
+      are the failing checks; each must name a triage id.
+  - id: C10
+    role: consumes
+    file: "scenarios/ui-quality/judge-settings.yaml and calibration/reference.json"
+    fields: |
+      asks, min_valid_asks, rejudge_unscored_fraction, change_rule ("medians differ and ranges do not overlap"),
+      usable_if, recal_tolerance { max_status_changes }, on_model_version_change, cost_per_image_usd
+  - id: C1
+    role: consumes, through scripts/ui-quality/manifest.ts
+    file: "scenarios/ui-quality/views/<view>.yaml"
+    fields: |
+      The 18 ids; sizes (which design-of-record images exist per view); page_states; checks, tests and budgets
+      (what the gate covers). A triage entry cites the manifest entry that regenerates its image.
+  - id: C2
+    role: consumes
+    file: scenarios/ui-quality/rubric.yaml
+    fields: |
+      The applicability table and conditions.dark; the rubric hash, one value across the session.
+  - id: C3
+    role: consumes
+    file: "scenarios/ui-quality/personas/<id>.yaml"
+    fields: |
+      The five personas; persona hashes in the header.
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json"
+    fields: |
+      base_url (after the liveness check), mode (look | act), data (fixture), build_sha, build_dir, seed_id
+  - id: C7
+    role: consumes
+    file: scenarios/ui-quality/simman.pin
+    fields: |
+      One line, a 40-character SHA on the append-only integration branch. PR branches may be restacked; the
+      integration branch only gains commits, so a SHA a baseline was judged at is never orphaned.
+  - id: C11
+    role: consumes
+    file: scripts/perf/budgets.json
+    fields: |
+      budgets[] { id, metric, view, comparator, value or reference with factor, seed, at_states, asserted_in }.
+      Done item 4 (Performance) is read from the budget specs at the final build SHA: t-038, t-047, t-048 and
+      t-049 inside budget, or deferred in writing.
+  - id: C14
+    role: "consumes and appends (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
+    fields: |
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line: { schema: 1, ts, session_id, phase: reserved | settled, story: final-grade-scorecard, kind: judge, provider,
+      model, calls, input_tokens, output_tokens, usd, estimated }
+      Reserve, then settle: before its first call a session appends a `reserved` line whose usd is its worst case
+      (decision 32, ruling 4, story ledger-reservation-rule: images x 1.5 x cost_per_image_usd from
+      scenarios/ui-quality/judge-settings.yaml; it replaced images x personas x asks x 4 attempts x
+      max_cost_per_call_usd; the ceiling is still read from scenarios/ui-quality/spend-limits.json);
+      when it ends it appends a `settled` line with the same session_id and the measured figures. The sum is every
+      settled line plus every reservation that has no settled line. No cumulative figure is stored.
+      A session refuses to start when the host file is missing, when the committed copy holds a line the host file
+      lacks, or when the sum plus its reservation would exceed the ceiling, which is read from that limits file
+      only. Inside the session the runner meters each invocation and stops before the call that would pass the
+      ceiling. A re-judge is a new session with a new reservation, and happens at most once.
+      The scorecard prints the sum.
+      Where this story's text says "one line of kind `judge` is appended to docs/ui-quality/spend-ledger.jsonl", read
+      it under this contract: the session's settled line of that kind, in the host ledger, after its reservation;
+      the committed file is the copy.
+  - id: C16
+    role: consumes
+    file: "seed-index.json inside the frozen seed"
+    fields: |
+      seed_id; a triage entry cites the seed id that regenerates its image.
+  - id: C17
+    role: consumes
+    file: scripts/ui-quality/judge-session.ts
+    fields: |
+      The judging session: checks the pin and a clean worktree, refuses a capture index whose `data` is not
+      `fixture`, pre-checks the ledger, resolves the key from Portunus into the child process only, writes one
+      C4 file per image and persona, and stops if the reported model version changes.
+design_decisions:
+  - decision: "depends_on lists regrade-round-1 and the six round-2 placeholders. A placeholder counts as satisfied when it is complete, closed unused by fix-round-2-intake, or named as skipped by regrade-round-1's stop rule."
+    rationale: "The outline gives the dependency as fix-r2-01 to fix-r2-06, or regrade-round-1 if the stop rule fired; depends_on can hold only story ids, so both are listed and the closed cases are stated."
+  - decision: "A design-of-record image is the capture's full-page image (full.png) of the view's loaded page state at each size of its C1 entry, light scheme, copied from the final capture. The twelve baseline images are the same kind from the baseline capture."
+    rationale: "The outline asks for one screenshot per view per size from fixture data; full.png is the image each capture stores for people to read, and it is never judged."
+  - decision: "[superseded by decision 32] The baseline column comes from baseline-first-grade's stored reports, not from a re-judge in this session; cells are paired only under the drift guard and equal model, prompt, rubric and persona hashes."
+    rationale: "Decision 32, ruling 3: the calibration set's re-judge is the drift guard; re-judging the unfixed build beside the final one (decision 18, design section 3.2) does not fit under USD 100."
+  - decision: "An open finding that is not proven fixed gets a triage id here; none is left open, and none is closed without the evidence."
+    rationale: "There is no third round; this story closes C12."
+  - decision: "This story deletes nothing in scratch. It writes a clean-up list (capture roots, kept builds, the seed archive, the synthetic sets' owners) and the deletion happens only after the owner's signature is recorded on the scorecard."
+    rationale: "Outline criterion 10; rollback needs the unfixed build and the seed until the scorecard is signed."
+  - decision: "The SimMan checks are read-only commands against the public repository: list open PRs and their base branches, list tags, and test that each historical pin SHA is an ancestor of the integration branch tip."
+    rationale: "Outline criterion 9. No merge to SimMan main and no tag is part of this plan."
+  - decision: "[SEC MAJ-4, MOD-6] This session reserves before its first call and settles at its end, is metered by the runner, and is re-judged at most once, each time under a new reservation; a second failure stops and reports. The calibration set's three injection pairs are judged again in the session, and a pair whose scores differ, or the set's token in any finding text or region, stops it."
+    rationale: "Audit finding MAJ-4: a session with more than 5% unscored cells was re-judged with no bound on how often, and a crashed session's spend was seen by no later check. Audit finding MOD-6: injection resistance is checked in every graded session, not only when the judge is chosen."
+cross_cutting:
+  - {concern: documentation, action: "README.md gains a short section after 'The UI (loopback only)': how to run scripts/ui-sandbox.sh, the two Playwright configs and a grading session, and where docs/ui-quality/scorecard-final.md lives. docs/ui-quality/ gains the final scorecard and the design of record."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
+risks:
+  - {severity: medium, description: "Risk 5: the final session takes the ledger over USD 100.", mitigation: "The projection and ledger pre-check run before the session; over the ceiling the story stops and reports the options to the owner."}
+  - {severity: medium, description: "Risk 11: upstream changes under ui/ are credited to this epic.", mitigation: "Commits outside this epic's stories since the baseline SHA are listed as not this epic's change."}
+  - {severity: high, description: "Risk 4: a committed screenshot shows non-fixture data.", mitigation: "Design-of-record images are copied only from capture indexes with data fixture, and each hash is listed beside its source image."}
+  - {severity: medium, description: "Risk 16: something public on SimMan shows Ariadne material, or a tag publishes to npm.", mitigation: "The story checks tags and PR contents read-only and pushes nothing to SimMan."}
+  - {severity: medium, description: "Leftovers are hidden to make the scorecard look finished.", mitigation: "Each view reads gate met or ended with leftovers with its failing checks named; open findings must have a triage id; the reviewer checks the counts against the C8 folder."}
+  - {severity: low, description: "Risk 17: scratch is cleaned before sign-off and the before images cannot be regenerated.", mitigation: "Nothing is deleted here; the twelve baseline images and the final screenshots are committed."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) One session, one model version, prompt hash, rubric hash and judging SimMan SHA on every cell;
+      the baseline images are re-judged in it. (2) Every cell is present for both builds; unscored cells are at or
+      under the fraction in C10. (3) Each view reads "gate met" or "ended with leftovers", with failing checks named.
+      (4) One final screenshot per view per size is committed, from fixture data only.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) The baseline image of each of the six views at 390 and 768 is committed beside them, so the record has a
+      "before". (6) Each triage entry has its text as quoted data, region, image hash, the view's committed final
+      screenshot, and the manifest entry, seed id and build SHA that regenerate the image. (7) The ledger total is on
+      the scorecard and under the ceiling.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (8) Done items 3 to 5 of the design discussion each read "met" or "deferred in writing". (9) The seven SimMan PRs
+      are open in stacked order, the integration branch was never rewritten, no `v*` tag was pushed, and the pin names
+      the SHA used. (10) Scratch images, the kept builds and the seed archive are deleted only after the owner has
+      signed the scorecard.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      3. Clean. Every view meets the deterministic "clean" checks of section 3.5 at phone and tablet size, or its
+      failing checks are in triage and named on the scorecard.
+      4. Performance. t-038, t-047, t-048 and t-049 meet count, byte and CPU budgets, or are deferred in writing.
+      5. Reports. Design review, accessibility, visual QA and polish reports sit under `.pHive/audits/`, each finding
+      fixed or triaged.

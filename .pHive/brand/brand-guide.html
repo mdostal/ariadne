@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ariadne brand guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Preview chrome: system fonts so the brand type stands out. */
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #f5f5f5;
+    color: #1a1a1a;
+    margin: 0;
+    padding: 40px;
+    line-height: 1.5;
+  }
+  main { max-width: 1180px; margin: 0 auto; }
+  section, header.brand-header {
+    background: #fff;
+    padding: 32px;
+    margin-bottom: 24px;
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+  h2 {
+    margin: 0 0 24px 0;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #555;
+  }
+  h3 { margin: 0 0 8px 0; }
+  code {
+    font-family: "Source Code Pro", ui-monospace, Consolas, monospace;
+    font-size: 12px;
+    background: #f0f0f0;
+    padding: 2px 6px;
+    border-radius: 3px;
+  }
+  .note { color: #555; font-size: 14px; }
+
+  /* Brand tokens (light / dark), mirrored from brand-system.yaml */
+  .t-light {
+    --paper: #eaecec; --raised: #f4f5f5; --ink: #1e2225; --ink-soft: #454c51; --steel: #5a636c;
+    --madder: #932c66; --on-madder: #ffffff; --madder-soft: #f5e2ec;
+    --verd: #3c665f; --verd-soft: #dbe6e3; --brass: #a8783a; --brass-text: #7d5622;
+    --field: #6b7580; --hair: #c7cdd0;
+  }
+  .t-dark {
+    --paper: #14171a; --raised: #1b1f22; --ink: #e7e9ea; --ink-soft: #b6bcc0; --steel: #98a1a8;
+    --madder: #e48dbf; --on-madder: #14171a; --madder-soft: #2d1c27;
+    --verd: #6fa89d; --verd-soft: #202b29; --brass: #c99a5c; --brass-text: #c99a5c;
+    --field: #838d95; --hair: #30363b;
+  }
+  .f-display { font-family: "Jost", "Futura", "Century Gothic", sans-serif; }
+  .f-body { font-family: "Source Sans 3", -apple-system, "Segoe UI", sans-serif; }
+  .f-mono { font-family: "Source Code Pro", ui-monospace, Consolas, monospace; }
+
+  /* 1. Header */
+  .brand-header { background: #eaecec; border-top: 4px solid #932c66; }
+  .brand-header .eyebrow { font-family: "Source Code Pro", monospace; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: #5a636c; margin: 0 0 8px; }
+  .brand-header h1 { font-family: "Jost", sans-serif; font-weight: 600; font-size: 48px; letter-spacing: 0.02em; text-transform: uppercase; margin: 0 0 12px; color: #1e2225; }
+  .personality-statement { font-family: "Source Sans 3", sans-serif; font-size: 22px; max-width: 46ch; color: #1e2225; margin: 0 0 12px; }
+  .tone { font-family: "Source Code Pro", monospace; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #932c66; margin: 0 0 20px; }
+  .voice { margin: 0; padding-left: 20px; color: #454c51; font-family: "Source Sans 3", sans-serif; font-size: 16px; max-width: 80ch; }
+  .voice li { margin-bottom: 4px; }
+
+  /* 2. Colors */
+  .color-grid { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .color-card { border: 1px solid #ddd; border-radius: 8px; overflow: hidden; }
+  .swatch-pair { display: grid; grid-template-columns: 1fr 1fr; }
+  .swatch { min-height: 120px; padding: 10px; display: flex; align-items: flex-end; font-family: "Source Code Pro", monospace; font-size: 12px; }
+  .swatch-pair { min-width: 200px; }
+  .color-info { padding: 16px; }
+  .color-info dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; font-size: 13px; }
+  .color-info dt { color: #555; }
+  .color-info dd { margin: 0; }
+  .usage { font-size: 14px; color: #333; margin: 8px 0; }
+  .wcag { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .wcag span { font-family: "Source Code Pro", monospace; font-size: 12px; padding: 2px 6px; border: 1px solid #ccc; border-radius: 3px; }
+  .wcag .pass { border-color: #2c6449; color: #2c6449; }
+  .wcag .fail { border-color: #9a342c; color: #9a342c; }
+  .support-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-top: 24px; }
+  .chip { border: 1px solid #ddd; border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .chip .sw { display: grid; grid-template-columns: 1fr 1fr; height: 48px; }
+  .chip p { margin: 0; padding: 8px; }
+  table.contrast { border-collapse: collapse; width: 100%; margin-top: 24px; font-size: 13px; }
+  table.contrast caption { text-align: left; font-weight: 600; padding-bottom: 8px; }
+  table.contrast th, table.contrast td { border-bottom: 1px solid #e3e3e3; padding: 6px 8px; text-align: left; }
+  table.contrast td.num { font-family: "Source Code Pro", monospace; text-align: right; }
+  table.contrast th[scope=col] { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #555; }
+  .sample-pair { display: inline-flex; gap: 4px; }
+  .sample-pair span { display: inline-block; padding: 1px 6px; font-family: "Source Sans 3", sans-serif; font-weight: 600; border-radius: 2px; }
+
+  /* 3. Typography */
+  .type-grid { display: grid; gap: 32px; grid-template-columns: 1fr 1fr; }
+  .type-column h3 { font-size: 48px; font-weight: 500; margin: 0; }
+  .font-role { font-family: "Source Code Pro", monospace; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: #5a636c; margin: 4px 0 20px; }
+  .weight-sample { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 4px 16px; border-top: 1px solid #eee; padding: 12px 0; }
+  .big-aa { font-size: 64px; line-height: 1; grid-row: span 2; }
+  .weight-label { font-family: -apple-system, sans-serif; font-size: 13px; color: #555; }
+  .weight-sample .sample { margin: 0; font-size: 15px; }
+  .scale-samples { border-top: 1px solid #eee; margin-top: 12px; padding-top: 12px; }
+  .scale-samples p { margin: 6px 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .scale-samples small { font-family: -apple-system, sans-serif; font-size: 12px; color: #666; display: inline-block; width: 40px; }
+  .mono-row { margin-top: 32px; border-top: 1px solid #eee; padding-top: 20px; }
+  .mono-row .label-demo { font-family: "Source Code Pro", monospace; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: #5a636c; font-weight: 500; }
+  .mono-row .value-demo { font-family: "Source Code Pro", monospace; font-size: 15px; color: #1e2225; }
+
+  /* 4. Logos: placeholder only */
+  .logos p { max-width: 70ch; color: #444; }
+
+  /* 5. Spacing & radius */
+  .spacing-row, .radius-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; margin-bottom: 32px; }
+  .spacing-sample, .radius-sample { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .spacing-sample .box { background: #932c66; }
+  .radius-sample .box { width: 96px; height: 64px; background: #f4f5f5; border: 2px solid #932c66; display: flex; align-items: center; justify-content: center; font-family: "Source Code Pro", monospace; font-size: 12px; color: #1e2225; }
+  .label { font-family: "Source Code Pro", monospace; font-size: 12px; color: #555; }
+
+  /* 6. Brand in context */
+  .context-grid { display: grid; gap: 24px; grid-template-columns: 1fr 1fr; }
+  .stage { background: var(--paper); color: var(--ink); padding: 24px; border: 1px solid var(--hair); font-family: "Source Sans 3", sans-serif; font-size: 15px; }
+  .stage .eyebrow { font-family: "Source Code Pro", monospace; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--steel); margin: 0 0 12px; font-weight: 500; }
+  .btn { display: inline-flex; align-items: center; min-height: 36px; padding: 8px 18px; font-family: "Source Sans 3", sans-serif; font-weight: 600; font-size: 15px; border-radius: 2px; cursor: pointer; }
+  .btn-primary { background: var(--madder); color: var(--on-madder); border: 1px solid var(--madder); }
+  .btn-outline { background: var(--raised); color: var(--ink); border: 1px solid var(--brass); }
+  .btn-ghost { background: transparent; color: var(--madder); border: 1px solid transparent; text-decoration: underline; text-underline-offset: 3px; }
+  .btn.focus { outline: 2px solid var(--brass); outline-offset: 2px; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+  .card { background: var(--raised); border: 1px solid var(--hair); border-radius: 4px; padding: 20px; margin-bottom: 24px; }
+  .card h3 { font-family: "Jost", sans-serif; font-weight: 500; text-transform: uppercase; letter-spacing: 0.02em; font-size: 18px; margin: 0 0 4px; color: var(--ink); }
+  .card .meta { font-family: "Source Code Pro", monospace; font-size: 12px; color: var(--steel); margin: 0 0 12px; }
+  .card p { color: var(--ink-soft); margin: 0 0 12px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 16px; }
+  .stats div { border-top: 1px solid var(--hair); padding-top: 6px; }
+  .stats dt { font-family: "Source Code Pro", monospace; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--steel); }
+  .stats dd { margin: 0; font-size: 22px; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .step { background: var(--madder-soft); border-left: 3px solid var(--madder); padding: 8px 12px; margin-bottom: 8px; color: var(--ink); }
+  .step b { color: var(--madder); }
+  .sel { background: var(--verd-soft); padding: 8px 12px; color: var(--ink); border-left: 3px solid var(--verd); }
+  .sel .v { color: var(--verd); font-weight: 600; }
+  .hero { background: var(--raised); border: 1px solid var(--hair); padding: 28px; }
+  .hero h3 { font-family: "Jost", sans-serif; font-weight: 600; font-size: 36px; line-height: 1.1; text-transform: uppercase; letter-spacing: 0.02em; margin: 0 0 12px; color: var(--ink); }
+  .hero h3 em { font-style: normal; color: var(--madder); }
+  .hero p { color: var(--ink-soft); font-size: 18px; margin: 0 0 20px; max-width: 40ch; }
+  .hero svg { display: block; width: 100%; height: auto; margin-bottom: 20px; }
+  .cli { font-family: "Source Code Pro", monospace; font-size: 13px; background: var(--paper); border: 1px solid var(--hair); padding: 10px 12px; color: var(--ink); margin: 0 0 16px; }
+  .cli .p { color: var(--steel); }
+  a.pantheon { color: var(--brass-text); font-family: "Source Code Pro", monospace; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+
+  @media (max-width: 860px) {
+    body { padding: 16px; }
+    .type-grid, .context-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<!-- 1. Brand header -->
+<header class="brand-header">
+  <p class="eyebrow">Pantheon · UI cartographer · brand system v1</p>
+  <h1>Ariadne</h1>
+  <p class="personality-statement">
+    Ariadne walks the whole labyrinth before you do, then hands you one thread: a calm, exact guide that shows what it measured, how it measured it, and the shortest way through.
+  </p>
+  <p class="tone">calm · exact · candid · quietly mythic</p>
+  <ul class="voice">
+    <li><strong>Show the measure.</strong> Every number carries its unit, its scope and its source. No score without the leaves under it.</li>
+    <li><strong>Plain words, short sentences.</strong> Say controls, steps and screens. The myth names things; it never explains them.</li>
+    <li><strong>Flag, explain, suggest.</strong> Name the heavy screen or the long flow, say why, and point at the shorter path, without alarm or blame.</li>
+    <li><strong>Read-only and says so.</strong> Ariadne never presses a risky control, and its copy makes that safety visible.</li>
+  </ul>
+</header>
+
+<!-- 2. Color palette -->
+<section class="colors">
+  <h2>Colors</h2>
+  <p class="note">Each card shows the light value (left) and the dark value (right). Dark mode follows the OS. Contrast chips give each colour against pure white and pure black; the table below gives every pair the UI actually uses. AA: 4.5:1 text, 3:1 UI boundaries.</p>
+  <div class="color-grid">
+
+    <article class="color-card">
+      <div class="swatch-pair">
+        <div class="swatch" style="background:#932c66;color:#fff;">light #932c66</div>
+        <div class="swatch" style="background:#e48dbf;color:#14171a;">dark #e48dbf</div>
+      </div>
+      <div class="color-info">
+        <h3>Rose Madder <span class="note">primary · the thread</span></h3>
+        <dl>
+          <dt>HEX</dt><dd><code>#932c66</code> / <code>#e48dbf</code></dd>
+          <dt>RGB</dt><dd><code>rgb(147, 44, 102)</code></dd>
+          <dt>CMYK</dt><dd><code>cmyk(0, 70, 31, 42)</code></dd>
+          <dt>PMS</dt><dd><code>7435 C (approx.)</code> / <code>237 C (approx.)</code></dd>
+        </dl>
+        <p class="usage">Primary buttons, links, active tab, the highlighted route through the graph, the logo. Never a status colour.</p>
+        <div class="wcag">
+          <span class="pass">light vs white 7.52 AA</span><span class="fail">light vs black 2.79</span>
+          <span class="fail">dark vs white 2.37</span><span class="pass">dark vs black 8.86 AA</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="color-card">
+      <div class="swatch-pair">
+        <div class="swatch" style="background:#3c665f;color:#fff;">light #3c665f</div>
+        <div class="swatch" style="background:#6fa89d;color:#14171a;">dark #6fa89d</div>
+      </div>
+      <div class="color-info">
+        <h3>Verdigris <span class="note">secondary · Pantheon</span></h3>
+        <dl>
+          <dt>HEX</dt><dd><code>#3c665f</code> / <code>#6fa89d</code></dd>
+          <dt>RGB</dt><dd><code>rgb(60, 102, 95)</code></dd>
+          <dt>CMYK</dt><dd><code>cmyk(41, 0, 7, 60)</code></dd>
+          <dt>PMS</dt><dd><code>5545 C (approx.)</code> / <code>7472 C (approx.)</code></dd>
+        </dl>
+        <p class="usage">Selection, the details side panel, secondary links. Fill partner: Verdigris Wash <code>#dbe6e3</code> / <code>#202b29</code>.</p>
+        <div class="wcag">
+          <span class="pass">light vs white 6.45 AA</span><span class="fail">light vs black 3.26</span>
+          <span class="fail">dark vs white 2.70</span><span class="pass">dark vs black 7.76 AA</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="color-card">
+      <div class="swatch-pair">
+        <div class="swatch" style="background:#1e2225;color:#eaecec;">light #1e2225</div>
+        <div class="swatch" style="background:#e7e9ea;color:#14171a;">dark #e7e9ea</div>
+      </div>
+      <div class="color-info">
+        <h3>Ink <span class="note">neutral</span></h3>
+        <dl>
+          <dt>HEX</dt><dd><code>#1e2225</code> / <code>#e7e9ea</code></dd>
+          <dt>RGB</dt><dd><code>rgb(30, 34, 37)</code></dd>
+          <dt>CMYK</dt><dd><code>cmyk(19, 8, 0, 85)</code></dd>
+          <dt>PMS</dt><dd><code>419 C (approx.)</code></dd>
+        </dl>
+        <p class="usage">Body text, headings, icons, the ink strokes of the logo. Ink Soft <code>#454c51</code> / <code>#b6bcc0</code> for secondary text; Steel <code>#5a636c</code> / <code>#98a1a8</code> for labels.</p>
+        <div class="wcag">
+          <span class="pass">light vs white 16.02 AA</span><span class="fail">light vs black 1.31</span>
+          <span class="fail">dark vs white 1.22</span><span class="pass">dark vs black 17.24 AA</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="color-card">
+      <div class="swatch-pair">
+        <div class="swatch" style="background:#eaecec;color:#1e2225;border-right:1px solid #ddd;">light #eaecec</div>
+        <div class="swatch" style="background:#14171a;color:#e7e9ea;">dark #14171a</div>
+      </div>
+      <div class="color-info">
+        <h3>Paper <span class="note">surface</span></h3>
+        <dl>
+          <dt>HEX</dt><dd><code>#eaecec</code> / <code>#14171a</code></dd>
+          <dt>RGB</dt><dd><code>rgb(234, 236, 236)</code></dd>
+          <dt>CMYK</dt><dd><code>cmyk(1, 0, 0, 7)</code></dd>
+          <dt>PMS</dt><dd><code>Cool Gray 1 C (approx.)</code></dd>
+        </dl>
+        <p class="usage">Page background. Panels and tables use Paper Raised <code>#f4f5f5</code> / <code>#1b1f22</code>.</p>
+        <div class="wcag">
+          <span class="fail">light vs white 1.19</span><span class="pass">light vs black 17.71 AA</span>
+          <span class="pass">dark vs white 17.99 AA</span><span class="fail">dark vs black 1.17</span>
+        </div>
+      </div>
+    </article>
+
+  </div>
+
+  <div class="support-grid">
+    <div class="chip"><div class="sw"><span style="background:#f4f5f5"></span><span style="background:#1b1f22"></span></div><p><strong>Paper Raised</strong><br><code>#f4f5f5</code> <code>#1b1f22</code></p></div>
+    <div class="chip"><div class="sw"><span style="background:#f5e2ec"></span><span style="background:#2d1c27"></span></div><p><strong>Madder Wash</strong><br><code>#f5e2ec</code> <code>#2d1c27</code></p></div>
+    <div class="chip"><div class="sw"><span style="background:#dbe6e3"></span><span style="background:#202b29"></span></div><p><strong>Verdigris Wash</strong><br><code>#dbe6e3</code> <code>#202b29</code></p></div>
+    <div class="chip"><div class="sw"><span style="background:#a8783a"></span><span style="background:#c99a5c"></span></div><p><strong>Brass</strong> (focus, non-text)<br><code>#a8783a</code> <code>#c99a5c</code></p></div>
+    <div class="chip"><div class="sw"><span style="background:#7d5622"></span><span style="background:#c99a5c"></span></div><p><strong>Brass Text</strong><br><code>#7d5622</code> <code>#c99a5c</code></p></div>
+    <div class="chip"><div class="sw"><span style="background:#6b7580"></span><span style="background:#838d95"></span></div><p><strong>Steel Border</strong><br><code>#6b7580</code> <code>#838d95</code></p></div>
+    <div class="chip"><div class="sw"><span style="background:#c7cdd0"></span><span style="background:#30363b"></span></div><p><strong>Hairline</strong> (decorative)<br><code>#c7cdd0</code> <code>#30363b</code></p></div>
+  </div>
+
+  <table class="contrast">
+    <caption>Pairs in use (WCAG 2 contrast ratio)</caption>
+    <thead>
+      <tr><th scope="col">Kind</th><th scope="col">Foreground on background</th><th scope="col">Light sample</th><th scope="col">Light</th><th scope="col">Dark sample</th><th scope="col">Dark</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>text</td><td>Ink on Paper</td><td><span class="sample-pair"><span style="color:#1e2225;background:#eaecec">Aa</span></span></td><td class="num">13.51</td><td><span class="sample-pair"><span style="color:#e7e9ea;background:#14171a">Aa</span></span></td><td class="num">14.77</td></tr>
+      <tr><td>text</td><td>Ink on Paper Raised</td><td><span class="sample-pair"><span style="color:#1e2225;background:#f4f5f5">Aa</span></span></td><td class="num">14.67</td><td><span class="sample-pair"><span style="color:#e7e9ea;background:#1b1f22">Aa</span></span></td><td class="num">13.62</td></tr>
+      <tr><td>text</td><td>Ink Soft on Paper</td><td><span class="sample-pair"><span style="color:#454c51;background:#eaecec">Aa</span></span></td><td class="num">7.36</td><td><span class="sample-pair"><span style="color:#b6bcc0;background:#14171a">Aa</span></span></td><td class="num">9.38</td></tr>
+      <tr><td>text</td><td>Ink Soft on Paper Raised</td><td><span class="sample-pair"><span style="color:#454c51;background:#f4f5f5">Aa</span></span></td><td class="num">7.99</td><td><span class="sample-pair"><span style="color:#b6bcc0;background:#1b1f22">Aa</span></span></td><td class="num">8.65</td></tr>
+      <tr><td>text</td><td>Steel on Paper</td><td><span class="sample-pair"><span style="color:#5a636c;background:#eaecec">Aa</span></span></td><td class="num">5.15</td><td><span class="sample-pair"><span style="color:#98a1a8;background:#14171a">Aa</span></span></td><td class="num">6.85</td></tr>
+      <tr><td>text</td><td>Steel on Paper Raised</td><td><span class="sample-pair"><span style="color:#5a636c;background:#f4f5f5">Aa</span></span></td><td class="num">5.60</td><td><span class="sample-pair"><span style="color:#98a1a8;background:#1b1f22">Aa</span></span></td><td class="num">6.32</td></tr>
+      <tr><td>text</td><td>Steel on Verdigris Wash</td><td><span class="sample-pair"><span style="color:#5a636c;background:#dbe6e3">Aa</span></span></td><td class="num">4.78</td><td><span class="sample-pair"><span style="color:#98a1a8;background:#202b29">Aa</span></span></td><td class="num">5.56</td></tr>
+      <tr><td>text</td><td>Rose Madder on Paper</td><td><span class="sample-pair"><span style="color:#932c66;background:#eaecec">Aa</span></span></td><td class="num">6.34</td><td><span class="sample-pair"><span style="color:#e48dbf;background:#14171a">Aa</span></span></td><td class="num">7.59</td></tr>
+      <tr><td>text</td><td>Rose Madder on Paper Raised</td><td><span class="sample-pair"><span style="color:#932c66;background:#f4f5f5">Aa</span></span></td><td class="num">6.88</td><td><span class="sample-pair"><span style="color:#e48dbf;background:#1b1f22">Aa</span></span></td><td class="num">7.00</td></tr>
+      <tr><td>text</td><td>Rose Madder on Madder Wash</td><td><span class="sample-pair"><span style="color:#932c66;background:#f5e2ec">Aa</span></span></td><td class="num">6.08</td><td><span class="sample-pair"><span style="color:#e48dbf;background:#2d1c27">Aa</span></span></td><td class="num">6.78</td></tr>
+      <tr><td>text</td><td>On-madder on Rose Madder (button)</td><td><span class="sample-pair"><span style="color:#ffffff;background:#932c66">Aa</span></span></td><td class="num">7.52</td><td><span class="sample-pair"><span style="color:#14171a;background:#e48dbf">Aa</span></span></td><td class="num">7.59</td></tr>
+      <tr><td>text</td><td>Ink on Madder Wash</td><td><span class="sample-pair"><span style="color:#1e2225;background:#f5e2ec">Aa</span></span></td><td class="num">12.95</td><td><span class="sample-pair"><span style="color:#e7e9ea;background:#2d1c27">Aa</span></span></td><td class="num">13.19</td></tr>
+      <tr><td>text</td><td>Verdigris on Paper Raised</td><td><span class="sample-pair"><span style="color:#3c665f;background:#f4f5f5">Aa</span></span></td><td class="num">5.90</td><td><span class="sample-pair"><span style="color:#6fa89d;background:#1b1f22">Aa</span></span></td><td class="num">6.13</td></tr>
+      <tr><td>text</td><td>Verdigris on Verdigris Wash</td><td><span class="sample-pair"><span style="color:#3c665f;background:#dbe6e3">Aa</span></span></td><td class="num">5.05</td><td><span class="sample-pair"><span style="color:#6fa89d;background:#202b29">Aa</span></span></td><td class="num">5.40</td></tr>
+      <tr><td>text</td><td>Ink on Verdigris Wash</td><td><span class="sample-pair"><span style="color:#1e2225;background:#dbe6e3">Aa</span></span></td><td class="num">12.54</td><td><span class="sample-pair"><span style="color:#e7e9ea;background:#202b29">Aa</span></span></td><td class="num">11.98</td></tr>
+      <tr><td>text</td><td>Brass Text on Paper</td><td><span class="sample-pair"><span style="color:#7d5622;background:#eaecec">Aa</span></span></td><td class="num">5.49</td><td><span class="sample-pair"><span style="color:#c99a5c;background:#14171a">Aa</span></span></td><td class="num">7.08</td></tr>
+      <tr><td>text</td><td>Brass Text on Paper Raised</td><td><span class="sample-pair"><span style="color:#7d5622;background:#f4f5f5">Aa</span></span></td><td class="num">5.96</td><td><span class="sample-pair"><span style="color:#c99a5c;background:#1b1f22">Aa</span></span></td><td class="num">6.53</td></tr>
+      <tr><td>text</td><td>On-brass on Brass Text</td><td><span class="sample-pair"><span style="color:#ffffff;background:#7d5622">Aa</span></span></td><td class="num">6.51</td><td><span class="sample-pair"><span style="color:#14171a;background:#c99a5c">Aa</span></span></td><td class="num">7.08</td></tr>
+      <tr><td>UI</td><td>Rose Madder line on Paper</td><td></td><td class="num">6.34</td><td></td><td class="num">7.59</td></tr>
+      <tr><td>UI</td><td>Rose Madder line on Paper Raised</td><td></td><td class="num">6.88</td><td></td><td class="num">7.00</td></tr>
+      <tr><td>UI</td><td>Brass focus ring on Paper</td><td></td><td class="num">3.27</td><td></td><td class="num">7.08</td></tr>
+      <tr><td>UI</td><td>Brass focus ring on Paper Raised</td><td></td><td class="num">3.55</td><td></td><td class="num">6.53</td></tr>
+      <tr><td>UI</td><td>Brass focus ring on Verdigris Wash</td><td></td><td class="num">3.04</td><td></td><td class="num">5.74</td></tr>
+      <tr><td>UI</td><td>Steel Border on Paper Raised</td><td></td><td class="num">4.29</td><td></td><td class="num">4.91</td></tr>
+      <tr><td>UI</td><td>Steel Border on Paper</td><td></td><td class="num">3.95</td><td></td><td class="num">5.32</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Every pair passes AA in both modes. Hairline is decorative only and exempt. The data palettes (relative blue, score orange) keep their G1 values; Rose Madder sits at OKLCH hue ~350, clear of crit (28), score (50) and relative (255).</p>
+</section>
+
+<!-- 3. Typography -->
+<section class="typography">
+  <h2>Typography</h2>
+  <div class="type-grid">
+    <article class="type-column">
+      <h3 class="f-display">Jost</h3>
+      <p class="font-role">Display / headings · OFL · Futura lineage</p>
+      <div class="weight-sample f-display" style="font-weight:400"><span class="big-aa">Aa</span><span class="weight-label">Regular 400 · rarely; long display lines</span><p class="sample">Follow the thread through every screen</p></div>
+      <div class="weight-sample f-display" style="font-weight:500"><span class="big-aa">Aa</span><span class="weight-label">Medium 500 · page titles, uppercase</span><p class="sample">Follow the thread through every screen</p></div>
+      <div class="weight-sample f-display" style="font-weight:600"><span class="big-aa">Aa</span><span class="weight-label">SemiBold 600 · section display</span><p class="sample">Follow the thread through every screen</p></div>
+      <div class="weight-sample f-display" style="font-weight:700"><span class="big-aa">Aa</span><span class="weight-label">Bold 700 · wordmark, marketing</span><p class="sample">Follow the thread through every screen</p></div>
+      <div class="scale-samples f-display">
+        <p style="font-size:48px;text-transform:uppercase"><small>48</small>Map the maze</p>
+        <p style="font-size:36px;text-transform:uppercase"><small>36</small>Map the maze</p>
+        <p style="font-size:28px;text-transform:uppercase"><small>28</small>Map the maze</p>
+        <p style="font-size:22px;text-transform:uppercase"><small>22</small>States · flows</p>
+        <p style="font-size:18px"><small>18</small>Panel title</p>
+        <p style="font-size:15px"><small>15</small>Body size</p>
+        <p style="font-size:13px"><small>13</small>Data and captions</p>
+        <p style="font-size:12px"><small>12</small>Floor</p>
+      </div>
+    </article>
+    <article class="type-column">
+      <h3 class="f-body">Source Sans 3</h3>
+      <p class="font-role">Body / reading text · OFL · tabular figures</p>
+      <div class="weight-sample f-body" style="font-weight:400"><span class="big-aa">Aa</span><span class="weight-label">Regular 400 · body, captions, data cells</span><p class="sample">The settings page has 128 controls, 41 above the fold.</p></div>
+      <div class="weight-sample f-body" style="font-weight:500"><span class="big-aa">Aa</span><span class="weight-label">Medium 500 · navigation</span><p class="sample">The settings page has 128 controls, 41 above the fold.</p></div>
+      <div class="weight-sample f-body" style="font-weight:600"><span class="big-aa">Aa</span><span class="weight-label">SemiBold 600 · buttons, emphasis</span><p class="sample">The settings page has 128 controls, 41 above the fold.</p></div>
+      <div class="weight-sample f-body" style="font-weight:700"><span class="big-aa">Aa</span><span class="weight-label">Bold 700 · marketing only</span><p class="sample">The settings page has 128 controls, 41 above the fold.</p></div>
+      <div class="scale-samples f-body">
+        <p style="font-size:48px"><small>48</small>Every state, mapped</p>
+        <p style="font-size:36px"><small>36</small>Every state, mapped</p>
+        <p style="font-size:28px"><small>28</small>Every state, mapped</p>
+        <p style="font-size:22px"><small>22</small>Sign up and publish: 11 steps</p>
+        <p style="font-size:18px"><small>18</small>Sign up and publish: 11 steps, 3 screens</p>
+        <p style="font-size:15px"><small>15</small>Sign up and publish: 11 steps, 3 screens, 2 typing fields</p>
+        <p style="font-size:13px"><small>13</small>Sign up and publish: 11 steps, 3 screens, 2 typing fields</p>
+        <p style="font-size:12px"><small>12</small>Sign up and publish: 11 steps, 3 screens, 2 typing fields</p>
+      </div>
+    </article>
+  </div>
+  <div class="mono-row">
+    <p class="font-role">Labels, raw values, selectors · Source Code Pro · OFL</p>
+    <p class="label-demo">Controls above the fold · desktop · relative</p>
+    <p class="value-demo">ariadne crawl --config configs/flayr.json --viewport mobile</p>
+    <p class="value-demo">button "Publish post" · getByRole('button', { name: 'Publish post' })</p>
+  </div>
+</section>
+
+<!-- 4. Logo concepts (deferred to /logo-exploration) -->
+<section class="logos">
+  <h2>Logo Concepts</h2>
+  <p>Logo marks are generated in a separate image step (<code>/logo-exploration</code>) from the three <code>concept_directions</code> in <code>brand-system.yaml</code>: a two-turn labyrinth with the thread to its centre, a clew with a loose end and a node, and an A monogram whose crossbar is the thread. This section is replaced with the contact sheet when that step runs.</p>
+<section class="logos">
+  <h2>Logo</h2>
+  <p>The mark is a heavy geometric A with Ariadne's thread looping through it as the crossbar and leaving to a node: the way out of the labyrinth. Chosen from <a href="logo-explorations/20261216T004044Z/contact-sheet.html">the exploration contact sheet</a> (direction 3, candidate 0) and redrawn as clean vector.</p>
+  <div style="display:flex;gap:32px;align-items:center;flex-wrap:wrap">
+    <img src="logo/ariadne-mark.svg" alt="Ariadne mark" height="120">
+    <img src="logo/ariadne-lockup.svg" alt="Ariadne lockup" height="80">
+    <img src="logo/ariadne-lockup-stacked.svg" alt="Ariadne stacked lockup" height="120">
+    <img src="logo/favicon.svg" alt="favicon" height="32"><img src="logo/favicon.svg" alt="" height="16">
+  </div>
+  <p>Motion: <a href="logo/ariadne-fold.html">the fold</a>: a tangle of lines folds into the A's legs and the thread pulls through and out. Messy UI in, clear structure out. Respects reduced motion.</p>
+  <p>Rules: ink strokes plus one rose-madder thread, never recoloured; the thread cuts a gap where it crosses the right leg; minimum size 16px (use the favicon variant below 24px); clear space equal to the node's diameter on every side; the SVGs switch to the dark palette on their own.</p>
+</section>
+</section>
+
+<!-- 5. Spacing & radius -->
+<section class="spacing">
+  <h2>Spacing Scale</h2>
+  <p class="note">4-point grid. 4 to 16 inside components, 24 to 64 between them.</p>
+  <div class="spacing-row">
+    <div class="spacing-sample"><div class="box" style="width:4px;height:4px"></div><span class="label">4</span></div>
+    <div class="spacing-sample"><div class="box" style="width:8px;height:8px"></div><span class="label">8</span></div>
+    <div class="spacing-sample"><div class="box" style="width:12px;height:12px"></div><span class="label">12</span></div>
+    <div class="spacing-sample"><div class="box" style="width:16px;height:16px"></div><span class="label">16</span></div>
+    <div class="spacing-sample"><div class="box" style="width:24px;height:24px"></div><span class="label">24</span></div>
+    <div class="spacing-sample"><div class="box" style="width:32px;height:32px"></div><span class="label">32</span></div>
+    <div class="spacing-sample"><div class="box" style="width:48px;height:48px"></div><span class="label">48</span></div>
+    <div class="spacing-sample"><div class="box" style="width:64px;height:64px"></div><span class="label">64</span></div>
+  </div>
+  <h2>Border Radius</h2>
+  <p class="note">Square by default, as in every Pantheon god. Round only for score pills and node dots.</p>
+  <div class="radius-row">
+    <div class="radius-sample"><div class="box" style="border-radius:0">none 0</div><span class="label">panels, tables, tabs, inputs</span></div>
+    <div class="radius-sample"><div class="box" style="border-radius:2px">small 2</div><span class="label">buttons, tooltips</span></div>
+    <div class="radius-sample"><div class="box" style="border-radius:4px">medium 4</div><span class="label">cards, dialogs</span></div>
+    <div class="radius-sample"><div class="box" style="border-radius:8px">large 8</div><span class="label">marketing only</span></div>
+    <div class="radius-sample"><div class="box" style="border-radius:9999px">full</div><span class="label">score pills, nodes</span></div>
+  </div>
+</section>
+
+<!-- 6. Brand in context -->
+<section class="context">
+  <h2>Brand in Context</h2>
+  <div class="context-grid">
+
+    <div class="stage t-light">
+      <p class="eyebrow">Light</p>
+      <div class="btn-row">
+        <span class="btn btn-primary">Start crawl</span>
+        <span class="btn btn-outline">Compare viewports</span>
+        <span class="btn btn-outline focus">Focused</span>
+        <span class="btn btn-ghost">View route</span>
+      </div>
+      <div class="card">
+        <h3>Settings · billing</h3>
+        <p class="meta">/settings/billing · desktop · signed-in</p>
+        <dl class="stats">
+          <div><dt>Controls</dt><dd>128</dd></div>
+          <div><dt>Above fold</dt><dd>41</dd></div>
+          <div><dt>Depth</dt><dd>4</dd></div>
+        </dl>
+        <div class="step"><b>Step 3 of 5.</b> Press "Plans" in the side menu.</div>
+        <div class="sel"><span class="v">Selected</span> · Billing history table</div>
+      </div>
+      <div class="hero">
+        <svg viewBox="0 0 400 90" role="img" aria-label="A route drawn as one thread through five screens">
+          <g fill="none" stroke="#c7cdd0" stroke-width="1">
+            <rect x="8" y="30" width="48" height="30"/><rect x="92" y="8" width="48" height="30"/><rect x="92" y="54" width="48" height="30"/>
+            <rect x="176" y="30" width="48" height="30"/><rect x="260" y="8" width="48" height="30"/><rect x="260" y="54" width="48" height="30"/><rect x="344" y="30" width="48" height="30"/>
+          </g>
+          <path d="M32 45 C70 45 80 23 116 23 S160 45 200 45 S250 69 284 69 S330 45 368 45" fill="none" stroke="#932c66" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="368" cy="45" r="6" fill="#932c66"/>
+          <circle cx="32" cy="45" r="4" fill="#1e2225"/>
+        </svg>
+        <h3>Follow the <em>thread</em></h3>
+        <p>Map every screen of your app, score how complex each one is, and find the shortest way through.</p>
+        <p class="cli"><span class="p">$</span> npx ariadne crawl --config configs/app.json</p>
+        <a class="pantheon" href="#">Part of Pantheon</a>
+      </div>
+    </div>
+
+    <div class="stage t-dark">
+      <p class="eyebrow">Dark</p>
+      <div class="btn-row">
+        <span class="btn btn-primary">Start crawl</span>
+        <span class="btn btn-outline">Compare viewports</span>
+        <span class="btn btn-outline focus">Focused</span>
+        <span class="btn btn-ghost">View route</span>
+      </div>
+      <div class="card">
+        <h3>Settings · billing</h3>
+        <p class="meta">/settings/billing · desktop · signed-in</p>
+        <dl class="stats">
+          <div><dt>Controls</dt><dd>128</dd></div>
+          <div><dt>Above fold</dt><dd>41</dd></div>
+          <div><dt>Depth</dt><dd>4</dd></div>
+        </dl>
+        <div class="step"><b>Step 3 of 5.</b> Press "Plans" in the side menu.</div>
+        <div class="sel"><span class="v">Selected</span> · Billing history table</div>
+      </div>
+      <div class="hero">
+        <svg viewBox="0 0 400 90" role="img" aria-label="A route drawn as one thread through five screens">
+          <g fill="none" stroke="#30363b" stroke-width="1">
+            <rect x="8" y="30" width="48" height="30"/><rect x="92" y="8" width="48" height="30"/><rect x="92" y="54" width="48" height="30"/>
+            <rect x="176" y="30" width="48" height="30"/><rect x="260" y="8" width="48" height="30"/><rect x="260" y="54" width="48" height="30"/><rect x="344" y="30" width="48" height="30"/>
+          </g>
+          <path d="M32 45 C70 45 80 23 116 23 S160 45 200 45 S250 69 284 69 S330 45 368 45" fill="none" stroke="#e48dbf" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="368" cy="45" r="6" fill="#e48dbf"/>
+          <circle cx="32" cy="45" r="4" fill="#e7e9ea"/>
+        </svg>
+        <h3>Follow the <em>thread</em></h3>
+        <p>Map every screen of your app, score how complex each one is, and find the shortest way through.</p>
+        <p class="cli"><span class="p">$</span> npx ariadne crawl --config configs/app.json</p>
+        <a class="pantheon" href="#">Part of Pantheon</a>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+</main>
+</body>
+</html>

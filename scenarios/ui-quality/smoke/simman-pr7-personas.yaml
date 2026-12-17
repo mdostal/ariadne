@@ -1,0 +1,17 @@
+# The smoke run of story simman-pr7-personas (contract C17), run by scripts/ui-quality/simman-smoke.ts on a `look`
+# instance with data `fixture` and no key, with a phone persona in place of --device:
+#   simman-smoke.ts --story simman-pr7-personas --mode look --scenario <this file> \
+#     --persona scenarios/ui-quality/personas/phone-check-in.yaml ...
+# `simman run` gets --persona (a copy of that file), --read-only, --allow-origin for the instance's origins,
+# --skip-verify, --report and --build-id, and no --device: the browser's device comes from the persona
+# (390x844@2,touch). The run must exit 0, its run report must name that device, and the viewport capture must be
+# exactly 780x1688. The persona's storage_state is null. The base URL comes from the instance's state.json through
+# `--base-url`, never from this file.
+id: smoke-pr7-personas
+steps:
+  - action: Open the home view
+    expected: The Ariadne UI home view is shown
+    do: { goto: "/" }
+  - action: Store the visible part of the home view as an image
+    expected: An image of the phone viewport is stored
+    do: { capture: home, viewport: true }

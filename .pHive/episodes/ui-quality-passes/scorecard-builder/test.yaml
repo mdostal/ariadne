@@ -1,0 +1,11 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T12:23:49Z"
+artifacts:
+  - test/ui-quality-scorecard.test.ts
+notes:
+  - "node --import tsx --test test/ui-quality-scorecard.test.ts (lane wrapper): exit 0, 29 of 29 pass."
+  - "npm run typecheck (lane wrapper): exit 0."
+  - "npm test (lane wrapper): stopped by the 2-hour background limit with 1240 pass, 0 fail, 6 cancelled (the file running at the cut, ui-sandbox-build, and the five after it in order). The new test and the manifest parser-import guard passed inside that run. The six cut files were then run one at a time, each exit 0: ui-sandbox-build 20/20, ui-sandbox 79/79, ui-source-guards 7/7, ui-states-columns 9/9, unrouted-requests 31/31, viewports 7/7. The posttest host checks (check-sandbox-home, check-tmp-spill check) exit 0."
+  - "Mutation check: making pickSide take the highest median, or letting an unconfirmed finding block the gate, failed 6 tests; both reverted."
+  - "The test writes only under the lane TMPDIR (/pantheon/scratch/ariadne/lanes/ui3/tmp); it checks docs/ui-quality is unchanged and its temporary ledger gained no line."

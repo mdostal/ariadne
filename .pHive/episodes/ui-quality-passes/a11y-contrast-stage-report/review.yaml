@@ -1,0 +1,10 @@
+step_id: review
+status: passed
+timestamp: '2026-12-02T17:49:20Z'
+verdict: pass
+reviewer: orchestrator
+notes: >-
+  Audit-only story (no code). Report, contrast.json and measured.json read; three runs exit 0, 29/29 states per
+  theme per member, 0 failing elements, 0 blocked requests; instance state and consumer rule recorded; kept set
+  re-verified by the orchestrator with sha256sum -c (OK). Metric read as views measured over views reached (8/8).
+  Grade stories must pass --measured (added to baseline-first-grade, regrade-round-1, final-grade-scorecard).

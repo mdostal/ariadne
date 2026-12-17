@@ -1,0 +1,457 @@
+id: mobile-flows-table
+epic: ui-quality-passes
+title: "Flows table in the phone layout: one member at a time, a card per flow, sort as a select"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [mobile-foundation]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui.known_failure_files.flows_table
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the files ui/e2e/known-failures/*/flows-table.*.json that name mobile-flows-table as fix_story, at the story's commit; the starting count is the one docs/ui-quality/intake-round-1.md records for this view. Reported beside it, not targeted: this view's cells on docs/ui-quality/scorecard-regrade.json with the paired comparison (changed, direction) from regrade-round-1."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  The Flows table (/sets/[setId]/flows, G1 view 10a) has one row per flow and one column group per viewport
+  member, each group holding the status and the chosen path leaves, then a Scores group per member. With
+  the worst-case fixture's five members that is five groups side by side behind a sticky name column. At
+  390 the table cannot be read. This story builds the addendum's layouts:
+
+  - Phone layout: one member shows at a time, chosen by member tabs. Each flow is a card with labelled
+    values. Sort is a select.
+  - Tablet layout: the table stays, and its sticky name column takes at most a third of the width.
+  - One DOM serves the table and the cards.
+  - The 0.7rem note size becomes 0.75rem.
+
+  The page already has member tabs and a `member` URL parameter (page.tsx:410 and 527-543), used today only
+  above MAX_SIDE_BY_SIDE members (ui/lib/flows-view.ts:13), and it reads scores for shown members only. The
+  server cannot see the viewport width, so how one member shows in the phone layout from one DOM, and which
+  member shows when the URL names none, are as the addendum states. Line numbers in flows.css below are
+  those of commit 7567073; mobile-foundation moves rules out of that file first, so find each rule by its
+  selector.
+
+  LAYOUT CONDITIONS, written this way in every rule this story adds:
+  - Phone layout applies at `(max-width: 720px)`, for any pointer. A half-width desktop window, 720 wide with
+    a mouse, takes it too.
+  - Tablet layout rules apply from 721px to 1100px, the existing second breakpoint:
+    `(min-width: 721px) and (max-width: 1100px)`.
+  - Target sizes apply at 720px and under, or with a coarse pointer: `(max-width: 720px), (pointer: coarse)`.
+
+  SHARED PATTERNS AND MOTION. Cards, the sort select, the phone context bar and the edge hint are the shared
+  classes mobile-foundation put in ui/app/globals.css, listed in the comment that heads that section. This
+  story adds no card or sort-select rule of its own and does not edit globals.css, layout.tsx or a shared
+  component (PrimaryNav, LeafCells, ColumnPicker, SetTabs, FeaturesMemberTabs, ScoreScale, ViewportSwitcher);
+  a shell change it needs is asked for in the story report. "Nothing animates beyond the progress bar"
+  stands: no `transition`, no `animation`, no `scroll-behavior: smooth`, no `behavior: "smooth"`, no
+  `.animate(`. The motion guard (test/ui-motion-guard.test.ts) and the Epic 1 source guards (no style
+  attribute in server-rendered markup, no colour literal, no new palette token) must hold.
+
+  OWNERSHIP. This story owns: ui/app/sets/[setId]/flows/page.tsx, the Flows table section of
+  ui/app/sets/[setId]/flows/flows.css (lines 10-20 at commit 7567073), ui/lib/flows-view.ts,
+  ui/e2e/flows.spec.ts, ui/e2e/mobile/flows-table.spec.ts, scenarios/ui-quality/views/flows-table.yaml and
+  the known-failure files for `flows-table`. No story that runs beside it lists any of them.
+  mobile-flow-detail also lists flows.css and ui/e2e/flows.spec.ts, and depends on this story, so it runs
+  after this one merges. This story does not edit the Flow detail and
+  Engine A/B sections of flows.css, FlowSteps.tsx, OperatorBreakdown.tsx, EngineAB.tsx, or the shared
+  components (ColumnPicker, LeafCells, SetTabs, ScoreScale).
+
+  CONTRACTS (each contract's fields are inlined in the `contracts` block below). The mobile addendum is
+  consumed for every layout statement and for the named assertions: where a criterion says "as the addendum
+  states", the answer is read from the addendum and is not invented here; if the addendum does not answer a
+  statement, the story stops on that statement and reports it. The story owns its C1 file from Step 6,
+  deletes its C8 files, reads C9 and never copies a threshold into a spec, and runs at the C15 sizes
+  against a C6 look instance with fixture data.
+
+  DO: one member at a time in the phone layout; a card per flow from the existing rows, each value labelled;
+  the sort select; the cards for a "not found" member, the kind tag, Scores and "B seconds"; the tablet
+  sticky fraction; 0.75rem; the phone spec with its aria snapshot; the C1 entry; delete the C8 files.
+  DO NOT: render a second copy of the rows; add a card or sort-select rule; change FLOWS_PAGE_SIZE,
+  MAX_SIDE_BY_SIDE on desktop or which members' scores are read at desktop; change a value's wording (the
+  seconds label, "relative/predicted", "engine B not measured"); let "B seconds" take the score palette;
+  invent the default member or how a "not found" member, the kind tag, Scores and "B seconds" appear on a
+  card.
+acceptance_criteria:
+  - >-
+    Given the Flows table at any size, when the served HTML is read, then each flow appears once: one DOM
+    serves the table and the cards, and at most FLOWS_PAGE_SIZE (100) flows are rendered per page as today.
+  - >-
+    Given a crawl set with several members in the phone layout, when the page renders, then the values of
+    one member show at a time, the member is chosen by the member tabs (each a link that keeps curves,
+    columns, sort, grouping and the auto-flows choice), the current tab has `aria-current="page"`, and the
+    member shown when the URL names none is as the addendum states.
+  - >-
+    Given the phone layout, when the flows render, then each flow is a card built from the shared card
+    classes with the flow's name (the link to Flow detail) and each value labelled with its column name and
+    unit; and a "not found" member, the kind tag, the Scores values and "B seconds" appear on the card as
+    the addendum states, with "B seconds" still marked "relative" and never drawn in the score palette.
+  - >-
+    Given the phone layout, when the sort control is used, then it is a `<select>` (the shared sort-select
+    class) listing the sortable columns of the shown member; choosing an entry writes the `sort` parameter,
+    keeps the other parameters and resets `page` to 1, as a member tab does today (page.tsx:534).
+  - >-
+    Given a viewport from 721px to 1100px wide, when check 4 runs at `tablet` size, then the table stays
+    and its sticky name column takes at most `sticky_max_fraction.tablet` (a third) of the region's width;
+    and at `phone` size no column is sticky.
+  - >-
+    Given the 0.7rem rule `.th-note` (flows.css:14 at commit 7567073, or globals.css if mobile-foundation
+    moved it), when the stylesheets are read after this story, then the size is 0.75rem, no 0.7rem value
+    remains in flows.css, and no text on the view computes under `text_min_rem`.
+  - >-
+    Given the phone layout, when ui/e2e/mobile/flows-table.spec.ts takes an aria snapshot of a card, then
+    every value in it is announced with its column name, and the member it belongs to is named.
+  - >-
+    Given the worst-case set (five members, a 120-character route) at `phone` size, when the page renders
+    in its loaded, "No flows declared", "Flows not measured" and not-found states, then check 1 (no sideways
+    page scroll, 1px tolerance, also after opening the Columns picker) and check 10 (no clipped text) hold.
+  - >-
+    Given /sets/<setId>/flows at `desktop` size, when ui/e2e/flows.spec.ts runs, then the side-by-side
+    member groups, the member tabs above five members, the sort buttons, the pager and the hostile-data
+    tests hold, with assertions changed only where markup differs.
+  - >-
+    Given ui/e2e/mobile/flows-table.spec.ts, when it runs through ui/playwright.sandbox.config.ts in the `phone`
+    and `tablet` projects against a look instance seeded with the worst-case set, then it asserts each of the
+    addendum's named assertions for this view, with the assertion's name in the test title, and every test
+    holds.
+  - >-
+    Given the story's diff, when it is searched, then it adds no card or sort-select rule (cards use the
+    shared classes of ui/app/globals.css), edits no file outside this story's files_to_modify, and adds no
+    `transition`, `animation` or smooth scrolling; `scripts/env.sh npm test`, which runs the motion guard and
+    the source guards, exits 0.
+  - >-
+    Given the branch tip, when `scripts/env.sh npm run typecheck`, the existing suite
+    (`scripts/env.sh npm run test:ui`) and the full run of ui/playwright.sandbox.config.ts are run, then each
+    exits 0; every check and every test listed in scenarios/ui-quality/views/flows-table.yaml that exists at this
+    commit holds at the sizes C9's `check_sizes` and the entry give, the desktop tree snapshot included; and
+    no file ui/e2e/known-failures/*/flows-table.*.json that names this story remains.
+steps:
+  - id: research
+    description: >-
+      Read the Flows table section of the mobile addendum at 390 and 768 and list its named assertions,
+      the default member, how one member shows from one DOM, how a "not found" member, the kind tag,
+      Scores and "B seconds" appear on a card, the `primary` selector and the exceptions. Read the shared
+      card and sort-select classes in ui/app/globals.css. Read the page (the `member` parameter at 410,
+      member tabs at 527-543, renderRow at 494-508, MemberCells and ScoreCells, the table at 646-749, the
+      pager at 751-767), what mobile-foundation left in flows.css, and the known-failure files for
+      `flows-table`.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specifications from the acceptance criteria and the addendum's named
+      assertions before implementing: one DOM; one member at a time and the default member; card content
+      with labels; the not-found member, kind tag, Scores and "B seconds" on a card; the select writes
+      `sort` and resets the page; the tablet sticky fraction; 0.75rem; each value announced with its column
+      name; no sideways scroll with five members.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Build to the Flows table section of the mobile addendum
+      (.pHive/design/ariadne-ui-g1/mobile-addendum.md), which this step cites for the default member and
+      for how a "not found" member, the kind tag, Scores and "B seconds" appear on a card. In
+      ui/app/sets/[setId]/flows/page.tsx give each row and cell the shared card classes and a column name
+      per value, show member tabs in the phone layout, and add the sort select in a GET form that keeps
+      the other parameters and resets `page`. Put words shared with the unit test in ui/lib/flows-view.ts.
+      In the Flows table section of flows.css add only layout rules for this page under the three layout
+      conditions (the tablet sticky fraction at line 11) and set 0.75rem at line 14 if the rule is still
+      there. Write ui/e2e/mobile/flows-table.spec.ts, update the C1 entry, and delete the known-failure
+      files once their checks hold.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behaviour specifications. Run ui/e2e/mobile/flows-table.spec.ts in the `phone` and
+      `tablet` projects of ui/playwright.sandbox.config.ts against a look instance (scripts/ui-sandbox.sh
+      start --mode look; base URL from its state.json) seeded with the worst-case set. Run the sweep, geometry
+      and gesture-lazy specs for this view and confirm each check in its C1 entry holds with its
+      known-failure file deleted. Run ui/e2e/flows.spec.ts in the existing suite, `scripts/env.sh npm test` and
+      `scripts/env.sh npm run typecheck`. Include the phone aria snapshot of a card and run the root unit test test/read-flows.test.ts, which imports ui/lib/flows-view.ts.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check against the addendum statement by statement, and against the ownership line: no file outside
+      files_to_modify, no edit to globals.css or a shared component, no card or sort-select rule, no
+      `transition` or `animation`, no style attribute in server-rendered markup, no colour literal. Check
+      the three layout conditions are written as the outline gives them, that no threshold number is copied
+      into a spec, and that the C1 entry's `primary` and `exceptions` are the addendum's. Check that the rows are rendered once, that B seconds never takes the score palette, that the Flow detail section of flows.css is untouched and that no rule in flows.css is a card rule.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Commit to feat/ui-quality-passes as one commit, so the story can be reverted alone. The story report
+      lists any shell change asked for, any addendum statement the build could not meet as written, and the
+      known-failure files deleted. After wave 2 merges, one full browser-suite run (both configs) and one
+      `npm test` run on the branch tip must hold before wave 3 is dispatched.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, plain CSS with tokens, nonce CSP (no style attributes)", test: "@playwright/test 1.64.1, @axe-core/playwright 4.14.0, node:test via tsx", run: "scripts/env.sh for every command; sandbox instances from scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: .pHive/design/ariadne-ui-g1/mobile-addendum.md, purpose: "Created by mobile-addendum. The Flows table section at 390 and 768, its named assertions, its primary selector and exceptions"}
+    - {path: ui/app/globals.css, purpose: "Not edited. Holds the shared card, sort-select, context-bar and edge-hint classes and the pointer rule, from mobile-foundation"}
+    - {path: "scenarios/ui-quality/views/flows-table.yaml", purpose: "Created by view-manifest (C1). This story owns it from Step 6"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "Created by mobile-projects-harness (C9), values from mobile-foundation. Read by the specs; not edited"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "Created by mobile-projects-harness. Runs ui/e2e/mobile/ in the phone and tablet projects with no web server"}
+    - {path: ui/e2e/mobile/shell.spec.ts, purpose: "Created by mobile-foundation. The pattern for a phone spec: one test per named assertion, values read from C9"}
+    - {path: test/ui-motion-guard.test.ts, purpose: "Created by hive-wiring-and-guards. Fails on any transition or added animation under ui/"}
+    - {path: "ui/app/sets/[setId]/flows/page.tsx", purpose: "Server page. member parameter at 410; context bar at 526; member tabs 527-543; ColumnPicker at 572; table at 646-749 (class 'facts states-table flows-table'); renderRow 494-508; pager 751-767"}
+    - {path: "ui/app/sets/[setId]/flows/flows.css", purpose: "At 7567073: the Flows table section is lines 10-20 (flow-name min-width at 11, the 0.7rem .th-note at 14, the pager at 18); the Flow detail section follows and belongs to mobile-flow-detail"}
+    - {path: ui/lib/flows-view.ts, purpose: "Pure words and formats shared with test/read-flows.test.ts: FLOWS_PAGE_SIZE (11), MAX_SIDE_BY_SIDE (13), kind tags, the engine B column label"}
+    - {path: ui/app/components/LeafCells.tsx, purpose: "Not edited. LeafValue draws each path value; mobile-foundation makes it usable inside a card"}
+    - {path: ui/app/components/Badges.tsx, purpose: "Not edited. FlowKindTag and FlowStatusBadge (resolved, not found): icon plus word"}
+    - {path: ui/e2e/flows.spec.ts, purpose: "Desktop spec for the Flows table and Flow detail. mobile-flow-detail edits it after this story; updated here only where the table's markup differs"}
+    - {path: test/read-flows.test.ts, purpose: "Root unit test that imports ui/lib/flows-view.ts; must keep holding"}
+contracts:
+  - id: mobile-addendum
+    role: consumes
+    file: .pHive/design/ariadne-ui-g1/mobile-addendum.md
+    fields: >-
+      The Flows table section at 390 and 768: order of regions, what collapses, exceptions, page states and a
+      named assertion per statement; the `primary` selector and the exceptions for this view; the
+      cross-cutting rules. Every "as the addendum states" in the acceptance criteria is answered there and
+      nowhere else. Sign-off is pending in .pHive/design/index.yaml; this story starts on the architect's
+      verdict and the independent design review.
+  - id: C1
+    role: consumes; owns the file from Step 6
+    file: "scenarios/ui-quality/views/flows-table.yaml"
+    fields: >-
+      schema (1); id; kind (route); source; route; seed (worst-case); page_states (name to C16 key); primary
+      (what check 11 treats as the primary content; this story writes the addendum's); scroll_stops; sizes
+      (C15 ids); checks; tests; exceptions, each {check, selector, rule, mirror} with rule a key of C9's
+      exception_rules, where `equivalent` exempts a target because an equivalent control exists and `mirror`
+      names the selector measured in its place (this story writes the addendum's); budgets. The loader
+      scripts/ui-quality/manifest.ts rejects an unknown key or schema.
+  - id: C8
+    role: consumes; deletes its own files
+    file: "ui/e2e/known-failures/<family>/flows-table.<check-id>.json"
+    fields: >-
+      schema (1); family (sweep | geometry | gesture-lazy | keyboard | a11y-tree | viewer-guide); view; check
+      (check-1 to check-11 or a test id); sizes; scheme; fix_story; recorded; note. While a file exists its
+      check is expected to fail at the listed sizes, and the run fails if it holds there; with no file, a
+      failing check fails the run. This story deletes every file for view flows-table that names it as
+      fix_story.
+  - id: C9
+    role: consumes
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: >-
+      schema (1); source (mobile-addendum, after mobile-foundation); target_min_px; target_gap_px;
+      text_min_rem; control_text_min_px_touch; sticky_max_fraction {phone, tablet}; scroll_owners_max_phone;
+      chrome_max_fraction_phone; map_max_fraction_phone; lazy_distance_px; exception_rules (inline-link: 24px
+      for an anchor with display inline whose parent block holds other text, global; equivalent: measure the
+      mirror, per view); check_sizes. Specs read these values; no number is copied into a spec. A null
+      threshold makes its test a listed skip, never a hold.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: "phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch; tablet-landscape 1024x768 scale 2 touch (check 2); half-window 720x900 scale 1 mouse; reflow 320x844 scale 2 touch (check 1); desktop 1440x900 scale 1 mouse; desktop-suite 1280x720 scale 1 mouse (the existing suite)."
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: "base_url, pid, mode (look), stub (deny-all), data (fixture), build_sha, seed_id. The sandbox config takes its base URL from this file only, after the liveness check: the pid is alive and a GET of base_url returns 200."
+files_to_modify:
+  - {file: "ui/app/sets/[setId]/flows/page.tsx", change: "526: context bar as the addendum states. 527-543: member tabs in the phone layout. 572: picker placement. 647: rows and cells carry the shared card classes and a column name per value; the sort select in a GET form that resets page. 752: pager unchanged in behaviour. One render of the rows"}
+  - {file: "ui/app/sets/[setId]/flows/flows.css", change: "Flows table section only. Line 11: the sticky name column at most a third of the width in the tablet layout, not sticky in the phone layout. Line 14: 0.7rem becomes 0.75rem if the rule is still in this file. No card rule; the Flow detail section is not touched"}
+  - {file: ui/lib/flows-view.ts, change: "Words the card labels and the member choice need, kept pure so the root unit test can import the file"}
+  - {file: ui/e2e/flows.spec.ts, change: "Flows table assertions updated only where markup differs; Flow detail tests are left to mobile-flow-detail"}
+  - {file: "ui/e2e/mobile/flows-table.spec.ts", change: "NEW. The addendum's named assertions for this view, in the phone and tablet projects of the sandbox config; a phone aria snapshot of a card"}
+  - {file: "scenarios/ui-quality/views/flows-table.yaml", change: "Created by view-manifest. Write the addendum's primary selector and exceptions; this story owns the file from Step 6"}
+  - {file: "ui/e2e/known-failures/<family>/flows-table.<check-id>.json", change: "Created by the Step 4 check stories. Delete every file for this view that names this story"}
+code_examples:
+  - title: "One row today: name and id, the kind tag, then each member's cells and the Scores cells"
+    file: "ui/app/sets/[setId]/flows/page.tsx"
+    snippet: |
+      const renderRow = (r: Row) => (
+        <tr key={r.id} data-flow-id={r.id} data-kind={r.kind}>
+          <th scope="row" className="route-cell flow-name">
+            {r.linkable ? <a href={flowHref(set.id, r.id, detailQuery)}>{r.name}</a> : r.name}
+            <span className="flow-id mono">{r.id}</span>
+          </th>
+          <td data-col="kind">
+            <FlowKindTag kind={r.kind} />
+          </td>
+          {members.map((m) => (
+            <MemberCells key={m.i} row={r} m={m} leaves={leafCols} quantiles={quantiles.get(m.viewportClass) ?? null} />
+          ))}
+          {scorePerMember > 0 && <ScoreCells row={r} members={members} cols={view.cols} />}
+        </tr>
+      );
+  - title: "Member tabs and the member parameter already exist, shown today only above MAX_SIDE_BY_SIDE members"
+    file: "ui/app/sets/[setId]/flows/page.tsx"
+    snippet: |
+      const tabs = set.viewports.length > MAX_SIDE_BY_SIDE;
+      const memberIndex = tabs ? intParam(first(sp.member), set.viewports.length - 1, 0) : 0;
+
+      // Members: every viewport side by side, or only the selected tab. Scores are read for shown members only.
+      const all: Member[] = set.viewports.map((v, i) => ({
+        i, name: v.name, viewportClass: v.class, size: `${v.width}×${v.height}`,
+        snapshotId: v.snapshotId && isSnapshotId(v.snapshotId) ? v.snapshotId : null, scores: null,
+      }));
+      const members = tabs ? all.filter((m) => m.i === memberIndex) : all;
+  - title: "A member tab keeps the other parameters and resets page and sort; the sort select resets page the same way"
+    file: "ui/app/sets/[setId]/flows/page.tsx"
+    snippet: |
+      {tabs && (
+        <nav className="member-tabs" aria-label="Members">
+          <ul>
+            {all.map((m) => (
+              <li key={m.i}>
+                <a
+                  className="tab"
+                  href={hrefOf(set.id, view, { member: m.i, page: 1, sort: null })}
+                  aria-current={m.i === memberIndex ? "page" : undefined}
+                  data-member={m.name}
+                >
+                  {m.name} {m.size}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+  - title: "The Flows table section of the stylesheet: the name column's width and the 0.7rem note"
+    file: "ui/app/sets/[setId]/flows/flows.css"
+    snippet: |
+      /* ---------- the Flows table ---------- */
+      .flows-table th.flow-name { min-width: 12rem; white-space: normal; overflow-wrap: anywhere; }
+      .flow-id { display: block; font-size: 0.75rem; color: var(--steel-text); overflow-wrap: anywhere; }
+      .flows-table .member-start { border-left: 2px solid var(--hair); }
+      .th-note { display: block; font-family: var(--font-mono); font-size: 0.7rem; font-weight: normal; text-transform: none; letter-spacing: 0; color: var(--steel-text); }
+      .flows-table .th-line .th-note { flex-basis: 100%; }
+      .flow-error { overflow-wrap: anywhere; white-space: normal; }
+      .flows-table td[data-status="not-found"] { white-space: normal; max-width: 24rem; }
+      .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
+  - title: "The constants that bound the table; neither changes on desktop"
+    file: ui/lib/flows-view.ts
+    snippet: |
+      /** How many flow rows one Flows table page renders (flayr measures 114+ flows per member). */
+      export const FLOWS_PAGE_SIZE = 100;
+      /** With more members than this, member tabs replace the side-by-side groups (rule (b): 7 groups at most). */
+      export const MAX_SIDE_BY_SIDE = 5;
+
+      export type KindTag = "config" | "joined" | "accepted suggestion" | "auto";
+      /** Group-by-kind order: declared flows first, auto flows last. */
+      export const KIND_ORDER: readonly KindTag[] = ["config", "accepted suggestion", "joined", "auto"];
+  - title: "A known-failure file for this view (C8, structured outline section 2.1): this story deletes it when check 4 holds"
+    file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    snippet: |
+      { "schema": 1, "family": "geometry", "view": "flows-table", "check": "check-4",
+        "sizes": ["phone"], "scheme": null, "fix_story": "mobile-flows-table",
+        "recorded": "2026-12-02", "note": "sticky column forced to 12rem" }
+design_decisions:
+  - decision: >-
+      One member shows at a time in the phone layout, chosen by the member tabs the page already has.
+    rationale: >-
+      The brief already replaces side-by-side groups with member tabs above five members (rule (b)); the
+      phone layout applies the same control at any member count. Five groups cannot be compared across a
+      390px screen in any case.
+  - decision: >-
+      One DOM serves the table and the cards, and each value in a card carries its column name.
+    rationale: >-
+      Outline review, comment 16. The page caps a page at 100 flows; rendering cards beside the table
+      would double it. Block layout drops the table's header association, so the name travels with the
+      value and a phone aria snapshot checks it.
+  - decision: >-
+      The default member, and how it shows with no `member` in the URL, come from the addendum.
+    rationale: >-
+      The server cannot see the viewport width, so the answer shapes both the markup and the URL. It is
+      one of the statements a builder would otherwise guess (outline review, comment 15).
+  - decision: >-
+      "B seconds" keeps its "relative" mark on a card and never takes the score palette.
+    rationale: >-
+      It is engine B's stored total, not a leaf, and has no curve (page.tsx:20-24). A card removes the
+      column header that said so, so the mark must travel with the value.
+  - decision: >-
+      The tablet layout keeps the table, with the sticky name column at most a third of the width.
+    rationale: >-
+      Check 4's tablet value. At 768 a name column of up to 18rem is 37% of the width and leaves too little
+      for the member groups.
+cross_cutting:
+  # documentation applies. crawl-safety and snapshot-schema-sync were evaluated and do not apply: nothing
+  # under src/ changes and no snapshot field changes.
+  - concern: documentation
+    action: >-
+      Update the header comment of ui/app/sets/[setId]/flows/page.tsx, which describes the view, its member
+      tabs and its URL parameters, with the phone layout's member choice and the sort select. The mobile
+      addendum describes this layout and is not edited; a statement the build cannot meet as written is
+      listed in the story report for visual-qa-mobile and the owner's sign-off.
+risks:
+  - severity: medium
+    description: >-
+      The addendum's pattern needs markup or a component nobody foresaw and the story doubles in size
+      (outline risk 9).
+    mitigation: >-
+      The addendum answers a named list of statements for this view. If the story is still open after two
+      days or needs a file outside its ownership line, it is split by region; the second half becomes a
+      round-1 placeholder or a round-2 item. It is not stretched.
+  - severity: low
+    description: >-
+      The owner amends the addendum after this story has built from it (sign-off is pending while wave 2
+      runs).
+    mitigation: >-
+      visual-qa-mobile compares the built layout with the addendum as signed; a difference is a finding for
+      fix-round-2-intake.
+  - severity: medium
+    description: >-
+      Showing one member in the phone layout from one DOM means either hiding the other members' cells with
+      CSS, which keeps their bytes and their scores reads, or rendering one member by URL, which changes
+      what a shared link shows on desktop.
+    mitigation: >-
+      The addendum states which. The phone spec asserts it by name, and the desktop spec asserts that a URL
+      without `member` still shows every member side by side up to five.
+  - severity: medium
+    description: >-
+      mobile-flow-detail edits flows.css and ui/e2e/flows.spec.ts after this story; an edit here to the
+      Flow detail section or its tests collides with it.
+    mitigation: >-
+      This story edits only the Flows table section (lines 10-20 at 7567073) and the Flows table tests.
+      `depends_on` orders the two stories.
+  - severity: low
+    description: >-
+      A "relative" value in a card is read as a score.
+    mitigation: >-
+      The "relative" label and the legend ("relative within each viewport") stay visible; the phone spec
+      asserts both.
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Layout conditions are written one way in every story. Phone layout applies at (max-width: 720px), for
+      any pointer. Tablet layout rules apply from 721px to 1100px, the existing second breakpoint. Target
+      sizes apply at 720px and under, or with a coarse pointer.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Each view story's phone spec, ui/e2e/mobile/<view>.spec.ts, runs in the phone and tablet projects of
+      the sandbox config and asserts the addendum's named assertions for that view. Where a criterion says
+      "as the addendum states", the statement is one of those listed in mobile-addendum criterion 3.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      A view story owns its page, its own components, its stylesheet, its desktop spec, its phone spec, its
+      C1 file and its C8 files; it asks for shell changes in its report. After each wave merges, one full
+      browser-suite run (both configs) and one npm test run on the branch tip must hold before the next wave
+      is dispatched.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) One DOM serves the table and the cards. (2) In the phone layout one member shows at a time,
+      chosen by member tabs; the default member is as the addendum states. (3) Each flow is a card with
+      labelled values; sort is a select. A "not found" member, the kind tag, Scores and "B seconds" appear
+      on a card as the addendum states.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) In the tablet layout the table stays and its sticky name column takes at most a third of the
+      width. (5) The 0.7rem size becomes 0.75rem. (6) A phone aria snapshot shows each value announced with
+      its column name. (7) The story adds no card rule of its own. (8) The view's checks hold and its C8
+      files are gone.
+  - path: /pantheon/scratch/ariadne/plan-ui-quality/reviews/ui-designer-review.md
+    relevant_excerpt: |
+      Flows table. Phone (720px and under): One member at a time by member tabs (the brief already does
+      this above five members), each flow a card with labelled values, sort by a select.
+      Tablet 768 touch: Keep the table; sticky name column at most a third of the width.

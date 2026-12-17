@@ -1,0 +1,110 @@
+step_id: review
+status: passed
+timestamp: "2026-12-04T00:35:00Z"
+verdict: needs_optimization
+reviewed: "git diff 9f8efd1..bbd942a (6805804, 4a8ab68, bbd942a) in lane-ui, branch uq/sandbox-viewer-guide"
+summary: >-
+  Every acceptance criterion, including SEC MOD-10 and SEC MAJ-2, passes, checked live as well as in the tests.
+  Every control I tried to break held: path traversal in the viewer server (raw, encoded, absolute-form, symlinks
+  in and out, NUL, sibling prefix), loopback binding under HOST/HOSTNAME=0.0.0.0, the environment scrub (hostile
+  NODE_OPTIONS, proxies and two fake key variables reached no process), exact CORS, a killed guide server, a killed
+  group leader, stop run twice, a foreign listener on a range port, a second instance, and a start interrupted
+  with all six processes up. The findings are improvements: what the kept bytes are anchored to, what still comes
+  from the working tree, an in-place edit of the 5c08eca index, an unruled third deviation (the viewport meta), and
+  the integrate step (a rebase would orphan 4a8ab68).
+findings:
+  - id: 1
+    severity: minor
+    where: "scripts/ui-sandbox.sh:179-196 (check-derived), :557 (start)"
+    issue: "derived.json is the only record of the kept files' hashes, and nothing outside the folder anchors it. Changing a kept file and its derived.json entry together passes check-derived (probed on a copy: chart/viewer.js plus its hash, rc 0). No state.json or capture index records which derived bytes served the viewer and guide views."
+    fix: "Record sha256(derived.json) in state.json (an optional C6 field, e.g. derived_sha256) and in the test marker. Optionally have capture.ts copy it into the index (an optional C5 field), so a later re-grade can prove it served the same bytes."
+  - id: 2
+    severity: minor
+    where: "scripts/ui-sandbox.sh:546, :641-642 (start launcher)"
+    issue: "At start, `ariadne guide serve` (src/cli.ts, src/guide-server.ts, src/guide*.ts), the fixture app (test/fixtures/server.ts) and the guide config template are all taken from the working tree, not the build. Only the viewer files and client.js are kept. AC8 names only those two, so it holds. But the card's text (the route answer) and the host page can differ between two instances of the same build. Within this plan guide-fixes may not edit src/guide-server.ts, so this limits the criterion rather than breaking it."
+    fix: "Say so in the header and the story record. At start --with-viewer-guide, record (or refuse on) `git diff --quiet <build_sha> -- src test/fixtures/server.ts test/fixtures/configs/sandbox-guide.json`, e.g. as vg/serve-tree.json holding the HEAD sha and a dirty flag."
+  - id: 3
+    severity: minor
+    where: "/pantheon/scratch/ariadne/ui-quality/captures/5c08ecad.../index.json (mtime 2026-12-02 13:33)"
+    issue: "The 5c08eca index was edited in place: stable_content_sha256 went from 95a024a0... (the value the capture-route-views review recorded) to e33b371e..., under the new stable-hash rule (finding 11). No copy of the original was kept and the root itself carries no note. The claim 'the old root is untouched' holds only since that backfill. No images were added, and 424/424 verify."
+    fix: "Record the before and after values, and that only this field changed, in the test marker (or a note file beside the index). Decision 24 calls this root the first record."
+  - id: 4
+    severity: minor
+    where: "scripts/ui-sandbox.sh:261-262, header lines 63-65 (commit 4a8ab68)"
+    issue: "The host page adds a device-width viewport meta. At touch sizes this changes the host page's layout, contrary to the design decision ('Neither addition changes what the captured view looks like') and the review step. It is a third deviation, and the orchestrator has not ruled on it. I agree with the choice: without it, the phone image shows the card at a scale of 0.4."
+    fix: "Record it as a deviation for an orchestrator or planner ruling. Note it for viewer-guide-checks and guide-fixes: the sandbox host page is responsive, and the node:test host pages may not be."
+  - id: 5
+    severity: minor
+    where: "integrate step"
+    issue: "4a8ab68 (the build_sha of the fresh root, of builds/ and of derived/) is reachable only from uq/sandbox-viewer-guide. Rebasing onto 1c44f84 would orphan it, as happened to 83a0ff88. A rebase touches no file of this story: 1c44f84 changes only ui/e2e/keyboard/, ui/e2e/known-failures/keyboard/ and .pHive files of a11y-keyboard-specs, and none of them imports a module this story changed."
+    fix: "Integrate with a merge (9f8efd1 is an ancestor of 1c44f84) so 4a8ab68 stays on feat/ui-quality-passes, or keep a local ref on it before rebasing."
+  - id: 6
+    severity: nit
+    where: "scripts/ui-quality/instance.ts:271-279 (checkInstance)"
+    issue: "When a sidecar dies its port is free again. Another start can take that port as its instance port, and the first state.json's viewer_url then points at another instance's UI. checkInstance checks the three URLs' shape only, not who listens on them."
+    fix: "In the live check, require each non-null URL's port to be listened on by a process of the instance's group, as the script's listen-check does."
+  - id: 7
+    severity: nit
+    where: "scripts/ui-sandbox.sh:421-433 (listening), :581 (listen-check)"
+    issue: "listen-check reads tcp and tcp6 only. The fixture app adds the group's first UDP socket. It is on 127.0.0.1 today, but nothing checks it."
+    fix: "Include bound udp and udp6 sockets in listen-check."
+  - id: 8
+    severity: nit
+    where: "scripts/ui-sandbox.sh header lines 58-59"
+    issue: "'on its own ephemeral 127.0.0.1 ports, reached only through this one' is not true: the fixture's two TCP ports and its UDP port are outside 3310 to 3399, and any local process can reach them. The design decision says the added processes take ports from 3310 to 3399."
+    fix: "Correct the header text. Nothing else is needed (they are loopback, and ephemeral ports never fall in 33xx)."
+  - id: 9
+    severity: nit
+    where: "scripts/ui-sandbox.sh:292-307 (host role)"
+    issue: "The host page passes every method (POST, PUT, DELETE) through to the fixture app, and answers /.ariadne-guide/* for any method. This is harmless: the fixture's state setters are in-process only, and it writes no file. It is asymmetric with the viewer, which answers GET and HEAD only."
+    fix: "Restrict to GET and HEAD, or say in the header why every method passes."
+  - id: 10
+    severity: nit
+    where: "scripts/ui-sandbox.sh:365, :397-399"
+    issue: "The clean-tree check ignores ignored files, so the vendored Cytoscape and ELK come from node_modules, not from the commit. A failing chart build makes `seed` exit non-zero even after the seed itself verified."
+    fix: "Note both in the header. Optionally print the seed id before a derive failure."
+decision_25_point_3: >-
+  The builder's reading is right. 'The viewer-guide family' is C8 family viewer-guide, which story
+  viewer-guide-checks produces (its design decision names check-2 and check-3), and geometry.spec.ts:482 registers
+  kind route only. This story serves the views and owes no check 2 or 3. The decision text needs one clarification:
+  its last sentence ('Viewer/guide check-2/3 size coverage against C9 is reconciled before baseline-first-grade') names
+  no owner. C9 runs check-2 at phone, tablet and tablet-landscape; the manifest lists desktop and phone for these
+  views; viewer-guide-checks measures target size at phone and text size at desktop-suite and phone. Name the
+  owner: viewer-guide-checks or baseline-first-grade.
+leftovers: >-
+  captures/83a0ff88... (147 MB), capture-sessions/83a0ff88..., ui-sandbox/derived/88105fd5.../83a0ff88... (4.6 MB, frozen)
+  and ui-sandbox/builds/83a0ff88... (44 MB). 83a0ff8 is on no branch. Nothing enumerates captures/, derived/ or
+  builds/; only this story's test marker names them. They are safe to delete; run chmod -R u+w on the frozen folders first.
+  Not deleted. The stale i-3311..i-3315 folders are dead instances that start removes when it reuses the port; they
+  are not this story's.
+acceptance_criteria:
+  - {ac: 1, result: pass, how: "derive runs the real `node bin/ariadne.js chart` from a clean tree (bin runs src via tsx); output goes to <root>/derived, outside seed/; seed re-verified after; `seed` at HEAD gives the same id and the derived tree listing is unchanged; unit AC1 tests"}
+  - {ac: 2, result: pass, how: "live: 3314/3316/3317 in range, distinct from 3310 and each other; viewer / byte-identical to kept index.html; /health {ok:true}; host / is the fixture app; null without the switch (unit)"}
+  - {ac: 3, result: pass, how: "opened the fresh root's viewer-graph desktop, viewer-table desktop (table open, Table pressed) and guide-card phone (card visible) images; /table/ differs from index.html by one script only"}
+  - {ac: 4, result: pass, how: "decision 24 supersedes the add-to-index form: fresh root has 436/436 hashes verified, path scheme and viewport sizes right, 12 images for the three views, 18 views"}
+  - {ac: 5, result: pass, how: "live: stop ends all six (two are tsx's esbuild children), frees every port, deletes state.json; also with the guide server killed, with the group leader killed, run twice; no process environ names the instance afterwards"}
+  - {ac: 6, result: pass, how: "capture.ts skip path unchanged; unit test 'viewer and guide entries are skipped while their URL is null' (38/38)"}
+  - {ac: 7, result: pass, how: "/proc/<pid>/environ of all six: side servers have only PATH, HOME and TMPDIR in vg/, HOSTNAME=127.0.0.1, ARIADNE_HOME, UIQ_SANDBOX_INSTANCE; no key, NODE_OPTIONS or proxy; drift POST landed in vg/guide-drift.jsonl; tsx cache in vg/tmp"}
+  - {ac: 8, result: pass, how: "viewer files, /table/ assets and client.js (host-served and live) byte-identical to the frozen derived folder, re-checked at start; limits in findings 1 and 2"}
+  - {ac: 9, result: pass, how: "both typechecks exit 0; the test files I ran pass; shards per builder (shard 1 exit 1 from a foreign /tmp spill only, not rerun); no story path writes /tmp; nothing in /tmp or /var/tmp from my runs"}
+  - {ac: "SEC MOD-10", result: pass, how: "started with HOST=HOSTNAME=0.0.0.0, PORT=3399: every TCP listener of the group is 0100007F; the fixture's UDP socket too"}
+  - {ac: "SEC MAJ-2", result: pass, how: "fresh hash of i-3310 after HTTP traffic equals content_sha256; capture.ts re-checks the instance (checkInstance live:false) after its 436-image run, which exited 0"}
+  - {ac: "review of sandbox-seed-freeze", result: pass, how: "capture goes through instance.ts checkInstance; planted refusals and the instance.ts / sandbox-state.ts parity test in ui-quality-capture 38/38"}
+  - {ac: "decision 24", result: pass, how: "fresh root at 4a8ab68 has every C5 field plus stable_content_sha256 and goto_queries, 436 = 424 route images (same keys as 5c08eca) + 12; no image added to 5c08eca (424/424 verify); see finding 3 on its index"}
+commands:
+  - {cmd: "probe: SIDECAR_JS viewer role on 47123 over a scratch site (traversal, symlinks, methods, long URL, raw requests)", exit: 0, result: "no leak; 405 for other methods; 431 for a 20 KB URL"}
+  - {cmd: "HOST=HOSTNAME=0.0.0.0 PORT=3399 NODE_OPTIONS=--require probe proxies fake keys lane-env.sh ui scripts/ui-sandbox.sh start --build 4a8ab68 --with-viewer-guide", exit: 0, load: "9.75 10.87 11.10"}
+  - {cmd: "lane-env.sh ui scripts/ui-sandbox.sh start --build 4a8ab68 --with-viewer-guide --port 3320 (second instance)", exit: 0, load: "12.38 11.69 11.38"}
+  - {cmd: "kill -KILL <guide serve pid>; stop i-3320; stop i-3320 again", exit: "0, 0"}
+  - {cmd: "kill -KILL <UI server pid of i-3310>; stop i-3310", exit: 0}
+  - {cmd: "foreign 0.0.0.0:3314 listener; start --with-viewer-guide; stop", exit: "0, 0", load: "11.84 11.74 11.42", result: "3314 skipped"}
+  - {cmd: "start --with-viewer-guide, SIGTERM once the six processes ran", exit: 130, load: "11.33 11.63 11.39", result: "all six gone, folder removed"}
+  - {cmd: "helper check-derived on tampered copies (file changed, added, removed, symlinked; other build; derived.json field; file+derived.json; guide_snapshot traversal)", exit: "3,3,3,3,3,0,0,3"}
+  - {cmd: "lane-env.sh ui scripts/ui-sandbox.sh seed", exit: 0, load: "11.08 11.58 11.39"}
+  - {cmd: "lane-env.sh ui node --import tsx --test test/ui-sandbox-viewer-guide.test.ts", exit: 0, tests: 9, pass: 9, load: "15.44 12.27 11.62"}
+  - {cmd: "lane-env.sh ui node --import tsx --test test/ui-quality-capture.test.ts", exit: 0, tests: 38, pass: 38, load: "15.26 12.45 11.70"}
+  - {cmd: "lane-env.sh ui npm run typecheck", exit: 0}
+  - {cmd: "lane-env.sh ui npm --prefix ui run typecheck", exit: 0}
+  - {cmd: "lane-env.sh ui node --import tsx --test test/ui-sandbox-seed.test.ts", exit: 0, tests: 32, pass: 32, load: "13.29 12.26 11.66"}
+  - {cmd: "lane-env.sh ui node --import tsx --test test/ui-sandbox.test.ts", exit: 0, tests: 167, pass: 167, load: "11.85 12.01 11.59"}
+  - {cmd: "python3 -I vidx.py (fresh root vs C5, old root)", exit: 0}

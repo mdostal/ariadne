@@ -1,0 +1,152 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T19:55:00Z"
+verdict: needs_optimization
+round: 2
+round_2:
+  reviewed: "uq/capture-route-views 73948ea (lane ui), on a99930e; fixes for round-1 findings 1-7"
+  method: "Read instance.ts, the capture.ts, judge-session.ts and simman-smoke.ts diff and the new tests. Probes (lane-env.sh ui, tsx): pageDenyHits over the ten round-1 bypasses and eleven new pages; reportTextHits over a scratch copy of a real report with planted console, failed-request and page-error text; judge-session checkState against a stand-in look instance in a scratch sandbox root and scratch git repos (one with seed.id committed, one with it only in the working tree); checkIndex + judgedImages over scratch indexes; checkCaptureIndex and stableContentHash on the real 5c08eca index, the four live instances and a scratch copy of i-3313. No model call, no capture run."
+  verified:
+    - "finding 1: no PNG under either capture root's sessions/ (0d0e706: 1040 PNGs = 416 indexed + 624 step images; run-133..136 gone; 5c08eca: 1060 = 424 + 636); sessions now under <scratch>/capture-sessions/<build>/ (absent: nothing left); dropRun on skip and RunFailed; the MOD-9 test searches the root and the session folder"
+    - "finding 2: instance.ts checkInstance is the one check behind capture, judge-session checkState and simman-smoke (modes passed per caller). From judge-session's side refused: act, perf, look with e2e stub, local-real, REAL-DATA, TEST-SEED, BUILD-OVERRIDE, test_seed true, no build_sha, a seed-index.json differing from HEAD's, seed_id equal to a working-tree seed.id that differs from HEAD, no committed seed.id; control accepted"
+    - "finding 2: checkIndex + judgedImages refuse an extra top-level key, an extra image key, seed_id null, data local-real, mode act, schema 2, a traversal path, a full.png relabelled viewport, no committed seed.id; an index with only full.png or only another view gives 'no viewport image of home loaded'; the control sends only home/loaded/desktop/light/0.png. The judge loop and the ledger reservation use judgedImages' list"
+    - "finding 3: real index reads strictly, 424/424 verified, stable_content_sha256 95a024a0 = stableContentHash of i-3310..3313 and of a scratch copy of i-3313; one extra runs/ file in the copy gives 3d366ec8, which capture.ts:451 refuses; an index without the field falls back to equal content_sha256 (same instance only). judge-session --state compares the stable hash"
+    - "finding 4: all ten round-1 bypasses now refused, plus <b>/pan</b>theon/code/, dra<i>gon</i>, <template>, <noscript>, a data: URL in title, '>' inside an alt"
+    - "finding 5: planted console, failed-request error and page-error stack text refused; the unmodified real report passes"
+    - "finding 6: goto_queries recorded and compared; scenario files of listed images compared"
+    - "finding 7: after-run check is checkInstance (live false) plus an unchanged content_sha256"
+  findings:
+    - id: 9
+      severity: minor
+      where: "scripts/ui-quality/simman-smoke.ts:327 (pageDenyHits)"
+      issue: "Still kept: CSS escapes in content ('\\2F home\\2F x', '/ho\\6D e/x') and text drawn by a data: image in src (an SVG <text> percent-encoded or base64). Both render visible text in the image. Neither occurs in the Ariadne UI today."
+      fix: "Decode CSS escapes (\\hex and \\char) in style text before matching, and decode data: URLs of image/svg+xml (percent and base64) in src/href/srcset and read them as HTML; or refuse any data:image/svg+xml in a captured page."
+    - id: 10
+      severity: nit
+      where: "scripts/ui-quality/capture.ts:455"
+      issue: "goto_queries is compared only when the existing index records it; an index edited to drop the optional field is accepted with any query (the scenario-file comparison still covers listed images)."
+      fix: "Treat a missing goto_queries as {} and compare, or require it on indexes written from this commit on."
+    - id: 11
+      severity: nit
+      where: "scripts/ui-quality/instance.ts:177 (stableContentHash)"
+      issue: "The restamped job files are left out whole, so a change to any of their other fields (state drives the header count on every page) would not move the stable hash. Only start writes them, and only heartbeatAt, so it is not reachable today."
+      fix: "Hash those files with heartbeatAt replaced by a constant instead of dropping them."
+    - id: 12
+      severity: nit
+      where: "ui/e2e/sandbox-state.ts (readSandboxState)"
+      issue: "The Playwright twin keeps a hand-copied consumer rule (CommonJS cannot import instance.ts); no test compares the two."
+      fix: "A parity test feeding the same planted states to checkInstance and readSandboxState."
+    - id: 13
+      severity: nit
+      where: "scripts/ui-quality/judge-session.ts (judgedImages)"
+      issue: "A judged image's pixel size is not checked, so a full.png copied over 0.png with the index sha updated would be sent."
+      fix: "Before sending, require the PNG header to equal the size's width*scale x height*scale (C5: viewport images are exactly that)."
+  acceptance_criteria:
+    - {ac: 17, result: pass, how: "probes above; refused pages leave nothing under the root or the session folder; round-1 bypasses closed (finding 9 residual)"}
+    - {ac: "1-16, 18, 19", result: pass, how: "unchanged from round 1; tests below; consumer rule now shared (finding 2 closed)"}
+  commands:
+    - {cmd: "lane-env.sh ui node --import tsx --test test/ui-quality-capture.test.ts", exit: 0, result: "33/33"}
+    - {cmd: "lane-env.sh ui node --import tsx --test test/ui-quality-judge-loader.test.ts", exit: 0, result: "9/9"}
+    - {cmd: "lane-env.sh ui node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, result: "57/57"}
+    - {cmd: "lane-env.sh ui node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, result: "12/12"}
+    - {cmd: "lane-env.sh ui node --import tsx --test test/ui-sandbox.test.ts", exit: 0, result: "167/167"}
+    - {cmd: "lane-env.sh ui npm run typecheck", exit: 0}
+    - {cmd: "lane-env.sh ui node --import tsx probe.mts", exit: 0, result: "21 pages: 17 refused, 3 kept (finding 9), control kept; 3 planted reports refused; 12 instance attacks refused, control ok; 11 index attacks refused, control sends one viewport image"}
+    - {cmd: "lane-env.sh ui node --import tsx q5.mts", exit: 0, result: "stable hash 95a024a0 on all instances; tampered copy 3d366ec8"}
+round_1:
+  verdict: NEEDS_FIXES
+  status: failed
+  timestamp: "2026-12-02T19:05:00Z"
+  reviewed:
+    branch: uq/capture-route-views
+    commit: f5413eef6192d534d592ac3f03ea5d801805384e
+    lane: ui
+    capture_root: /pantheon/scratch/ariadne/ui-quality/captures/5c08ecadcd00be052c0ec42204166fd298a04c7d
+    refused_root: /pantheon/scratch/ariadne/ui-quality/captures/0d0e7061c72caf1dab348318c2baa5aa595c8951
+  method: "Security review. Read the diff, judge-session.ts checkState/checkIndex and the judge loop, simman-smoke.ts pageText/denyStrings/checkRunReport, the layout, home and progress pages, src/jobs.ts and the seed index. Verified the real root independently (python3 -I: every sha256, PNG header sizes, report key sets, origins, modes). Hostile page texts served from a local 127.0.0.1 listener to capture.ts pageTextHits; a hostile console line planted in a scratch copy of a real report run through checkRunReport and checkCaptureReport. Compared content_sha256 with a restamp-excluded hash on four instances of the same seed. No key, no model call, no capture rerun, no full npm test."
+  real_root_checks:
+    - "index.json: exactly C5's keys plus content_sha256; schema 1, mode look, data fixture, build_sha 5c08eca = root name, seed_id = git show HEAD:scenarios/ui-quality/seed.id, simman_sha 59fb947 = pin at HEAD"
+    - "424 images (212 viewport, 212 full) over 15 views; every sha256 matches its file; every 0.png exactly width*scale x height*scale; every full.png at least that; 114 full.png taller than the viewport, 40 wider (flows-table phone 10646 px wide)"
+    - "212 report.json: identical exact key sets (top level 9 keys, step 10 keys), simman_sha 59fb947, read_only true, skip_verify true, result pass, no usage; all 636 page_origin http://127.0.0.1:3312"
+    - "every folder 0700, every file 0600 under the root; no /home/, user name, host name or /pantheon/ string in reports, scenarios, index or session files"
+    - "no capture-route-views line in the host spend ledger; no PNG in the commit; worktree clean"
+  attack_table:
+    held:
+      - "deny rule refuses plain /home/, the OS user name, the host name, /pantheon/shared/, a deny-file line (/pantheon/code/), /root/, GEMINI_API_KEY=, a 404 body, <textarea> and <svg><text> content"
+      - "a refused page writes no index entry and nothing under <view>/<page_state>/ (test and 0d0e706 root)"
+    failed:
+      - "images of a refused page stay under the capture root: 0d0e706 sessions/.../run-133..136 hold viewport-0.png, full.png and report.json.steps/00-02.png of the progress page that showed the host name (20 PNGs) (finding 1)"
+      - "deny-rule bypasses, each KEPT: React text-node split '/pantheon<!-- -->/shared/', '/ho<span>me/</span>', <input value=\"/home/...\">, &#47;home&#47;, soft hyphen, zero-width space, CSS ::before content, sk-ant-..., AIza..., sk-proj-... (finding 4)"
+      - "console text '/home/mdostal/.config/gcloud ... dragon GEMINI_API_KEY=x' planted in a copy of a real report: accepted and would be stored beside the images (finding 5)"
+  findings:
+    - id: 1
+      severity: major
+      where: "scripts/ui-quality/capture.ts:468 (skip return), :441-461 (RunFailed paths), :415 (work folder inside the session folder), :562 (session folder opened under the capture root)"
+      issue: "[SEC MOD-9] 'stores nothing for that page' holds only for the index and the <view>/ tree. The run's captures/viewport-0.png, captures/full.png, report.json and report.json.steps/NN.png stay in <root>/sessions/<id>/run-NNN/. The 0d0e706 root keeps 20 PNGs of the progress page refused for the host name. Failed runs (never deny-checked) leave their images the same way. The MOD-9 test checks only <root>/home/loaded."
+      fix: "On a skip or a RunFailed, remove the run's work folder contents (captures/, report.json, report.json.steps/) before returning; better, keep run work folders outside the capture root and remove them at closeSession. Extend the MOD-9 test to assert no PNG of the refused page anywhere under the root. Delete sessions/capture-route-views-20261202T150116Z-a9c68955/run-133..136 from the 0d0e706 root (the capture.json skip list stays as the record)."
+    - id: 2
+      severity: major
+      where: "scripts/ui-quality/judge-session.ts:339-343 (committedSeedId), :437-466 (checkState), :477-503 (checkIndex), :982 (judge loop); scripts/ui-quality/capture.ts:245 (checkInstance), :273 (readCaptureIndex)"
+      issue: "The consumer rule is enforced only in capture.ts. judge-session.ts (and simman-smoke.ts) still use checkState, which reads seed.id from the working tree, accepts any seed_id when the file is missing, and never checks mode, stub, TEST-SEED, BUILD-OVERRIDE or test_seed. checkIndex checks no exact key set, schema, mode or build_sha, and the judge loop sends every index image: pointed at this root it would send all 424 images, including the 212 full.png that C5 says are never judged (some 10646 px wide), across all 15 views under one --view/--page-state label. The story's design decision says capture applies the same checks through the same functions; there are now two diverging instance checks."
+      fix: "One shared module (e.g. scripts/ui-quality/instance-check.ts) exporting capture.ts's checkInstance (fail-closed seed id at HEAD, mode, stub, data, markers, test_seed, build_sha, then root, hash, base URL, liveness) and readCaptureIndex (C5 exact). capture.ts, judge-session.ts, simman-smoke.ts (look runs) and the mobile-projects sandbox harness call it; checkState/checkIndex become thin wrappers or go. judge-session selects kind viewport only and filters by --view/--page-state. Land it before baseline-first-grade resolves a key against this root."
+    - id: 3
+      severity: minor
+      where: "scripts/ui-quality/capture.ts:534 (four keys compared), :623 (content_sha256 kept from the first run)"
+      issue: "A rerun compares build_sha, seed_id, simman_sha and manifest_sha256 but not the instance. content_sha256 is computed after the restamp, so every instance differs (i-3310 683bb204, i-3311 9c477c53, i-3313 ccdcfc31; the index holds 68392805). Images from a second instance join the root under the first instance's hash, and judge-session --state with the second instance then refuses. Refusing on plain content_sha256 inequality would block sandbox-viewer-guide's later views."
+      fix: "Record a restamp-excluded hash (instanceHash(inst, <home/jobs/<id>.json of each clock: restamped entry>)): it is 95a024a0... on all four instances of this seed. Store it in the index (optional C5 field, this story owns C5) and refuse a rerun whose value differs; record each session's full content_sha256 and base_url in the session record. Note every image also shows the instance port (layout.tsx:50 'loopback only · 127.0.0.1:3312'), so a rerun on another port adds visibly different text."
+    - id: 4
+      severity: minor
+      where: "scripts/ui-quality/simman-smoke.ts:204-211 (pageText), :214-219 (denyStrings); scripts/ui-quality/capture.ts:464"
+      issue: "Tags are replaced by a space, so React's <!-- --> separator between adjacent text expressions splits a path ('/pantheon<!-- -->/shared/' -> '/pantheon /shared/') and passes; so do inline-element splits, input values and placeholders (visible in the image), numeric entities, Cf characters (soft hyphen, zero-width) and CSS content. There is no key-shape pattern (sk-ant-, sk-proj-, AIza pass). The check reads the server HTML only, so text fetched after hydration (useJob polling /api/jobs/<id>) is never checked."
+      fix: "Match on two normalizations (tags removed with '' and with ' '), drop HTML comments first, decode numeric entities, strip \\p{Cf}, include value/placeholder/alt/title/aria-label attributes and <style> content, and add key-shape regexes (provider prefixes, PEM headers) alongside the deny file. Test the strings above. Optionally GET the /api/jobs/<id> body for job views."
+    - id: 5
+      severity: minor
+      where: "scripts/ui-quality/capture.ts:608-612 (report and .steps stored)"
+      issue: "Console messages, page errors and failed-request URLs in report.json are stored beside the images without the deny check. A planted console line holding /home/<user>/.config/gcloud, the host name and GEMINI_API_KEY= passed checkRunReport and checkCaptureReport. The reports are never printed, but later stories (check 8 evidence, visual QA) may read or forward them."
+      fix: "Run deniedIn over the report's console, page_errors and failed_requests text; on a hit keep the images (the page text passed) but store the report with those lists replaced by counts, or skip the page. State in C5 that a report is never sent to a model."
+    - id: 6
+      severity: nit
+      where: "scripts/ui-quality/gen-scenarios.ts:61-63 (DENSITY_QUERY)"
+      issue: "The states-table cols query lives in the generator and is in no recorded hash. A changed query on a rerun adds images made with another query to the same root (writeScenarios only checks scenarios still to run)."
+      fix: "Record the query, or a hash of the generated scenarios, in the index or session record and refuse a rerun that differs; or move the query into the manifest entry."
+    - id: 7
+      severity: nit
+      where: "scripts/ui-quality/capture.ts:590"
+      issue: "The after-run check is checkState only; a TEST-SEED or BUILD-OVERRIDE marker or a mode change made during the run is not seen."
+      fix: "Re-run checkInstance (without liveness) after the last run."
+    - id: 8
+      severity: nit
+      where: "commit f5413ee"
+      issue: "AC 12 says git status shows only the three new files; the commit also adds the spec and four episode markers."
+      fix: "None needed beyond noting that the workflow files are expected."
+  questions_answered:
+    home_loaded_clock: "Not clock-dependent. The header count (layout.tsx:18-21, listJobs active) and home's set badges (activeSetIdsIn) read only each job's state field, which the restamp never changes (it writes heartbeatAt only), and neither reads Date.now(). The restamped job is a measure job with no queue file, so it targets no set, and progress.loaded shows the queue's running row (the static -stal job). '3 jobs running' counts queued, the static not-responding job and the restamped job whatever the time. clock: static is correct; no seed or header change is needed for the capture. Separately, counting a not-responding job as 'running' is a UI-quality point for the grade."
+    full_png_check: "fullSizeProblem (>= viewport each way) is justified: 40 full.png are wider than the viewport. It has no upper bound; full.png is never judged, but any story that sends it must downscale or tile."
+  acceptance_criteria:
+    - {ac: 1, result: pass, how: "read gen-scenarios.ts (checkScenario allows goto/capture only); tests 'every generated scenario ... no vision, tapRole, tapText, fill or wait'"}
+    - {ac: 2, result: pass, how: "captureArgs and runOne read; argv stand-in test; checkInstance -> checkState(live) runs before any URL is read"}
+    - {ac: 3, result: pass, how: "checkInstance :254-256; act/perf and local-real tests"}
+    - {ac: 4, result: pass, how: "checkWorktree with lock hash at start and after the runs; off-pin/dirty/config/lock test"}
+    - {ac: 5, result: pass, how: "runChild env allowlist (PATH, HOME, TMPDIR, PLAYWRIGHT_BROWSERS_PATH); canary test; 212 real reports skip_verify true, no usage; no ledger line"}
+    - {ac: 6, result: pass, how: "424 stored = 424 expected, 15 views x states x 4 sizes x 2; my own count and hash check"}
+    - {ac: 7, result: pass, how: "212 reports: simman_sha = pin, read_only and skip_verify true, exact key sets; flagged list in capture.json (8, by path and step)"}
+    - {ac: 8, result: pass, how: "index fields and every sha256 verified independently; manifest_sha256 per the test marker and the loader call"}
+    - {ac: 9, result: pass, how: "job.running (restamped) skipped, not counted; static-only test"}
+    - {ac: 10, result: pass, how: "viewer-graph, viewer-table, guide-card skipped 'no URL in the state file'; test"}
+    - {ac: 11, result: pass, how: "four-key refusal and listed-file hash check before anything is written; tests. See finding 3 for the instance gap"}
+    - {ac: 12, result: pass, how: "capture, manifest and scenario-lint tests and typecheck exit 0 (full npm test per the builder's shards, not rerun); no PNG committed; instance stopped at review start; see finding 8"}
+    - {ac: 13, result: pass, how: "--allow-origin once per instance origin; planted foreign page_origin test; all 636 real origins 127.0.0.1:3312"}
+    - {ac: 14, result: pass, how: "REAL-DATA, copied snapshot and foreign seed tests; content hash checked before and after"}
+    - {ac: 15, result: pass, how: "index carries content_sha256 beside seed_id"}
+    - {ac: 16, result: pass, how: "cwd-run-NNN empty folders under the session; planted simman.config.yaml test"}
+    - {ac: 17, result: fail, how: "pageTextHits probes: the five classes are refused, but the refused page's images stay under the capture root (finding 1); bypasses in finding 4"}
+    - {ac: 18, result: pass, how: "umask 077; every folder 0700 and file 0600 in the real root"}
+    - {ac: 19, result: pass, how: "checkInstance: seed id via git show HEAD, markers, test_seed, data; test plants each (gap in the other consumers: finding 2)"}
+  commands:
+    - {cmd: "lane-env.sh ui node --import tsx --test test/ui-quality-capture.test.ts", exit: 0, result: "26/26"}
+    - {cmd: "lane-env.sh ui node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, result: "57/57"}
+    - {cmd: "lane-env.sh ui node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, result: "12/12"}
+    - {cmd: "lane-env.sh ui npm run typecheck", exit: 0}
+    - {cmd: "python3 -I verify.py <real root>", exit: 0, result: "424 images, 0 bad, 114 taller, 40 wider, 212 reports pass, 0 mode violations"}
+    - {cmd: "python3 -I hash.py i-3310 i-3311 i-3312 i-3313", exit: 0, result: "content hashes all differ; restamp-excluded hash 95a024a0 on all four"}
+    - {cmd: "lane-env.sh ui node --import tsx probe.mts report-copy.json", exit: 0, result: "10 refused, 10 kept (bypasses); planted report accepted"}

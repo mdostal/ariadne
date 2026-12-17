@@ -25,6 +25,7 @@ import { stateHref } from "@/lib/switcher";
 import { SetTabs } from "../../../components/SetTabs";
 import { SuggestionList } from "../../../components/SuggestionList";
 import "./suggestions.css";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Suggestions · Ariadne" };
@@ -155,21 +156,9 @@ export default async function SuggestionsPage({ params }: { params: Promise<{ se
 
   return (
     <>
-      <nav className="breadcrumb" aria-label="Breadcrumb">
-        <ol>
-          <li>
-            <a href="/">Crawl sets</a>
-          </li>
-          <li>
-            <a href={setBase}>
-              {set.target} · {set.role}
-            </a>
-          </li>
-          <li aria-current="page">Suggestions</li>
-        </ol>
-      </nav>
+      <BackLink href={setBase} label={`${set.target} · ${set.role}`} />
       <div className="title-row">
-        <h1>Suggested flows</h1>
+        <h1 id="page-title">Suggested flows</h1>
         {counts && (
           <span className="muted sugg-counts" data-counts>
             {counts.new} new · {counts.accepted} accepted · {counts.rejected} rejected

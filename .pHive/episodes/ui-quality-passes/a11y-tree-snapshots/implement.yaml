@@ -1,0 +1,12 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T18:21:00Z"
+artifacts:
+  - ui/e2e/a11y-tree/tree.spec.ts
+  - ui/e2e/a11y-tree/snapshots/ (15 files)
+  - ui/e2e/known-failures/a11y-tree/features.tree.landmarks.json
+notes:
+  - "tree.spec.ts: describe 'Accessibility tree: a tree review, not a screen-reader pass' (tag @desktop). One test per route view, '<view> tree.landmarks at desktop (<view>.loaded)': open the loaded page state, then under the C8 helper one toMatchAriaSnapshot(body, <file text>) and three counts (exactly one level-1 heading; tables on the page = tables listed; Breadcrumb navigation exactly as listed). A failed match also names each listed node the page lacks entirely. Five page-less tests (desktop only): the files' rules, the wording, a bad snapshot named, the C8 rule both ways, a stale or wrong tree file named. At load, under any filter: the manifest's route views must be the 15 and list the tree test; the snapshot folder must hold exactly the 15 files and each must state the required parts with no literal port, pid or clock value; the a11y-tree C8 files must hold the family rules."
+  - "Snapshot files: written from criterion 2's list. A research aid (scratch only, deleted) listed from a dumped tree the nodes of the required kinds with their ancestors; each file was then reviewed against the list: state attributes dropped (only [level=1] kept), the banner's running counts and the sort buttons' direction words made patterns, a sort button required to end at the sort action (no glyph), evidence links required by their state id, the crawled-page link a pattern without a port. No file was changed to make a failing view hold."
+  - "Landing run, look instance i-3312 (build 1b44969, seed 88105fd5), desktop project, e2e/a11y-tree/: with no C8 file exit 1, 19 passed, 1 failed: features (the sorted column's button is named 'States , sort ascending ▼'; the glyph comes from features.css:22-23 ::after). With ui/e2e/known-failures/a11y-tree/features.tree.landmarks.json (fix_story intake: no Step 6 story owns Features) exit 0, 20 passed, the reporter lists the file. 14 of 15 views hold; a tree review, not a screen-reader pass."
+  - "No file under ui/app or ui/lib changed; the sandbox config, known-failures.ts and the C1 files are untouched."

@@ -1,0 +1,28 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T06:22:23Z"
+artifacts:
+  - ui/e2e/fixtures/table-set.ts
+  - ui/e2e/fixtures/make-table-set.ts
+  - ui/e2e/fixtures/make-compare-set.ts
+  - ui/e2e/fixtures/make-flows-set.ts
+  - ui/e2e/fixtures/make-features-set.ts
+  - ui/e2e/fixtures/make-suggestions-set.ts
+  - ui/e2e/fixtures/make-overview-set.ts
+  - scripts/ui-quality/manifest.ts
+  - scenarios/ui-quality/views/
+notes: >-
+  Read the generators, the read library (sets, scores, artifacts, queue, overlay-format), the 15 route
+  pages and job-health. Findings that change how the fixture is built: (1) the state level of the leaf
+  registry has four families (items, groupings, levels, connectivity), so the States table shows at most
+  six information groups; seven groups show on the Flows table of a five-member set side by side
+  (MAX_SIDE_BY_SIDE is 5: Flow, five members, Scores). (2) A malformed set.json is a NotFoundError in the
+  read library (readSet), so the Flows table's "Could not read this crawl set" and the compare view's
+  "Could not work out same-route states" need an I/O error inside the reader; no stored file reaches them,
+  and a member graph that does not parse is skipped by sameRoute, not an error. (3) A damaged member
+  suggestions.json is skipped (SuggestionsFileError); "Could not read suggestions" comes from the target
+  overlay failing validation. (4) runDir in set.json is never read (members resolve by snapshot id), so it
+  can be written relative and two runs stay byte-identical. (5) A running job of a queue kind appears on
+  /progress; the restamped running job is a measure job with no queue file, so /progress stays clock-free.
+  (6) ui/.next build at 635c579 fails check-trace (ui/e2e/known-failures/*.json traced into the
+  standalone output); the server.js is still written.

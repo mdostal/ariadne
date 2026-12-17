@@ -1,0 +1,26 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T17:26:00Z"
+artifacts:
+  - configs/ariadne-ui-sandbox.json
+  - docs/runs/2026-12-02-ariadne-ui-sandbox.md
+  - docs/runs/README.md
+  - /pantheon/shared/ariadne/ui-quality/self-crawl/SHA256SUMS
+checks:
+  - "AC1 config: startUrl http://127.0.0.1:3390/ (3390 in 3310..3399); loadConfig/validate pass; `src/cli.ts crawl` with a copy whose startUrl is ftp: and actionDelayMs 10 exits 1 'Invalid config' and creates no runs folder"
+  - "AC1 instance: `scripts/ui-sandbox.sh start --build 0d0e7061c72caf1dab348318c2baa5aa595c8951 --mode look --port 3390` exit 0; state.json port 3390, base_url http://127.0.0.1:3390, mode look, stub deny-all, data fixture, build_sha 0d0e7061..., seed_id 88105fd5... (= git show HEAD:scenarios/ui-quality/seed.id)"
+  - "AC1 restart: stop (exit 0, group gone, state.json deleted), start again on 3390 (exit 0, accepted), GET /progress, /sets/seedapp-signed-out-set-20261202T093015Z/suggestions, /targets/seedapp/priorities (entry URLs from the desktop graph.json): 200, 200, 200; stop (exit 0, group gone)"
+  - "AC2: crawl ran as one process (pid 244207) with ARIADNE_LOCK/HOME/RUNS = /pantheon/scratch/ariadne/ui-quality/self-crawl/{crawl.lock,home,runs}; its lock body named that pid in 336 of 337 five-second samples; /pantheon/shared/ariadne/home/crawl.lock absent before, in all 337 samples and after. Budget maxStates 30, maxDepth 3, timeLimitSec 600, perRouteCap 2, maxActionsPerState 30, maxSelectOptions 1; wall 1690 s (14:46:13 to 15:14:23 UTC), crawl 237/231/255 s, load pauses 960 s; load 83.19 at start, 12.35 at end; all in the run summary"
+  - "AC3: blockedRequests 0 in every member and no write-verb edge with activated true; hashed listing of <instance>/home and runs (417 files) byte-identical before and after (cmp), both = content_sha256 80e9dd0a...; stub.log 0 bytes after the crawl and after the restart"
+  - "AC4: one set ariadne-ui-local-set-20261202T144615Z (complete) with set.json; members desktop, tablet, mobile each with graph.json (parses; 29 entry URLs, all on http://127.0.0.1:3390/); copied to /pantheon/shared/ariadne/ui-quality/self-crawl/runs/ (diff -r with the source: identical); SHA256SUMS: sha256sum -c OK x3"
+  - "AC5: run summary holds the three `ariadne summarize` outputs (exit 0 each) plus port, build SHA, seed id, budget, states/edges (30/332 each), mapped never pressed (68 each), requests aborted (0 each), route views reached; grep for /pantheon, /home, /tmp and .png finds only the kept set's folder (and a <crawl scratch> placeholder)"
+  - "AC6 (close-with-reason): not needed; the crawl worked"
+  - "AC7: instance stopped, no process of its group remains (pgrep -g: none); nothing written under /home, /root, /tmp or /var/tmp (shards' check-tmp-spill and check-sandbox-home clean); unit suite as three shards: 1/3 exit 0 601/601 (28 files), 2/3 exit 0 447/447 (28 files), 3/3 exit 0 407/407 (27 files), 83 files, 1455 tests; git status shows only the three files plus the story's spec and step markers"
+  - "AC8 consumer rule: scratch check (seed_id == HEAD seed.id, no TEST-SEED/BUILD-OVERRIDE/REAL-DATA, data fixture, mode look, stub deny-all, port, fresh content hash, live pid and 200) accepted the real instance and an unplanted copy, and refused six planted copies: other seed id, root seed.id naming the planted id, TEST-SEED, BUILD-OVERRIDE, data local-real, mode act. It is a scratch script, not a committed test: the story's files_to_modify allow no code"
+  - "typecheck: npm run typecheck exit 0"
+metric:
+  name: self_crawl.route_views_reached
+  value: 8
+  target: 1
+  met: true
+  detail: "home, set, features, flows-table, suggestions, progress, job, priorities (desktop; tablet and mobile the same). Not reached: states-table, state-detail, app-overview, app-graph, flow-detail, viewport-compare, not-found (the 30-state cap was spent at depth 1 on the seed's 15 set pages and their priorities pages)"

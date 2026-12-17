@@ -1,0 +1,4 @@
+{"schema":1,"ts":"2026-12-02T06:47:42.793Z","session_id":"fixture-a","phase":"reserved","story":"fixture","kind":"smoke","provider":"google","model":"gemini-2.5-flash","calls":4,"input_tokens":0,"output_tokens":0,"usd":0.24,"estimated":true}
+{"schema":1,"ts":"2026-12-02T06:47:46.602Z","session_id":"fixture-a","phase":"settled","story":"fixture","kind":"smoke","provider":"google","model":"gemini-2.5-flash","calls":1,"input_tokens":0,"output_tokens":0,"usd":0.06,"estimated":true}
+{"schema":1,"ts":"2026-12-02T06:54:05.159Z","session_id":"fixture-b","phase":"settled","story":"fixture","kind":"judge","provider":"google","model":"gemini-2.5-flash","calls":5,"input_tokens":10010,"output_tokens":494,"usd":0.004238,"estimated":false}
+{"schema":1,"ts":"2026-12-02T07:00:00.000Z","session_id":"fixture-c","phase":"reserved","story":"fixture","kind":"judge","provider":"google","model":"gemini-2.5-flash","calls":2,"input_tokens":0,"output_tokens":0,"usd":0.12,"estimated":true}

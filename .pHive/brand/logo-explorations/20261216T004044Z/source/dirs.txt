@@ -1,0 +1,3 @@
+A square labyrinth reduced to two bold concentric turns in ink, with one unbroken rose-madder line entering at the outer gap and ending in a solid dot at the centre, flat two-colour geometry with a uniform heavy stroke that stays legible as a 16px favicon.
+A clew, a ball of thread, drawn as a solid rose-madder circle crossed by two bold ink arcs, with a single loose thread end leaving it and stopping at a small round node, flat and symmetrical with no fine detail so it reads at 16px.
+A geometric capital A monogram in heavy ink strokes on a square grid whose crossbar is a rose-madder thread that loops once through the letter and ends in a node dot, flat, no gradients and no text, holding its shape at 16px.

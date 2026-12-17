@@ -10,6 +10,7 @@ import { toPublicJob, type PublicJob } from "@/lib/public-job";
 import { resumeTargetFor } from "@/lib/queue";
 import { CorruptJobError, isJobId, readApi } from "@/lib/read";
 import { JobPageView } from "./JobPageView";
+import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
 
@@ -38,20 +39,13 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const loaded = load(id);
   if (loaded.kind === "missing") notFound();
   const breadcrumb = (
-    <nav className="breadcrumb" aria-label="Breadcrumb">
-      <ol>
-        <li>
-          <a href="/progress">Progress</a>
-        </li>
-        <li aria-current="page">Job {id}</li>
-      </ol>
-    </nav>
+    <BackLink href="/progress" label="Jobs" />
   );
   if (loaded.kind === "unreadable") {
     return (
       <>
         {breadcrumb}
-        <h1>Could not read job status</h1>
+        <h1 id="page-title">Could not read job status</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">
             The status file for this job is not a valid job status. The process that owns the job may be rewriting
@@ -61,8 +55,8 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             <a className="btn" href={`/jobs/${id}`}>
               Retry
             </a>
-            <a className="btn" href="/">
-              Back to Crawl sets
+            <a className="btn" href="/sets">
+              Back to Sets
             </a>
           </div>
         </section>

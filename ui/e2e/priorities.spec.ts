@@ -580,10 +580,15 @@ test("AC7: keyboard only: add, edit and remove a rule with Tab, arrows, Enter an
   await expect(page.locator('input[name="prio-kind"]:checked')).toBeFocused();
 });
 
-test("the crawl sets list links each set's target to its Priorities editor", async ({ page }) => {
-  await page.goto("/");
-  const links = page.locator("section[data-set-id] [data-priorities-link]");
-  expect(await links.count()).toBeGreaterThan(0);
+test("the Sets list links each target to its Priorities editor, from the target's sheet", async ({ page }) => {
+  // Pass 3 (option B): the list is one row per target on /sets; the target's sheet (docked at this width)
+  // carries its Priorities link once, beside "Open latest set".
+  await page.goto("/sets");
+  const row = page.locator(`li.target-row[data-target="${TARGET}"] a[data-sheet-link="target"]`);
+  await row.click();
+  await expect(page.locator('[data-sheet="target"]')).toHaveAttribute("data-sheet-key", (await row.getAttribute("data-sheet-key"))!);
+  const links = page.locator('[data-sheet="target"] [data-priorities-link]');
+  expect(await links.count()).toBe(1);
   for (const href of await links.evaluateAll((els) => els.map((e) => e.getAttribute("href")))) expect(href).toBe(PAGE);
   await expect(links.first()).toHaveAccessibleName(`Priorities of ${TARGET}`);
   await links.first().click();

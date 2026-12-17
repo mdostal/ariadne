@@ -1,0 +1,27 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T20:10:00Z"
+artifacts:
+  - src/cli/chart.ts
+  - src/chart-site.ts
+  - src/cli/guide.ts
+  - src/guide-server.ts
+  - src/guide-client/guide.js
+  - src/viewer/index.html
+  - src/viewer/viewer.js
+  - test/guide-client.test.ts
+  - test/fixtures/server.ts
+  - scripts/ui-sandbox.sh
+  - scripts/ui-quality/capture.ts
+  - scenarios/ui-quality/views/viewer-graph.yaml
+  - scenarios/ui-quality/views/viewer-table.yaml
+  - scenarios/ui-quality/views/guide-card.yaml
+findings:
+  - "`ariadne chart` (bin/ariadne.js chart, src/cli.ts:399) writes index.html, viewer.js, viewer.css, shared.js, data.js, vendor/ (Cytoscape, ELK), svg/<snapshot>.svg and shots/<snapshot>/<state>.webp|png. It only reads the run folder. On the seed's fixture snapshot (seedapp-signed-out-desktop-20261202T093016Z, the seed index's default viewer-graph.loaded, viewer-table.loaded and guide-card.loaded) it writes 12 files plus 20 screenshots; no /pantheon or /home string in any of them."
+  - "The viewer's assets are relative (viewer.css, vendor/..., data.js), so /table/ must map /table/<file> to <file>. One inline script after viewer.js waits for window.ariadneViewer and presses #table-btn: #table-view is then shown with 21 rows at 1440x900 and 390x844."
+  - "`ariadne guide serve` takes --host and --port; corsOrigins and driftLog come only from the config (guide.server). driftLog defaults to the relative runs/guide-drift.jsonl and is written only on POST /drift; '' turns it off. On the first SIGTERM it closes the server and may stay alive; a second SIGTERM or SIGKILL ends it (stop's SIGKILL after 10 s covers it)."
+  - "Risk check (the story's 'research proves one route answer and one visible card'): with the guide server on the seed's snapshot and a pass-through host page on another port, GET /route?goal=who works here&from=<host page URL> answers the from=menu route (the guide normalises the page to a route, not an origin), and Chromium shows [data-ariadne-guide=card] 'Step 1 of 2 / Click “Open menu” button (top left)' at 1440x900 and 390x844 with the client loaded from the host page's own origin and AriadneGuide.start(goal, {server, persist: false, reportDrift: false})."
+  - "SimMan at the pin (engine/flow-runner.mjs) opens <base>/ first, then each goto waits for domcontentloaded and network idle, and capture settles the DOM: the table script and the card's /route fetch finish before the image."
+  - "startFixture() listens on ephemeral 127.0.0.1 ports (the app, a cross-origin asset listener and a UDP socket) and cannot be given a port without editing test/fixtures/server.ts; the host page (a sandbox port) is the only way in."
+  - "Process group: the UI server is started with setsid, so another process can only join its group from inside its session. With the switch the group leader is a bash that starts the three added servers in the background (same group and session) and then execs the UI server, so pid = pgid stays the UI server's."
+  - "capture.ts takes the kind's URL from the state file and passes --allow-origin for each non-null URL; the capture root is keyed by build_sha, so decision 24's fresh root is the build of this story's own commit."

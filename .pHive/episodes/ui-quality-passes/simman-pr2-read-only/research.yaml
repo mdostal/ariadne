@@ -1,0 +1,20 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T11:05:00Z"
+artifacts:
+  - "simman:engine/browser-context.mjs (read at 066ba6f)"
+  - "simman:cli/config.mjs, cli/run.mjs, cli/synthesize.mjs, agent/synthesize.mjs (read)"
+  - "simman:engine/flow-runner.mjs (read only: runActualFlow destructures `block`, so every new rule travels in it)"
+  - "simman:engine/__tests__/phone-auth-block.helpers.mjs and the three phone-auth-block test files"
+  - "scripts/ui-quality/simman-smoke.ts, judge-session.ts (checkState, instanceHash, runChild)"
+  - "ui/app/api/jobs/[id]/route.ts, ui/lib/use-job.ts, ui/app/components/JobProgress.tsx, ui/lib/job-health.ts, src/read/validate.ts (JOB_ID_RE)"
+findings:
+  - "Base: PR 1's branch feat/provider-defaults at 066ba6f (the review-fix head); integration/judge 0e06c49 = current pin."
+  - "matchesBlockPattern(pattern, url) has two call sites: the context route handler (request.method() known) and the CDP redirect guard (event.request.method known)."
+  - "installBlockRouting and installRedirectGuard already install whenever state.patterns is non-empty, so appending the read-only rule to `block` installs routing with no user pattern."
+  - "runActualFlow passes only `block` to createBlockState; an origin allowlist must also travel inside `block` (as a rule object) to leave flow-runner.mjs unchanged."
+  - "evalTruthSignal skips any request in blockState.blockedRequests, and runFlow's network list is cumulative over the run."
+  - "A step whose native act throws fails unless it carries a truth (decidePass: truth is authoritative)."
+  - "The job page polls GET /api/jobs/<id> every 1000 ms while queued/running; Cancel sends POST to the same URL with JSON {action: cancel}; a running job with a heartbeat older than 120 s reads not responding. Job ids match ^\\d{8}T\\d{6}Z-[a-z0-9]{4}$."
+  - "The public check refuses 127.0.0.1:33, localhost:<port>, key-shaped prefixes and the private names; SimMan tests use app.test fixtures and ephemeral loopback servers."
+  - "Real Chromium is available to the tests through the lane wrapper (PLAYWRIGHT_BROWSERS_PATH); the two existing real-browser block tests run, not skip."

@@ -1,0 +1,7 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T15:35:00Z"
+artifacts: [.pHive/epics/ui-quality-passes/specs/mobile-projects-harness.feature]
+notes:
+  - "Scenarios for all 14 criteria: the config without a web server and its refusals (state file, ports, liveness), the consumer rule (seed_id, TEST-SEED, BUILD-OVERRIDE, REAL-DATA, data), the seven projects, SEC MIN-4, the ignore rule, the pointer, the sweep's three checks and their sizes, the C8 rule in both directions and per scheme, the null-threshold skip, thresholds.yaml, the duration budget, the axe tag and the landing files."
+  - "Added beyond the criteria: a view whose URL is null in the state file (viewer_url, guide_host_url) is a listed skip, never a hold; sandbox-viewer-guide fills those URLs."

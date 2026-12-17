@@ -1,0 +1,241 @@
+id: a11y-keyboard-specs
+epic: ui-quality-passes
+title: Keyboard assertions for the seven views that lack them, in seven new spec files
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [e2e-per-lane-ports, mobile-projects-harness]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.specs_with_keyboard_assertions
+  direction: up
+  unit: count
+  baseline: 9
+  target: 16
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the UI specs with keyboard assertions out of 16: the nine that have them at 7567073 (features, graph, jobs, metric-tree, priorities, progress, state-detail, suggestions, viewport-switcher; `grep -l 'keyboard.press\\|\\.press(' ui/e2e/*.spec.ts`) plus each file under ui/e2e/keyboard/ whose four assertions run."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Adds keyboard assertions for the seven UI specs that have none: states-table, flows, viewport-compare,
+  app-overview, crawl-sets, engine-ab and measure. Each gets a sibling file under ui/e2e/keyboard/ with
+  the same name. The seven existing specs are not edited. The new files run in the existing Playwright
+  config (ui/playwright.config.ts, its own server and fixtures) at `desktop-suite` size (1280x720, mouse),
+  not in the sandbox config. Every current failure is recorded in a known-failure file (C8) under
+  ui/e2e/known-failures/keyboard/. Nothing is repaired here.
+
+  Why: keyboard use is a locked decision of this plan: it is checked by Playwright assertions, not by a
+  persona. Nine of the 16 UI specs assert keyboard behaviour today; these seven do not. The gate per view
+  counts the tests listed for it, keyboard among them.
+
+  Contracts: produces C8 files in family `keyboard`, whose `check` is a test id. The fields are inlined
+  under `contracts`.
+
+  Decisions that bind it:
+  - New spec files, never edits to the seven existing ones, so a fix story that owns a view's desktop
+    spec does not collide with this story.
+  - A failing assertion lands with a C8 file naming its fix story; the run fails if the assertion holds
+    while the file exists.
+  - The C8 rule is applied with the helper ui/e2e/mobile/known-failures.ts, which mobile-projects-harness
+    owns. That story is in this story's depends_on (planner ruling), so the helper is on the branch when
+    the implement step starts; this story does not write a second copy of the mechanism.
+
+  DO: seven spec files under ui/e2e/keyboard/ and the C8 files of family `keyboard`.
+  DO NOT: edit ui/e2e/{states-table,flows,viewport-compare,app-overview,crawl-sets,engine-ab,measure}.spec.ts;
+  change any file under ui/app or ui/lib; edit ui/playwright.config.ts, ui/e2e/env.ts, ui/e2e/helpers.ts
+  or ui/e2e/global-setup.ts; add a fixture generator; use a persona or SimMan; retry a test until it
+  holds.
+acceptance_criteria:
+  - >-
+    Given each of the seven views (states-table, flows, viewport-compare, app-overview, crawl-sets,
+    engine-ab, measure), when its keyboard spec presses Tab from the top of the page, then every
+    interactive control on the page is reached, in reading order (the order of the controls in the
+    document), and each control is activated by Enter or by Space as its role requires.
+  - >-
+    Given a control focused by Tab in any of the seven specs, when its computed style is read, then it
+    has a visible outline (an outline style other than none with a width above 0).
+  - >-
+    Given any of the seven views, when Tab is pressed past the last control and Shift+Tab before the
+    first, then focus leaves the page content and returns; no control holds focus for more than one
+    press (no keyboard trap).
+  - >-
+    Given a sort, a page change or a write made from the keyboard on a view that has one, when the
+    action completes, then focus is on the element the spec states for that action, and the spec names
+    that element in the test title.
+  - >-
+    Given the seven new files, when the existing config lists its tests
+    (`scripts/env.sh npm --prefix ui run test:e2e -- --list`), then the tests under ui/e2e/keyboard/ are
+    listed in the chromium project at 1280x720, and `git diff --stat` shows no change to the seven
+    existing specs of the same names.
+  - >-
+    Given every keyboard failure found at landing, when the story closes, then each has one C8 file
+    under ui/e2e/known-failures/keyboard/ named <view>.<test-id>.json, with `family: keyboard`, `view`
+    a C1 id, `check` a test id such as keyboard.tab-order, `sizes: [desktop-suite]`, `scheme: null` and
+    a `fix_story` that is a Step 6 story id or `intake`. The suite holds with the files in place, and a
+    held assertion with its file still present fails the run.
+  - >-
+    Given the story's changes, when `scripts/env.sh npm --prefix ui run test:e2e`,
+    `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` finish, then each exits 0,
+    `git status --porcelain` shows only files under ui/e2e/keyboard/ and ui/e2e/known-failures/keyboard/,
+    and every artifact is under /pantheon.
+steps:
+  - id: research
+    description: >-
+      Read the seven existing specs for their fixtures and routes (each writes its fixture set into
+      E2E_RUNS in beforeAll and removes it in afterAll), the keyboard patterns already in the suite
+      (tabTo in ui/e2e/priorities.spec.ts line 128, the Tab loop in ui/e2e/graph.spec.ts lines 416-419,
+      the skip-link test in ui/e2e/jobs.spec.ts lines 35-36), ui/e2e/env.ts as e2e-per-lane-ports left
+      it, and ui/e2e/mobile/known-failures.ts if it has landed. List the interactive controls of each
+      of the seven pages.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specs from the acceptance criteria before any code, per view: the Tab order
+      with the expected list of controls, activation by Enter or Space, the visible outline, the
+      no-trap walk, and the stated focus target after each sort, page change or write the view has.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write the seven files under ui/e2e/keyboard/. Each sets up the same fixture set as its sibling
+      spec and removes it afterwards. Run them in the existing config, and write one C8 file per failing
+      view and test id under ui/e2e/known-failures/keyboard/. If ui/e2e/mobile/known-failures.ts is not
+      on the branch, stop and report. Change no file under ui/app or ui/lib.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behavior specs. Run the full existing suite in one slot through
+      scripts/env.sh and confirm it holds with the C8 files, and that a held assertion with its file
+      present fails. Run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`. Record the
+      metric (specs with keyboard assertions, out of 16).
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that the seven existing specs are unchanged, that each new spec asserts all four behaviours,
+      that every stated focus target is named in a test title, that each C8 file names one view, one
+      test id and a fix story, and that no fixture set is left behind in the suite's runs root.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes with the count of keyboard known-failure files per view in the commit message."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", runtime: "Node >= 22.5", browser: "playwright 1.64.1 and @playwright/test 1.64.1", ui: "Next.js 16.4.6 standalone (ui/)", tests: "Playwright Test through ui/playwright.config.ts (one worker, chromium, 1280x720)"}
+  key_files:
+    - {path: ui/playwright.config.ts, purpose: "The existing config these specs run in: testDir ./e2e, one worker, the chromium project, its own webServer"}
+    - {path: ui/e2e/priorities.spec.ts, purpose: "tabTo(page, selector, back, max) at line 128: press Tab until the focused element matches; the helper pattern to copy"}
+    - {path: ui/e2e/graph.spec.ts, purpose: "Tab into a list, arrow keys, Enter and toBeFocused (lines 412-443): the fullest keyboard test in the suite"}
+    - {path: ui/e2e/jobs.spec.ts, purpose: "First Tab lands on the skip link (lines 35-36); focus stays on a button after Enter (lines 102-104)"}
+    - {path: ui/e2e/states-table.spec.ts, purpose: "Sibling of keyboard/states-table.spec.ts: its fixture set (fixtures/make-table-set.ts) and routes. Not edited"}
+    - {path: ui/e2e/flows.spec.ts, purpose: "Sibling of keyboard/flows.spec.ts. Not edited"}
+    - {path: ui/e2e/viewport-compare.spec.ts, purpose: "Sibling of keyboard/viewport-compare.spec.ts. Not edited"}
+    - {path: ui/e2e/app-overview.spec.ts, purpose: "Sibling of keyboard/app-overview.spec.ts. Not edited"}
+    - {path: ui/e2e/crawl-sets.spec.ts, purpose: "Sibling of keyboard/crawl-sets.spec.ts (the home page and /sets/<id>). Not edited"}
+    - {path: ui/e2e/engine-ab.spec.ts, purpose: "Sibling of keyboard/engine-ab.spec.ts. Not edited"}
+    - {path: ui/e2e/measure.spec.ts, purpose: "Sibling of keyboard/measure.spec.ts (the Measure write). Not edited"}
+    - {path: ui/e2e/mobile/known-failures.ts, purpose: "From mobile-projects-harness: the C8 reader and rule. NEW in this plan, not in the tree at 7567073; read only"}
+contracts:
+  - id: C8
+    role: produces (files of family keyboard)
+    file: "ui/e2e/known-failures/keyboard/<view>.<check-id>.json"
+    fields: >-
+      schema (1); family (keyboard); view (a C1 id: for example states-table, flows-table, flow-detail,
+      viewport-compare, app-overview, home, set); check (a test id such as keyboard.tab-order); sizes
+      ([desktop-suite], the C15 id for 1280x720 with a mouse); scheme (null); fix_story; recorded
+      (date); note. Rule: while the file exists the named test is expected to fail at the listed sizes;
+      the run fails if it holds there while the file exists; with no file, a failing test fails the run.
+      One file per view and check. A check story writes only its own family's folder; a fix story
+      deletes the files for its view and its checks. Example of the shape:
+      {"schema": 1, "family": "geometry", "view": "flows-table", "check": "check-4", "sizes": ["phone"],
+      "scheme": null, "fix_story": "mobile-flows-table", "recorded": "2026-12-02", "note": "sticky
+      column forced to 12rem"}.
+files_to_modify:
+  - {file: ui/e2e/keyboard/states-table.spec.ts, change: "NEW: Tab order, activation, visible outline, no trap, focus after a sort and after a page change"}
+  - {file: ui/e2e/keyboard/flows.spec.ts, change: "NEW: the same four assertions on the flows table"}
+  - {file: ui/e2e/keyboard/viewport-compare.spec.ts, change: "NEW: the same four assertions on the compare view"}
+  - {file: ui/e2e/keyboard/app-overview.spec.ts, change: "NEW: the same four assertions on the app overview"}
+  - {file: ui/e2e/keyboard/crawl-sets.spec.ts, change: "NEW: the same four assertions on the home page and the set page"}
+  - {file: ui/e2e/keyboard/engine-ab.spec.ts, change: "NEW: the same four assertions on the engine A/B part of flow detail"}
+  - {file: ui/e2e/keyboard/measure.spec.ts, change: "NEW: the same four assertions around the Measure write, with the stated focus target after it"}
+  - {file: ui/e2e/known-failures/keyboard/, change: "NEW folder: one <view>.<test-id>.json per failing view and test id found at landing"}
+code_examples:
+  - title: "Tab until a selector has focus, the helper pattern to copy into the keyboard specs"
+    file: ui/e2e/priorities.spec.ts
+    snippet: |
+      /** Presses Tab (or Shift+Tab) until the focused element matches `selector`; fails after `max` presses. */
+      async function tabTo(page: Page, selector: string, back = false, max = 40): Promise<void> {
+        for (let i = 0; i < max; i++) {
+          if (await page.evaluate((s) => document.activeElement?.matches(s) ?? false, selector)) return;
+          await page.keyboard.press(back ? "Shift+Tab" : "Tab");
+        }
+        throw new Error(`keyboard focus never reached ${selector}`);
+      }
+  - title: "First Tab lands on the skip link; landmarks checked by role"
+    file: ui/e2e/jobs.spec.ts
+    snippet: |
+      test("the shell and the home page are axe-clean, with landmarks and a skip link", async ({ page }) => {
+        await page.goto("/");
+        await expect(page.getByRole("banner")).toBeVisible();
+        await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+        await expect(page.getByRole("main")).toBeVisible();
+        await expect(page.getByRole("link", { name: "Crawl sets" })).toHaveAttribute("aria-current", "page");
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+        await expectAxeClean(page, "/");
+      });
+  - title: "How a sibling spec sets up and names its fixtures (the keyboard spec does the same and leaves the sibling untouched)"
+    file: ui/e2e/states-table.spec.ts
+    snippet: |
+      // beforeAll writes the table fixture set (fixtures/make-table-set.ts: a desktop member with 3 states
+      // and a mobile member with 5, hand-written scores.json files) into E2E_RUNS; afterAll removes it, the
+      // curves file it copies into ARIADNE_HOME and the no-curves server it starts. This file runs after
+      // scores-curves.spec.ts (alphabetical order, one worker), which also uses NO_REPO_CURVES_PORT.
+design_decisions:
+  - decision: "Test ids, used as the C8 `check` value: keyboard.tab-order (criterion 1), keyboard.focus-visible (criterion 2), keyboard.no-trap (criterion 3), keyboard.focus-after-action (criterion 4)."
+    rationale: "The outline names keyboard.tab-order as an example of a test id; the other three follow its form, one per criterion, so a C8 file can name exactly one of them."
+  - decision: "The C8 `view` is the C1 id of the page an assertion ran on, not the spec's name: crawl-sets covers home and set, flows covers flows-table, engine-ab covers flow-detail, measure covers the pages that show the Measure button."
+    rationale: "C8 is keyed by view and check, and a fix story deletes the files for its view."
+  - decision: "Reading order is the order of the interactive controls in the document. Each spec holds the expected list for its page and compares the sequence of focused elements with it."
+    rationale: "The outline asks for Tab in reading order; a written list makes a later reordering show up as a failing test."
+  - decision: "Each keyboard spec builds the same fixture set as its sibling in beforeAll and removes it in afterAll, using the sibling's generator under ui/e2e/fixtures/."
+    rationale: "The siblings remove their sets in afterAll, the suite runs with one worker in alphabetical order, and this story may not edit the siblings or add a generator."
+  - decision: "fix_story is the Step 6 story that owns the view (mobile-states-table, mobile-flows-table, mobile-flow-detail, mobile-viewport-compare, mobile-app-graph, mobile-state-detail) or `intake` when no story is named for the view."
+    rationale: "Step 4 records every current failure against a fix story; fix-round-1-intake attaches every C8 file to a story, a placeholder, round 2 or a triage id."
+cross_cutting: []
+risks:
+  - {severity: medium, description: "The C8 helper belongs to mobile-projects-harness and changes shape after this story has used it.", mitigation: "mobile-projects-harness is in depends_on, so the helper is complete before this story starts; this story reads it and writes no second copy of the mechanism."}
+  - {severity: medium, description: "Focus after a sort or a page change is lost today on pages that navigate by link, so criterion 4 is likely to fail on several views.", mitigation: "Each failure gets a C8 file naming the view's fix story or `intake`; nothing is repaired here."}
+  - {severity: low, description: "Seven more specs lengthen the one-worker suite on a loaded host.", mitigation: "Each spec reuses its sibling's fixture set and makes no extra crawl; the added wall time is recorded beside the suite time of epic-base-and-timing."}
+  - {severity: low, description: "A keyboard spec leaves its fixture set in the suite's runs root and a later spec reads it.", mitigation: "afterAll removes the set; the review step checks the runs root after a full run."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Files:** `ui/e2e/keyboard/{states-table,flows,viewport-compare,app-overview,crawl-sets,engine-ab,measure}.spec.ts`
+        (seven new files), `ui/e2e/known-failures/keyboard/` (new). The seven existing specs of the same
+        names are not edited. These run in the existing config at `desktop-suite` size.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Acceptance:** (1) Per view: every interactive control is reached by Tab in reading order and
+        activated by Enter or Space. (2) The focused control has a visible outline. (3) There is no
+        keyboard trap. (4) Focus lands on a stated element after a sort, a page change or a write.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - `check` is `check-1` to `check-11`, or a test id such as `keyboard.tab-order`, `tree.landmarks`
+        or `viewer.axe`. `scheme` is `light`, `dark` or `null`, and is set for check 7.
+      - **Rule:** while the file exists the named check is expected to fail at the listed sizes. The run
+        fails if it holds there while the file exists. With no file, a failing check fails the run.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      **Accessibility is good at desktop width and untested elsewhere.** About 154 axe call sites assert
+      zero violations in light and dark. Missing: phone and tablet sizes, WCAG 2.2, reduced motion,
+      forced colors, keyboard assertions in seven specs, `error.tsx`, and any reading of the
+      accessibility tree.

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "family": "gesture-lazy",
+  "view": "viewport-compare",
+  "check": "check-6",
+  "sizes": [
+    "desktop",
+    "phone",
+    "tablet",
+    "half-window"
+  ],
+  "scheme": null,
+  "fix_story": "perf-screenshot-route",
+  "recorded": "2026-12-02",
+  "note": "no thumbnail image (img[data-thumb], ScreenshotThumb.tsx:47) carries loading=\"lazy\" (loaded 4 of 4, stale 2 of 2, not-measured 2 of 2). The SVG spacer reserves the box, and no image lies more than lazy_distance_px below the viewport."
+}

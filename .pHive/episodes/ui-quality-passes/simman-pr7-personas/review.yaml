@@ -1,0 +1,150 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T17:42:30Z"
+verdict: needs_optimization
+reviewer: security review (Hive reviewer, plan ui-quality-passes)
+reviewed:
+  simman_pr: https://github.com/firefly-events/simman/pull/9
+  pr_head: 761d40d2476873fd7066cc2920bbf3afc959066d
+  pr_base: "feat/look-step 84639adab3f31e64f7cc74ee8981f9c10984983e (PR 6, #8)"
+  integration_head: "b260b746fdcb1cadb0e28fc562013bdc16deef53 (--no-ff, parents 896d03f and 761d40d; tree f7d86c5 == 761d40d's)"
+  ariadne: "uq/simman-pr7-personas 8368baa (lane ops), pin b260b74"
+method: >-
+  Security review. No key and no model call: real Chromium runs used --local --skip-verify with native steps only
+  against 127.0.0.1 fixture pages; the judge was faked in process. Nothing pushed or commented; gh and ls-remote
+  read-only (one `git fetch` in /pantheon/code/simman to check reachability, which updates only remote-tracking
+  refs). Probes in /pantheon/scratch/ariadne/uq/review/simman-pr7-personas/, deleted after the review: p1 (persona
+  loading, storage-state selection, devices, in process), p1b (FIFO and /dev/zero personas, 1 GB memory cap), p3
+  (real Chromium through `simman run --persona`: storage-state canary, a page that logs its cookie, two bad state
+  shapes, a page without requestAnimationFrame, a page whose scrollTo does nothing, five hostile devices under a 4 GB
+  cap), p5 (a racing folder flipper against look() image writes, head vs 896d03f), p6 (folder swaps at judge calls,
+  head vs 896d03f), p7 (Ariadne: lint on persona files, readRunPersona + checkStorageStatePath, usageProblem and
+  asksWithScore), p8 (readRunPersona's separate reads under a concurrent writer).
+summary: >-
+  The persona at run time does what the story says: one validator (loadPersonaFile), the order flag, persona,
+  config, VIEWPORT_W/H, 1280x800 for device and storage state in code, tests and docs, nothing of the persona in the
+  run report but its device, and the prompt unchanged. No storage-state value reached stdout, stderr, the report or
+  any file SimMan wrote (p3 canary, also through two state files Playwright refuses). The PR 6 leftovers hold: no
+  image or judge report lands outside the look's folder under a racing flipper (0 at the head, 3 passing runs and
+  999 stray files at 896d03f), settle ends a frameless page in 10 s per settle, firstCalls is bounded both ways.
+  Public content is clean and the stack is in order. Two minor gaps on the Ariadne wrapper (it checks a different
+  read of the persona than the bytes it hands SimMan; its device/size agreement is one-sided) and one minor on
+  SimMan itself (a persona can name a storage state anywhere on disk; only the wrapper bounds it).
+gate_for_later_stories: "The pin b260b74 may be used. Fix findings 1 and 2 before any run takes a persona from outside the repository (the story's scratch-persona fallback) or before baseline-full-capture."
+attack_table:
+  held:
+    - "MOD-4 wrapper (p7): a persona storage_state that is absolute, ../, a sibling folder sharing the instance's prefix, a link inside the instance to a file outside, a path through a folder link, the instance folder itself, or brought in by a YAML merge key: refused (storage-state-outside-instance) before SimMan; a file inside the instance is passed as --storage-state"
+    - "MOD-4 lint (p7): storage_state as a path, quoted key, merge key, alias, empty string, false, nested, and storageState all flagged; ~ (null) passes. Committed personas desktop-operator and phone-check-in name none"
+    - "storage values (p3): persona state with a canary cookie and localStorage entry loaded (cookie sent to 127.0.0.1); canary in no stdout, stderr, report, step file or capture; two state files Playwright refuses exit 2 naming the path only"
+    - "storage files (p1): FIFO, /dev/zero, /proc/self/environ and a non-JSON file refused by validateStorageState without blocking"
+    - "precedence (p1, persona.test): device 1440x900 (flag) > 390x844@2 (persona) > 360x780 (config) > 111x222 (env) > 1280x800; storage state flag > persona > config; null persona values skipped"
+    - "persona strictness (p1): unknown key, unknown key by merge, __proto__, a 10^31-node alias bomb at top level and inside tasks, storage_state 5 or '': refused in under 5 ms naming the file and field; a storage-state JSON given as --persona shows only the key name"
+    - "devices (p1, p3): -1x10, NaNx10, 10x10@NaN, @Infinity, 1e3x10, 0x10, @0, leading space, trailing newline, upper-case X, double touch, @1e2 refused; huge ones are accepted but Chromium fails the capture (finding 5)"
+    - "--persona on plan exits 2; on judge it stays the judge's"
+    - "look images (p5, 20 s race, 20 stops per run): head 4,351 runs, 0 passing with a file outside, 0 files left in the link's target; control 896d03f 3 passing runs with files outside and 999 stray files"
+    - "judge.json (p6): folder swapped for a link or a new real folder at judge call 1, 4 or 7: the step fails naming the file, nothing in the target or the new folder; control 896d03f passes every case with reports written outside or into the new folder"
+    - "settle (p3): a page that replaces requestAnimationFrame: look of 3 stops plus a capture ends in 42.8 s (4 settles x 10 s), exit 0, three distinct images; PR 6 hung until killed"
+    - "firstCalls (p7): PR 6 case (calls 20, first 1, 200 tokens, 3 scored asks) refused; first 2 with 3 scored asks refused; 5 scored asks with --asks 3 or first 3 refused; first 4 with --asks 3 refused; consistent report accepted. Sparse or out-of-scale scores cannot reach it (checkJudgeReport requires scores.length == asks and valid scores)"
+    - "public: gh pr diff 9 == git diff 84639ad..761d40d byte for byte; public check clean on 84639ad..761d40d, 896d03f..b260b74, PR 9 title and body, PR 8 body and the ref name; example persona generic (phone-poster, the /compose task of scenarios/example.yaml, 390x844@3, storage_state null)"
+    - "remote: tags v0.1.1 1da9d33 and v0.2.0 c15b52f only; main and HEAD c7d8643; integration/judge b260b74 descends from 896d03f and is on the remote; version 0.2.0 on 761d40d and b260b74; package diff c7d8643..b260b74 empty; pre-push hook installed (--check)"
+  failed:
+    - "p8: readRunPersona under a concurrent writer: in 8,096 of 79,324 reads the bytes handed to SimMan named a storage state outside the instance while the check saw null (finding 1)"
+    - "p7: size phone with device 390x844@100,touch or 100000x100000, and no size with 20000x20000@4, pass readRunPersona (finding 2)"
+    - "p1: a persona names a storage state by absolute path, ../ or a link, and SimMan loads it (finding 3; Ariadne's wrapper refuses all three)"
+    - "p1b: a FIFO persona hangs `simman run` (killed at 8 s); /dev/zero is read until the 1 GB cap kills it (1 s); a 60 MB persona is read and accepted; a linked persona is followed (finding 4)"
+    - "p3: /noscroll (scrollTo does nothing): three identical images while the scroll record shows tops 0, 2578, 5156 (finding 6)"
+    - "p3: /logcookie: a page that logs document.cookie puts the cookie value in the report's console evidence (finding 7)"
+findings:
+  - id: 1
+    severity: minor
+    where: "scripts/ui-quality/simman-smoke.ts:477-478 (readRunPersona: bytes = readFileSync, doc = readYaml, separate reads) with :783 (a third read for the lint) and :935 (the copy is written from the first read)"
+    issue: >-
+      The bytes SimMan gets and the document the MOD-4 check and the lint see come from separate reads. A writer that
+      changes the persona between them makes the copy name an absolute storage state outside the instance while the
+      check saw null, so no --storage-state is passed and SimMan loads the copy's path (p8: 8,096 of 79,324 reads).
+      It needs write access to the persona file during the run. The first read is also unbounded: a FIFO blocks and
+      /dev/zero is read without limit, before readYaml's own bounded read.
+    fix: "Read once with manifest.ts's bounded reader (regular file, size cap), parse those bytes for the checks and the lint, and write the copy from the same bytes. A test: a persona that changes between reads cannot reach SimMan with an unchecked storage_state."
+  - id: 2
+    severity: minor
+    where: "scripts/ui-quality/simman-smoke.ts:484 (size !== null && sized !== null && sized !== size)"
+    issue: >-
+      The C15 agreement is checked only when the device is in the sizes table under another id. A device that is not
+      in the table passes with any size or none: size phone with 390x844@100,touch or 100000x100000 (p7). The doc
+      comment says the device must agree with its size when the table has that size. checkCaptureSize then uses the
+      persona's device, so it does not catch it either.
+    fix: "When the table has the persona's size, require sizeOf(device) === size; when size is null or unknown, refuse (or require the device to be in the table). Add the three cases to the C15 test."
+  - id: 3
+    severity: minor
+    where: "simman:engine/persona.mjs:31 with simman:engine/browser-context.mjs:36-46 (validateStorageState)"
+    issue: >-
+      A persona file, which SimMan presents as data and ships an example of in the npm package, can now choose a
+      sign-in state anywhere on disk: an absolute path, ../ or a link are loaded (p1). Only Ariadne's wrapper bounds
+      it, which is what MOD-4 asked, so Ariadne is covered; another SimMan user who runs a persona file someone
+      shared is not. validateStorageState also reads the whole file with no size cap (150 MB read and parsed in
+      291 ms, and again in runActualFlow).
+    fix: "Optional, a follow-up PR: in a persona, accept only a relative storage_state that stays inside the persona's folder after realpath, a regular file opened without following a link, under a size cap; --storage-state and the config keep any path. Note it in docs/judge.md."
+  - id: 4
+    severity: nit
+    where: "simman:engine/judge.mjs:251-257 (readYamlBytes: readFileSync with no checks; predates this PR, PR 5)"
+    issue: "loadPersonaFile is strict on content (unknown keys, merge keys, __proto__ and alias bombs are refused) but not on the file: a FIFO hangs simman run, /dev/zero is read until memory runs out, a 60 MB file is accepted, a link is followed (p1b). Since this PR it is reached from run too."
+    fix: "Open with O_RDONLY|O_NONBLOCK|O_NOFOLLOW, fstat a regular file under 64 KiB, then read, as readImage does since PR 6; the same for rubric files."
+  - id: 5
+    severity: nit
+    where: "simman:engine/browser-context.mjs:6-20 (parseDevice; predates this PR)"
+    issue: "No upper bound: 100000x100000, 390x844@100, 2147483647x1, 99999999999999999999x1 (read as 1e20) and 1x1@1e-7 are accepted, now also from a persona. Chromium fails the capture (exit 1 in 13 to 48 s under a 4 GB cap; 1e20 exits 2 with a protocol error), so it is bounded by the browser, not by SimMan."
+    fix: "Bound width and height (for example 16384) and the scale (for example 0.5 to 4) in parseDevice, with a test."
+  - id: 6
+    severity: nit
+    where: "simman:engine/flow-runner.mjs:519-525 (scrollToStop returns the requested top) and :634"
+    issue: "The scroll record keeps the position SimMan asked for, not the one the page reached. A page whose scrollTo does nothing gives three identical images with tops 0, 2578, 5156 recorded (p3), so PR 6 nit 4 is met for a faked range but not for a blocked scroll. Ariadne's checkLookImages still refuses identical images."
+    fix: "Return el.scrollTop (or window.scrollY) after the scroll as the recorded top, or record both."
+  - id: 7
+    severity: nit
+    where: "simman:docs/judge.md (the persona at run time: 'its cookies and tokens reach no report, capture or error')"
+    issue: "SimMan itself writes only the path (verified), but a signed-in page that logs document.cookie puts the value in the report's console evidence (p3), and captures show the signed-in page."
+    fix: "Say that SimMan writes only the path, and that what a signed-in page prints or shows is page evidence."
+  - id: 8
+    severity: nit
+    where: ".pHive/episodes/ui-quality-passes/simman-pr7-personas/{behavior-spec,implement,test,integrate}.yaml"
+    issue: "The markers are dated 2026-12-02T23:20Z to 2026-12-03T01:00Z, after the actual run (smoke session 2026-12-02T17:25Z, ledger line 17:27Z) and after this review."
+    fix: "Correct the timestamps to the real times."
+earlier_findings_rechecked:
+  - "PR 6 finding 1 (look folder swap): fixed for images and <k>.judge.json, by link or by another real folder (p5, p6, control at 896d03f)"
+  - "PR 6 nit 2 (firstCalls): fixed both ways (p7)"
+  - "PR 6 nit 3 (settle hang): fixed (p3 42.8 s)"
+  - "PR 6 nit 4 (scroll record): done; see finding 6"
+  - "PR 5 nit 10 / PR 6 observation 3 (readImage per-image root): unchanged by this PR"
+  - "PR 3 canary and assertNoSecrets: hold (540/540 with the judge canary; p3 canary)"
+  - "MOD-2 (browser inherits the key): no keyed run here; unchanged code path"
+  - "MOD-3, MOD-7, MOD-8: hold for this story (see the AC table)"
+not_built_accepted: "The proposed 'a judging look with no persona is judged as --persona' was not built; docs/judge.md says --persona on run sets the browser only. It is a proposal with no criterion; accepted."
+acceptance_criteria:
+  - {ac: 1, result: pass, how: "loadRunPersona calls loadPersonaFile; CLI: unknown key exits 2 naming the file and the key, storage /dev/zero exits 2 naming the path, before a browser; persona.test seven broken files"}
+  - {ac: 2, result: pass, how: "p1 precedence both ways for device and storage state; p3 real Chromium took the persona's device and sent its cookie; persona.test"}
+  - {ac: 3, result: pass, how: "docs/judge.md lists flag, persona, config, VIEWPORT_W/H, 1280x800; README and USAGE agree"}
+  - {ac: 4, result: pass, how: "persona.test.mjs byte-identical test read and run (540/540); device, size and storage never reach the prompt"}
+  - {ac: 5, result: pass, how: "example persona read: generic, the /compose task of scenarios/example.yaml, storage_state null; public check clean"}
+  - {ac: 6, result: pass, how: "lane-env npm test 540/540 at 761d40d and at b260b74, judge canary passed; phone-auth-block.test.mjs unchanged in the diff"}
+  - {ac: 7, result: pass, how: "session simman-pr7-personas-20261202T172513Z-80855dc4: run flags with --persona and no --device, report device 390x844@2,touch, 2 steps pass; host ledger settled line calls 0, committed copy byte-identical, host file 0600"}
+  - {ac: 8, result: pass, how: "pin b260b74 in 8368baa; PR 9 OPEN on feat/look-step; integration/judge 896d03f -> b260b74 fast-forward, descends, on the remote"}
+  - {ac: 9, result: pass, how: "public check clean on both ranges, both bodies, title and ref; ls-remote tags v0.1.1 and v0.2.0 only"}
+  - {ac: "10 SEC MOD-4", result: pass, how: "p7 wrapper refusals and lint cases; tests in the proof-grade-home block; smoke persona and example name none. Finding 1 is a race around this control"}
+  - {ac: "11 SEC MOD-3", result: pass, how: "session npm-ci.log; b260b74 descends 896d03f and is on origin/integration/judge; package diff c7d8643..b260b74 empty"}
+  - {ac: "12 SEC MOD-7", result: pass, how: "version 0.2.0 on 761d40d and b260b74; pre-push hook installed; tags unchanged"}
+  - {ac: "13 SEC MOD-8", result: pass, how: "public check re-run clean on the exact ranges and texts; PR body holds the npm test count only, no smoke output or ledger figure"}
+  - {ac: "14 SEC MOD-8", result: pass, how: "added files: engine/persona.mjs, cli/__tests__/persona.test.mjs, scenarios/example-persona.yaml (generic); docs changes generic; no image"}
+  - {ac: "15 SEC MIN-5", result: pass, how: "PR body describes the look-folder and settle changes (unreleased code) as changes; owner-decisions MIN-5 state open"}
+stack: "PRs 3 to 9 are OPEN and MERGEABLE, each based on the one before (3 on main), heads equal the local branches; PR 8's body points to #9 for the folder swap. The owner's collaborator can review them in order."
+commands:
+  - {cmd: "lane-env.sh ops npm --prefix simman/feat/personas test (761d40d)", exit: 0, result: "540/540, judge canary passed"}
+  - {cmd: "lane-env.sh ops npm --prefix simman/pin-b260b74 test (b260b74)", exit: 0, result: "540/540, judge canary passed"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts (whole block)", exit: 0, result: "125/125"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, result: "12/12"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-judge-loader.test.ts", exit: 0, result: "9/9"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+  - {cmd: "gh pr view 9 / gh pr diff 9 / gh pr view 8 / gh pr list --repo firefly-events/simman (read-only)", exit: 0}
+  - {cmd: "simman-guard simman-public-check.ts --range 84639ad..761d40d / 896d03f..b260b74; --text PR 9 body, title, PR 8 body; --ref refs/heads/feat/personas", exit: 0}
+  - {cmd: "simman-guard simman-pre-push.sh --check /pantheon/code/simman", exit: 0}
+  - {cmd: "git ls-remote origin; git fetch origin (remote-tracking refs only)", exit: 0}
+  - {cmd: "probes p1, p1b, p3 (x3), p5 (x2), p6 (x2), p7, p8", exit: 0}

@@ -1,0 +1,275 @@
+id: viewer-fixes
+epic: ui-quality-passes
+title: "Chart viewer: a neutral ramp labelled \"digest score (uncalibrated)\", type sizes, 44px targets, reduced motion, Pantheon token values and square corners"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [fix-round-1-intake, mobile-addendum]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.known_failure_files.viewer
+  direction: down
+  unit: count
+  # The count is whatever viewer-guide-checks recorded at the end of Step 4 for viewer-graph and
+  # viewer-table; read it from ui/e2e/known-failures/viewer-guide/ at the research step.
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "ls ui/e2e/known-failures/viewer-guide/viewer-graph.*.json ui/e2e/known-failures/viewer-guide/viewer-table.*.json | wc -l, after `scripts/env.sh npm test` holds with test/chart-site-quality.test.ts"
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Narrow fixes to the chart viewer (src/viewer, the static site `ariadne chart` builds). No rebuild,
+  and no merge with the App graph page.
+
+  What is wrong today, at commit 7567073:
+    - The viewer colours "Score" with a blue ramp (src/viewer/shared.js:14 and :19). In Ariadne's UI
+      blue means "relative, not a score" (brief rule (a)). The viewer's Score is the 0 to 100 digest
+      score in fixed bins (`chart.scoreBins`): it is neither a within-set rank nor a calibrated
+      score, so it fits neither of rule (a)'s palettes.
+    - The legend, tags and footer are 11px, and 10px on a phone (viewer.css:73, :99, :104, :119).
+    - Controls are 32px high (viewer.css:34, :56) and the close button is 32x32 (:102).
+    - `cy.animate` runs for 250 ms with no reduced-motion check (viewer.js:315, :445).
+    - Its look is its own: custom property values that are not Pantheon's, and rounded corners.
+
+  This story gives the digest score the neutral five-step ramp that the mobile addendum supplies,
+  labelled "digest score (uncalibrated)", in the graph, the legend, the PNG and SVG exports and the
+  static SVG; raises every text size to at least 0.75rem; makes controls at least 44px at 720 wide
+  or under, or with a coarse pointer; runs `cy.animate` with zero duration under reduced motion;
+  sets the viewer's custom properties to Pantheon token values with square corners; keeps the Dark
+  toggle. It then deletes the viewer's known-failure files.
+
+  Decisions that bind it: locked decision 10 (narrow accessibility, phone and colour fixes; no
+  rebuild; the neutral ramp and its label). Part 8, owner decision 7: the new encoding is the
+  default and the owner may override it to keep the blue ramp with only the label added. Design
+  discussion 3.8: the viewer takes token values but is not put under ui/'s source guards; the Dark
+  toggle is left alone because it starts from the OS setting and sets the export theme.
+
+  DO: the ramp and its label everywhere the score is colour-coded, the text sizes, the target
+  sizes, the reduced-motion handling, the token values and radii, docs/chart.md, the tests for the
+  ramp, and deleting the viewer's C8 files.
+  DO NOT: remove or change the Dark toggle; rebuild the viewer or change its layout, filters, search
+  or table columns; change `chart.scoreBins`, the score itself or src/chart.ts; edit
+  src/chart-site.ts or test/chart-site.test.ts; import anything from ui/ (the viewer is a static
+  site with no build step); use either of rule (a)'s palettes for the digest score; add a
+  transition or a new animation; touch src/guide-client (guide-fixes).
+
+  Paths are relative to the repository root and were checked at commit 7567073.
+acceptance_criteria:
+  - "Given a chart site built from a snapshot, when the graph view is drawn in the light and in the dark theme, then node fills come from the mobile addendum's neutral five-step ramp for that theme (five light steps, five dark steps), spread over `chart.scoreBins` as today, and none of the ten colours is one of brief rule (a)'s relative or score palette values; the old blue values (#86b6ef … #0d366b, #184f95 … #b7d3f6) no longer appear in src/viewer."
+  - "Given the legend in the graph view, the exported SVG, the exported PNG's graph and the static SVG at svg/<snapshotId>.svg, when each is produced, then the score encoding uses the same neutral ramp, and wherever a legend names it the label reads 'digest score (uncalibrated)' in place of 'Score'; the existing suffix for a score computed at build time is kept after it."
+  - "Given the viewer's graph and table views at `desktop-suite` (1280x720) and `phone` (390x844) size, when computed font sizes are read, then no text is under 0.75rem: the 11px legend, tags and footer and the 10px phone legend are raised (viewer.css:73, :99, :104, :119)."
+  - "Given a browser context with reduced motion emulated, when a node is selected and centred and when a flow is fitted, then every `cy.animate` call runs with duration 0; without the emulation the duration is 250 ms as today."
+  - "Given a viewport 720px wide or under, or a coarse pointer at any width, when every control is measured (buttons, selects, text and number inputs, chips, the Filters toggle, the close button), then each is at least 44px wide and 44px high; with a fine pointer above 720px the sizes are unchanged."
+  - "Given src/viewer/viewer.css and the PALETTE in src/viewer/shared.js, when they are read, then every custom property declared on `.viz-root` (eight per theme at 7567073) and the matching PALETTE surface, text, muted, edge, section and accent values are Pantheon token values as ui/app/globals.css defines them for light and dark, and every `border-radius` on a control, panel, chip, tag, list or image is 0."
+  - "Given the Dark toggle, when the viewer loads, then it still starts from the OS colour scheme, the button still switches the theme and its label between 'Dark' and 'Light', and the theme still sets the PNG and SVG export theme."
+  - "Given the fixed viewer, when test/chart-site-quality.test.ts runs, then axe (WCAG 2.1 AA and 2.2 AA tags) reports zero violations on the graph view and the table view in both themes at `desktop-suite` and `phone` size, every file ui/e2e/known-failures/viewer-guide/viewer-graph.*.json and viewer-table.*.json has been deleted, and test/chart-site.test.ts and test/chart.test.ts pass unchanged."
+  - "Given the story's commit and pull request text, when they are read, then they describe the change for the viewer's owners: the new colour encoding and its label, why (the digest score is neither a rank nor a calibrated score), the text and target sizes, reduced motion, the token values and corners, and that the Dark toggle is unchanged."
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0 and every artifact is under /pantheon."
+steps:
+  - id: research
+    description: >-
+      Read src/viewer/shared.js (PALETTE at :10-22, binColors at :30, the static SVG legend at :289-300),
+      src/viewer/viewer.js (theme from the OS at :15, `pal()` at :46, node fill at :96-101, cy.animate at :315 and
+      :445, renderLegend at :498-512, exportPng at :518, the SVG export options at :549, applyTheme at :558),
+      src/viewer/viewer.css (custom properties at :1-22, control sizes at :34, :56, :57, :102, text sizes at :73,
+      :99, :104, :119, the phone block at :107-121) and src/viewer/index.html. Read docs/chart.md (:34 and the
+      Palette section at :90-98). Read test/chart-site-quality.test.ts and test/known-failures.ts (from
+      viewer-guide-checks) and list the viewer's files under ui/e2e/known-failures/viewer-guide/; copy their count
+      into this story's metric baseline. Read the ramp section of the mobile addendum.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: the neutral ramp in both themes and in all four outputs; the label; text sizes; reduced motion on and off; target sizes by width and by pointer; token values and radii; the Dark toggle; axe and the deleted known-failure files."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Take the ten ramp colours (five light, five dark) and the label "digest score (uncalibrated)" from the ramp
+      section of the mobile addendum, .pHive/design/ariadne-ui-g1/mobile-addendum.md (criterion 6 of the
+      mobile-addendum story): put them in PALETTE.bins in shared.js and use the label in renderLegend and in the
+      static SVG legend, widening the SVG legend's label offset to fit. In viewer.js read
+      `matchMedia('(prefers-reduced-motion: reduce)')` at each cy.animate call and pass duration 0 when it matches.
+      In viewer.css set the custom properties to Pantheon values, set radii to 0, raise the four text sizes, and add
+      the 44px rule under `(max-width: 720px), (pointer: coarse)`. Update docs/chart.md. Delete the viewer's C8
+      files once their checks hold.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs: in test/chart-site-quality.test.ts add assertions for the ramp colours in both themes, the label in the legend, the exported SVG and the static SVG, the token values and radii, and the Dark toggle; run it with the known-failure files deleted (axe, 44px, check 3, reduced motion). Run test/chart-site.test.ts and test/chart.test.ts unchanged. Everything through scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check the ramp is the addendum's and in neither rule (a) palette, the label is exact, all four outputs agree, no text is under 0.75rem, the Dark toggle is untouched, no blue ramp value is left, nothing under ui/ or src/guide-client changed, every viewer C8 file is gone and none of the guide's was touched, and the commit text explains the encoding change for the viewer's owners."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "One commit on feat/ui-quality-passes. Its message, and the paragraph it contributes to the pull request, describe the new encoding and the other changes for whoever owns the chart viewer."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "plain browser JavaScript and CSS, no build step (src/viewer); typescript for the site builder and tests", browser: "playwright 1.64.1, @axe-core/playwright 4.14.0", graph: "cytoscape 3.35.0 (vendored into the chart site), elkjs", test: "node:test via tsx, through scripts/env.sh"}
+  key_files:
+    - {path: src/viewer/shared.js, purpose: "PALETTE (blue bins at :14 and :19), binColors, the static SVG and its legend (:289-300); shared by the browser and the Node build"}
+    - {path: src/viewer/viewer.js, purpose: "theme at :15, node fill at :96-101, cy.animate at :315 and :445, the legend at :498-512, PNG export at :518, SVG export at :549"}
+    - {path: src/viewer/viewer.css, purpose: "custom properties (:1-22), control sizes (:34, :56, :57, :102), text sizes (:73, :99, :104, :119), the phone block (:107-121)"}
+    - {path: src/viewer/index.html, purpose: "the controls, including the Dark toggle (`#theme`)"}
+    - {path: docs/chart.md, purpose: "'Light to dark blue' at :34 and the Palette section at :90-98"}
+    - {path: src/chart-site.ts, purpose: "affected, unchanged: copies viewer.js, viewer.css and shared.js and writes svg/<snapshotId>.svg through renderSvg"}
+    - {path: test/chart-site.test.ts, purpose: "affected, unchanged: must pass"}
+    - {path: test/chart.test.ts, purpose: "affected, unchanged: 'colour bins and node size follow the config' expects five bin colours"}
+    - {path: test/chart-site-quality.test.ts, purpose: "NEW in viewer-guide-checks: axe, 44px, check 3 and reduced motion for the viewer; gains the ramp assertions"}
+    - {path: test/known-failures.ts, purpose: "NEW in viewer-guide-checks: applies the C8 rule in node:test; read, not edited"}
+    - {path: .pHive/design/ariadne-ui-g1/mobile-addendum.md, purpose: "NEW in mobile-addendum: the neutral five-step ramp for light and dark, validated for contrast, and its label"}
+    - {path: ui/app/globals.css, purpose: "reference only: the Pantheon token values for light (:4-27) and dark (:60-81); not imported"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "rule (a) at :89: what the relative and the score palettes mean"}
+files_to_modify:
+  - {file: src/viewer/shared.js, change: "PALETTE: the neutral ramp in `bins` for light and dark, Pantheon values for surface, text, muted, edge, section and accent; the static SVG legend label"}
+  - {file: src/viewer/viewer.js, change: "the legend label; zero-duration cy.animate under reduced motion at :315 and :445; nothing else"}
+  - {file: src/viewer/viewer.css, change: "custom property values, radii to 0, the four text sizes, the 44px rule for width 720 or under or a coarse pointer"}
+  - {file: src/viewer/index.html, change: "only what the target-size and label changes need; the Dark toggle stays"}
+  - {file: docs/chart.md, change: "the colour line at :34 and the Palette section (:90-98): the neutral ramp, its label, the new accent, reduced motion, text and target sizes"}
+  - {file: test/chart-site-quality.test.ts, change: "NEW in viewer-guide-checks (Step 4), so it exists when this story runs: add ramp, label, token, radius and Dark-toggle assertions. Not on the outline's Files line (see design_decisions)"}
+  - {file: "ui/e2e/known-failures/viewer-guide/viewer-graph.<check-id>.json", change: "DELETE each file once its check holds"}
+  - {file: "ui/e2e/known-failures/viewer-guide/viewer-table.<check-id>.json", change: "DELETE each file once its check holds"}
+contracts:
+  - id: mobile-addendum
+    role: consumes
+    fields: >-
+      The addendum's ramp section: five neutral steps for light and five for dark, in neither of brief rule (a)'s
+      palettes (blue at OKLCH hue 255, orange at hue 50), with the contrast of the text on each step and of adjacent
+      steps recorded as rule (a)'s ramps were validated, and the label "digest score (uncalibrated)". The addendum
+      is `sign_off: pending` in .pHive/design/index.yaml until the owner signs; this story starts on the
+      architect's verdict and the independent design review.
+  - id: C8
+    role: consumes
+    fields: >-
+      ui/e2e/known-failures/viewer-guide/<view>.<check-id>.json with {schema: 1, family: "viewer-guide", view:
+      viewer-graph | viewer-table, check: check-2 | check-3 | a test id such as viewer.axe or
+      viewer.reduced-motion, sizes: C15 ids, scheme: light | dark | null, fix_story: "viewer-fixes", recorded,
+      note}. While the file exists the check is expected to fail at the listed sizes and the run fails if it holds
+      there; with no file, a failing check fails the run. This story deletes the files for the two viewer views.
+  - id: C9
+    role: consumes
+    fields: >-
+      The numbers the viewer tests use as named constants: target_min_px 44 and text_min_rem 0.75. Target sizes
+      apply at 720px and under, or with a coarse pointer.
+  - id: C15
+    role: consumes
+    fields: >-
+      Sizes the tests run at: desktop-suite 1280x720 scale 1 mouse; phone 390x844 scale 2 touch.
+code_examples:
+  - title: "The blue ramp that is replaced"
+    file: src/viewer/shared.js
+    snippet: |
+      var PALETTE = {
+        light: {
+          surface: '#fcfcfb', text: '#0b0b0b', muted: '#52514e', edge: '#9a9994', section: '#f0efec',
+          sectionStroke: '#d8d7d2', accent: '#eb6834',
+          bins: ['#86b6ef', '#5598e7', '#2a78d6', '#1c5cab', '#0d366b'],
+        },
+        dark: {
+          surface: '#1a1a19', text: '#f0efec', muted: '#c3c2b7', edge: '#6b6a65', section: '#262624',
+          sectionStroke: '#383835', accent: '#d95926',
+          bins: ['#184f95', '#256abf', '#3987e5', '#6da7ec', '#b7d3f6'],
+        },
+      };
+  - title: "The two animations with no reduced-motion check"
+    file: src/viewer/viewer.js
+    snippet: |
+      if (zoom) cy.animate({ center: { eles: c }, zoom: Math.max(cy.zoom(), 1.1) }, { duration: 250 });
+      ...
+      if (fl && cy) cy.animate({ fit: { eles: cy.collection(fl.states.map(function (id) { return cy.getElementById(id); })), padding: 60 } }, { duration: 250 });
+  - title: "The legend label that becomes \"digest score (uncalibrated)\" (renderLegend, :500-507)"
+    file: src/viewer/viewer.js
+    snippet: |
+      var colors = S.binColors(CFG.scoreBins, st.theme);
+      var labels = S.binLabels(CFG.scoreBins);
+      lg.appendChild(el('span', { class: 'muted', text: 'Score' + (st.snap.scoreSource === 'computed' ? ' (computed at build, no contrast audit)' : '') }));
+      colors.forEach(function (c, i) {
+        var sw = el('span', { class: 'sw' });
+        sw.style.background = c;
+        lg.appendChild(el('span', null, [sw, labels[i]]));
+      });
+  - title: "Control size, radius and the custom properties today"
+    file: src/viewer/viewer.css
+    snippet: |
+      .viz-root {
+        color-scheme: light;
+        --surface-1: #fcfcfb;
+        --surface-2: #f0efec;
+        --border: #d8d7d2;
+        --text-primary: #0b0b0b;
+        --text-secondary: #52514e;
+        --accent: #eb6834;
+        --link: #1c5cab;
+        --error: #b42318;
+      }
+      ...
+      button, select, input[type=text], input[type=search], input[type=number] {
+        background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; min-height: 32px;
+      }
+design_decisions:
+  - decision: "The digest score takes the mobile addendum's neutral five-step ramp, labelled \"digest score (uncalibrated)\", in the graph, the legend, the PNG and SVG exports and the static SVG. The colours are copied from the addendum, not chosen here."
+    rationale: "Locked decision 10 and outline criterion 1. The score is neither a within-set rank (blue, 'relative') nor a calibrated score (orange, 'score'), so either of rule (a)'s palettes would say something false. One ramp in shared.js feeds all four outputs, because the browser and the Node build share that file."
+  - decision: "Reduced motion is read with `matchMedia('(prefers-reduced-motion: reduce)')` at the time of each cy.animate call, and the call is kept with duration 0."
+    rationale: "Outline criterion 3 says cy.animate runs with zero duration. Keeping the call keeps the centre and fit behaviour; reading the setting at call time follows a change made while the page is open. The test from viewer-guide-checks wraps cy.animate and records each duration."
+  - decision: "The 44px rule is one media block, `(max-width: 720px), (pointer: coarse)`, in viewer.css."
+    rationale: "The outline's convention: target sizes apply at 720px and under, or with a coarse pointer. The viewer has its own stylesheet and cannot use ui/app/globals.css."
+  - decision: "Custom properties are mapped to Pantheon tokens by role, as literal values copied from ui/app/globals.css for light and dark: surface-1 from paper, surface-2 from paper-raised, border from hair, text-primary from ink, text-secondary from steel-text, accent from brass, link from brass-text, error from crit-text. If the addendum's ramp section names viewer token values, the addendum wins."
+    rationale: "The outline says the custom properties take the Pantheon values and gives no mapping. These are the roles the same tokens play in ui/. Literals are needed because the viewer is a static site outside ui/'s build and guards (design discussion 3.8)."
+  - decision: "The outline says 'the ten custom properties'; viewer.css at 7567073 declares eight per theme (--surface-1, --surface-2, --border, --text-primary, --text-secondary, --accent, --link, --error). All that are declared are changed, and PALETTE's matching values in shared.js with them."
+    rationale: "The count in the outline does not match the file. Changing every declared property and the canvas palette that mirrors them meets the intent, a Pantheon look in the page, the canvas and the exports."
+  - decision: "Radii become 0 on controls, panels, chips, tags, lists and images. The legend's round swatches keep their shape."
+    rationale: "Outline criterion 5 asks for square corners. The swatches are data marks that mirror the round graph nodes and their rings; a square swatch would no longer match the mark it explains."
+  - decision: "The Dark toggle stays exactly as it is."
+    rationale: "Outline criterion 6 and design discussion 3.8: it starts from the OS setting and sets the export theme."
+  - decision: "The table's 'Score' column header and the panel's 'Score, by measure' heading are left as they are unless the addendum says otherwise."
+    rationale: "The outline names the graph, the legend, the two exports and the static SVG. The table column and the panel heading carry no colour encoding."
+  - decision: "Tests for the ramp, the label, the tokens and the toggle are added to test/chart-site-quality.test.ts, though the outline's Files line names no test file."
+    rationale: "The outline's criteria 1, 5 and 6 need assertions, test/chart-site.test.ts is to stay unchanged, and the quality test file from viewer-guide-checks already opens the built site in both themes and at both sizes."
+cross_cutting:
+  - {concern: documentation, action: "docs/chart.md: the colour line under 'Reading the chart' (:34) and the Palette section (:90-98) describe the neutral ramp, its label 'digest score (uncalibrated)', the new bin values for light and dark and the accent; add a short note on reduced motion and on text and target sizes. No 'light to dark blue' or blue hex value remains."}
+risks:
+  - {severity: medium, description: "The change alters another team's colour encoding (owner decision 7 is still open).", mitigation: "The default is taken as the outline directs; the commit and pull request text describe it for the viewer's owners; the ramp lives in one PALETTE entry, so an override to 'blue ramp with only the label added' is a one-place revert."}
+  - {severity: medium, description: "The addendum is not signed when this story starts, and its ramp could change.", mitigation: "The story starts on the architect's verdict and the independent design review; the ten colours are in one place and the tests read them from shared.js, so an amended ramp is a small follow-up."}
+  - {severity: medium, description: "The neutral ramp is hard to tell from the accent ring, the 'heavy' ring or the surface in one of the themes.", mitigation: "The addendum validates the ramp for contrast as rule (a)'s ramps were; the axe scan runs in both themes; the reviewer checks ring against fill in both themes."}
+  - {severity: low, description: "A longer legend label overflows the legend on a phone or the static SVG's legend row.", mitigation: "The legend wraps (flex-wrap); the static SVG's label offset (shared.js:292) is widened to the label's length; the quality test runs at 390 wide."}
+  - {severity: low, description: "The chart site's generated output changes and test/chart-site.test.ts pins something about it.", mitigation: "That test is run unchanged in the test step; a failure there is a finding to report, not a test to edit."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) The viewer's "Score" is the 0 to 100 digest score in fixed bins (`chart.scoreBins`). It is neither a
+      within-set rank nor a calibrated score, so it uses neither of brief rule (a)'s palettes. It takes the
+      addendum's neutral five-step ramp, labelled "digest score (uncalibrated)", in the graph, the legend, the PNG
+      and SVG exports and the static SVG. (2) No text is under 0.75rem; the 10px and 11px legend, tags and footer are
+      raised. (3) `cy.animate` runs with zero duration under reduced motion.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) Controls measure at least 44px at 720 wide or under, or with a coarse pointer. (5) The ten custom
+      properties take the Pantheon values and radii are 0. (6) The Dark toggle stays. (7) Axe is clean in both
+      themes and `test/chart-site.test.ts` holds. (8) The PR text describes the change, including the new encoding,
+      for the viewer's owners.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      7. ★ The chart viewer's colour encoding. Default: the viewer's digest score takes a neutral five-step ramp
+      labelled "digest score (uncalibrated)", because it is neither a within-set rank nor a calibrated score and so
+      fits neither of brief rule (a)'s palettes. It changes another team's encoding. Override to keep the blue ramp
+      with only the label added.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | Chart viewer | axe test; phone-size targets; reduced-motion check on `cy.animate`; Pantheon token values
+      through its ten custom properties; square corners; the "Score" ramp changed to follow brief rule (a) | The Dark
+      toggle (it starts from the OS setting and sets the export theme); any rebuild; merging with the App graph page |
+      Epic 1's source guards stay scoped to `ui/`. The viewer takes token values but is not put under those guards.
+  - path: docs/chart.md
+    relevant_excerpt: |
+      - **Colour** = complexity score from `measure()`, in 5 bins (`chart.scoreBins`, default
+        `<20, 20-35, 35-50, 50-65, >=65`). Light to dark blue: darker is heavier.
+      The score ramp is one hue (blue), light to dark, with its own steps for dark mode. An orange
+      accent is kept for highlights. Text and rings use text colours, never a ramp colour.

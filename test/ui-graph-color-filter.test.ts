@@ -103,17 +103,13 @@ test('graphQuery: defaults left out, scope and curves first (viewQuery order), v
   );
 });
 
-// ---------- guards on the new sources ----------
+// ---------- guards on the App graph ----------
+// The generic rules (no inline style, no colour literal, palette tokens only) walk every file of ui/app
+// and ui/lib in test/ui-source-guards.test.ts (hive-wiring-and-guards); they used to run over a named
+// list here. AppGraph's colour literals are canvas fallbacks, a written exception in
+// test/ui-guard-exceptions.ts. The assertions below are AppGraph's own.
 
-const NEW_SOURCES = ['app/components/GraphColorControls.tsx', 'app/components/GraphFilters.tsx', 'lib/graph-filter.ts', 'lib/graph-color.ts'];
-const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\boklab\(/;
-
-test('[SEC MAJ-1] the colour and filter sources have no inline style and no colour literal', () => {
-  for (const rel of NEW_SOURCES) {
-    const text = readFileSync(join(UI, rel), 'utf8');
-    assert.doesNotMatch(text, /\bstyle=\{/, `${rel} has an inline style`);
-    assert.doesNotMatch(text, COLOUR_LITERAL, `${rel} has a colour literal`);
-  }
+test('[SEC MAJ-1] AppGraph has no inline style and reads the palette tokens by name', () => {
   const graph = readFileSync(join(UI, 'app/components/AppGraph.tsx'), 'utf8');
   assert.doesNotMatch(graph, /\bstyle=\{/, 'AppGraph has an inline style');
   // The fills are the globals.css palette tokens, read by name; no palette value is written here.

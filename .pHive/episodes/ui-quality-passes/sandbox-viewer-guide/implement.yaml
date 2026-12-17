@@ -1,0 +1,18 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T21:30:00Z"
+artifacts:
+  - scripts/ui-sandbox.sh
+  - test/fixtures/configs/sandbox-guide.json
+  - scripts/ui-quality/instance.ts
+  - scripts/ui-quality/simman-smoke.ts
+  - scripts/ui-quality/capture.ts
+  - scripts/ui-quality/judge-session.ts
+  - ui/e2e/sandbox-state.ts
+notes:
+  - "seed: derive_viewer_guide keeps <root>/derived/<seed_id>/<HEAD sha>/ (chart/ from `node bin/ariadne.js chart <seed>/runs/<snapshot> --out`, guide/client.js from GET /client.js of `node bin/ariadne.js guide serve`, derived.json with every file's SHA-256), frozen 0500/0400, renamed into place, only when HEAD has builds/<sha> and the tree is clean; the seed is verified as the same id afterwards; an existing folder must verify (derived-mismatch) and is never rebuilt."
+  - "start --with-viewer-guide: three more ports under the host-wide and per-root locks; <instance>/vg/ holds the guide config copy (corsOrigins = host page origin, driftLog in vg/), HOME, TMPDIR and logs; a bash group leader starts the chart-site server, `ariadne guide serve` and the host page (fixture app + pass-through) with `env -i` and their own allowlist, then execs the UI server with its allowlist (pid = pgid unchanged); start probes each, runs the listener check on each port, re-hashes home/ and runs/, and writes viewer_url, guide_url, guide_host_url."
+  - "The two added servers are inline (SIDECAR_JS in the script), like the script's other node helpers. /table/ is the viewer page plus one script that presses #table-btn; the host page adds the kept client and one AriadneGuide.start(goal, {server, persist: false, reportDrift: false})."
+  - "Deviation: capture.ts is edited (one line, the goto_queries comparison) because the orchestrator folded the capture review's finding 10 into this story; the story's DO NOT list names capture.ts. No other listed file changed."
+  - "Deviation: the tests are in a new file, test/ui-sandbox-viewer-guide.test.ts (the planner's rule for sandbox stories after proof-grade-home), not appended to test/ui-sandbox.test.ts; that file changes only in the judge index's PNG sizes (finding 13)."
+  - "Round-2 leftovers: pageDenyHits decodes CSS escapes in style text and reads data:image/svg+xml URLs (percent, base64, quoted, url()) as HTML two levels deep (simman-smoke.ts); a missing goto_queries is {} (capture.ts); stableContentHash hashes restamped jobs with heartbeatAt 1970-01-01T00:00:00.000Z (instance.ts; seed 88105fd5 gives e33b371e... on i-3310..3315, was 95a024a0...; the 5c08eca index's stable_content_sha256 was backfilled to e33b371e..., nothing else in it changed); checkInstance also checks the three URLs as sandbox-state.ts does, and sandbox-state.ts also checks mode, stub and build_sha as instance.ts does; judgedImages refuses an image whose PNG header is not its size's viewport (image-size)."

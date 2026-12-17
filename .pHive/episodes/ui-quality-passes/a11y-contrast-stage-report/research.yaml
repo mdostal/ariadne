@@ -1,0 +1,25 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T17:33:33Z"
+artifacts:
+  - docs/runs/2026-12-02-ariadne-ui-sandbox.md
+  - .pHive/episodes/ui-quality-passes/sandbox-self-crawl/review.yaml
+  - configs/ariadne-ui-sandbox.json
+  - src/cli/contrast.ts
+  - src/contrast.ts
+  - src/lock.ts
+  - scripts/env.sh
+  - scripts/ui-sandbox.sh
+  - scripts/ui-quality/scorecard.ts
+  - scenarios/ui-quality/views
+  - scenarios/ui-quality/seed-index.json
+notes: >-
+  sandbox-self-crawl kept a crawl set (ariadne-ui-local-set-20261202T144615Z, three members, 30 states each,
+  29 with an entryUrl) in /pantheon/shared/ariadne/ui-quality/self-crawl; SHA256SUMS passes at the start of
+  this story. Port 3390 (configs/ariadne-ui-sandbox.json startUrl). The contrast command at 2a5b2fc is
+  enabled: exit 0 report written (complete or partial), 2 usage, 1 on error; it takes acquireLock(undefined),
+  i.e. ARIADNE_LOCK else ARIADNE_HOME/crawl.lock, and writes <runDir>/contrast.json unless --out is given.
+  Each failing node records target, box, fg, bg, WCAG ratio, required ratio, APCA Lc, font size and weight.
+  The config's contrast block runs themes light and dark by colorScheme. The scorecard builder takes
+  measured values only through --measured <file> ({schema 1, values [{view, page_state, size, condition,
+  name, value}]}); it does not read .pHive/audits/contrast-stage/ on its own.

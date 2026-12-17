@@ -1,138 +1,235 @@
-// The home view (`/`): the crawl sets list (G1 brief, view 1a; ui-crawl-sets-list). One panel per
-// crawl set, newest first: target, role, mode tag, created time, the set badges, "Open set" and the
-// target's "Priorities" link (ui-priorities-editor, slug targets only), then the members table. Snapshots that belong to no listed set (a single crawl, or a copy) are listed
-// under "Other snapshots". Reads go through the server-only facade (listCrawlSets, listSnapshots,
-// C11); the badges' facts come from the read library and Badges.tsx only displays them. No scores,
-// sorting, filters or Measure button here. Every value is a React text node.
+// The home view (`/`): "Needs attention" (pass 1 of the own-UI redesign, option C "Inbox first"). It
+// leads with one plain verdict sentence, worst first, then the groups in severity order (Jobs, Crawls to
+// finish, Scores to refresh, Not measured, To review), each with a "?" that quotes the docs. Everything
+// comes from lib/inbox.ts, which reads through @/lib/read only. With no crawl set yet, the page is the
+// first-run state: the logo fold plays once (still under reduced motion) above the `ariadne crawl` hint.
+//
+// Pass 3, option B "Bottom bar + sheets": every item is one row link (icon, title, state · time) that
+// opens the item's sheet: its badge, why, set and the action the product already has (a link: Open job,
+// Watch progress, Resume crawl, Review, Open flows, one Open flow per flow not found; or the existing
+// MeasureButton, which keeps its own POST /api/measure). From 1100 px the sheet docks beside the list and
+// shows the first item until a row is chosen. The "Needs you" job rows (graft 5) carry Open job and, for a
+// job that stopped answering, Cancel (the Jobs page's own cancel path) on the row itself. The side column
+// (running job, latest sets) is retired into the Jobs tab's count and the Sets tab. A quiet Quality line
+// closes the page.
 import type { Metadata } from "next";
-import { isTargetSlug, listRuns, type CrawlSetListing, type SnapshotSummary } from "@/lib/read";
 import { formatTime, plural } from "@/lib/format";
-import { CoverageCountsView, CrawlStatus, MemberScores, SetBadges } from "./components/Badges";
-import { MemberLinks, MembersTable } from "./components/MembersTable";
+import { flowHref } from "@/lib/flows-view";
+import { loadInbox, qualitySummary, type InboxGroup, type InboxItem } from "@/lib/inbox";
+import { activeMeasureJobFor } from "@/lib/measure";
+import { isFlowId } from "@/lib/read";
+import { Explain } from "./components/Explain";
+import { Icon } from "./components/Icon";
+import { JobCancel } from "./components/JobCancel";
+import { LogoFold } from "./components/LogoFold";
+import { MeasureButton } from "./components/MeasureButton";
+import { Sheet, SheetLink, type SheetEntry } from "./components/Sheet";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Crawl sets · Ariadne" };
+export const metadata: Metadata = { title: "Inbox · Ariadne" };
 
-type Loaded = { kind: "ok"; sets: CrawlSetListing[]; others: SnapshotSummary[] } | { kind: "unreadable" };
+/** Items shown before a group's "Show N more" fold. */
+const SHOWN = 3;
 
-function load(): Loaded {
-  try {
-    // One pass: each member graph is read once for both the sets and "Other snapshots".
-    const { sets, others } = listRuns();
-    return { kind: "ok", sets, others };
-  } catch {
-    // The runs root itself could not be read (both listings skip bad entries).
-    return { kind: "unreadable" };
+function Action({ item }: { item: InboxItem }) {
+  const a = item.action;
+  if (a.kind === "measure") {
+    return <MeasureButton id={a.setId} kind="set" measured={a.measured} initialJob={activeMeasureJobFor(a.setId)} context={item.title} />;
   }
-}
-
-function SetPanel({ set, index }: { set: CrawlSetListing; index: number }) {
-  const headingId = `set-${index}-heading`;
-  if (!set.readable) {
+  if (a.kind === "link") {
     return (
-      <section className="panel set-panel" aria-labelledby={headingId} data-set-id={set.id}>
-        <div className="set-head">
-          <h2 id={headingId} className="set-title">
-            <span className="mono">{set.id}</span>
-          </h2>
-        </div>
-        <p className="job-message">Could not read this set. Its set.json is missing or is not a crawl set manifest.</p>
-      </section>
+      <a className="btn" href={a.href}>
+        {a.icon && <Icon name={a.icon} />}
+        {a.label}
+        <span className="sr-only">: {item.title}</span>
+      </a>
     );
   }
-  const when = formatTime(set.createdAt);
+  return null;
+}
+
+/** "Open job" and, for a job that stopped answering, "Cancel": on the row (graft 5) and in its sheet. */
+function JobActions({ item }: { item: InboxItem }) {
+  if (item.group !== "jobs" || item.action.kind !== "link") return null;
   return (
-    <section className="panel set-panel" aria-labelledby={headingId} data-set-id={set.id}>
-      <div className="set-head">
-        <h2 id={headingId} className="set-title">
-          {set.target} <span className="set-role">· {set.role}</span>{" "}
-          <time className="set-time" dateTime={set.createdAt}>
-            {when}
-          </time>
-        </h2>
-        <span className="tag" data-mode={set.mode}>
-          mode {set.mode}
+    <span className="item-action" data-row-actions>
+      <a className="btn" href={item.action.href}>
+        Open job<span className="sr-only">: {item.title}</span>
+      </a>
+      {item.kind === "not-responding" && item.job && <JobCancel job={item.job} label={`the stalled job ${item.title}`} />}
+    </span>
+  );
+}
+
+const LEAD_TONE: Record<string, string> = { "not-responding": "crit", failed: "crit", unreadable: "crit", "not-found": "crit" };
+
+function Row({ item }: { item: InboxItem }) {
+  const when = item.at ? formatTime(item.at) : null;
+  return (
+    <li className="item" data-item={item.kind} data-set-id={item.setId ?? undefined}>
+      <SheetLink name="item" k={item.key} className="row item-row">
+        <span className="lead-icon" data-tone={LEAD_TONE[item.kind]} aria-hidden="true">
+          <Icon name={item.badge.icon} size={18} />
         </span>
-        <SetBadges set={set} />
-        <a className="open-set" href={`/sets/${encodeURIComponent(set.id)}`}>
-          Open set<span className="sr-only"> {set.target} · {set.role}, {when}</span>
-        </a>
-        {isTargetSlug(set.target) && (
-          <a className="set-link" href={`/targets/${encodeURIComponent(set.target)}/priorities`} data-priorities-link>
-            Priorities<span className="sr-only"> of {set.target}</span>
+        <span className="row-text">
+          <span className="item-title">{item.title}</span>
+          {" "}
+          <span className="row-sub">
+            {item.badge.word}
+            {when && ` · ${when}`}
+          </span>
+        </span>
+        <span className="row-trail" aria-hidden="true">
+          <Icon name="chevron-right" size={18} />
+        </span>
+      </SheetLink>
+      <JobActions item={item} />
+    </li>
+  );
+}
+
+/** An item's sheet: badge and time, why, its set, then its action. */
+function ItemBody({ item }: { item: InboxItem }) {
+  const when = item.at ? formatTime(item.at) : null;
+  const flows = item.kind === "not-found" && item.setId ? (item.flows ?? []).filter((f) => isFlowId(f.id)) : [];
+  return (
+    <div className="item-sheet" data-item-sheet={item.kind} data-set-id={item.setId ?? undefined}>
+      <p className="badges">
+        <span className="badge" data-badge={item.kind}>
+          <Icon name={item.badge.icon} />
+          {item.badge.word}
+        </span>
+        {when && <span className="item-when">{when}</span>}
+      </p>
+      <p className="why">{item.why}</p>
+      {item.href && item.group !== "jobs" && (
+        <p className="sheet-open">
+          <a className="item-title-link" href={item.href}>
+            This set’s page<span className="sr-only">: {item.title}</span>
           </a>
-        )}
+        </p>
+      )}
+      {item.job && (
+        <dl className="kv">
+          {item.setId && (
+            <div>
+              <dt>Set</dt>
+              <dd>
+                <a href={`/sets/${encodeURIComponent(item.setId)}`}>{item.title.split(" · ").slice(1, 3).join(" · ") || item.setId}</a>
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Phase</dt>
+            <dd>
+              {item.job.progress?.phase ?? "—"} · cycle {item.job.cycle}
+            </dd>
+          </div>
+          {item.job.progress && (typeof item.job.progress.states === "number" || typeof item.job.progress.frontier === "number") && (
+            <div>
+              <dt>Progress</dt>
+              <dd>
+                {[typeof item.job.progress.states === "number" ? `${item.job.progress.states} states explored` : null, typeof item.job.progress.frontier === "number" ? `frontier ${item.job.progress.frontier}` : null].filter(Boolean).join(" · ")}
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Log</dt>
+            <dd className="mono">
+              <a href={`/jobs/${encodeURIComponent(item.job.id)}`}>jobs/{item.job.id}.log</a>
+            </dd>
+          </div>
+        </dl>
+      )}
+      {flows.length > 0 && (
+        <ul className="sheet-links" aria-label="Flows not found" data-open-flows>
+          {flows.map((f) => (
+            <li key={f.id}>
+              <a className="btn" href={flowHref(item.setId!, f.id)} data-open-flow={f.id}>
+                Open flow <span className="mono">{f.id}</span>
+              </a>{" "}
+              <span className="why">not reached on {f.where.join(" and ")}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {item.group === "jobs" ? (
+        <JobActions item={item} />
+      ) : (
+        <p className="item-action">
+          <Action item={item} />
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Group({ g }: { g: InboxGroup }) {
+  const headingId = `group-${g.id}`;
+  const shown = g.items.slice(0, SHOWN);
+  const rest = g.items.slice(SHOWN);
+  return (
+    <section className="inbox-group" aria-labelledby={headingId} data-group={g.id}>
+      <div className="explain-row">
+        <h2 id={headingId} className="group-head">
+          {g.id === "jobs" ? "Needs you" : g.heading} <span className="count">{g.items.length}</span>
+        </h2>
+        <Explain e={g.explain} />
       </div>
-      <MembersTable set={set} />
+      <ul className="items rows">
+        {shown.map((i) => (
+          <Row key={i.key} item={i} />
+        ))}
+        {rest.length > 0 && (
+          <li className="more">
+            <details>
+              <summary>
+                <Icon name="chevron-down" />
+                Show {rest.length} more<span className="sr-only"> in {g.id === "jobs" ? "Needs you" : g.heading}</span>
+              </summary>
+              <ul className="items rows">
+                {rest.map((i) => (
+                  <Row key={i.key} item={i} />
+                ))}
+              </ul>
+            </details>
+          </li>
+        )}
+      </ul>
     </section>
   );
 }
 
-function OtherSnapshots({ others }: { others: SnapshotSummary[] }) {
+function QualityLine({ q }: { q: ReturnType<typeof qualitySummary> }) {
+  if (q.sets === 0) return null;
+  const worst = q.withFindings[0];
   return (
-    <section className="panel" aria-labelledby="other-heading">
-      <h2 id="other-heading" className="section-heading">
-        Other snapshots<span className="count"> {others.length}</span>
-      </h2>
-      <div className="table-scroll" role="region" aria-labelledby="other-caption" tabIndex={0}>
-        <table className="facts">
-          <caption id="other-caption" className="sr-only">
-            {plural(others.length, "snapshot")} outside any crawl set, newest first
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Snapshot</th>
-              <th scope="col">Target · role</th>
-              <th scope="col">Viewport</th>
-              <th scope="col">Crawl</th>
-              <th scope="col" className="num">
-                States
-              </th>
-              <th scope="col">Coverage</th>
-              <th scope="col">Scores</th>
-              <th scope="col">
-                <span className="sr-only">Links</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {others.map((s) => (
-              <tr key={s.id} data-snapshot-id={s.id}>
-                <td className="mono">{s.id}</td>
-                <td>
-                  {s.target} · {s.role}
-                </td>
-                <td>
-                  {s.viewportName} <span className="muted">{s.viewportClass}</span>
-                </td>
-                <td>
-                  <CrawlStatus status={s.status} />
-                </td>
-                <td className="num">{s.states}</td>
-                <td>
-                  <CoverageCountsView coverage={s.coverage} />
-                </td>
-                <td data-col="scores">
-                  <MemberScores summary={s} />
-                </td>
-                <td>
-                  <MemberLinks snapshotId={s.id} label={s.id} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <p className="quiet" data-quality-line>
+      <Icon name="shield" />
+      <span>
+        Quality: {q.checked} of {plural(q.sets, "set")} checked
+        {q.checked === 0 && " (run ariadne check)"}
+        {q.withFindings.length > 0 && (
+          <>
+            , {q.withFindings.length} with findings (
+            <a href={`/sets/${encodeURIComponent(worst.id)}/quality`}>
+              {worst.name}, {plural(worst.findings, "finding")}
+            </a>
+            {q.withFindings.length > 1 && ", …"})
+          </>
+        )}
+        .
+      </span>
+    </p>
   );
 }
 
 export default function Home() {
-  const loaded = load();
-  if (loaded.kind === "unreadable") {
+  const inbox = loadInbox();
+  if (inbox.kind === "unreadable") {
     return (
       <>
-        <h1>Crawl sets</h1>
+        <h1 id="page-title">Needs attention</h1>
         <section className="panel" aria-label="Error">
           <p className="job-message">Could not read the runs root. Check that ARIADNE_RUNS names a readable directory.</p>
           <div className="job-actions">
@@ -144,25 +241,46 @@ export default function Home() {
       </>
     );
   }
-  const { sets, others } = loaded;
-  return (
-    <>
-      <div className="title-row">
-        <h1>Crawl sets</h1>
-        <span className="muted" data-set-count={sets.length}>
-          {plural(sets.length, "set")} · newest first
-        </span>
-      </div>
-      {sets.length === 0 && (
+  if (inbox.setCount === 0 && inbox.total === 0) {
+    return (
+      <div className="first-run" data-first-run>
+        <LogoFold />
+        <div className="pagehead">
+          <h1 id="page-title">Needs attention</h1>
+          <p className="verdict" data-verdict>
+            Nothing needs attention.
+          </p>
+        </div>
         <p className="empty">
-          No crawl sets yet. Run <code>ariadne crawl --config configs/&lt;target&gt;.json --viewports desktop,tablet,mobile</code>,
-          then reload.
+          No crawl sets yet. Run <code>ariadne crawl --config configs/&lt;target&gt;.json --viewports desktop,tablet,mobile</code>, then
+          reload.
         </p>
-      )}
-      {sets.map((set, i) => (
-        <SetPanel key={set.id} set={set} index={i} />
-      ))}
-      {others.length > 0 && <OtherSnapshots others={others} />}
-    </>
+      </div>
+    );
+  }
+  const all = inbox.groups.flatMap((g) => g.items);
+  const entries: SheetEntry[] = all.map((i) => ({ key: i.key, title: i.title, body: <ItemBody item={i} /> }));
+  const quality = qualitySummary(inbox.listing);
+  return (
+    <div className="inbox-cols md">
+      <div className="inbox-main list">
+        <div className="pagehead">
+          <h1 id="page-title">Needs attention</h1>
+          <p className="verdict" data-verdict>
+            {inbox.verdict}
+          </p>
+          {inbox.total > 0 && (
+            <p className="verdict-sub">
+              {plural(inbox.total, "item")}, worst first; newest first in each group
+            </p>
+          )}
+        </div>
+        {inbox.groups.map((g) => (
+          <Group key={g.id} g={g} />
+        ))}
+        <QualityLine q={quality} />
+      </div>
+      {entries.length > 0 && <Sheet name="item" label="Item" entries={entries} dock />}
+    </div>
   );
 }

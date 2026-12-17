@@ -1,0 +1,225 @@
+id: a11y-contrast-stage-report
+epic: ui-quality-passes
+title: Ariadne's contrast stage run on its own pages, as a report that informs the readability cells
+status: pending
+complexity: low
+methodology: bdd
+step: 4
+depends_on: [sandbox-self-crawl]
+parallel_allowed: true
+parallel_rationale: read-only
+metric:
+  applies: true
+  name: ui_quality.route_views_with_measured_contrast_ratio
+  direction: up
+  unit: ratio
+  baseline: 0
+  target: 1.0
+  window: "story integrate step"
+  source:
+    kind: manual
+    ref: "Route views with a WCAG ratio and an APCA figure in .pHive/audits/contrast-stage/<ts>/contrast.json, divided by the route views the self-crawl of sandbox-self-crawl reached (the outline's metric: 0 to the number the self-crawl reached). If the self-crawl produced no crawl set, the story closes as deferred and the metric is not read."
+  verify_at: "story integrate step"
+  owner: tester
+description: |
+  Runs Ariadne's own contrast stage on the snapshot of Ariadne's own UI that sandbox-self-crawl made, and
+  writes the result as a report. The contrast stage is the crawl-side code in src/contrast.ts: it
+  revisits each state of a snapshot in a browser, runs axe's colour-contrast rule per theme, and keeps
+  each failing element with its WCAG 2 ratio and its APCA figure. The report gives those two figures per
+  view, in light and in dark.
+
+  This story runs no Hive skill. Its command is Ariadne's own CLI:
+  `ariadne contrast --config <file> <runDir>`, once per member of the self-crawl's crawl set. It writes
+  .pHive/audits/contrast-stage/<ts>/report.md and contrast.json beside it.
+
+  Why: the rubric tells the judge not to estimate contrast ratios, so measured values must lead. The
+  scorecard prints them beside each readability cell. The locked decision is that the contrast stage is
+  on, and that its report informs the readability cell and does not gate.
+
+  Contracts: consumes C6 (the sandbox state file) and the self-crawl's crawl set. Feeds the
+  measured-values column beside the readability cells of C13 (the scorecard). The fields are inlined
+  under `contracts`.
+
+  Decisions that bind it:
+  - This story is read-only. It writes a report and a JSON file under .pHive/audits/ and changes no
+    source file. src/contrast.ts and src/cli/contrast.ts are read and run, and edited by no one here.
+  - The stage revisits states by entry URL, so it must run against a look instance on the same port the
+    self-crawl used. That port is fixed in configs/ariadne-ui-sandbox.json.
+  - `ARIADNE_LOCK` points at a scratch file, as in the seed crawl, so the stage does not hold the
+    machine-wide crawl lock.
+  - The values are labelled "measured; informs, does not gate" wherever they appear.
+  - If sandbox-self-crawl closed without a crawl set, this story closes as deferred with that reason.
+
+  Steps: this story produces a report only, so the behavior-spec and test steps of the bdd template are
+  dropped. It keeps research, implement (the runs and the report), review and integrate.
+
+  DO: start a look instance on the crawl's port; run the contrast stage on each member; write the
+  report and contrast.json; stop the instance.
+  DO NOT: edit src/contrast.ts or src/cli/contrast.ts; run the stage against any target other than the
+  sandbox instance; use an act instance or the e2e stub; change the scorecard builder or any scorecard
+  file; treat a contrast failure as a gate failure or write a known-failure file for it; hold the
+  default crawl lock; write outside .pHive/audits/contrast-stage/ and scratch.
+acceptance_criteria:
+  - >-
+    Given the crawl set that sandbox-self-crawl kept, when
+    `ariadne contrast --config configs/ariadne-ui-sandbox.json <runDir>` is run for each member of the
+    set, then each run exits 0.
+  - >-
+    Given the stage revisits states by entry URL, when it runs, then the target is a sandbox instance
+    whose state file reads `mode: look` and `data: fixture` and whose `port` equals the port recorded in
+    configs/ariadne-ui-sandbox.json; the instance was started with
+    `scripts/ui-sandbox.sh start --mode look --port N`.
+  - >-
+    Given the environment of each run, when it is read, then `ARIADNE_LOCK` names a file under
+    /pantheon/scratch/, the home is under scratch, and the machine-wide crawl lock is not held at any
+    time during the run.
+  - >-
+    Given the runs' output, when .pHive/audits/contrast-stage/<ts>/report.md is read, then it gives, per
+    view the self-crawl reached, the WCAG ratio and the APCA figure in the light theme and in the dark
+    theme, and lists the views the crawl did not reach as "not measured". contrast.json beside it holds
+    the same figures in machine-readable form, per member.
+  - >-
+    Given contrast.json, when a scorecard is next built by scripts/ui-quality/scorecard.ts, then the
+    values appear beside the readability cells labelled "measured; informs, does not gate". This story
+    changes no scorecard file and no code; if the builder does not pick the file up, the story reports
+    that to scorecard-builder's owner.
+  - >-
+    Given sandbox-self-crawl closed without a crawl set, when this story starts, then it closes as
+    deferred, its record gives that reason, and nothing is written.
+  - >-
+    Given the story's start and end, when `git status --porcelain` is compared, then the only new path
+    is .pHive/audits/contrast-stage/<ts>/; src/contrast.ts and src/cli/contrast.ts are unchanged; the
+    sandbox instance is stopped and no process of its group remains.
+  - >-
+    [review of sandbox-self-crawl] Given the kept self-crawl set in /pantheon/shared/ariadne/ui-quality/self-crawl,
+    when the contrast stage runs, then it passes `--out` to a scratch path and sets ARIADNE_LOCK under scratch, so
+    no file of the kept set changes (SHA256SUMS still passes) and the machine-wide crawl lock is never taken.
+steps:
+  - id: research
+    description: >-
+      Read the outcome of sandbox-self-crawl (docs/runs/<date>-ariadne-ui-sandbox.md: whether a crawl
+      set exists, where it is kept, the port in configs/ariadne-ui-sandbox.json). If there is no crawl
+      set, stop and close as deferred. Otherwise read src/cli/contrast.ts (arguments, exit codes, the
+      lock it takes) and src/contrast.ts (what each failing element records) as they are on the epic
+      branch, and scripts/ui-sandbox.sh for `start --mode look --port N`.
+    agent: researcher
+  - id: implement
+    description: >-
+      Start a look instance on the crawl's port with data fixture. With ARIADNE_LOCK and the home under
+      scratch, run `ariadne contrast --config configs/ariadne-ui-sandbox.json <runDir>` through
+      scripts/env.sh for each member of the crawl set. Group the results by view using each state's
+      route, and write .pHive/audits/contrast-stage/<ts>/report.md and contrast.json. Stop the instance.
+      Change no source file.
+    agent: developer
+    depends_on: [research]
+  - id: review
+    description: >-
+      Check that each run exited 0 against a look instance on the recorded port, that ARIADNE_LOCK was a
+      scratch file, that the report has both figures per view in both themes and the label "measured;
+      informs, does not gate", that no known-failure file or gate result was written from it, and that
+      `git status --porcelain` shows only the new report folder.
+    agent: reviewer
+    depends_on: [implement]
+  - id: integrate
+    description: "Commit the report folder under .pHive/audits/contrast-stage/ to feat/ui-quality-passes with the count of views measured out of views reached."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", runtime: "Node >= 22.5", browser: "playwright 1.64.1 (the contrast stage's own browser)", a11y: "@axe-core/playwright 4.14.0 and colorjs.io 0.7.1 (APCA)", ui: "Next.js 16.4.6 standalone (ui/), served by a look sandbox instance"}
+  key_files:
+    - {path: src/cli/contrast.ts, purpose: "`ariadne contrast --config <file> <runDir|graph.json> [--out <contrast.json>] [--max-states N] [--session-limit SEC]`. At 7567073 it is disabled behind CONTRAST_ENABLED; the epic base carries commit 89f0e44 or its equivalent, which turns it on. Read and run; never edited"}
+    - {path: src/contrast.ts, purpose: "The contrast stage: each failing element with its box, colours, WCAG 2 ratio and APCA Lc. Read and run; never edited"}
+    - {path: src/lock.ts, purpose: "The crawl lock the command takes; ARIADNE_LOCK redirects it to a scratch file"}
+    - {path: scripts/env.sh, purpose: "Wrapper for every run; refuses an ARIADNE_LOCK or home outside /pantheon"}
+    - {path: configs/ariadne-ui-sandbox.json, purpose: "From sandbox-self-crawl: the crawl config for Ariadne's own UI, with the fixed port. NEW in this plan, not in the tree at 7567073; read only"}
+    - {path: scripts/ui-sandbox.sh, purpose: "From the sandbox stories: start --mode look --port N, stop. NEW in this plan, not in the tree at 7567073; read only"}
+contracts:
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: >-
+      base_url, port and pid (liveness: the pid is alive and a GET of base_url returns 200); mode, which
+      must be `look` here (the binary is a deny-all stub that exits non-zero and spawns nothing); data,
+      which must be `fixture`; seed_id. `start --port N` takes the given port or fails, so a crawl's
+      origin survives a restart. `stop` kills the process group and deletes the file.
+  - id: C13
+    role: feeds (the measured-values column; the scorecard files are written by the three grade stories with the tool from scorecard-builder)
+    file: "docs/ui-quality/scorecard-<baseline|regrade|final>.md and .json (not written here)"
+    fields: >-
+      Beside each readability and touch-comfort cell the scorecard prints the measured values from
+      checks 2 and 3, axe and the contrast report, or "not yet measured". Cells are keyed by view, page
+      state, persona, criterion and condition (light or dark), so contrast.json gives its figures per
+      view and per condition. This story's values are labelled "measured; informs, does not gate".
+files_to_modify:
+  - {file: ".pHive/audits/contrast-stage/<ts>/report.md", change: "NEW: WCAG ratio and APCA per view in light and dark, the views not reached, the instance and port used, labelled 'measured; informs, does not gate'"}
+  - {file: ".pHive/audits/contrast-stage/<ts>/contrast.json", change: "NEW: the same figures in machine-readable form, per member of the self-crawl's crawl set"}
+code_examples:
+  - title: "The command's usage and its refusal while disabled at 7567073 (the epic base has it enabled)"
+    file: src/cli/contrast.ts
+    snippet: |
+      export const CONTRAST_USAGE =
+        `  ariadne contrast --config <file> <runDir|graph.json> [--out <contrast.json>] [--max-states N] [--session-limit SEC]
+                      (disabled: ${CONTRAST_DISABLED_MESSAGE})`;
+
+      /** Exit codes: 1 while contrast is disabled; then 0 report written, 2 usage. */
+      export async function contrastCommand(rest: string[]): Promise<number> {
+        if (!CONTRAST_ENABLED) {
+          console.error(CONTRAST_DISABLED_MESSAGE);
+          return 1;
+        }
+  - title: "The lock the command takes, and where its output goes: the reason ARIADNE_LOCK must point at scratch"
+    file: src/cli/contrast.ts
+    snippet: |
+      const cfg = validate(loadConfig(values.config));
+      const [graphFile, runDir] = graphPaths(positionals[0]);
+      const graph = readGraphJson(graphFile);
+      const outFile = values.out ?? join(runDir, 'contrast.json');
+      const release = acquireLock(undefined, `contrast ${cfg.target}/${graph.snapshot.role}/${graph.snapshot.viewport.name}`);
+design_decisions:
+  - decision: "contrast.json beside the report is one file holding each member's output under its snapshot id. Each run's own output is written with --out into scratch (or left in the run directory if the landed command has no --out) and merged."
+    rationale: "The outline names one contrast.json beside the report, while the command writes one file per run directory and the crawl set has three members."
+  - decision: "A view's figures are those of the states whose route matches the view's route pattern in the view manifest; the report prints, per view and theme, the count of failing elements and, where there are any, the lowest WCAG ratio with its APCA figure; a view with none reads 'no failing element'."
+    rationale: "The outline asks for the ratio and APCA per view in light and dark; the stage records per element and per state."
+  - decision: "The values reach the scorecard through the scorecard builder reading this report's contrast.json. This story edits neither the builder nor a scorecard."
+    rationale: "Criterion 5 of the outline says the values appear beside the readability cells; the story is read-only and writes only under .pHive/audits/contrast-stage/."
+  - decision: "No known-failure file and no finding is written from a contrast result."
+    rationale: "Locked decision 11: the contrast stage's report informs the readability cell and does not gate. Axe's colour-contrast rule already gates through check 7."
+cross_cutting:
+  - {concern: crawl-safety, action: "The contrast stage revisits pages in a browser. Here its only target is a look sandbox instance on 127.0.0.1 with fixture data and the deny-all stub, so nothing it presses can spawn a process or reach a real app. ARIADNE_LOCK and the home are scratch paths, so the machine-wide crawl lock and the real home are untouched. No file of the crawler or of its safety layer is edited."}
+risks:
+  - {severity: medium, description: "Risk 18: Ariadne could not crawl its own UI, so there is no crawl set.", mitigation: "The story closes as deferred with the reason; the readability cells then show axe's figures only."}
+  - {severity: medium, description: "The stage is pointed at a different port than the crawl used, so every entry URL fails.", mitigation: "The port comes from configs/ariadne-ui-sandbox.json and `start --port N` takes it or fails; the review step checks the state file's port."}
+  - {severity: low, description: "The scorecard builder does not read .pHive/audits/contrast-stage/.", mitigation: "The story reports it to scorecard-builder's owner; the cells read 'not yet measured' until it does."}
+  - {severity: low, description: "The landed contrast command differs from the one at 7567073 (arguments or output shape).", mitigation: "The research step reads the command on the epic branch before running it; the report records the commit it ran at."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) `ariadne contrast --config <file> <runDir>` runs on each member of the self-crawl's crawl set
+      and exits 0. (2) It runs against a look instance on the port the crawl used, because the stage
+      revisits states by entry URL. (3) `ARIADNE_LOCK` points at a scratch file, as in the seed crawl,
+      so the stage does not hold the machine-wide lock. (4) WCAG ratio and APCA are reported per view in
+      light and dark.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) The values appear beside the readability cells of the scorecard, labelled "measured; informs,
+      does not gate". (6) If `sandbox-self-crawl` closed without a crawl set, the story closes as
+      deferred with that reason.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      | The contrast stage is on at `89f0e44`, one commit above the base | VERIFIED |
+      `git show 89f0e44:src/contrast.ts` has no `CONTRAST_ENABLED`; `git merge-base --is-ancestor 7567073 89f0e44` succeeds |
+      [...]
+      | The contrast stage reads a run directory and revisits states by entry URL | VERIFIED as usage and
+      by the architect's reading, not run | `src/cli/contrast.ts`; it is why the self-crawl keeps a fixed port |
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - Each cell with a paired comparison has `changed` and `direction` (`better`, `worse` or `none`),
+        by the change rule in C10.
+      - Beside each readability and touch-comfort cell: the measured values from checks 2 and 3, axe and
+        the contrast report, or "not yet measured".
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      The merged tree also carries Ariadne's own contrast stage (axe `color-contrast` per theme with
+      WCAG ratio and APCA). It is switched off while it is ported onto the guarded probe browser on
+      `lane/contrast-port`.

@@ -1,0 +1,18 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T14:20:00Z"
+artifacts:
+  - "simman:engine/flow-runner.mjs, engine/browser-context.mjs, engine/scenario.mjs, engine/bindings.mjs (read at a4438c0)"
+  - "simman:cli/run.mjs, cli/report.mjs, cli/config.mjs (read)"
+  - "simman:engine/__tests__/capture.test.mjs, phone-auth-block.helpers.mjs, phone-auth-block.test.mjs (read)"
+  - "scripts/ui-quality/simman-smoke.ts (read: hasReport/needsKey already anticipate --report; runArgs passes none of the new flags; checkPageOrigins reads the stdout report)"
+  - ".pHive/episodes/ui-quality-passes/simman-pr{1-provider-fix,2-read-only}/review*.yaml (read)"
+findings:
+  - "Base: PR 2's branch feat/read-only at a4438c0 (#4); integration/judge 6420d6f = current pin."
+  - "The line numbers in the story match a4438c0 within a few lines: capture act :410-426, verify on native steps :613-625, report object :658-684, browser launch :771."
+  - "cli/run.mjs prints the whole engine report on --json, so evidence must go to a separate sink (design decision 3)."
+  - "The capture act's viewport change is at :417-420; compileStep copies only name/width/height (:91-101); bindings.mjs does not validate capture args beyond the act name."
+  - "The browser is launched in two places: engine/flow-runner.mjs runActualFlow and agent/synthesize.mjs. Neither passes env, so the browser inherits every provider key (SEC MOD-2)."
+  - "Key variable names live in cli/config.mjs KEY_ENVS; the engine cannot import cli/, so the engine gets its own list plus a test that it covers KEY_ENVS."
+  - "simman-smoke.ts reads page_origin from the --json stdout report; with stdout unchanged it must read the report file (C5) instead, pass --report/--build-id/--skip-verify when the usage lists them, and tell the viewport image from the full-page one."
+  - "PR 2 review leftovers: the speculation-rules init script misses replaceChildren, Range insertNode/surroundContents and text added to an empty speculationrules script; a pre-existing service worker leaks redirect hops (only with a caller's page); the 30 s networkidle wait on a page that never idles (shutdown test 101 s) and a 30 s hover wait on pages with no link (speculation test 64 s)."

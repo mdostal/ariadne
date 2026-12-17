@@ -1,0 +1,25 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T07:05:00Z"
+artifacts:
+  - scripts/ui-quality/ledger.ts
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/simman-smoke.ts
+  - scenarios/ui-quality/spend-limits.json
+  - scenarios/ui-quality/page-text-deny.txt
+  - scenarios/ui-quality/proof/home.yaml
+  - scenarios/ui-quality/personas/desktop-operator.yaml
+  - scenarios/ui-quality/simman.pin
+  - docs/ui-quality/owner-decisions.md
+  - docs/ui-quality/proof.md
+  - docs/ui-quality/spend-ledger.jsonl
+  - /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl (host, not committed)
+  - /pantheon/scratch/ariadne/ui-quality/proof/ (image, index, sessions; not committed)
+notes: >-
+  Live proof on 2026-12-02. The GCP-backed Gemini entry was refused by gcloud (PERMISSION_DENIED, no
+  prompt; exit 3, no call). The plan's shared Gemini entry resolved unattended; the smoke run passed at
+  c81d15e (npm test 278/278 with the judge canary test) and wrote the pin. Gemini (requested
+  gemini-2.5-flash, reported gemini-3.5-flash-lite) judged the home image: 5 of 5 asks valid, USD 0.004238,
+  9.56 s. Anthropic (claude-sonnet-4-6) returned HTTP 400 on every ask, with and without temperature and
+  thinking. Ledger sum USD 0.484238; actual provider spend about USD 0.005. The build used the
+  orchestrator's trace fix 0ff7397 (cherry-picked as 118a0a1).

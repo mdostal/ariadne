@@ -1,0 +1,473 @@
+id: mobile-viewport-compare
+epic: ui-quality-passes
+title: "Viewport compare in the phone layout: keep the comparison, leaf name on its own row, up to three equal columns"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [mobile-foundation]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui.known_failure_files.viewport_compare
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the files ui/e2e/known-failures/*/viewport-compare.*.json that name mobile-viewport-compare as fix_story, at the story's commit (the check-6 file belongs to perf-screenshot-route and is not counted); the starting count is the one docs/ui-quality/intake-round-1.md records for this view. Reported beside it, not targeted: this view's cells on docs/ui-quality/scorecard-regrade.json with the paired comparison (changed, direction) from regrade-round-1."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Viewport compare (/sets/[setId]/compare, G1 view 3b) shows the same route side by side at every member of
+  a crawl set: one column per member, rows are leaves, a sticky Leaf column on the left, a thumbnail per
+  member. Each column is at least 11rem wide on a phone, so two members already overflow 390px, and the
+  sticky first column takes a third of the screen. The view's purpose is the comparison, so the phone
+  layout keeps it and does not turn into cards:
+
+  - Phone layout: each leaf name has its own full-width row, with the values below it in up to three equal
+    columns. Member headers are short and sticky. There is no sticky first column. Thumbnails are a row of
+    small images. With more than three members, as in the worst-case fixture's five, the view follows the
+    addendum's rule, and there is no sideways region.
+  - Tablet layout: three members are visible at 768 without scrolling the region. "As desktop" is not
+    enough, because comparing is the `tablet-reviewer` persona's task.
+  - The switcher's chooser (several same-route states) and its "no match" state fit their column as the
+    addendum states; a phone column is about 110px wide.
+
+  LAYOUT CONDITIONS, written this way in every rule this story adds:
+  - Phone layout applies at `(max-width: 720px)`, for any pointer. A half-width desktop window, 720 wide with
+    a mouse, takes it too.
+  - Tablet layout rules apply from 721px to 1100px, the existing second breakpoint:
+    `(min-width: 721px) and (max-width: 1100px)`.
+  - Target sizes apply at 720px and under, or with a coarse pointer: `(max-width: 720px), (pointer: coarse)`.
+
+  SHARED PATTERNS AND MOTION. Cards, the sort select, the phone context bar and the edge hint are the shared
+  classes mobile-foundation put in ui/app/globals.css, listed in the comment that heads that section. This
+  story adds no card or sort-select rule of its own and does not edit globals.css, layout.tsx or a shared
+  component (PrimaryNav, LeafCells, ColumnPicker, SetTabs, FeaturesMemberTabs, ScoreScale, ViewportSwitcher);
+  a shell change it needs is asked for in the story report. "Nothing animates beyond the progress bar"
+  stands: no `transition`, no `animation`, no `scroll-behavior: smooth`, no `behavior: "smooth"`, no
+  `.animate(`. The motion guard (test/ui-motion-guard.test.ts) and the Epic 1 source guards (no style
+  attribute in server-rendered markup, no colour literal, no new palette token) must hold.
+
+  OWNERSHIP. This story owns: ui/app/sets/[setId]/compare/page.tsx, ui/app/sets/[setId]/compare/compare.css,
+  ui/e2e/viewport-compare.spec.ts, ui/e2e/mobile/viewport-compare.spec.ts,
+  scenarios/ui-quality/views/viewport-compare.yaml and the known-failure files for `viewport-compare`
+  except `check-6`. No other wave 2 story lists any of them. It does not edit
+  ui/app/components/ViewportSwitcher.tsx or ViewportSwitcher.css (mobile-foundation): the chooser and the
+  "no match" state are fitted to their column only through rules in compare.css scoped under the compare
+  table, and a change the component itself needs is asked for in the story report. It does not edit
+  ui/app/components/ScreenshotThumb.tsx or the screenshot route (perf-screenshot-route, which adds
+  `loading="lazy"` and the reserved size and deletes the `check-6` files); thumbnail size is set in
+  compare.css. It does not edit LeafCells.tsx, ColumnPicker.tsx or ScoreScale.tsx.
+
+  CONTRACTS (each contract's fields are inlined in the `contracts` block below). The mobile addendum is
+  consumed for every layout statement and for the named assertions: where a criterion says "as the addendum
+  states", the answer is read from the addendum and is not invented here; if the addendum does not answer a
+  statement, the story stops on that statement and reports it. The story owns its C1 file from Step 6,
+  deletes its C8 files except `check-6`, reads C9 and never copies a threshold into a spec, and runs at the C15 sizes
+  against a C6 look instance with fixture data.
+  - Check 9 exempts sticky headers measured at scroll position 0 (C9), which covers the sticky member
+    headers. Check 4 allows no sticky column at `phone` size.
+
+  DO: the leaf-name row and the equal value columns; short sticky member headers; no sticky first column
+  in the phone layout; the addendum's rule above three members, with its URL parameter checked against the
+  set's members and never echoed; the chooser and "no match" fit; three members visible at 768; the row of
+  small thumbnails; the phone spec; the C1 entry; delete the C8 files except check-6.
+  DO NOT: add a sideways scroll region in the phone layout; add a delta, a difference or a colour scale
+  across viewports (the brief forbids cross-viewport arithmetic); change the "same route" wording, the
+  entry states of brief rule (e) or the `pick.<snapshotId>` parameter; add a card or sort-select rule;
+  invent the rule above three members or how the chooser and "no match" fit.
+acceptance_criteria:
+  - >-
+    Given a compared route in the phone layout, when the leaf rows render, then each leaf name (with its
+    unit and its "relative" or "score" tag) has its own full-width row and the members' values sit below it
+    in up to three equal-width columns, each value still associated with its leaf and its member for
+    assistive technology.
+  - >-
+    Given the phone layout, when the page is scrolled, then the member headers are short (the member's
+    name and size as the addendum states) and stay sticky at the top, and no first column is sticky: check 4
+    holds at `phone` size with `sticky_max_fraction.phone` of 0, and check 9 holds with the sticky-header
+    exemption.
+  - >-
+    Given the worst-case set's five members at `phone` size, when the page renders, then the view follows
+    the addendum's rule above three members (default: a "showing 3 of 5" chooser whose choice is a URL
+    parameter), the parameter is checked against the set's members and never echoed, a shared URL shows the
+    same members after a reload, and `.compare-scroll` has no sideways scroll (scrollWidth is at most
+    clientWidth plus 1px).
+  - >-
+    Given a member with several same-route states and a member with none, when their columns render at
+    `phone` size, then the switcher's chooser and its "no match" state fit their column as the addendum
+    states: no text is clipped (check 10), the chooser's button and options measure at least 44x44 (check
+    2), picking an option still writes `pick.<snapshotId>=<stateId>` to the URL, and
+    ViewportSwitcher.tsx and ViewportSwitcher.css are unchanged by this story.
+  - >-
+    Given a crawl set with three or more members at `tablet` size (768x1024), when the page renders, then
+    three member columns are fully visible without scrolling the compare region, and the sticky Leaf
+    column takes at most `sticky_max_fraction.tablet` of the region's width.
+  - >-
+    Given the phone layout, when the Screen row renders, then the thumbnails are a row of small images, one
+    per shown member, each keeping its member's viewport aspect ratio and its link to State detail, with
+    "No screenshot for this state." still shown for a state without one (t-032); ScreenshotThumb.tsx is
+    unchanged by this story.
+  - >-
+    Given the measured view in the phone layout, when the legend renders, then "relative within each
+    viewport" and the note "No deltas and no cross-viewport colour scale" are visible outside the context
+    bar, and no value shows a difference between members.
+  - >-
+    Given /sets/<setId>/compare at `desktop` size, when ui/e2e/viewport-compare.spec.ts runs, then the
+    columns in set order, the chooser and its `pick` URL, the thumbnails' aspect ratio, the 404 cases and
+    the hostile-data test hold, with assertions changed only where markup differs.
+  - >-
+    Given ui/e2e/mobile/viewport-compare.spec.ts, when it runs through ui/playwright.sandbox.config.ts in the `phone`
+    and `tablet` projects against a look instance seeded with the worst-case set, then it asserts each of the
+    addendum's named assertions for this view, with the assertion's name in the test title, and every test
+    holds.
+  - >-
+    Given the story's diff, when it is searched, then it adds no card or sort-select rule (cards use the
+    shared classes of ui/app/globals.css), edits no file outside this story's files_to_modify, and adds no
+    `transition`, `animation` or smooth scrolling; `scripts/env.sh npm test`, which runs the motion guard and
+    the source guards, exits 0.
+  - >-
+    Given the branch tip, when `scripts/env.sh npm run typecheck`, the existing suite
+    (`scripts/env.sh npm run test:ui`) and the full run of ui/playwright.sandbox.config.ts are run, then each
+    exits 0; every check and every test listed in scenarios/ui-quality/views/viewport-compare.yaml that exists at this
+    commit holds at the sizes C9's `check_sizes` and the entry give, the desktop tree snapshot included; and
+    no file ui/e2e/known-failures/*/viewport-compare.*.json that names this story remains, except `check-6`.
+steps:
+  - id: research
+    description: >-
+      Read the Viewport compare section of the mobile addendum at 390 and 768 and list its named
+      assertions, the rule above three members with its URL parameter, how the chooser and "no match" fit
+      a column about 110px wide, the short member header, the `primary` selector and the exceptions. Read
+      the page (columns built at 217-235, the context bar at 302, the picker at 337, the table at 352-486,
+      the Screen row at 380-398, a leaf row at 420-440, the legend at 490), compare.css, the switcher's
+      markup and classes in ViewportSwitcher.tsx and ViewportSwitcher.css as mobile-foundation left them,
+      and the known-failure files for `viewport-compare`.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specifications from the acceptance criteria and the addendum's named
+      assertions before implementing: leaf name on its own row; up to three equal columns; sticky short
+      headers and no sticky first column; the rule above three members and its URL round trip; no sideways
+      region with five members; chooser and "no match" fit; three members visible at 768; the thumbnail
+      row; the legend and no deltas.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Build to the Viewport compare section of the mobile addendum
+      (.pHive/design/ariadne-ui-g1/mobile-addendum.md), which this step cites for the rule above three
+      members and for the chooser and "no match" fit. In ui/app/sets/[setId]/compare/page.tsx add the
+      markup the leaf-name row and the short headers need from the same table, and parse the addendum's
+      members parameter beside `pick.<snapshotId>`, checked against the set's members. In compare.css add
+      the phone and tablet rules under the three layout conditions: the leaf-name row, equal columns, sticky
+      headers, no sticky first column, thumbnail sizes, and the switcher fit scoped under the compare
+      table. Write ui/e2e/mobile/viewport-compare.spec.ts, update the C1 entry, and delete the known-failure
+      files (not check-6) once their checks hold.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behaviour specifications. Run ui/e2e/mobile/viewport-compare.spec.ts in the `phone` and
+      `tablet` projects of ui/playwright.sandbox.config.ts against a look instance (scripts/ui-sandbox.sh
+      start --mode look; base URL from its state.json) seeded with the worst-case set. Run the sweep, geometry
+      and gesture-lazy specs for this view and confirm each check in its C1 entry holds with its
+      known-failure file deleted. Run ui/e2e/viewport-compare.spec.ts in the existing suite, `scripts/env.sh npm test` and
+      `scripts/env.sh npm run typecheck`. Run the phone spec against the worst-case set's five members and against a three-member set; include a phone aria snapshot of one leaf row.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check against the addendum statement by statement, and against the ownership line: no file outside
+      files_to_modify, no edit to globals.css or a shared component, no card or sort-select rule, no
+      `transition` or `animation`, no style attribute in server-rendered markup, no colour literal. Check
+      the three layout conditions are written as the outline gives them, that no threshold number is copied
+      into a spec, and that the C1 entry's `primary` and `exceptions` are the addendum's. Check that the phone layout has no sideways region, that nothing computes across viewports, and that ViewportSwitcher.* and ScreenshotThumb.tsx are not in the diff.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Commit to feat/ui-quality-passes as one commit, so the story can be reverted alone. The story report
+      lists any shell change asked for, any addendum statement the build could not meet as written, and the
+      known-failure files deleted. After wave 2 merges, one full browser-suite run (both configs) and one
+      `npm test` run on the branch tip must hold before wave 3 is dispatched.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, plain CSS with tokens, nonce CSP (no style attributes)", test: "@playwright/test 1.64.1, @axe-core/playwright 4.14.0, node:test via tsx", run: "scripts/env.sh for every command; sandbox instances from scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: .pHive/design/ariadne-ui-g1/mobile-addendum.md, purpose: "Created by mobile-addendum. The Viewport compare section at 390 and 768, its named assertions, its primary selector and exceptions"}
+    - {path: ui/app/globals.css, purpose: "Not edited. Holds the shared card, sort-select, context-bar and edge-hint classes and the pointer rule, from mobile-foundation"}
+    - {path: "scenarios/ui-quality/views/viewport-compare.yaml", purpose: "Created by view-manifest (C1). This story owns it from Step 6"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "Created by mobile-projects-harness (C9), values from mobile-foundation. Read by the specs; not edited"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "Created by mobile-projects-harness. Runs ui/e2e/mobile/ in the phone and tablet projects with no web server"}
+    - {path: ui/e2e/mobile/shell.spec.ts, purpose: "Created by mobile-foundation. The pattern for a phone spec: one test per named assertion, values read from C9"}
+    - {path: test/ui-motion-guard.test.ts, purpose: "Created by hive-wiring-and-guards. Fails on any transition or added animation under ui/"}
+    - {path: "ui/app/sets/[setId]/compare/page.tsx", purpose: "Server page. Thumbnail at 279; context bar at 302; ColumnPicker at 337; the table at 352-486 (member headers 362-376, Screen row 380-398, leaf rows 420-440); legend at 490. Parameters listed in the header comment at 4-6"}
+    - {path: "ui/app/sets/[setId]/compare/compare.css", purpose: "Cell min-width 13rem at 16; sticky Leaf column at 17-24; thumbnail sizes at 35 and 48; phone block at 62-67"}
+    - {path: ui/app/components/ViewportSwitcher.tsx, purpose: "Not edited. SwitcherEntryView renders a column's chooser, no-match, not-crawled and unreadable states (148-190)"}
+    - {path: ui/app/components/ViewportSwitcher.css, purpose: "Not edited. .switcher-chooser, .switcher-options and .switcher-text, which compare.css fits to the column"}
+    - {path: ui/app/components/ScreenshotThumb.tsx, purpose: "Not edited (perf-screenshot-route). The thumbnail: an SVG spacer at the viewport's size with the image over it"}
+    - {path: ui/app/components/LeafCells.tsx, purpose: "Not edited. LeafValue draws each value the same way as the States table"}
+    - {path: ui/e2e/viewport-compare.spec.ts, purpose: "Desktop spec at 1280x720; updated only where markup differs"}
+contracts:
+  - id: mobile-addendum
+    role: consumes
+    file: .pHive/design/ariadne-ui-g1/mobile-addendum.md
+    fields: >-
+      The Viewport compare section at 390 and 768: order of regions, what collapses, exceptions, page states and a
+      named assertion per statement; the `primary` selector and the exceptions for this view; the
+      cross-cutting rules. Every "as the addendum states" in the acceptance criteria is answered there and
+      nowhere else. Sign-off is pending in .pHive/design/index.yaml; this story starts on the architect's
+      verdict and the independent design review.
+  - id: C1
+    role: consumes; owns the file from Step 6
+    file: "scenarios/ui-quality/views/viewport-compare.yaml"
+    fields: >-
+      schema (1); id; kind (route); source; route; seed (worst-case); page_states (name to C16 key); primary
+      (what check 11 treats as the primary content; this story writes the addendum's); scroll_stops; sizes
+      (C15 ids); checks; tests; exceptions, each {check, selector, rule, mirror} with rule a key of C9's
+      exception_rules, where `equivalent` exempts a target because an equivalent control exists and `mirror`
+      names the selector measured in its place (this story writes the addendum's); budgets. The loader
+      scripts/ui-quality/manifest.ts rejects an unknown key or schema.
+  - id: C8
+    role: consumes; deletes its own files
+    file: "ui/e2e/known-failures/<family>/viewport-compare.<check-id>.json"
+    fields: >-
+      schema (1); family (sweep | geometry | gesture-lazy | keyboard | a11y-tree | viewer-guide); view; check
+      (check-1 to check-11 or a test id); sizes; scheme; fix_story; recorded; note. While a file exists its
+      check is expected to fail at the listed sizes, and the run fails if it holds there; with no file, a
+      failing check fails the run. This story deletes every file for view viewport-compare that names it as
+      fix_story, except check-6, which perf-screenshot-route deletes.
+  - id: C9
+    role: consumes
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: >-
+      schema (1); source (mobile-addendum, after mobile-foundation); target_min_px; target_gap_px;
+      text_min_rem; control_text_min_px_touch; sticky_max_fraction {phone, tablet}; scroll_owners_max_phone;
+      chrome_max_fraction_phone; map_max_fraction_phone; lazy_distance_px; exception_rules (inline-link: 24px
+      for an anchor with display inline whose parent block holds other text, global; equivalent: measure the
+      mirror, per view); check_sizes. Specs read these values; no number is copied into a spec. A null
+      threshold makes its test a listed skip, never a hold.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: "phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch; tablet-landscape 1024x768 scale 2 touch (check 2); half-window 720x900 scale 1 mouse; reflow 320x844 scale 2 touch (check 1); desktop 1440x900 scale 1 mouse; desktop-suite 1280x720 scale 1 mouse (the existing suite)."
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: "base_url, pid, mode (look), stub (deny-all), data (fixture), build_sha, seed_id. The sandbox config takes its base URL from this file only, after the liveness check: the pid is alive and a GET of base_url returns 200."
+files_to_modify:
+  - {file: "ui/app/sets/[setId]/compare/page.tsx", change: "279: thumbnail row hooks. 302: context bar as the addendum states. 337: picker placement. 353: leaf-name rows and short member headers from the same table; the members parameter for the rule above three members, checked and never echoed. 490: legend stays visible. Header comment lists the new parameter"}
+  - {file: "ui/app/sets/[setId]/compare/compare.css", change: "62-67 and new rules under the three layout conditions: leaf name on its own row, up to three equal columns, sticky short headers, no sticky first column in the phone layout, three members visible at 768, small thumbnails, the switcher's chooser and no-match fit scoped under .compare-table"}
+  - {file: ui/e2e/viewport-compare.spec.ts, change: "Desktop assertions updated only where markup differs"}
+  - {file: "ui/e2e/mobile/viewport-compare.spec.ts", change: "NEW. The addendum's named assertions for this view, in the phone and tablet projects of the sandbox config; run against five members and three members"}
+  - {file: "scenarios/ui-quality/views/viewport-compare.yaml", change: "Created by view-manifest. Write the addendum's primary selector and exceptions; this story owns the file from Step 6"}
+  - {file: "ui/e2e/known-failures/<family>/viewport-compare.<check-id>.json", change: "Created by the Step 4 check stories. Delete every file for this view that names this story, except check-6 (perf-screenshot-route)"}
+code_examples:
+  - title: "The table today: 13rem cells and a sticky Leaf column, which goes in the phone layout"
+    file: "ui/app/sets/[setId]/compare/compare.css"
+    snippet: |
+      .compare-scroll { max-width: 100%; }
+      .compare-table caption { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); }
+      .compare-table th[scope="col"] { text-align: left; vertical-align: bottom; }
+      .compare-table td { vertical-align: top; min-width: 13rem; }
+      .compare-table th[scope="row"] {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: var(--paper-raised);
+        max-width: 14rem;
+        vertical-align: top;
+      }
+  - title: "The phone block today only narrows columns; two members already overflow 390px"
+    file: "ui/app/sets/[setId]/compare/compare.css"
+    snippet: |
+      @media (max-width: 720px) {
+        .compare-table td { min-width: 11rem; }
+        .compare-shot { width: 13rem; }
+        .thumb-spacer { max-width: 13rem; }
+        .compare-table th[scope="row"] { max-width: 8rem; }
+      }
+  - title: "A leaf row: the row header holds the name, unit and tag that move to their own full-width row"
+    file: "ui/app/sets/[setId]/compare/page.tsx"
+    snippet: |
+      <tr key={leafId} data-leaf={leafId}>
+        <th scope="row">
+          <span className="th-line">
+            {shortName(leafId)}
+            <span className="unit">{DEFS.get(leafId)?.unit}</span>
+            {tag && (
+              <span className={`tag tag-${tag}`} data-tag={tag}>
+                {tag}
+              </span>
+            )}
+          </span>
+        </th>
+  - title: "The Screen row: a switcher state or a thumbnail per member"
+    file: "ui/app/sets/[setId]/compare/page.tsx"
+    snippet: |
+      <tr className="compare-shots">
+        <th scope="row">Screen</th>
+        {columns.map((c, i) => (
+          <td key={`${c.entry.viewportName}-${i}`} data-member={c.entry.viewportName} data-column={c.kind} data-state-id={c.shown?.stateId}>
+            <div className="compare-shot">
+              {c.kind === "several" && (
+                <SwitcherEntryView entry={{ ...c.entry, matches: c.options }} current={snapshot} query={stateQuery} />
+              )}
+              {c.kind !== "several" && c.kind !== "current" && c.kind !== "match" && (
+                <SwitcherEntryView entry={c.entry} current={snapshot} query={stateQuery} />
+              )}
+              {c.kind === "several" && !c.shown && (
+                <p className="compare-hint">Pick one of the {c.options.length} same-route states to fill this column.</p>
+              )}
+              {thumbOf(c)}
+            </div>
+          </td>
+        ))}
+      </tr>
+  - title: "How a URL choice is checked today (a pick must be one of that column's states); the members parameter follows this"
+    file: "ui/app/sets/[setId]/compare/page.tsx"
+    snippet: |
+      // Picks: only for a several-matches column, and only one of its same-route states.
+      const picks: Record<string, string> = {};
+      for (const e of switcher.entries) {
+        if (entryKind(e, snapshot) !== "several" || e.snapshotId === null) continue;
+        const raw = first(sp[`pick.${e.snapshotId}`]);
+        const hit = e.matches?.find((m) => m.id === raw);
+        if (hit) picks[e.snapshotId] = hit.id;
+      }
+      const view = { snapshot, state, scope, curves, cols: colsParam, picks };
+  - title: "The chooser's rules, owned by mobile-foundation; this story fits them from compare.css and does not edit this file"
+    file: ui/app/components/ViewportSwitcher.css
+    snippet: |
+      .switcher-chooser { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; width: 100%; }
+      .switcher-button { gap: 0.4rem; text-align: left; }
+      .switcher-options {
+        list-style: none;
+        margin: 0;
+        padding: 0.4rem 0.6rem;
+        width: 100%;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        border: 1px solid var(--hair);
+        background: var(--paper);
+      }
+      .switcher-options[hidden] { display: none; }
+      .switcher-options a { display: inline-flex; align-items: center; min-height: 1.5rem; overflow-wrap: anywhere; }
+design_decisions:
+  - decision: >-
+      The phone layout keeps the comparison: leaf name on its own full-width row, values below in up to
+      three equal columns. It does not become cards.
+    rationale: >-
+      The view exists to read one leaf across viewports. A card per member would put the values to compare
+      on different screens.
+  - decision: >-
+      Above three members the view follows the addendum's rule (default: a "showing 3 of 5" chooser in the
+      URL), with no sideways region.
+    rationale: >-
+      The worst-case fixture has five members and three columns of about 110px are what 390px holds. A
+      URL parameter keeps the choice shareable, as brief rule (h) requires.
+  - decision: >-
+      At 768 three members are visible without scrolling the region.
+    rationale: >-
+      "As desktop" was too loose: comparing is the tablet reviewer's task, and three 13rem columns beside a
+      14rem sticky column do not fit 768px (outline review, comment 15).
+  - decision: >-
+      The switcher's states are fitted from compare.css, scoped under the compare table.
+      ViewportSwitcher.tsx and its stylesheet are not edited.
+    rationale: >-
+      Those two files belong to mobile-foundation's slice and also serve State detail. Scoped rules keep
+      this story's write set to its own page and stylesheet.
+  - decision: >-
+      Thumbnail size is set in compare.css; ScreenshotThumb.tsx is left to perf-screenshot-route.
+    rationale: >-
+      That story adds lazy loading and the reserved size to the component and owns the check-6 files. The
+      spacer already carries the viewport's aspect ratio, so only the maximum size changes here.
+cross_cutting:
+  # documentation applies. crawl-safety and snapshot-schema-sync were evaluated and do not apply: nothing
+  # under src/ changes and no snapshot field changes.
+  - concern: documentation
+    action: >-
+      Add the members parameter to the header comment of ui/app/sets/[setId]/compare/page.tsx, which lists
+      the view's URL parameters (lines 4-6). The mobile addendum describes this layout and is not edited; a
+      statement the build cannot meet as written is listed in the story report for visual-qa-mobile and the
+      owner's sign-off.
+risks:
+  - severity: medium
+    description: >-
+      The addendum's pattern needs markup or a component nobody foresaw and the story doubles in size
+      (outline risk 9).
+    mitigation: >-
+      The addendum answers a named list of statements for this view. If the story is still open after two
+      days or needs a file outside its ownership line, it is split by region; the second half becomes a
+      round-1 placeholder or a round-2 item. It is not stretched.
+  - severity: low
+    description: >-
+      The owner amends the addendum after this story has built from it (sign-off is pending while wave 2
+      runs).
+    mitigation: >-
+      visual-qa-mobile compares the built layout with the addendum as signed; a difference is a finding for
+      fix-round-2-intake.
+  - severity: medium
+    description: >-
+      The chooser or the "no match" text cannot fit a column about 110px wide through scoped CSS alone and
+      needs a markup change in ViewportSwitcher.tsx.
+    mitigation: >-
+      The addendum states how they fit. If it needs markup, the story report asks the shell track for the
+      change and the criterion stays open with its known-failure file; this story does not edit the
+      component.
+  - severity: medium
+    description: >-
+      Restyling table rows as blocks drops the header association, so a value is announced without its leaf
+      or its member.
+    mitigation: >-
+      Each value keeps a name for its leaf and member; the phone spec takes an aria snapshot of a leaf row
+      and axe runs in light and dark (check 7).
+  - severity: low
+    description: >-
+      Sticky member headers overlap content and fail check 9 away from scroll position 0.
+    mitigation: >-
+      The headers are short and opaque; check 9's exemption covers position 0 only, so the phone spec also
+      asserts that a focused control is not hidden under the headers after a scroll.
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Layout conditions are written one way in every story. Phone layout applies at (max-width: 720px), for
+      any pointer. Tablet layout rules apply from 721px to 1100px, the existing second breakpoint. Target
+      sizes apply at 720px and under, or with a coarse pointer.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Each view story's phone spec, ui/e2e/mobile/<view>.spec.ts, runs in the phone and tablet projects of
+      the sandbox config and asserts the addendum's named assertions for that view. Where a criterion says
+      "as the addendum states", the statement is one of those listed in mobile-addendum criterion 3.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      A view story owns its page, its own components, its stylesheet, its desktop spec, its phone spec, its
+      C1 file and its C8 files; it asks for shell changes in its report. After each wave merges, one full
+      browser-suite run (both configs) and one npm test run on the branch tip must hold before the next wave
+      is dispatched.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) In the phone layout each leaf name has its own full-width row with values below in up to three
+      equal columns. (2) Member headers are short and sticky; there is no sticky first column. (3) With
+      more than three members, as in the worst-case fixture's five, the view follows the addendum's rule;
+      there is no sideways region.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) The switcher's chooser and its "no match" state fit their column as the addendum states. (5) In
+      the tablet layout three members are visible at 768 without scrolling the region; "as desktop" is not
+      enough, because comparing is tablet-reviewer's task. (6) Thumbnails are a row of small images.
+  - path: /pantheon/scratch/ariadne/plan-ui-quality/reviews/ui-designer-outline-review.md
+    relevant_excerpt: |
+      mobile-viewport-compare: The rule above three members; the worst-case fixture has five. My position:
+      a "showing 3 of 5" chooser in the URL, with no sideways region. How the switcher's chooser and
+      "no match" states fit a column about 110px wide. Tablet: "as desktop" was mine and is too loose.
+      Require three members visible at 768 without scrolling the region.

@@ -1,0 +1,7 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T18:15:00Z"
+artifacts: [.pHive/epics/ui-quality-passes/specs/a11y-tree-snapshots.feature]
+notes:
+  - "Scenarios per AC: one test and one aria-snapshot assertion per route view in its loaded state; what each file requires, per view (Breadcrumb or not, table count); the three counts a partial match cannot make exact (one h1, no unlisted table, Breadcrumb exactly as listed); the wording rule; two-instance stability; the C8 rule for a failing and a holding view and for a stale file; the commands and the changed folders."
+  - "Ordering note: the spec file was written after a first draft of tree.spec.ts had been run once against the instance (to confirm Playwright's matching rules), and before the snapshot files were finished and before any C8 file was written."

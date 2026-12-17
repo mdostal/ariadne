@@ -1,0 +1,17 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T17:11:16Z"
+artifacts:
+  - "simman:engine/persona.mjs (NEW: loadRunPersona loads through engine/judge.mjs loadPersonaFile; returns id, device, storageState resolved from the persona file's folder, sha256; no schema of its own)"
+  - "simman:engine/judge.mjs:217-248 (parsePersona returns the storage_state it already checked; no C3 field added, prompt unchanged)"
+  - "simman:cli/config.mjs (resolveProviders takes persona; resolveBrowserOptions: flag, then persona, then config, then VIEWPORT_W/H, then 1280x800, for device and storage state; only the chosen value is validated)"
+  - "simman:cli/run.mjs (--persona in the flag table and USAGE, loaded before resolveProviders in the exit-2 block, refused on other commands)"
+  - "simman:engine/flow-runner.mjs (PR 6 review: settle raced against a Node timer, SETTLE_LIMIT_MS 10 s, opts.settleLimitMs; lookFolder: real folder, owner, no g/o write, dev/ino kept; writeInLookFolder: O_EXCL|O_NOFOLLOW open, /proc/self/fd path or path dev/ino check plus folder dev/ino re-check before any byte is written, created file removed and LookFolderError on mismatch, for images and <k>.judge.json; look entry gains scroll[] {top, scrollHeight, clientHeight})"
+  - "simman:scenarios/example-persona.yaml (NEW, for scenarios/example.yaml, storage_state null)"
+  - "simman:docs/judge.md (persona at run time, the order), docs/overlay-schema.md (folder rule replaces 'a symbolic link is never followed'; scroll; settle bound), README.md, CHANGELOG.md"
+  - scenarios/ui-quality/smoke/simman-pr7-personas.yaml
+  - "scripts/ui-quality/simman-smoke.ts (--persona in place of --device: readRunPersona, deviceText, RUN_PERSONA_USAGE_RE, runArgs persona, persona lint, storage_state checked inside the instance and passed as --storage-state, report device == persona device)"
+  - "scripts/ui-quality/ledger.ts usageProblem minFirstCalls/maxFirstCalls; judge-session.ts asksWithScore and its use; simman-smoke.ts judge step (PR 6 review nit 2)"
+simman_commit: 761d40d2476873fd7066cc2920bbf3afc959066d
+not_built:
+  - "The proposed 'a judging look with a rubric and no persona is judged as --persona': it would loosen PR 6's both-or-neither rule and has no consumer (the Ariadne lint refuses judging looks). A judging look names its own persona; --persona on run sets the browser only (docs/judge.md says so)."

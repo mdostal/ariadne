@@ -1,0 +1,2 @@
+{ "schema": 1, "build_sha": "4c1d2e3f40516273849506a7b8c9d0e1f2a3b4c5", "seed_id": "5eed000000000000000000000000000000000000000000000000000000000001", "simman_sha": "b060145aa1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "captured_at": "2026-12-03T08:00:00Z", "manifest_sha256": null, "mode": "look", "data": "fixture", "images": [] }

@@ -1,0 +1,12 @@
+# The proof scenario of story proof-grade-home (and the smoke run of simman-pr1-provider-fix): open the
+# home view of a sandbox instance and store one image of it. Native acts only (goto with a relative
+# path, capture), because read-only runs do not exist yet; the base URL comes from the instance's
+# state.json through `--base-url`, never from this file.
+id: proof-home
+steps:
+  - action: Open the home view
+    expected: The Ariadne UI home view is shown
+    do: { goto: "/" }
+  - action: Store the home view as an image
+    expected: An image of the home view is stored
+    do: { capture: home }

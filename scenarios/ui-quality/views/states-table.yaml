@@ -1,0 +1,33 @@
+# Contract C1, one view of plan ui-quality-passes. Owner: view-manifest; from Step 6 this view's fix
+# story owns this file. Read only through scripts/ui-quality/manifest.ts. Personas are not listed here:
+# the rubric's applicability table (C2) alone says which persona sees which view. `primary` is the
+# main content of the loaded page state; where it does not match (an empty, error or not-found panel),
+# check 11 and capture use #main instead (scripts/ui-quality/manifest.ts, PRIMARY_FALLBACK).
+#
+# View: the States table of one snapshot (G1 view 5a).
+# Page states (brief rule (g)):
+# - loaded; empty ("This snapshot has no states"); error (the graph cannot be read: "Could not read
+#   this snapshot"); partial (the "Partial crawl" notice); stale (the Stale scores badge);
+#   not-measured (the "Not measured" notice).
+# Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
+# 7567073, so neither is a page state here.
+# Checks left out: 6 (no screenshot or thumbnail). Check 4 applies: the row header is sticky
+# (states-table.css). Tests: keyboard is gated by ui/e2e/keyboard/states-table.spec.ts and
+# keyboard/measure.spec.ts.
+# Primary (self-redesign pass 3): since pass 2 the route opens on its verdict view (the busiest states
+# as cards), and the full table is ?view=all; `primary` names that first view, so check 11 and capture
+# measure it, not #main.
+schema: 1
+id: states-table
+kind: route
+source: ui/app/snapshots/[id]/states/page.tsx
+route: /snapshots/{snapshotId}/states
+seed: worst-case
+page_states: { loaded: states-table.loaded, empty: states-table.empty, error: states-table.error, partial: states-table.partial, stale: states-table.stale, not-measured: states-table.not-measured }
+primary: "[data-busiest-list]"
+scroll_stops: [0, 0.5, 1]
+sizes: [desktop, phone, tablet, half-window]
+checks: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11]
+tests: [tree, modes, keyboard]
+exceptions: []
+budgets: [states-html-bytes, states-dom-nodes]

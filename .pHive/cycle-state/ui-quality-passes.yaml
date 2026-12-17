@@ -1,0 +1,59 @@
+epic_id: ui-quality-passes
+created: '2026-12-01T21:00:00Z'
+phase: executing
+branch: feat/ui-quality-passes
+depends_on_epic: ui-complexity-scoring
+git_flow:
+  base_branch: dev
+  branch_strategy: per-epic
+decisions:
+- "Scope: one epic over every Ariadne interface (ui/, chart viewer, guide client). SimMan grades Ariadne's own UI; it is not a scoring family for target apps in this epic."
+- "Gate is deterministic checks plus no open confirmed blocker or major finding. The model grade advises."
+- "SimMan runs from a pinned SHA of one integration branch in firefly-events/simman; no merge gates this epic."
+- "Sandbox serves fixtures only; no flayr data goes to a hosted model."
+- "The 'nothing animates beyond the progress bar' rule stands."
+escalations:
+- trigger: security:plan-audit
+  placement: pre-exec
+  severity: moderate
+  stories: [sandbox-start-fail-closed, proof-grade-home, simman-pr2-read-only, simman-pr3-report-evidence, simman-pr5-judge-stored-image, fix-round-1-intake, fix-round-2-intake, simman-branch-proto-judge]
+  reason: "architect: screenshots and report evidence leave the host for a hosted model, a Portunus key enters a tool whose report can carry its config, and a model picks click targets in a UI whose writes spawn processes"
+  raised_by: architect
+  raised_at: '2026-12-01T21:00:00Z'
+- trigger: performance:audit
+  placement: post-exec
+  severity: moderate
+  stories: [perf-states-pagination, perf-graph-layout-cache, perf-read-caches, perf-screenshot-route, perf-lossy-webp-check, perf-baseline-budgets]
+  reason: "architect: pagination, read caches and the screenshot route change data and query patterns, and before-and-after numbers come from a loaded host, so they need an independent re-measurement"
+  raised_by: architect
+  raised_at: '2026-12-01T21:00:00Z'
+- trigger: ui:major
+  placement: pre-exec
+  severity: major
+  stories: [mobile-addendum, mobile-foundation, mobile-app-graph, mobile-state-detail, mobile-flows-table, mobile-states-table, mobile-viewport-compare, mobile-flow-detail]
+  reason: "ui-designer: six views need new phone layouts at two sizes plus cross-cutting rules and four brief edits; carried as an explicit mobile addendum story because this trigger has no specialist phase in this Hive version"
+  raised_by: ui-designer
+  raised_at: '2026-12-01T21:00:00Z'
+- trigger: security:impl-audit
+  placement: append
+  severity: moderate
+  stories: [sandbox-start-fail-closed, proof-grade-home, simman-pr2-read-only, simman-pr3-report-evidence, simman-pr5-judge-stored-image, fix-round-1-intake, fix-round-2-intake]
+  reason: "tpm: these stories implement the controls the plan audit covers (fail-closed sandbox start, first use of the Portunus key, the read-only block rule, the report allowlist and canary-key test, the judge that reads untrusted screenshot text, and the two intakes); three put code in a public repository that publishes to npm"
+  raised_by: tpm
+  raised_at: '2026-12-01T21:30:00Z'
+specialist_phases_run:
+- phase: security:plan-audit
+  placement: pre-exec
+  ran_at: '2026-12-01'
+  agent: security-reviewer
+  report: .pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md
+  verdict: needs_revision
+  findings: {critical: 0, major: 4, moderate: 10, minor: 5}
+  resolution: applied
+  resolution_record: .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md
+  resolved_at: '2026-12-02'
+  resolution_summary: "138 acceptance criteria tagged [SEC <finding id>] added across 27 stories; contracts C6 and C14 changed and an origin allowlist added to SimMan PR 2; no redesign and no second audit needed."
+  owner_decisions_open:
+  - "MAJ-4: a provider-side budget or a key used only by this plan (gates only proof-grade-home's first model call)"
+  - "MIN-5: an advisory for the weaknesses the audit names in published SimMan (gates nothing)"
+  - "MOD-7: a tag ruleset and a protected publish environment on firefly-events/simman (gates nothing)"

@@ -1,0 +1,12 @@
+step_id: research
+status: completed
+timestamp: "2026-12-05T06:56:00Z"
+artifacts: []
+notes:
+  - "Read decisions 29-34, flayr-tiles.ts (1040 lines), flayr-judge.ts (663 lines), judge-session.ts (2765 lines), scorecard.ts (1252 lines), ledger.ts (576 lines), instance.ts, manifest.ts, src/quality/{cli,findings,rules}.ts, docs/quality.md, flayr-rubric-overlay.yaml, judge-settings.yaml, rubric.yaml, heuristics-first.md section 4, and triage.mjs."
+  - "Dry baseline counts via triage.mjs (read-only, no files modified): flayr-trial-desktop-20261204T231033Z (signed-in sample): 29 states, 26 distinct, 17 groups, 1 extra, 2 random -> 20 states / 21 tiles (ratio 0.72); flayr-trial-desktop-20261205T015150Z: 86 states, 83 distinct, 45 groups, 6 extras, 4 random -> 55 states / 62 tiles (ratio 0.72); flayr-trial-tablet-20261205T022154Z: 97 states, 89 with shot, 85 distinct, 45 groups, 13 extras, 3 random -> 61 states / 67 tiles (ratio 0.69); flayr-trial-mobile-20261205T031205Z: 29 states, 26 with shot, 25 distinct, 18 groups, 0 extras, 2 random -> 20 states / 24 tiles (ratio 0.83)."
+  - "findings.json on the three 2026-12-05 trial runs: desktop 162 decisive / 54 judge-confirms (overlap 54); tablet 175 decisive / 163 judge-confirms (overlap 98, edge-overflow 65); mobile 147 decisive / 30 judge-confirms (chrome-no-main 1, overlap 21, edge-overflow 8)."
+  - "Remainder check on trial runs: 3 below-fold finding boxes on tablet (shotH 3283, rem 211 < 256) and 1 on mobile (shotH 900, rem 56 < 211) sit in the bottom remainder below min_last_fraction 0.25; triage maps below-fold tiles strictly to tiles present in allTiles(height, vh, minLast)."
+  - "Baseline capture index 4a8ab68152862f39dfe70a25ba474eac157a75b6: 56 desktop and 56 phone light viewport stop-0 images over 18 manifest views (38 remaining per size -> max(2, ceil(0.10 * 38)) = 4 -> 22 desktop and 22 phone)."
+  - "test/ui-quality-manifest.test.ts enforces that only scripts/ui-quality/manifest.ts imports js-yaml; all YAML reads (triage.yaml, public-targets.yaml, overlays) must go through readYaml()."
+  - "judge-session.ts already supports per-job rubricText deduplication (rubricCopies) and scorecard.ts already refuses any session whose kind !== 'grade' or mode !== 'walk'."

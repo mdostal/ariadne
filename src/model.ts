@@ -299,6 +299,8 @@ export interface SnapshotMeta {
   startUrl: string;
   appVersion: string | null;
   role: string;
+  /** Whether any chunk loaded a configured browser storage state. Older snapshots lack this provenance. */
+  usedStorageState?: boolean;
   viewport: Viewport & { class: ViewportClass };
   /** Id of the crawl set this snapshot is a member of, or null for a single crawl. */
   crawlSet: string | null;

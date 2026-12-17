@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "flow-detail",
+  "check": "check-11",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-flow-detail",
+  "recorded": "2026-12-16",
+  "note": "At phone the labelled header is 49px; with the back link, h1, the section tabs and the member tabs before it, .flow-steps starts 1097 to 1180px down (130 to 140% of 844), over chrome_max_fraction_phone (40%)."
+}

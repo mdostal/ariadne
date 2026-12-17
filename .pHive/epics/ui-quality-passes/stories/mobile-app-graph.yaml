@@ -1,0 +1,469 @@
+id: mobile-app-graph
+epic: ui-quality-passes
+title: "App graph in the phone layout: list first, a List / Map switch in the URL, a capped map with Explore mode"
+status: pending
+complexity: high
+methodology: bdd
+step: 6
+depends_on: [mobile-foundation, perf-graph-layout-cache]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui.known_failure_files.app_graph
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the files ui/e2e/known-failures/*/app-graph.*.json that name mobile-app-graph as fix_story, at the story's commit; the starting count is the one docs/ui-quality/intake-round-1.md records for this view. Reported beside it, not targeted: this view's cells on docs/ui-quality/scorecard-regrade.json with the paired comparison (changed, direction) from regrade-round-1."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  The App graph (/graph/[id], G1 view 18a) is a three-column page: a state list with a 62vh inner scroll, a
+  Cytoscape canvas 72vh tall that captures every touch as a pan or a zoom, and a details panel. On a phone
+  the canvas swallows the page scroll and the list is a scroll region inside the page. This story builds the
+  addendum's phone and tablet layouts:
+
+  - Phone layout: the list comes first. A "List / Map" switch is a URL parameter with List as the default.
+    The map takes at most `map_max_fraction_phone` of the screen height. The list has no inner scroll and
+    is bounded as the addendum states. Details for a selected row appear where the addendum states.
+  - Wherever the pointer is coarse (so at 390 and at 768 touch): pan and zoom are off until "Explore map"
+    is pressed, so a scroll gesture that starts on the canvas moves the page. Fit and zoom buttons measure
+    44px.
+  - Tablet layout: the list and the canvas sit in two columns with details below, which graph.css:84-87
+    already gives; the Explore switch applies there too.
+  - Desktop is unchanged.
+
+  It depends on perf-graph-layout-cache because both edit ui/app/components/AppGraph.tsx and
+  ui/e2e/graph.spec.ts; that story's layout cache and `data-layout-runs` probe must keep working, and its
+  budget spec ui/e2e/perf/graph-budget.spec.ts must still hold.
+
+  LAYOUT CONDITIONS, written this way in every rule this story adds:
+  - Phone layout applies at `(max-width: 720px)`, for any pointer. A half-width desktop window, 720 wide with
+    a mouse, takes it too.
+  - Tablet layout rules apply from 721px to 1100px, the existing second breakpoint:
+    `(min-width: 721px) and (max-width: 1100px)`.
+  - Target sizes apply at 720px and under, or with a coarse pointer: `(max-width: 720px), (pointer: coarse)`.
+
+  The Explore gating keys on `(pointer: coarse)`, not on width: at 768 touch the canvas still captures a
+  scroll, and at 720 wide with a mouse it does not.
+
+  SHARED PATTERNS AND MOTION. Cards, the sort select, the phone context bar and the edge hint are the shared
+  classes mobile-foundation put in ui/app/globals.css, listed in the comment that heads that section. This
+  story adds no card or sort-select rule of its own and does not edit globals.css, layout.tsx or a shared
+  component (PrimaryNav, LeafCells, ColumnPicker, SetTabs, FeaturesMemberTabs, ScoreScale, ViewportSwitcher);
+  a shell change it needs is asked for in the story report. "Nothing animates beyond the progress bar"
+  stands: no `transition`, no `animation`, no `scroll-behavior: smooth`, no `behavior: "smooth"`, no
+  `.animate(`. The motion guard (test/ui-motion-guard.test.ts) and the Epic 1 source guards (no style
+  attribute in server-rendered markup, no colour literal, no new palette token) must hold.
+
+  OWNERSHIP. This story owns: ui/app/graph/[id]/page.tsx, ui/app/components/AppGraph.tsx,
+  GraphFilters.tsx, GraphColorControls.tsx, ui/app/components/graph.css, ui/lib/graph-view.ts,
+  ui/e2e/graph.spec.ts, ui/e2e/mobile/app-graph.spec.ts, scenarios/ui-quality/views/app-graph.yaml and the
+  known-failure files for `app-graph`. No other wave 2 story lists any of them. It does not edit
+  ui/lib/graph-layout.ts or ui/lib/elk-layout.worker.ts (perf-graph-layout-cache).
+
+  CONTRACTS (each contract's fields are inlined in the `contracts` block below). The mobile addendum is
+  consumed for every layout statement and for the named assertions: where a criterion says "as the addendum
+  states", the answer is read from the addendum and is not invented here; if the addendum does not answer a
+  statement, the story stops on that statement and reports it. The story owns its C1 file from Step 6,
+  deletes its C8 files, reads C9 and never copies a threshold into a spec, and runs at the C15 sizes
+  against a C6 look instance with fixture data.
+  - For this view the canvas graph nodes are excepted from check 2 by the `equivalent` rule: they are not
+    measurable from the DOM, and the list rows (`.graph-item`) are the mirror measured at 44px.
+  - C11, read only: the budget row `graph-second-visit-layout-runs` (value 0, asserted in
+    ui/e2e/perf/graph-budget.spec.ts) must still hold after this story.
+
+  DO: the List / Map URL parameter, checked against a fixed list and never echoed; the capped map; the
+  Explore switch with `aria-pressed`; zoom buttons beside Fit; the bounded list; details placement; the
+  per-view control rules in graph.css; the phone spec; the C1 entry; delete the C8 files.
+  DO NOT: animate a fit, a zoom or a pan (`cy.animate`, `.animate(` and animated `fit` options are barred);
+  add a bottom sheet or an off-canvas panel; change the layout cache, the 1,000-node and 4,000-edge caps or
+  the nonce CSP workaround; change the desktop layout; remove the list's keyboard behaviour; invent the
+  parameter's name, what ends Explore mode, the list bound or the details placement.
+acceptance_criteria:
+  - >-
+    Given /graph/<id> in the phone layout with no "List / Map" parameter in the URL, when the page renders,
+    then the state list comes first and the map is not the first region; and when the switch is used, then
+    the choice is a URL parameter whose name and values are as the addendum states, the server checks it
+    against a fixed list and never echoes it, and an unknown value falls back to List.
+  - >-
+    Given the Map choice in the phone layout, when the canvas is measured at `phone` size, then its height is
+    at most `map_max_fraction_phone` (C9) of the screen height.
+  - >-
+    Given a coarse pointer (`matchMedia("(pointer: coarse)")` is true, as in the `phone` and `tablet`
+    projects), when the map is shown and "Explore map" has not been pressed, then Cytoscape's user panning
+    and user zooming are off; when "Explore map" is pressed, then they are on and the control reads
+    `aria-pressed="true"`; what ends Explore mode, and the pressed state's look, are as the addendum states.
+    With a fine pointer the map pans and zooms as it does today.
+  - >-
+    Given the check 5 gesture test of ui/e2e/mobile/gesture-lazy.spec.ts (a synthesized scroll gesture over
+    CDP that starts on the graph canvas), when it runs in the `phone` and in the `tablet` project with Explore
+    mode off, then `window.scrollY` changes, and the view has at most `scroll_owners_max_phone` vertical
+    scroll owner at `phone` size.
+  - >-
+    Given the phone layout, when `.graph-items` is measured, then it has no inner vertical scroll (the 62vh
+    `max-height` and `overflow-y: auto` of graph.css:104 do not apply), and a long list is bounded as the
+    addendum states (default: the first 50 matches and "Show n more").
+  - >-
+    Given a list row is selected in the phone layout, when the details render, then they appear where the
+    addendum states (default: inline under the row), with "Open state" reachable without scrolling a region
+    inside the page.
+  - >-
+    Given the Fit button and the zoom buttons at `phone` and `tablet` size, when their boxes are measured,
+    then each is at least `target_min_px` (44) wide and high with `target_gap_px` (8) between neighbours, and
+    pressing one changes the view without any animation.
+  - >-
+    Given a viewport from 721px to 1100px wide, when the page renders, then the list and the canvas sit in
+    two columns and the details panel spans below them.
+  - >-
+    Given the state list with focus on a row, when ArrowDown, ArrowUp, Home, End and Enter are pressed, and
+    Enter in the search field, then the list still drives the graph by keyboard as today
+    (AppGraph.tsx:612-632), in the phone, tablet and desktop layouts.
+  - >-
+    Given /graph/<id> at `desktop` size, when ui/e2e/graph.spec.ts runs, then the three-column layout, the
+    canvas probes (`data-layout`, `data-layout-runs`, `data-state-nodes`) and the CSP test behave as before
+    this story, and ui/e2e/perf/graph-budget.spec.ts still reports 0 layout runs on a second visit.
+  - >-
+    Given ui/e2e/mobile/app-graph.spec.ts, when it runs through ui/playwright.sandbox.config.ts in the `phone`
+    and `tablet` projects against a look instance seeded with the worst-case set, then it asserts each of the
+    addendum's named assertions for this view, with the assertion's name in the test title, and every test
+    holds.
+  - >-
+    Given the story's diff, when it is searched, then it adds no card or sort-select rule (cards use the
+    shared classes of ui/app/globals.css), edits no file outside this story's files_to_modify, and adds no
+    `transition`, `animation` or smooth scrolling; `scripts/env.sh npm test`, which runs the motion guard and
+    the source guards, exits 0.
+  - >-
+    Given the branch tip, when `scripts/env.sh npm run typecheck`, the existing suite
+    (`scripts/env.sh npm run test:ui`) and the full run of ui/playwright.sandbox.config.ts are run, then each
+    exits 0; every check and every test listed in scenarios/ui-quality/views/app-graph.yaml that exists at this
+    commit holds at the sizes C9's `check_sizes` and the entry give, the desktop tree snapshot included; and
+    no file ui/e2e/known-failures/*/app-graph.*.json that names this story remains.
+steps:
+  - id: research
+    description: >-
+      Read the App graph section of the mobile addendum at 390 and 768 and list its named assertions, the
+      parameter's name and values, what ends Explore mode, the list bound, the details placement, the
+      `primary` selector and the exceptions. Read AppGraph.tsx as perf-graph-layout-cache left it (the
+      layout cache, `layoutRuns`, the Cytoscape options near line 475, the Fit button at 680, the list at
+      718-756, the keyboard handlers at 612-632), the page's parameter parsing (page.tsx header and the
+      `view` object), graph.css, and the known-failure files for `app-graph`.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specifications from the acceptance criteria and the addendum's named
+      assertions before implementing: List is the default; the parameter round-trips and rejects unknown
+      values; map height against C9; pan and zoom off until Explore with a coarse pointer; the gesture moves
+      the page in both touch projects; no inner list scroll; the list bound; details placement; 44px Fit
+      and zoom buttons; two columns from 721px to 1100px; keyboard unchanged; desktop unchanged.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Build to the App graph section of the mobile addendum
+      (.pHive/design/ariadne-ui-g1/mobile-addendum.md), which this step cites for the parameter, Explore
+      mode, the list bound and the details placement. Parse the new parameter in ui/app/graph/[id]/page.tsx
+      beside `cov`, `prefix` and `band`, and pass it to AppGraph. In AppGraph.tsx add the switch, the
+      Explore control (it sets Cytoscape's user panning and zooming; gated by `matchMedia("(pointer:
+      coarse)")`), the zoom buttons and the bounded list. In graph.css add the phone and tablet rules under
+      the three layout conditions and bring the control rules at lines 26, 51 and 60 in line with the shared
+      target-size rule. Write ui/e2e/mobile/app-graph.spec.ts, update the C1 entry, and delete the
+      known-failure files once their checks hold.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behaviour specifications. Run ui/e2e/mobile/app-graph.spec.ts in the `phone` and
+      `tablet` projects of ui/playwright.sandbox.config.ts against a look instance (scripts/ui-sandbox.sh
+      start --mode look; base URL from its state.json) seeded with the worst-case set. Run the sweep, geometry
+      and gesture-lazy specs for this view and confirm each check in its C1 entry holds with its
+      known-failure file deleted. Run ui/e2e/graph.spec.ts and ui/e2e/perf/graph-budget.spec.ts in the existing suite, `scripts/env.sh npm test` and
+      `scripts/env.sh npm run typecheck`. Run the gesture test 20 times on the loaded host; a test that fails only sometimes goes to triage and is not retried until it holds.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check against the addendum statement by statement, and against the ownership line: no file outside
+      files_to_modify, no edit to globals.css or a shared component, no card or sort-select rule, no
+      `transition` or `animation`, no style attribute in server-rendered markup, no colour literal. Check
+      the three layout conditions are written as the outline gives them, that no threshold number is copied
+      into a spec, and that the C1 entry's `primary` and `exceptions` are the addendum's. Check that no fit or zoom is animated, that the Explore gate keys on the pointer and not on width, and that the layout cache from perf-graph-layout-cache is untouched.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Commit to feat/ui-quality-passes as one commit, so the story can be reverted alone. The story report
+      lists any shell change asked for, any addendum statement the build could not meet as written, and the
+      known-failure files deleted. After wave 2 merges, one full browser-suite run (both configs) and one
+      `npm test` run on the branch tip must hold before wave 3 is dispatched.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, plain CSS with tokens, nonce CSP (no style attributes)", test: "@playwright/test 1.64.1, @axe-core/playwright 4.14.0, node:test via tsx", run: "scripts/env.sh for every command; sandbox instances from scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: .pHive/design/ariadne-ui-g1/mobile-addendum.md, purpose: "Created by mobile-addendum. The App graph section at 390 and 768, its named assertions, its primary selector and exceptions"}
+    - {path: ui/app/globals.css, purpose: "Not edited. Holds the shared card, sort-select, context-bar and edge-hint classes and the pointer rule, from mobile-foundation"}
+    - {path: "scenarios/ui-quality/views/app-graph.yaml", purpose: "Created by view-manifest (C1). This story owns it from Step 6"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "Created by mobile-projects-harness (C9), values from mobile-foundation. Read by the specs; not edited"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "Created by mobile-projects-harness. Runs ui/e2e/mobile/ in the phone and tablet projects with no web server"}
+    - {path: ui/e2e/mobile/shell.spec.ts, purpose: "Created by mobile-foundation. The pattern for a phone spec: one test per named assertion, values read from C9"}
+    - {path: test/ui-motion-guard.test.ts, purpose: "Created by hive-wiring-and-guards. Fails on any transition or added animation under ui/"}
+    - {path: "ui/app/graph/[id]/page.tsx", purpose: "Server page. Parses the URL parameters (color, scope, curves, cov, prefix, band), each checked against a fixed list; the List / Map parameter joins them"}
+    - {path: ui/app/components/AppGraph.tsx, purpose: "Client component: controls (655-686), state list (689-758), canvas (760-793), details (from 795). Keyboard handlers at 612-632; Fit at 680; the layout run at 449-455"}
+    - {path: ui/app/components/graph.css, purpose: "Control rules at 26, 51 and 60; the two breakpoints at 84-90; the list's inner scroll at 104; the canvas height at 133-136"}
+    - {path: ui/app/components/GraphFilters.tsx, purpose: "Coverage, route prefix and band filters in the controls panel; their phone wrap"}
+    - {path: ui/app/components/GraphColorControls.tsx, purpose: "Colour by, scope and curves controls in the controls panel; their phone wrap"}
+    - {path: ui/lib/graph-view.ts, purpose: "The view model the page builds (GraphViewModel); gains the checked List / Map value if the addendum's parameter needs a shared type"}
+    - {path: ui/e2e/graph.spec.ts, purpose: "Desktop spec at 1280x720. Shared with perf-graph-layout-cache, which runs first; updated only where markup differs"}
+    - {path: ui/e2e/mobile/gesture-lazy.spec.ts, purpose: "Created by clean-checks-gesture-lazy. Check 5: one scroll owner, and a CDP scroll gesture on the canvas moves the page"}
+    - {path: ui/lib/graph-layout.ts, purpose: "Not edited (perf-graph-layout-cache). The cached layout by graphHash that this story must not disturb"}
+contracts:
+  - id: mobile-addendum
+    role: consumes
+    file: .pHive/design/ariadne-ui-g1/mobile-addendum.md
+    fields: >-
+      The App graph section at 390 and 768: order of regions, what collapses, exceptions, page states and a
+      named assertion per statement; the `primary` selector and the exceptions for this view; the
+      cross-cutting rules. Every "as the addendum states" in the acceptance criteria is answered there and
+      nowhere else. Sign-off is pending in .pHive/design/index.yaml; this story starts on the architect's
+      verdict and the independent design review.
+  - id: C1
+    role: consumes; owns the file from Step 6
+    file: "scenarios/ui-quality/views/app-graph.yaml"
+    fields: >-
+      schema (1); id; kind (route); source; route; seed (worst-case); page_states (name to C16 key); primary
+      (what check 11 treats as the primary content; this story writes the addendum's); scroll_stops; sizes
+      (C15 ids); checks; tests; exceptions, each {check, selector, rule, mirror} with rule a key of C9's
+      exception_rules, where `equivalent` exempts a target because an equivalent control exists and `mirror`
+      names the selector measured in its place (this story writes the addendum's); budgets. The loader
+      scripts/ui-quality/manifest.ts rejects an unknown key or schema.
+  - id: C8
+    role: consumes; deletes its own files
+    file: "ui/e2e/known-failures/<family>/app-graph.<check-id>.json"
+    fields: >-
+      schema (1); family (sweep | geometry | gesture-lazy | keyboard | a11y-tree | viewer-guide); view; check
+      (check-1 to check-11 or a test id); sizes; scheme; fix_story; recorded; note. While a file exists its
+      check is expected to fail at the listed sizes, and the run fails if it holds there; with no file, a
+      failing check fails the run. This story deletes every file for view app-graph that names it as
+      fix_story.
+  - id: C9
+    role: consumes
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: >-
+      schema (1); source (mobile-addendum, after mobile-foundation); target_min_px; target_gap_px;
+      text_min_rem; control_text_min_px_touch; sticky_max_fraction {phone, tablet}; scroll_owners_max_phone;
+      chrome_max_fraction_phone; map_max_fraction_phone; lazy_distance_px; exception_rules (inline-link: 24px
+      for an anchor with display inline whose parent block holds other text, global; equivalent: measure the
+      mirror, per view); check_sizes. Specs read these values; no number is copied into a spec. A null
+      threshold makes its test a listed skip, never a hold.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: "phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch; tablet-landscape 1024x768 scale 2 touch (check 2); half-window 720x900 scale 1 mouse; reflow 320x844 scale 2 touch (check 1); desktop 1440x900 scale 1 mouse; desktop-suite 1280x720 scale 1 mouse (the existing suite)."
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: "base_url, pid, mode (look), stub (deny-all), data (fixture), build_sha, seed_id. The sandbox config takes its base URL from this file only, after the liveness check: the pid is alive and a GET of base_url returns 200."
+  - id: C11
+    role: consumes
+    file: scripts/perf/budgets.json
+    fields: "The row graph-second-visit-layout-runs: metric layout_runs, view app-graph, comparator <=, value 0, seed sandbox, asserted_in ui/e2e/perf/graph-budget.spec.ts. It must still hold after this story."
+files_to_modify:
+  - {file: "ui/app/graph/[id]/page.tsx", change: "Parse the List / Map parameter (name and values from the addendum) against a fixed list; default List; pass it to AppGraph; add it to the header comment that lists the page's URL parameters"}
+  - {file: ui/app/components/AppGraph.tsx, change: "List / Map switch as links that keep the other parameters; Explore map control with aria-pressed, gated by pointer: coarse; zoom buttons beside Fit, no animation; bounded list; details placement in the phone layout"}
+  - {file: ui/app/components/GraphFilters.tsx, change: "Phone wrap of the filters; class hooks only, no behaviour change"}
+  - {file: ui/app/components/GraphColorControls.tsx, change: "Phone wrap of the colour controls; class hooks only, no behaviour change"}
+  - {file: ui/app/components/graph.css, change: "Lines 26, 51, 60: control sizes in line with the shared target-size rule. Lines 84-90: phone and tablet rules. Line 104: no inner list scroll in the phone layout. Lines 133-136: map capped at the C9 fraction in the phone layout"}
+  - {file: ui/lib/graph-view.ts, change: "The checked List / Map value type, if the page and the component share it"}
+  - {file: ui/e2e/graph.spec.ts, change: "Desktop assertions updated only where markup differs (new controls); the layout, probe and CSP tests keep holding"}
+  - {file: "ui/e2e/mobile/app-graph.spec.ts", change: "NEW. The addendum's named assertions for this view, in the phone and tablet projects of the sandbox config"}
+  - {file: "scenarios/ui-quality/views/app-graph.yaml", change: "Created by view-manifest. Write the addendum's primary selector and exceptions; this story owns the file from Step 6"}
+  - {file: "ui/e2e/known-failures/<family>/app-graph.<check-id>.json", change: "Created by the Step 4 check stories. Delete every file for this view that names this story"}
+code_examples:
+  - title: "The two breakpoints today, and the list's inner scroll that goes in the phone layout"
+    file: ui/app/components/graph.css
+    snippet: |
+      @media (max-width: 1100px) {
+        .graph-columns { grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr); }
+        .graph-details { grid-column: 1 / -1; }
+      }
+      @media (max-width: 720px) {
+        .graph-columns { grid-template-columns: minmax(0, 1fr); }
+      }
+      .graph-items { list-style: none; margin: 0; padding: 0; max-height: 62vh; overflow-y: auto; border-top: 1px solid var(--hair); }
+  - title: "The canvas height today; in the phone layout it is capped at map_max_fraction_phone"
+    file: ui/app/components/graph.css
+    snippet: |
+      .graph-canvas {
+        width: 100%;
+        height: min(72vh, 46rem);
+        min-height: 22rem;
+        background: var(--paper);
+        border: 1px solid var(--hair);
+      }
+  - title: "The list drives the graph by keyboard; this must survive the bounded list and the switch"
+    file: ui/app/components/AppGraph.tsx
+    snippet: |
+      const focusItem = (pos: number) => {
+        const i = filtered[Math.max(0, Math.min(filtered.length - 1, pos))];
+        if (i === undefined) return;
+        setActive(i);
+        itemRefs.current.get(i)?.focus();
+      };
+      const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === "Enter" && filtered.length > 0) {
+          e.preventDefault();
+          selectFromList(filtered[0]);
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          focusItem(0);
+        }
+      };
+      const onItemKey = (e: KeyboardEvent<HTMLButtonElement>, pos: number) => {
+        const to = e.key === "ArrowDown" ? pos + 1 : e.key === "ArrowUp" ? pos - 1 : e.key === "Home" ? 0 : e.key === "End" ? filtered.length - 1 : null;
+        if (to === null) return;
+        e.preventDefault();
+        focusItem(to);
+      };
+  - title: "The Fit button: the zoom buttons and the Explore control sit beside it and take the same .btn class"
+    file: ui/app/components/AppGraph.tsx
+    snippet: |
+      <button type="button" className="btn" onClick={fit} disabled={phase !== "ready"}>
+        Fit
+      </button>
+      <p role="status" className="graph-status muted" data-graph-status={phase}>
+        {status}
+      </p>
+  - title: "How the page documents and checks its URL parameters; the List / Map parameter follows this"
+    file: "ui/app/graph/[id]/page.tsx"
+    snippet: |
+      // Colour by and filters (ui-graph-color-filter). URL parameters, each checked against a fixed list and
+      // never echoed: `color` (none, a state-level leaf of the registry, `family:<id>` or `complexity`; the
+      // last two only when the curves resolve to a version), `scope` (fold / page), `curves` (curvesParam,
+      // as on the States table), `cov` (all / complete / partial / unexplored), `prefix` (one of the graph's
+      // own route prefixes) and `band` (all / 25 / 10; only with a leaf colour). For a leaf, leafQuantiles
+      // gives the within-set quantile of the member's viewport class at the scope ("relative"); loadScores
+      // gives the raw values, calibration and scores. ui/lib/graph-color.ts turns them into one mark per node
+      // for the chosen colour only (not every leaf), so the client gets a small payload and computes nothing.
+  - title: "The layout run perf-graph-layout-cache caches; the probe data-layout-runs must stay 0 on a second visit"
+    file: ui/app/components/AppGraph.tsx
+    snippet: |
+      (async () => {
+        const [{ default: cytoscape }, { layoutInWorker }] = await Promise.all([import("cytoscape"), import("@/lib/graph-layout")]);
+        layoutRuns.current += 1;
+        const laid = await layoutInWorker(
+          { nodeRoute: nodes.map((n) => n.routeId), routes: routes.length, edges: edges.map((e) => [e.from, e.to] as const) },
+          { timeoutMs: LAYOUT_TIMEOUT_MS, signal: ac.signal },
+        );
+        if (ac.signal.aborted) return;
+design_decisions:
+  - decision: >-
+      "List / Map" is a URL parameter read by the server page, with List as the default.
+    rationale: >-
+      Brief rule (h): everything in a view's options is a URL parameter, so a view can be shared and
+      survives a reload. Every Ariadne navigation is a full server render, so the first paint is already
+      the right mode and nothing needs to animate.
+  - decision: >-
+      Pan and zoom gating keys on `(pointer: coarse)`, so the same Explore switch applies at 768 touch.
+    rationale: >-
+      At 768 touch the canvas still captures a scroll (outline review, comment 5). The check 5 gesture test
+      therefore runs in the tablet project too.
+  - decision: >-
+      Graph nodes are excepted from check 2 by the `equivalent` rule with the list rows as the mirror.
+    rationale: >-
+      Canvas nodes cannot be measured from the DOM and cannot reach 44px. The list holds the same states
+      and already has 2.75rem rows (graph.css:111), so the equivalent control is what is measured.
+  - decision: >-
+      The map's cap is `map_max_fraction_phone` from C9; the spec reads the value from thresholds.yaml.
+    rationale: >-
+      "About 60%" is not testable (outline review, comment 14). One number, in one file, written by
+      mobile-foundation from the addendum.
+  - decision: >-
+      Fit and zoom change the view instantly.
+    rationale: >-
+      The animation rule stands and a source guard enforces it: `.animate(` anywhere under ui/ fails
+      test/ui-motion-guard.test.ts.
+cross_cutting:
+  # documentation applies. crawl-safety and snapshot-schema-sync were evaluated and do not apply: nothing
+  # under src/ changes and no snapshot field changes.
+  - concern: documentation
+    action: >-
+      Add the List / Map parameter to the header comment of ui/app/graph/[id]/page.tsx, which lists the
+      page's URL parameters. The mobile addendum describes this layout and is not edited; a statement the
+      build cannot meet as written is listed in the story report for visual-qa-mobile and the owner's
+      sign-off.
+risks:
+  - severity: medium
+    description: >-
+      The addendum's pattern needs markup or a component nobody foresaw and the story doubles in size
+      (outline risk 9).
+    mitigation: >-
+      The addendum answers a named list of statements for this view. If the story is still open after two
+      days or needs a file outside its ownership line, it is split by region; the second half becomes a
+      round-1 placeholder or a round-2 item. It is not stretched.
+  - severity: low
+    description: >-
+      The owner amends the addendum after this story has built from it (sign-off is pending while wave 2
+      runs).
+    mitigation: >-
+      visual-qa-mobile compares the built layout with the addendum as signed; a difference is a finding for
+      fix-round-2-intake.
+  - severity: medium
+    description: >-
+      The gesture test is time-based and the host is loaded (outline risk 8); it may fail only sometimes.
+    mitigation: >-
+      The test polls for the scroll position and sleeps for no fixed time. It is run 20 times; a test that
+      fails only sometimes goes to triage and is not retried until it holds.
+  - severity: medium
+    description: >-
+      Hiding or remounting the canvas for the List / Map switch defeats the layout cache or changes
+      `data-layout-runs`.
+    mitigation: >-
+      perf-graph-layout-cache merges first. ui/e2e/perf/graph-budget.spec.ts and the layout tests of
+      ui/e2e/graph.spec.ts run in this story's test step.
+  - severity: low
+    description: >-
+      Cytoscape inserts a style element or writes inline styles when panning is toggled, which the nonce CSP
+      blocks.
+    mitigation: >-
+      Toggle through Cytoscape's API only. The CSP test in ui/e2e/graph.spec.ts and check 8 (no console
+      error, no failed request) cover it.
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Layout conditions are written one way in every story. Phone layout applies at (max-width: 720px), for
+      any pointer. Tablet layout rules apply from 721px to 1100px, the existing second breakpoint. Target
+      sizes apply at 720px and under, or with a coarse pointer.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Each view story's phone spec, ui/e2e/mobile/<view>.spec.ts, runs in the phone and tablet projects of
+      the sandbox config and asserts the addendum's named assertions for that view. Where a criterion says
+      "as the addendum states", the statement is one of those listed in mobile-addendum criterion 3.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      A view story owns its page, its own components, its stylesheet, its desktop spec, its phone spec, its
+      C1 file and its C8 files; it asks for shell changes in its report. After each wave merges, one full
+      browser-suite run (both configs) and one npm test run on the branch tip must hold before the next wave
+      is dispatched.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) In the phone layout the list comes first, and a "List / Map" switch is a URL parameter with List
+      as default; its name and values are as the addendum states. (2) The map takes at most
+      map_max_fraction_phone of the screen height. (3) Pan and zoom are off until "Explore map" is pressed,
+      wherever the pointer is coarse, so the same switch applies at 768 touch.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) The list has no inner scroll on a phone; it is bounded as the addendum states. (6) Details for a
+      selected row appear where the addendum states. (7) Fit and zoom buttons measure 44px. (8) In the
+      tablet layout the list and canvas sit in two columns with details below. (9) The list still drives
+      the graph by keyboard (AppGraph.tsx:616-628). (10) Desktop is unchanged.
+  - path: /pantheon/scratch/ariadne/plan-ui-quality/reviews/ui-designer-outline-review.md
+    relevant_excerpt: |
+      5. mobile-app-graph (5): the tablet half lost "same Explore switch". At 768 touch the canvas still
+      captures a scroll. Key the pan-and-zoom gating on pointer: coarse, and run the check 5 gesture test
+      in the tablet project too.

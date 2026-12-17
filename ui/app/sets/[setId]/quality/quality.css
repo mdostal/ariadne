@@ -1,0 +1,23 @@
+.quality-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.quality-page :is(h1, h2, h3, h4, p) { margin-block: 0 0.5rem; }
+.quality-page h3 { font-size: 1rem; }
+.quality-page h4 { font-size: 0.875rem; }
+.quality-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.quality-counts section { min-width: 0; }
+.quality-counts + .quality-counts { margin-top: 1rem; border-top: 1px solid var(--hair); padding-top: 1rem; }
+.quality-list { list-style: none; margin: 0 0 0.5rem; padding: 0; }
+.quality-list li { display: grid; gap: 0.2rem; border-top: 1px solid var(--hair); padding-block: 0.35rem; }
+.quality-list li span { color: var(--ink-soft); }
+.quality-list a { justify-self: start; display: inline-grid; align-content: center; }
+.quality-session { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 0.75rem; }
+.quality-session dd { margin: 0; }
+@media (max-width: 720px), (pointer: coarse) {
+  /* 44 px links (the list's links and the set tabs) centre their text. The back link is already a
+     44 px inline-flex row in globals.css; a grid here would put its icon and its words on two rows. */
+  .quality-page :is(.quality-list a, .section-tabs .tab) {
+    display: inline-grid;
+    align-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}

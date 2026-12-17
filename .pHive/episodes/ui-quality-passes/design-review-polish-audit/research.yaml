@@ -1,0 +1,12 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T05:18:28Z"
+artifacts: []
+notes: >-
+  Read design-review (implementation target) and polish-audit SKILL.md, the design-review workflow and
+  its step prompts, the polish-audit prompt, the three personas, ui-skill-gates.md, the profile left by
+  hive-wiring-and-guards (has_ui true, tech_stack set: the implementation gate passes with no warning),
+  brief section 4 (animation rule in 4(i)), design/index.yaml (full fidelity: Epic 1 views), the 18 view
+  ids (C1) and the four known drifts (visual-qa-report). Dispatch: no execution.mode or runtime set, single
+  invocation, so the inline sequential path. The polish audit's step-1 task text is fixed to motion
+  opportunities; steering has to be added to it.

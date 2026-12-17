@@ -1,0 +1,21 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T12:39:30Z"
+artifacts:
+  - scripts/ui-quality/findings.ts
+  - scripts/ui-quality/scorecard.ts
+  - test/ui-quality-scorecard.test.ts
+  - test/fixtures/ui-quality/ (suite records with coverage, view-entry/flows-table.yaml, findings.json regenerated)
+  - .pHive/epics/ui-quality-passes/docs/structured-outline.md (C1, C4, C12, C13)
+  - .pHive/epics/ui-quality-passes/stories/fix-round-1-intake.yaml (long audit notes, wider character rule)
+  - .pHive/epics/ui-quality-passes/specs/scorecard-builder.feature (review-fix scenarios)
+notes:
+  - "Rebased on feat/ui-quality-passes 7a78b3e before the fixes."
+  - "1 findings file: an explicit missing path is an InputError for every kind; regrade and final need one; the header prints its path and count; readFindings refuses a missing file, addFinding alone starts empty. Test 'review fix 1'."
+  - "2 character rule: [\\p{Cc}\\p{Cf}\\u2028\\u2029] in findings.ts, reused by the Markdown escaper. AC14 now plants 18 characters across the classes, each built from its code point."
+  - "3 suite record gains covered[] per view; requiredCoverage() = checks x sizes (C9 check_sizes, else entry sizes) + tests + asserted budgets; uncovered gives not-evaluated naming the gaps. Test 'review fix 3'. Tests read a scratch copy of the views with flows-table from test/fixtures/ui-quality/view-entry/ and no thresholds file, so later edits to the view file do not move them."
+  - "4 draft C4 shape refused for regrade and final; baseline header counts no counted_findings, null stop, null build. Test 'review fix 4'."
+  - "5 judge ids append image_sha256 (required for judge records). Test 'review fix 5'; the 84-id audit test is unchanged and passes."
+  - "6 AC3 asserts every other view (states-table named) stays met. Mutation: dropping f.view === entry.id fails 1 test; dropping the coverage check fails 1 test."
+  - "7 nits: ASCII-only sources; e-mail, URL and www autolinks broken with code spans; judged_at compared as times; 'unscored on one side'; links refused in report folders; scored cells under min_valid_asks refused. Tests 'review nit' and 'review nits' and the C4 rejection test."
+  - "test/ui-quality-scorecard.test.ts 35/35, test/ui-quality-manifest.test.ts 57/57, typecheck exit 0, all through the ui3 lane wrapper."

@@ -1,0 +1,9 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T05:11:29Z"
+verdict: needs_optimization
+notes:
+  - "AC1-AC6 hold (unit test 17/17; slot-3 probes for a dead, damaged, live, SIGKILLed, SIGTERMed and crashed holder, two starts at once, a missing lock folder, each port taken on 127.0.0.1, 0.0.0.0 and ::, own root only by hash, worker load)."
+  - "measure.spec.ts:106 (default-slot run) goes to triage, not a block: it predates this change. The test runs axe right after the refreshed body shows, without waiting for the title, which Next 16 streams in a separate Suspense boundary. Slot 1 is byte-identical to 7567073, and a waiting run leaves the root alone. measure.spec.ts x3 in slot 2 at load 31 to 54: 18/18."
+  - "The /tmp/playwright-artifacts-jFCzc4 spill does not come from this change: nothing new launches a browser or starts a process without TMPDIR. The folder is the short-lived artifacts folder of another process's browser and has since been removed by its owner. Triage it with the posttest spill check."
+  - "Wrapper: the machine-wide flock in lane-env.sh still lets only one e2e run at a time. Key it per slot, check the slot value, and add a lock per worktree. The config does not stop two slots from running in one checkout."

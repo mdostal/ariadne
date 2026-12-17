@@ -1,0 +1,8 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-08T00:56:11Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/perf-baseline-budgets.feature
+notes: >-
+  Wrote 12 Given/When/Then scenarios covering AC 1 through AC 12 (including SEC MAJ-2 and SEC MIN-4)
+  before implementation and measurement.

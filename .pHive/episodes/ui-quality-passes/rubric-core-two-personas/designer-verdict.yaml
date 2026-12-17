@@ -1,0 +1,33 @@
+step_id: designer-verdict
+status: completed
+timestamp: "2026-12-02T10:07:46Z"
+agent: ui-designer (read-only review of the three files against design 3.1 and 3.2, the G1 brief, the 18 view files and the UI source)
+artifacts:
+  - scenarios/ui-quality/rubric.yaml
+  - scenarios/ui-quality/personas/desktop-operator.yaml
+  - scenarios/ui-quality/personas/phone-check-in.yaml
+verdict: approve-with-changes
+summary: >-
+  Questions, notes and table follow the design. Two items would have produced false blockers or majors at
+  grade time (job.failed findability; the cleanliness wording on scroll regions) and were fixed before the
+  test step; the rest are wording. All twelve changes were made as asked.
+changes:
+  - {n: 1, file: rubric.yaml, key: applicability.job.failed, asked: "remove findability for both personas", reason: "the seeded failed job has code internal (ui/e2e/fixtures/worst-case-set.ts:499), which offers only Copy log path (ui/lib/job-messages.ts:51-54); findability would score a false 1", outcome: made (developer confirmed both lines)}
+  - {n: 2, file: rubric.yaml, key: criteria.cleanliness.question and note, asked: "question ends 'and no region scrolling inside another the same way?'; note adds that a wide table scrolling sideways in its own labelled region is the designed pattern (brief rule (i))", reason: "otherwise every table view at 390px reads as anchor 3", outcome: made}
+  - {n: 3, file: rubric.yaml, key: criteria.hierarchy-density.question and note, asked: "question covers both halves of the anchors ('Does the eye go from the title to the primary content ahead of chrome and controls, and does each row or card lead with one value?'); note: ignore wording and which colours are used (size, weight and contrast of emphasis still count)", outcome: made}
+  - {n: 4, file: rubric.yaml, key: criteria.touch-comfort.note, asked: "add 'Where this user has no task on this view, judge every link and button on the screen.'", reason: "'needed' is undefined on views without a task", outcome: made}
+  - {n: 5, file: rubric.yaml, key: the applicability rules comment, asked: "name the exceptions: flow-detail.not-found vs not-found.loaded, priorities.empty keeps findability, job.failed has none", outcome: made}
+  - {n: 6, file: personas/desktop-operator.yaml, key: tasks.set, asked: "'Bring this crawl set's scores up to date'", reason: "'again' is wrong in set.not-measured; 'Measure' copies the label", outcome: made}
+  - {n: 7, file: personas/desktop-operator.yaml, key: tasks.states-table and tasks.app-graph, asked: "'Find the state that ranks highest on one measurement and open it'; 'Show only the states that rank highest on one measurement and select one'", reason: "'most complex' invites reading a relative chip as a score (brief rule (a)); the seed has no curves", outcome: made}
+  - {n: 8, file: personas/phone-check-in.yaml, key: tasks.states-table, asked: "same sentence as change 7", reason: "the table has no default sort, so 'top-ranked' is undefined", outcome: "made; departs from C3's illustrative example 'Open the top-ranked state'"}
+  - {n: 9, file: personas/phone-check-in.yaml, key: tasks.progress, asked: "'Check the running crawl and stop it if it is stuck'", reason: "the C3 example is reading, not a step; Cancel is on the running card and design 3.1 says this persona cancels", outcome: "made; departs from C3's illustrative example"}
+  - {n: 10, file: both personas, key: tasks.job, asked: "'Stop this job, or start it again once it has stopped'", reason: "'requeue' is CLI wording and 'Cancel' is the label itself", outcome: "made; departs from C3's illustrative example 'Cancel or requeue this job'"}
+  - {n: 11, file: personas/desktop-operator.yaml, key: tasks.suggestions, asked: "'Keep a suggested flow to measure, or turn it down'", reason: "the old sentence copied the button labels, inflating anchor 5's 'worded like the goal'", outcome: made}
+  - {n: 12, file: personas/desktop-operator.yaml, key: tasks.priorities, asked: "'Make the crawler explore a route sooner'", reason: "priority changes apply at a running crawl's next checkpoint, not the next crawl", outcome: made}
+accepted:
+  - "The clarity, findability, readability and feedback-recovery questions: one sentence, persona-neutral, faithful to the anchors; notes do not contradict the anchors; the fixed phrases are present."
+  - "job.running left out (clock restamped, never captured); job.loaded without findability (a done job has no action)."
+  - "job.queued and job.not-responding show Cancel; job.cancelled shows Run again for a crawl-set-chunk job on a resumable set."
+  - "app-overview.not-measured without findability (the completeness table renders only with scores, overview/page.tsx:736); set, viewport-compare and state-detail keep their task controls when not measured."
+  - "Findability out of every empty and error row and flow-detail.not-found; phone findability only on home, progress, job and states-table, matching its tasks; the phone home task's step exists (the running-jobs badge links to Progress, layout.tsx:46)."
+  - "Non-route rows, empty conditions, no clarity or feedback-recovery applicability; both goals one sentence and fit design 3.1; nothing beyond the narrow first grade."

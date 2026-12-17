@@ -1,0 +1,296 @@
+id: stretch-self-complexity
+epic: ui-quality-passes
+title: Ariadne's own raw complexity values for its own UI, baseline and final, as one column on the final scorecard outside the gate
+status: pending
+complexity: high
+methodology: bdd
+step: 10
+depends_on: [final-grade-scorecard, sandbox-self-crawl]
+metric:
+  applies: true
+  name: ui_quality.self_complexity.views_with_values_fraction
+  direction: up
+  unit: ratio
+  baseline: 0
+  target: 1
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Divide the number of route views that carry Ariadne's own values for both the baseline and the final build in docs/ui-quality/scorecard-final.json by the number of route views the final self-crawl reached. Record both counts; the outline's metric is the count of route views with values at baseline and final, from 0 to as many as the crawl reaches. If sandbox-self-crawl closed without a crawl set, the metric is recorded as not measurable with that reason."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  The stretch story, last in order and the first thing to cut. It points Ariadne at itself: the final build of
+  the UI is served by a look instance, crawled by Ariadne's own crawler exactly as sandbox-self-crawl crawled
+  the unfixed build in Step 2, and both crawl sets are measured with `ariadne measure`. The resulting raw leaf
+  values and their within-set ranks are added to the final scorecard as one column per view, for baseline and
+  final.
+
+  The size is high because of one unknown that can change the story's shape: whether Ariadne can crawl its own
+  UI at all, and whether the final build's routes map back onto the 15 route views.
+
+  Decisions that bind it:
+  - The column is labelled exactly "raw values and within-set ranks, not a score". Ariadne has no calibrated
+    complexity score yet (the UI itself reads "not yet calibrated"), so nothing in the column is a score, and
+    the two builds' ranks are each within their own crawl set.
+  - The column is not part of the gate. The gate per view stays the deterministic checks and tests plus no open
+    confirmed blocker or major finding. This story changes no gate, no cell, no `changed` or `direction` value
+    and no finding, and it adds no numeric pass line. The values are printed for the owner to read.
+  - The crawl is read-only by construction: a look instance runs the deny-all stub, the crawler aborts every
+    request that is not GET, HEAD or OPTIONS, and no risky control is pressed.
+  - The instance serves fixtures only (`data: fixture`), on the fixed port recorded in
+    configs/ariadne-ui-sandbox.json, so entry URLs match the baseline crawl's.
+  - The crawl never holds the machine-wide crawl lock or touches the real home: ARIADNE_LOCK points at a scratch
+    file and ARIADNE_HOME and ARIADNE_RUNS are under scratch.
+  - If sandbox-self-crawl closed without a crawl set, this story does not try again. The column carries that
+    story's reason and the story closes.
+
+  Model calls: none. This story makes no vision call, holds no key and appends no ledger line; the plan's
+  spend ceiling of USD 100 is unaffected. If any step would need a model call, the story stops and reports
+  instead of making it.
+
+  DO: serve the final build in look mode on the configured port; crawl it at the same three viewports and
+  budget as the baseline self-crawl; measure both crawl sets; map states to views by route; add the one column
+  to scorecard-final.md and .json; write docs/runs/<date>-ariadne-ui-final.md.
+  DO NOT: change a gate, a cell or a finding on the scorecard; present any value as a score or compare it with
+  a line; calibrate curves; change the crawler, the measures, src/safety.ts or any file under ui/; raise the
+  crawl budget above the baseline's; crawl anything but the sandbox instance; use the machine-wide lock or the
+  real home; re-run the judging session.
+acceptance_criteria:
+  - >-
+    Given the final build directory (builds/<final_build_sha>/, the SHA on scorecard-final.json) and the frozen
+    seed, when `scripts/ui-sandbox.sh start --mode look --port N` is run with the port recorded in
+    configs/ariadne-ui-sandbox.json, then the state file reports `mode: look`, `stub: deny-all`,
+    `data: fixture`, that `build_sha`, the baseline captures' `seed_id` and that port.
+  - >-
+    Given that instance, when Ariadne crawls it with configs/ariadne-ui-sandbox.json, then the crawl uses the
+    same three viewports and the same recorded budget as sandbox-self-crawl's baseline crawl, runs with
+    ARIADNE_LOCK pointing at a file under /pantheon/scratch and ARIADNE_HOME and ARIADNE_RUNS under scratch, and
+    produces a crawl set with a graph.json per member.
+  - >-
+    Given the crawl, when the instance's request log and the stub log are read, then no request other than GET,
+    HEAD or OPTIONS reached the instance and the deny-all stub was never invoked; the machine-wide crawl lock
+    and /pantheon/shared/ariadne/home were not touched (their listing and modification times are unchanged).
+  - >-
+    Given the baseline crawl set that sandbox-self-crawl kept beside the seed archive and the final crawl set,
+    when `ariadne measure <set-dir>` is run on each, then both exit 0 and each member has a scores.json and each
+    set a scores-set.json that are not stale.
+  - >-
+    Given both measured sets, when the column is built, then each route view that the crawl reached carries,
+    for baseline and for final, the raw values of the chosen leaves with their units and their within-set
+    quantiles, read through the read library (loadScores and leafQuantiles); a view the crawl did not reach
+    reads "not reached", and a leaf with no value reads its status (n/a, failed, not measured), never zero.
+  - >-
+    Given docs/ui-quality/scorecard-final.md and .json, when they are compared with their committed versions
+    before this story, then the only difference is one added column (one added key per view in the JSON),
+    labelled exactly "raw values and within-set ranks, not a score"; every gate, failing list, cell, `changed`,
+    `direction`, finding and header value is byte-identical.
+  - >-
+    Given the added column, when it is searched, then it contains no word "score" other than in its label, no
+    colour from the score palette, no total, mean or threshold, and no statement that the UI got better or
+    worse overall; the Markdown says beside the label that ranks are within each build's own crawl set and are
+    not comparable across the two.
+  - >-
+    Given sandbox-self-crawl closed without a crawl set, when this story runs, then no crawl is attempted, the
+    column is added with that story's recorded reason in place of values, docs/runs/<date>-ariadne-ui-final.md
+    states the same, and the story closes.
+  - >-
+    Given docs/runs/<date>-ariadne-ui-final.md, when it is read, then it follows the form of the existing run
+    summaries: target, role, viewports, states and edges per member, status, the budget used, how many of the
+    15 route views were reached at baseline and at final, and the timings table.
+  - >-
+    Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` are run, then
+    both exit 0; the instance is stopped with no process left; `git status --porcelain` shows only the two
+    scorecard files, the new docs/runs file, the optional-key change in scripts/ui-quality/scorecard.ts and, if a
+    value in it had to change, configs/ariadne-ui-sandbox.json;
+    no ledger line was added.
+steps:
+  - id: research
+    description: >-
+      Read structured-outline.md C6 and C13 and the blocks of sandbox-self-crawl and stretch-self-complexity.
+      Read docs/runs/<date>-ariadne-ui-sandbox.md and configs/ariadne-ui-sandbox.json for what the baseline
+      self-crawl did: port, viewports, budget, lock and home paths, where the crawl set is kept, and how many
+      route views it reached, or the reason it closed without one. Read docs/measure.md (crawl sets,
+      scores.json, the leaf registry, 'Reading the States table') and src/read/index.ts for loadScores and
+      leafQuantiles. Read scorecard-final.json for the final build SHA, and the 15 route views' `route`
+      patterns in the manifest, to decide how a crawled state's route maps to a view.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/stretch-self-complexity.feature from the acceptance criteria:
+      the look instance on the configured port, the crawl matching the baseline's viewports and budget under a
+      scratch lock and home, no write request and no stub invocation, both sets measured, the column's content
+      and exact label, nothing else on the scorecard changing, the no-crawl-set case, and the run summary.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      If the baseline crawl set exists: start the look instance of the final build on the configured port;
+      crawl it with `ariadne crawl --config configs/ariadne-ui-sandbox.json` at the baseline's viewports and
+      budget with ARIADNE_LOCK, ARIADNE_HOME and ARIADNE_RUNS under scratch; stop the instance; run
+      `ariadne measure` on both crawl sets; read raw values and within-set quantiles through the read library;
+      map states to views by route; add the column to scorecard-final.md and .json; write the run summary. If
+      it does not exist: add the column with the recorded reason and write the summary.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive checks from the behavior specs and run them: read the state file; compare the crawl's viewports
+      and budget with the baseline's; read the request and stub logs; check the real home and the machine-wide
+      lock are untouched; check both sets' scores are present and not stale; recompute a sample of column
+      values from the read library; diff the two scorecard files against their previous commit and assert the
+      only change is the column; search the column for score wording. Run `scripts/env.sh npm test` and
+      `npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that the column cannot be read as a score or a verdict, that no gate, cell or finding changed, that
+      the crawl stayed inside the sandbox and wrote nothing to the target, that the two crawls are comparable
+      (same config, viewports, budget, seed) or the differences are stated, and that the values match the
+      measured files.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the scorecard column, docs/runs/<date>-ariadne-ui-final.md and any config change to feat/ui-quality-passes"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", crawl: "ariadne crawl and ariadne measure through scripts/env.sh, playwright 1.64.1", sandbox: "scripts/ui-sandbox.sh look instance of the final build on a fixed port", read: "src/read (loadScores, leafQuantiles)"}
+  key_files:
+    - {path: src/cli.ts, purpose: "Usage of `ariadne crawl --config <file> [--viewports ...]` and `ariadne measure <set-dir|set-id>`"}
+    - {path: src/lock.ts, purpose: "The crawl lock path: ARIADNE_LOCK, else ARIADNE_HOME/crawl.lock (:9-11); this story sets ARIADNE_LOCK to a scratch file"}
+    - {path: src/read/index.ts, purpose: "The read library: loadScores(id) and leafQuantiles(setId, {viewportClass, scope}) give raw values and within-set quantiles"}
+    - {path: src/read/scores.ts, purpose: "LeafQuantiles and the mid-rank quantile definition (:389-397)"}
+    - {path: ui/lib/columns.ts, purpose: "OVERVIEW_LEAVES at :131: the six leaves of the States table's Overview preset, used as the column's leaves"}
+    - {path: docs/measure.md, purpose: "What scores.json and scores-set.json hold, staleness, and 'Reading the States table (relative vs score)'"}
+    - {path: docs/runs/README.md, purpose: "The form of a run summary and the index of existing ones"}
+    - {path: configs/flayr-signed-out.json, purpose: "The shape of a crawl config (budget, politeness, safety.blockMutatingRequests) that configs/ariadne-ui-sandbox.json follows"}
+    - {path: configs/ariadne-ui-sandbox.json, purpose: "NEW in sandbox-self-crawl: the crawl config for Ariadne's own UI, with the fixed port"}
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in the sandbox track: start --mode look --port N from a build directory and the frozen seed"}
+    - {path: docs/ui-quality/scorecard-final.json, purpose: "NEW in final-grade-scorecard: gains one key per view; nothing else changes"}
+    - {path: docs/ui-quality/scorecard-final.md, purpose: "NEW in final-grade-scorecard: gains one column"}
+    - {path: scripts/ui-quality/manifest.ts, purpose: "NEW in view-manifest: gives each route view's `route` pattern for mapping crawled states to views"}
+    - {path: scripts/env.sh, purpose: "Refuses any ARIADNE_HOME, ARIADNE_RUNS or ARIADNE_LOCK outside /pantheon; every command runs through it"}
+files_to_modify:
+  - {file: docs/ui-quality/scorecard-final.md, change: "NEW in final-grade-scorecard. Add one column per view, labelled 'raw values and within-set ranks, not a score', with baseline and final values; nothing else changes"}
+  - {file: docs/ui-quality/scorecard-final.json, change: "NEW in final-grade-scorecard. Add one key per view holding the same values, or the reason there are none; nothing else changes"}
+  - {file: "docs/runs/<date>-ariadne-ui-final.md", change: "NEW: the run summary of the final self-crawl, in the form of the existing summaries"}
+  - {file: configs/ariadne-ui-sandbox.json, change: "NEW in sandbox-self-crawl; reused as it is. Changed only if the final build needs a different value, with the reason in the run summary"}
+  - {file: scripts/ui-quality/scorecard.ts, change: "NEW in scorecard-builder. Only the reader's key list: accept the optional self-complexity key (and the writer's column, if the builder is used to add it). No gate, cell or header logic changes; test/ui-quality-scorecard.test.ts still holds"}
+code_examples:
+  - title: "Where the crawl lock lives; ARIADNE_LOCK moves it to scratch so the self-crawl never holds the machine-wide lock"
+    file: src/lock.ts
+    snippet: |
+      /** ARIADNE_LOCK, else ARIADNE_HOME/crawl.lock, else ~/.ariadne/crawl.lock (D4). */
+      export function defaultLockPath(): string {
+        return process.env.ARIADNE_LOCK || homePath('crawl.lock');
+      }
+  - title: "The within-set quantile the column prints as a rank"
+    file: src/read/scores.ts
+    snippet: |
+      export type LeafQuantiles = Record<QualifiedLeafId, Record<string, number>>;
+
+      /**
+       * The within-set quantile of every ok raw value, per state-level leaf, over `members` (the scores
+       * files of one viewport class), at `scope`. A leaf with no `scope` value but a 'whole' one uses the
+       * whole value under both scopes. Mid-rank: q = (count below + 0.5 * count equal) / n, where n counts
+       * the ok, finite values of that leaf only (n/a, failed and absent values get no quantile and are not
+       * counted). Pure: reads nothing.
+       */
+  - title: "The shape of a crawl config: budget, politeness and the mutating-request block"
+    file: configs/flayr-signed-out.json
+    snippet: |
+      "budget": {
+        "maxStates": 150,
+        "maxDepth": 5,
+        "timeLimitSec": 1800,
+        "perRouteCap": 6,
+        "maxActionsPerState": 60,
+        "maxSelectOptions": 2
+      },
+      "politeness": {
+        "actionDelayMs": 1000,
+contracts:
+  - id: C13
+    role: adds one column to the final scorecard
+    file: "docs/ui-quality/scorecard-final.md and scorecard-final.json"
+    fields: |
+      Gate per view: met | leftovers | not-evaluated. Unchanged by this story.
+      Cells: keyed by view, page state, persona, criterion and condition, with `changed` and `direction`.
+        Unchanged by this story.
+      Header, findings, triage ids: unchanged by this story.
+      The added column: per view, for baseline and final, the raw values of the chosen leaves and their
+        within-set ranks, labelled "raw values and within-set ranks, not a score". It is not part of the gate.
+        If sandbox-self-crawl closed without a crawl set, the column carries its reason.
+      Version rule: a reader rejects an unknown key, and a field added later is optional with a default. The new
+        key is therefore an optional addition that the scorecard reader in scripts/ui-quality/scorecard.ts must
+        list; this story asks the owner (scorecard-builder's module) for it and makes that one change there.
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json"
+    fields: |
+      base_url    read from this file only, after the liveness check (the pid is alive and a GET returns 200)
+      port        the fixed port from configs/ariadne-ui-sandbox.json, given with `start --port N`, so a crawl's
+                  origin survives a restart
+      mode        look: the binary is a deny-all stub that exits non-zero and spawns nothing
+      stub        deny-all
+      data        fixture
+      build_sha, build_dir   the final build
+      seed_id     the frozen seed, verified by `start`
+      Sandbox instances take ports 3310 to 3399. Port 3200 is never used.
+  - id: self-crawl-set
+    role: consumes (the output of sandbox-self-crawl)
+    file: "the baseline crawl set kept beside the seed archive, and configs/ariadne-ui-sandbox.json"
+    fields: |
+      sandbox-self-crawl started a look instance on a fixed port recorded in the config, crawled it at three
+      viewports at a small recorded budget with ARIADNE_LOCK and a home under scratch, and kept a crawl set
+      with graph.json per member beside the seed archive. If the crawl could not be made to work, that story
+      closed with the reason, and both dependants record it.
+design_decisions:
+  - decision: "The column's leaves are the six of the States table's Overview preset: items.controls, items.actions, items.inputs, items.links, groupings.clusters and groupings.landmarks, at page scope, with their units."
+    rationale: "The outline says raw values and within-set ranks without naming leaves. The Overview preset is the product's own short list for a state (ui/lib/columns.ts:131), and every one is a registered state leaf."
+  - decision: "A crawled state is mapped to a view by matching its route against the manifest's `route` patterns. When several states of one member map to one view, the column shows the state with the highest items.controls value and says how many states matched. Values are shown per viewport class the crawl used."
+    rationale: "The crawl finds states, the scorecard has views. One stated rule keeps baseline and final comparable; nothing is averaged, as on the rest of the scorecard."
+  - decision: "Ranks are the mid-rank within-set quantile from leafQuantiles, computed within each build's own crawl set, and the Markdown says the two builds' ranks are not comparable with each other. Raw values are the comparable part."
+    rationale: "Brief rule (a): a within-set quantile is relative and never a score. The two crawl sets have different states."
+  - decision: "The final crawl uses the same config file, viewports and budget as the baseline self-crawl. If the final build cannot be crawled with them (for example pagination changes the reachable states), the difference is stated in the run summary and beside the column, and the budget is not raised."
+    rationale: "Outline criterion 1: crawled as sandbox-self-crawl crawled the baseline."
+  - decision: "The column is added by editing the two committed scorecard files in place, through the scorecard builder's writer if it supports an extra column and by a small one-off script otherwise. The judging session is not re-run and no cell is rebuilt."
+    rationale: "The final scorecard is signed work from one session; this story adds one column and must leave every other byte alone."
+  - decision: "If sandbox-self-crawl closed without a crawl set, the story does not attempt a crawl of the final build either."
+    rationale: "Outline criterion 4; a final-only column would have no baseline to sit beside."
+cross_cutting:
+  - {concern: crawl-safety, action: "No crawler or safety file changes. The crawl targets only the look-mode sandbox instance: blockMutatingRequests stays true in the config, risky controls stay mapped and unpressed, typing never presses Enter, and the test step proves that no non-GET, HEAD or OPTIONS request reached the instance and the deny-all stub was never invoked."}
+  - {concern: snapshot-schema-sync, action: "Does not apply: no field is added to graph.json, graph.sqlite or scores.json. The only new field is the scorecard column, which belongs to C13."}
+  - {concern: documentation, action: "docs/runs/<date>-ariadne-ui-final.md is new, in the form of the existing run summaries. The scorecard's column carries its own label and the sentence about ranks."}
+risks:
+  - {severity: medium, description: "Risk 18: Ariadne cannot crawl its own UI.", mitigation: "Tried early by sandbox-self-crawl; if it closed without a crawl set this story records the reason in the column and closes."}
+  - {severity: medium, description: "The column is read as a complexity score or as proof the UI improved.", mitigation: "The exact label, no score wording or palette, the sentence that ranks are within each build's own set, and no total or verdict."}
+  - {severity: medium, description: "The edit to the signed scorecard changes something other than the column.", mitigation: "The test diffs both files against their previous commit and fails on any other difference."}
+  - {severity: high, description: "The crawl presses a write control or takes the machine-wide lock.", mitigation: "Look mode with the deny-all stub, the crawler's request block, ARIADNE_LOCK and the home under scratch; the logs and the real home's listing are checked."}
+  - {severity: low, description: "The final build's routes no longer match the manifest's patterns after pagination and the mobile changes.", mitigation: "Mapping uses the manifest at the final SHA, which the view stories kept current; unmatched states are listed in the run summary."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) The final build is served in look mode on the port in the config and crawled as
+      `sandbox-self-crawl` crawled the baseline. (2) Both crawl sets are measured. (3) The values sit in a column
+      labelled "raw values and within-set ranks, not a score", for baseline and final, and are not part of the gate.
+      (4) If `sandbox-self-crawl` closed without a crawl set, the column carries its reason.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) A look instance is started on a fixed port recorded in the config, so the snapshot's entry URLs
+      stay valid across restarts. (2) Ariadne crawls it at three viewports at a small recorded budget, with
+      `ARIADNE_LOCK` and a home under scratch. (3) No request other than GET, HEAD or OPTIONS reaches the instance
+      during the crawl, and the deny-all stub is never invoked.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Could cut. The stretch story, at no cost to anything else. `sandbox-self-crawl` and
+      `a11y-contrast-stage-report` together, if the crawl proves hard: the readability cells then show axe's figures
+      only.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      This follows the project's posture that an LLM judge is "never the baseline" (Epic 1 research brief, section 3).
+      Ariadne's own complexity values for its own UI sit beside the grade as one stretch story, last in order.
+      8. Stretch. Ariadne's own values for its own UI.

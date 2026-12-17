@@ -1,0 +1,21 @@
+step_id: designer-confirm
+status: completed
+timestamp: "2026-12-05T07:22:00Z"
+actor: ui-designer
+artifacts:
+  - scenarios/ui-quality/flayr-rubric-overlay.yaml
+  - scenarios/ui-quality/overlays/ariadne-ui.yaml
+  - scenarios/ui-quality/overlays/public-template.yaml
+decision:
+  cleanliness_on_flagged_later_tiles: false
+  rationale: "Inspected all 8 flagged later tiles locally from flayr-trial-{desktop-20261205T015150Z (7 tiles), tablet-20261205T022154Z (1 tile), mobile-20261205T031205Z (0 tiles)}. 6/8 tiles slice interactive controls directly across the top or bottom tile seam (e.g. 4-6 buttons/links at y=1800 on /help/features/post-studio and /help/features/scheduling, 11 controls at y=2700 on /help/features/getting-started, and three 276px cards at y=2048 on tablet /brand), and the remaining 2 bottom-aligned tiles (/help/features/brand-intelligence y=1640, /help/features/analytics y=1726) cut across multi-color card imagery at row 0 (26 unique colors). Keeping cleanliness_on_flagged_later_tiles: false avoids false-positive cleanliness failures on cut-row seams (decision 31 ruling 3)."
+  sample_inspected_locally:
+    - "flayr-trial-desktop-20261205T015150Z /help/features/getting-started tile 2 (y=1800..2700/2822): 11 controls sliced at bottom seam"
+    - "flayr-trial-desktop-20261205T015150Z /help/features/post-studio tile 2 (y=1800..2700/3030): 4 controls sliced at top seam"
+    - "flayr-trial-desktop-20261205T015150Z /help/features/brand-intelligence tile 2 (y=1640..2540/2540): 26 unique colors in row 0 (cut card)"
+    - "flayr-trial-desktop-20261205T015150Z /help/features/chat tile 2 (y=1800..2700/2994): 1 control sliced at top seam"
+    - "flayr-trial-desktop-20261205T015150Z /help/features/scheduling tile 2 (y=1800..2700/2746): 6 controls sliced at top seam"
+    - "flayr-trial-desktop-20261205T015150Z /help/features/library tile 2 (y=1800..2700/2894): 1 control sliced at top seam"
+    - "flayr-trial-desktop-20261205T015150Z /help/features/analytics tile 2 (y=1726..2626/2626): 26 unique colors in row 0 (cut card)"
+    - "flayr-trial-tablet-20261205T022154Z /brand tile 2 (y=2048..3072/3283): 3 tall 276px button cards sliced at top seam"
+  nothing_sent_over_network: true

@@ -9,6 +9,8 @@
 // array is defined here. Every mark prints its value or number, so colour is never the only carrier.
 // Nothing here computes a quantile or a score; ui/lib/scale.ts only bins what the read library gave.
 import { quintileBin, scoreStep, type Step } from "@/lib/scale";
+import { EXPLAIN } from "@/lib/explain";
+import { Explain } from "./Explain";
 import "./score-scale.css";
 
 /** Bin -> the class whose fill is var(--relative-q<bin>) (score-scale.css). */
@@ -91,7 +93,10 @@ export function ScoreScale({ relativeOver, noRelative, curves, relativeTitle = R
               </span>
             ))}
           </p>
-          <p className="scale-legend-note">Q1 lowest fifth … Q5 highest fifth · {relativeOver}</p>
+          <div className="scale-legend-note explain-row">
+            <span>Q1 lowest fifth … Q5 highest fifth · {relativeOver}</span>
+            <Explain e={EXPLAIN.quintile} />
+          </div>
         </div>
       ) : (
         <p className="scale-legend-note" data-legend-relative data-no-relative>

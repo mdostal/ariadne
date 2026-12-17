@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "family": "viewer-guide",
+  "view": "viewer-graph",
+  "check": "viewer.axe",
+  "sizes": [
+    "desktop-suite",
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "viewer-fixes",
+  "recorded": "2026-12-02",
+  "note": "Fails in both themes: scrollable-region-focusable on the details panel's controls table (.panel .ctl, overflow auto, no focusable content); in dark also label-content-name-mismatch on #theme (visible text 'Light', aria-label 'Toggle dark mode')."
+}

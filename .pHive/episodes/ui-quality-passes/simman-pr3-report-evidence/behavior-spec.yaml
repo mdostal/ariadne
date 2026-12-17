@@ -1,0 +1,10 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T14:35:00Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/simman-pr3-report-evidence.feature
+notes:
+  - "Spellings proposed by this story as C5's owner: `models` maps role to model name; `result` is pass or fail; `basis` is the engine's passBasis; `device` is WxH[@scale][,touch]; `screenshot` is relative to the report's folder (`<report name>.steps/NN.png`), null when none was taken; `page_origin` is null for a page with an opaque origin (about:blank, data:)."
+  - "console[] and page_errors[] entries are strings (`<type>: <text>` for console); failed_requests[] entries are {method, url, error} or {method, url, status} for an HTTP status of 400 or more; blocked[] entries are {method, url}."
+  - "--report refuses an existing <file> or <file>.steps (exit 2) so it writes only what it creates."
+  - "The PR 2 leftovers are folded in: the speculation-rules routes, serviceWorkers block under --read-only, an idle timeout option."

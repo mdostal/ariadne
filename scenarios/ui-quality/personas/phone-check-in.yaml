@@ -1,0 +1,19 @@
+# Persona phone-check-in (contract C3) of plan ui-quality-passes. Content owner: rubric-core-two-personas;
+# schema owner: SimMan (simman-pr5-judge-stored-image). The persona enters the judge prompt as a header
+# only; criterion questions are the same for every persona. A persona has no condition. `tasks` gives one
+# sentence per view; findability is judged against it, and a view with no task has no findability entry
+# for this persona in rubric.yaml.
+schema: 1
+id: phone-check-in
+who: "An operator away from the desk"
+knowledge: returning
+goal: "Check on a crawl without a desk."
+tasks:
+  home: "See whether a crawl is running and open its progress"
+  progress: "Check the running crawl and stop it if it is stuck"
+  job: "Stop this job, or start it again once it has stopped"
+  states-table: "Find the state that ranks highest on one measurement and open it"
+size: phone
+device: "390x844@2,touch"
+point_of_view: "You know Ariadne well and are using it one-handed on a phone."
+storage_state: null
