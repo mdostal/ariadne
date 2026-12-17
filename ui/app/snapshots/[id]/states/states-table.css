@@ -94,3 +94,7 @@
   .radio, .field, .picker-option, .sort-btn { min-height: 2.75rem; }
   .states-table th[scope="row"] { max-width: 10rem; }
 }
+
+@media (max-width: 720px), (pointer: coarse) {
+  .view-form select[name="findings"] { min-height: 2.75rem; }
+}

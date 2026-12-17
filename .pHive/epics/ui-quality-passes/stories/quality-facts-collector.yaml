@@ -1,0 +1,240 @@
+id: quality-facts-collector
+epic: ui-quality-passes
+title: "The crawler records the per-control quality facts and axe in its own collect step, in the page it already has open, signed in or out; facts to a sibling quality-facts.json, the three empty v2 fields filled"
+status: pending
+complexity: high
+methodology: bdd
+step: 4
+depends_on: []
+# Decision 32, ruling 5. BRANCH: cut from `dev` AFTER fix/crawl-followups has landed on dev (src/crawler.ts is being
+# changed there right now; the signed-in crawler exists only on dev, head 54d866e). Not from feat/ui-quality-passes,
+# whose merge-base with dev (b3f0cd8) predates the signed-in crawler. The PR targets dev; feat/ui-quality-passes then
+# takes dev by a merge (decision 28 point 4), and check-live-rules, code-calibration and flayr-full run after that merge.
+# The landing of fix/crawl-followups is a precondition, not a story. Not on the first runnable slice: the slice
+# check-stored-rules -> viewer-findings -> triage-and-judge -> e2e-self-grade must give an end-to-end run without it.
+# It can be built in parallel with every story of the slice (disjoint files, different base branch).
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: crawl.quality_facts.seconds_per_state_p95
+  direction: down
+  unit: seconds
+  baseline: null
+  target: 0.5
+  window: "story test step"
+  source:
+    kind: manual
+    ref: >-
+      On the fixture app and on a self-crawl of the sandbox (signed out, no target traffic), the 95th percentile per
+      state of the facts step plus axe (stats `styleSec` + `auditSec` over states). The research estimated 0.25 to 0.5 s
+      with axe and 30 to 90 ms without (only axe's figure was measured, in the performance audit). Record beside it the
+      bytes per state added to graph.json and the bytes per state of quality-facts.json.
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Planner decision 32, ruling 5 (the owner's questions 1 and 3 of the research, decided): the crawler records the
+  per-control quality facts in its own collect step, in the page it already has open. Nothing new is sent to the
+  target, so it is allowed signed in. axe may run in the page on signed-in crawls, with its raw output not kept. The
+  facts go to a sibling `quality-facts.json` per run; the three empty schema-v2 State fields (`styles`,
+  `contrastSamples`, `audits`, "Epic 2") are filled in place, which needs no schema decision. The keyboard walk stays
+  sandbox-only (it presses keys). Motion, layout shift and page weight are cut from this plan.
+
+  The one design point (research section 3): record the facts in the crawler's own page, inside the collect step that
+  runs before the screenshot (dev: `collect()` at src/crawler.ts:2782, then `shoot()` at :3274, then `addState()` at
+  :3373). Do not revisit pages. That page carries the live Clerk guard and the WebSocket relay, so the reason the probe
+  browser is refused signed in (dev: src/config.ts:971-980) does not arise, and it reaches the states a click opened
+  (menus, dialogs), which the probe skips. Every fact is read with DOM and CSSOM calls (`getBoundingClientRect`,
+  `getComputedStyle`, `Range.getClientRects`, `elementFromPoint`) and axe's in-page run: no navigation, click, focus,
+  scroll or request.
+
+  The facts (per state; contract Q2):
+  - document `scrollWidth`, `clientWidth`, `scrollHeight`, and the scroll position at which everything was measured;
+  - per control (keyed by the crawler's control key): the visible box clipped by every clipping ancestor, whether it
+    is on top at its centre (hit test), `display` inline or not, inside a text block with other text, a native input
+    whose `<label>` takes the click (and the label's box), `position` fixed or sticky, computed font size, `tabindex`;
+  - the clipped-text list by check 10's logic (`ui/e2e/mobile/geometry.spec.ts:390-427`): failing elements only, with
+    box, axis, whether a `title` holds the text, and the truncation kind (`ellipsis`, `line-clamp`, none); no text;
+  - the first level-1 heading's box (the chrome fallback where no `main` landmark exists);
+  - `State.styles` (StyleSample as docs/graph-schema.md defines it), `State.contrastSamples` and `State.audits`
+    (axe `color-contrast` into `audits.contrast`, the WCAG 2.2 AA rule set into `audits.engines.axe` with violation
+    boxes; IBM off; `rawPath: null`, no `audits/<id>.axe.json` kept on any crawl in this plan); stats `styleSec` and
+    `auditSec` filled.
+  The rules of `probe()` (geometry.spec.ts:132-133) move to one plain-JS in-page module, `src/browser/quality.js`, minus
+  its scroll reset (geometry.spec.ts:235-238): the collector must not scroll (collect.js:14; the screenshot's
+  mask-stability check throws the image away on any scroll). code-calibration later makes geometry.spec.ts import the
+  same module on the integration branch.
+
+  The cost is unknown until measured (the research could start no browser): the story measures it and stops for the
+  planner if it breaks the projection (criterion on the stop below).
+
+  DO: src/browser/quality.js, its call in the collect step, the sibling writer, filling the three fields and the two
+  stats, config switches (on by default; `quality.facts`, `quality.axe`), docs/graph-schema.md and a facts section,
+  tests on the fixture app, the measurement.
+  DO NOT: start this branch before fix/crawl-followups has landed on dev; revisit a page, press a key, focus, scroll,
+  click or send a request for a fact; record text content, input values, cookies, storage or URLs with query text in
+  any fact; keep axe's raw output; add a field to schema v2 (the per-control facts go to the sibling file); record
+  motion, layout shift, transfer sizes or an aria snapshot; run a Tab walk on any crawl.
+acceptance_criteria:
+  - >-
+    Given a crawl (signed in or out) with `quality.facts` on (the default), when a state is collected, then
+    `quality-facts.json` (Q2) beside graph.json holds, for that state, the document sizes, the measuring scroll position,
+    the per-control facts of every control the state stores, the clipped-text list, the first h1 box, and the facts
+    step's milliseconds; it is written by the crawler as the single writer, atomically at each checkpoint and at the
+    end, and a `--resume` keeps the facts of states already collected.
+  - >-
+    Given the same crawl with `quality.axe` on (the default), when a state is collected, then `State.styles`,
+    `State.contrastSamples` and `State.audits` are filled in the shapes docs/graph-schema.md gives them (axe
+    `color-contrast` in `audits.contrast`, the WCAG 2.2 AA rule set in `audits.engines.axe` with boxes, IBM not run,
+    `rawPath: null`), stats `styleSec` and `auditSec` are numbers, no `audits/` folder is written, and SQLite's three
+    JSON columns hold the same values.
+  - >-
+    [no new traffic] Given the fixture app, when a crawl runs with the facts and axe on and again with both off, then
+    the request log of the two crawls is identical (same method, URL path and order of requests), no request starts
+    during the facts or axe step (a request listener asserts it), and the axe source is evaluated from Node, never
+    fetched by the page.
+  - >-
+    [no change to the page] Given a state, when the facts and axe steps run, then the URL, `window.scrollX/scrollY`,
+    every scroll container's position, `document.activeElement` and the screenshot's bytes are the same before and
+    after (the screenshot is taken before axe runs, or the mask-stability check holds), and the facts step never calls
+    `scrollTo`, `focus`, `click` or a keyboard API (a source guard test on src/browser/quality.js).
+  - >-
+    [check-10 lessons] Given fixture pages, when the clipped-text facts are taken, then an element cut by `overflow:
+    hidden` or `clip` is listed with its axis; `text-overflow: ellipsis` is listed with truncation `ellipsis` and its
+    `title` presence; a `-webkit-line-clamp` preview is listed with truncation `line-clamp`; text in a carousel slide
+    clipped by a scroll container is listed with the container marked as a scroller, so check-live-rules can exempt it.
+  - >-
+    [overlap and target lessons] Given fixture pages with an off-canvas drawer hidden by transform, an inner horizontal
+    scroller, a modal over content, a fixed floating button, an inline text link in a sentence and a native checkbox
+    with a clickable label, when the per-control facts are taken, then the drawer's controls have no visible box (or
+    are not on top), the scroller's off-screen items have their visible box clipped to the scroller, controls under the
+    modal are not on top, the floating button has `position: fixed`, the link has `display: inline` and
+    `inTextBlock: true`, and the checkbox carries its label and the label's box.
+  - >-
+    [the probe moved] Given src/browser/quality.js, when its rules are compared with `probe()` in geometry.spec.ts,
+    then targets, overlap and clipped text are the same functions minus the scroll reset; a unit test runs both on the
+    same fixture page at scroll 0 and gets the same results.
+  - >-
+    [cost, and the stop for the planner] Given the fixture app and a self-crawl of a look sandbox instance (signed out),
+    when the cost is measured, then the story records per state the p50 and p95 of the facts step and of axe, the bytes
+    per state added to graph.json and the bytes of quality-facts.json, and the projected graph.json size at the
+    5,000-state ceiling against the audit's 80% string-limit stop; if the p95 of facts plus axe is over 1.0 s per state,
+    or graph.json grows by more than 15% per state, or the projection passes the 80% stop, the story stops and reports
+    to the planner with the figures and the options (axe color-contrast only, facts without axe) before it is reviewed.
+  - >-
+    [SEC] Given any fact, when it is written, then it holds no text content of the page, no input value, no cookie or
+    storage value, no sign-in address and no URL with query text; a test on a fixture page whose account menu shows the
+    sign-in address and whose input holds a value finds neither in quality-facts.json or the three State fields.
+  - >-
+    [SEC] Given a signed-in crawl, when the collector runs, then it adds no path by which a signed-in crawl runs outside
+    the existing pin and `+clerk_test` rules of dev's crawler, it changes neither the mutating-request guard nor the
+    signed-in guards (their tests still hold), and axe's raw output is not kept.
+  - >-
+    Given docs/graph-schema.md, when it is read, then the three Epic 2 fields say they are filled by the collector and
+    when, the sibling file quality-facts.json and its version rule are described, and the keyboard walk, motion, layout
+    shift and page weight are listed as not recorded, with the reason.
+  - >-
+    Given the finished story on its dev-based branch, when `scripts/env.sh node scripts/test-shard.mjs 1/3`, `2/3`,
+    `3/3`, `npm run typecheck` and the crawler's existing collector and signed-in tests run, then all exit 0, and the PR
+    to dev says that fix/crawl-followups landed first.
+steps:
+  - id: research
+    description: >-
+      Confirm fix/crawl-followups has landed on dev, then cut the branch from dev. Read dev's crawler collect, shoot and
+      addState, src/browser/collect.js, src/config.ts (the probe refusal), the contrast pass's axe use, the Epic 2 field
+      shapes in docs/graph-schema.md, geometry.spec.ts's probe() from the integration branch, and the performance
+      audit's axe figures. List what the fixture app lacks for the criteria's fixture pages.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/quality-facts-collector.feature: each fact, the lessons pages, no
+      traffic, no page change, the moved probe, the cost stop and the SEC criteria.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      src/browser/quality.js (plain JS like collect.js), its call in the collect step, the facts writer beside the
+      suggestions writer, the three fields and two stats, the config switches, fixture pages for the lessons, and
+      docs/graph-schema.md.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Fixture-app tests for every criterion (a request listener for no traffic; before-and-after checks for no change);
+      the cost measurement on the fixture app and a sandbox self-crawl; the stop for the planner if a figure breaks the
+      limit; the shards, the typecheck and the crawler's existing tests.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check no request, no scroll, focus, click or key; no text, value, cookie or query in any fact; no raw axe output;
+      no new schema field; the signed-in guards untouched; the cost figures recorded.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Open the PR to dev (Ariadne PRs target dev) with the cost figures; after it merges, the integration branch
+      feat/ui-quality-passes takes dev by a merge, never a rebase.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript and plain JS for the in-page module", browser: "playwright 1.64.1, chromium", axe: "@axe-core/playwright 4.14.0 (axe-core evaluated in the page from Node)", base: "dev after fix/crawl-followups"}
+  key_files:
+    - {path: "dev:src/crawler.ts", purpose: "collect() :2782, shoot() :3274, addState() :3373; copies raw.styles ?? null (:3424)"}
+    - {path: "dev:src/browser/collect.js", purpose: "The collector; must not scroll (:14); reports no styles today (:362-388)"}
+    - {path: "dev:src/config.ts", purpose: "signedInProbeRefusal (:971-980), the config keys"}
+    - {path: "dev:src/contrast.ts", purpose: "How the contrast pass runs axe color-contrast today (revisit, signed out only)"}
+    - {path: "dev:docs/graph-schema.md", purpose: "StyleSample, ContrastSample, StateAudits, the Epic 2 fields and stats"}
+    - {path: ui/e2e/mobile/geometry.spec.ts, purpose: "(integration branch) probe() :132-133, its scroll reset :235-238, check 10 :390-427, check 9 :369-388, check 2 :264-319"}
+    - {path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md, purpose: "axe cost about 0.2 ms per node plus 110 ms (:129-137); the 80% string-limit stop"}
+files_to_modify:
+  - {file: src/browser/quality.js, change: "NEW: the in-page facts module (probe rules minus the scroll reset), plain JS"}
+  - {file: src/browser/collect.js, change: "call the facts module and axe; return the facts beside the existing raw state"}
+  - {file: src/crawler.ts, change: "fill styles, contrastSamples, audits and the two stats; hand the per-control facts to the sibling writer (shared file with fix/crawl-followups: start after it lands)"}
+  - {file: src/crawl/quality-facts.ts, change: "NEW: the quality-facts.json writer (atomic, checkpoint, resume), single writer like suggestions.json"}
+  - {file: src/config.ts, change: "quality.facts and quality.axe switches, default on"}
+  - {file: docs/graph-schema.md, change: "the three fields filled, the sibling file, what is not recorded and why"}
+  - {file: test/collector-quality-facts.test.ts, change: "NEW: every criterion on the fixture app"}
+  - {file: test/fixtures/, change: "fixture pages for the lessons (drawer, scroller, modal, floating button, inline link, labelled checkbox, ellipsis, line-clamp, carousel)"}
+contracts:
+  - id: Q2
+    role: produces (owner)
+    file: "<run folder>/quality-facts.json"
+    fields: |
+      { schema: 1, kind: "ariadne-quality-facts", run, crawler: "<version>",
+        states: { "<stateId>": {
+          scroll: { x, y }, doc: { scrollWidth, clientWidth, scrollHeight },
+          controls: { "<controlKey>": { visible: { x, y, width, height } | null, onTop: bool | null,
+                                         display: "inline" | "block" | "other", inTextBlock: bool,
+                                         label: { box } | null, position: "static" | "fixed" | "sticky" | "other",
+                                         fontSizePx: number, tabindex: number | null } },
+          clipped: [ { box, axis: "x" | "y" | "both", truncation: "ellipsis" | "line-clamp" | "none",
+                       hasTitle: bool, inScroller: bool } ],
+          firstH1: { x, y, width, height } | null,
+          ms: { facts, axe } } } }
+      Version rule: a reader refuses an unknown schema or kind; a field added later is optional with a default.
+      No text content, input value, cookie, storage or query text anywhere. Reader: check-live-rules.
+  - id: graph-schema-v2
+    role: "fills (no new field)"
+    file: docs/graph-schema.md
+    fields: "State.styles (StyleSample), State.contrastSamples, State.audits (contrast, engines.axe, rawPath null); stats.styleSec, stats.auditSec"
+design_decisions:
+  - decision: "Per-control facts go to a sibling file; only the three existing fields are filled in graph.json."
+    rationale: "Decision 32, ruling 5; schema v2 forbids new fields without a founder decision, and the sibling file keeps the facts out of graph.json's size ceiling (research section 3)."
+  - decision: "No Tab walk, no aria snapshot, no motion, layout shift or transfer sizes."
+    rationale: "Decision 32, ruling 5: the walk presses keys (focus handlers can fetch); the rest is cut from this plan."
+  - decision: "Branch from dev after fix/crawl-followups lands."
+    rationale: "src/crawler.ts is being changed there now, and the signed-in crawler exists only on dev."
+cross_cutting:
+  - {concern: security, action: "Nothing new sent to the target; no text, value, cookie or query in a fact; axe raw output not kept; signed-in guards untouched."}
+  - {concern: performance, action: "The cost per state is measured and bounded by the stop criterion; the 80% string-limit stop of the audit is projected."}
+risks:
+  - {severity: high, description: "The facts or axe cost more per state than the research estimated, slowing a 700-state signed-in crawl.", mitigation: "Measured before review; above the stated limits the story stops for the planner with options (contrast only, facts without axe)."}
+  - {severity: medium, description: "fix/crawl-followups changes the same crawler code.", mitigation: "The branch is cut after it lands; no parallel edit of src/crawler.ts."}
+  - {severity: medium, description: "axe injection changes something the screenshot sees.", mitigation: "The screenshot is taken before axe, or the mask-stability check must hold; a before-and-after test."}
+references:
+  - path: /pantheon/scratch/ariadne/research/heuristics-first.md
+    relevant_excerpt: "Section 3: record the facts in the crawler's own page inside the collect step; nothing navigates, clicks, focuses, scrolls or sends a request; +0.25-0.5 s per state with axe (estimate), +6-10 KB per state; the keyboard walk stays live-only."
+  - path: .pHive/epics/ui-quality-passes/docs/planner-decisions.md
+    relevant_excerpt: "Decision 32, ruling 5: facts in the crawler's own collect step; axe in the page signed in, raw output not kept; sibling quality-facts.json; the three v2 fields filled in place; keyboard walk sandbox-only; motion, layout shift and page weight cut."

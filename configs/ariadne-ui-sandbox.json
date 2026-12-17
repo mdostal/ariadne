@@ -1,0 +1,114 @@
+{
+  "target": "ariadne-ui",
+  "startUrl": "http://127.0.0.1:3390/",
+  "role": {
+    "name": "local"
+  },
+  "budget": {
+    "maxStates": 30,
+    "maxDepth": 3,
+    "timeLimitSec": 600,
+    "perRouteCap": 2,
+    "maxActionsPerState": 30,
+    "maxSelectOptions": 1
+  },
+  "politeness": {
+    "actionDelayMs": 250,
+    "settleTimeoutMs": 3000,
+    "navigationTimeoutMs": 30000,
+    "maxLoadAvg": 64,
+    "loadWaitSec": 30
+  },
+  "safety": {
+    "allowedOrigins": [],
+    "destructivePatterns": [
+      "publish",
+      "\\bpay\\b",
+      "payment",
+      "checkout",
+      "purchase",
+      "\\bbuy\\b",
+      "place order",
+      "donate",
+      "delete",
+      "remove",
+      "destroy",
+      "deactivate",
+      "cancel (subscription|plan|account)",
+      "unsubscribe",
+      "refund",
+      "transfer",
+      "approve",
+      "reject"
+    ],
+    "actionPatterns": [
+      "\\bpost\\b",
+      "subscribe",
+      "upgrade",
+      "start (free )?trial",
+      "discard",
+      "archive",
+      "invite",
+      "\\bsend\\b",
+      "submit",
+      "confirm",
+      "schedule",
+      "share",
+      "boost",
+      "report",
+      "save",
+      "create",
+      "add to cart",
+      "\\bbook\\b",
+      "reserve",
+      "apply",
+      "\\bjoin\\b",
+      "\\bfollow\\b",
+      "\\blike\\b",
+      "\\bvote\\b",
+      "claim",
+      "redeem",
+      "\\bmeasure\\b",
+      "\\bcancel\\b",
+      "requeue",
+      "enqueue",
+      "\\bqueue\\b",
+      "\\baccept\\b",
+      "run again",
+      "\\bresume\\b",
+      "\\bretry\\b",
+      "\\bstop\\b",
+      "add rule",
+      "edit weight",
+      "\\bkeep\\b",
+      "\\brename\\b"
+    ],
+    "blockFormSubmit": true,
+    "blockMutatingRequests": true,
+    "mutatingAllowPatterns": [],
+    "allowPatterns": [],
+    "respectRobots": true
+  },
+  "typing": [],
+  "excludeRoutes": [
+    "^/api/"
+  ],
+  "screenshots": {
+    "enabled": true,
+    "maskSelectors": []
+  },
+  "outDir": "runs",
+  "contrast": {
+    "themes": [
+      {
+        "name": "light",
+        "colorScheme": "light"
+      },
+      {
+        "name": "dark",
+        "colorScheme": "dark"
+      }
+    ],
+    "maxStates": 90
+  }
+}

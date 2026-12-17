@@ -1,0 +1,14 @@
+step_id: test
+status: completed
+timestamp: "2026-12-05T01:18:34Z"
+artifacts: []
+notes: >-
+  Chromium (playwright, lane wrapper, file:// page, load 11.7 and 13.8 at start) at 390x844 and 768x1024,
+  light and dark: scrollWidth minus clientWidth 0 at both sizes, no element past the right edge. Script check
+  of mobile-addendum.md: 41 cited captures all exist; 201 assertion names, none duplicated; 145 statement
+  rows and 34 page-state rows each carry one name; the three layout conditions, build_sha, seed_id and the
+  ramp label present. git diff -U0 brief.md: five edits (four hunks; edits 4 and 5 are adjacent lines
+  281-283), five "proposed, mobile addendum" markers, no other line. index.yaml parses; sign_off.wireframes
+  and sign_off.brief byte-identical to 7567073; sign_off.mobile_addendum "pending". git diff --stat
+  124ba2b -- ui/ src/ test/ scenarios/ empty. npm run typecheck exit 0. design-review, review and integrate
+  not run (separate reviewers and the orchestrator).

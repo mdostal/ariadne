@@ -1,0 +1,16 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T05:18:39Z"
+artifacts:
+  - scripts/ui-quality/manifest.ts
+  - test/ui-quality-manifest.test.ts
+  - scenarios/ui-quality/views/*.yaml
+  - .pHive/epics/ui-quality-passes/specs/view-manifest.feature
+notes:
+  - "major: readYaml(path, {maxBytes, maxNodes}) is exported; the only-reader test fails on a js-yaml import outside manifest.ts and on a manifest path named outside manifest.ts, and a planted-file test proves both and allows a script that uses readYaml."
+  - "minor: describe() renders values in messages (type, at most 80 characters); a node budget of 10000 visits after parsing refuses an alias bomb by name (9x9 bomb in a 2 KB view file: refused in about 4 ms)."
+  - "minor: primary rule chosen: check 11 and capture use primary where it matches, else #main (PRIMARY_FALLBACK, primarySelectors). Stated in the loader header and in every view file. No per-state primary key."
+  - "nit: readBounded opens once with O_NONBLOCK, refuses a non-regular file, reads at most limit+1 bytes; JSON targets use it with a 1 MiB cap."
+  - "nit: routeFiles sees page.{tsx,ts,jsx,js} and not-found.{tsx,ts,jsx,js} at any depth."
+  - "nit: flows-table names keyboard/flows.spec.ts only; flow-detail names keyboard/engine-ab.spec.ts only."
+  - "lane-env.sh ui2 node --import tsx --test test/ui-quality-manifest.test.ts: exit 0, 57/57. npm run typecheck: exit 0. npm audit: exit 0, 0 vulnerabilities."

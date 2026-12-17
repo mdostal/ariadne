@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "flows-table",
+  "check": "check-11",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-flows-table",
+  "recorded": "2026-12-02",
+  "note": "At phone the top bar alone is 201px; with breadcrumbs, the title row and the panels before it, .flows-table starts 887 to 985px down (105 to 117%), over chrome_max_fraction_phone (40%)."
+}

@@ -1,0 +1,14 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T03:16:20Z"
+artifacts: [scripts/ui-sandbox.sh, ui/e2e/fixtures/bin/ariadne-deny-all]
+notes: >-
+  scripts/ui-sandbox.sh: build (refuses a dirty tree; npm ci and npm run build in ui/ with an allowlisted
+  environment), start (options parsed strictly; caller ARIADNE_BIN must be the mode's stub; HOME, TMPDIR,
+  the root and the build folder must resolve under /pantheon/; a per-port kernel flock; a stale folder is
+  checked for links and removed; fixture data from make-runs.ts or a marked local-real copy; content_sha256;
+  one guard over the final env -i environment; setsid server; 200 probe; pgid, identity and loopback-listener
+  checks; state.json; path printed last) and stop (identity-checked group signal, then every process whose
+  environ names the instance home; state.json deleted). Every refusal prints "refused [<rule>]" on stderr.
+  The deny-all stub logs {argv, caller} and exits 3. Deviation: the fixture generator also gets
+  PLAYWRIGHT_BROWSERS_PATH (validated under /pantheon/) because it crawls in Chromium; the server never gets it.

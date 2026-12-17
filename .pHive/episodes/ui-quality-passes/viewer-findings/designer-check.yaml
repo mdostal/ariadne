@@ -1,0 +1,6 @@
+step_id: designer-check
+status: completed
+timestamp: "2026-12-05T07:22:19Z"
+artifacts:
+  - .pHive/episodes/ui-quality-passes/viewer-findings/designer-check.md
+  - ui/e2e/quality-findings.spec.ts

@@ -1,0 +1,460 @@
+{
+  "schema": 1,
+  "seed_id": "88105fd51c50c4f3bea731cec38141bd0bb05b082609038afc00e3de7708891d",
+  "sets": {
+    "worst-case": {
+      "home.loaded": {
+        "params": {},
+        "clock": "static"
+      },
+      "progress.loaded": {
+        "params": {},
+        "clock": "static"
+      },
+      "not-found.loaded": {
+        "params": {},
+        "clock": "static"
+      },
+      "set.loaded": {
+        "params": {
+          "setId": "worstcase-signed-out-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "set.stale": {
+        "params": {
+          "setId": "worstcase-stale-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "set.not-measured": {
+        "params": {
+          "setId": "worstcase-unmeasured-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "features.loaded": {
+        "params": {
+          "setId": "worstcase-signed-out-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "features.empty": {
+        "params": {
+          "setId": "worstcase-empty-signed-out-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "features.error": {
+        "params": {
+          "setId": "worstcase-damaged-signed-out-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "flows-table.loaded": {
+        "params": {
+          "setId": "worstcase-signed-out-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "flows-table.empty": {
+        "params": {
+          "setId": "worstcase-empty-signed-out-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "flows-table.stale": {
+        "params": {
+          "setId": "worstcase-stale-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "flows-table.not-measured": {
+        "params": {
+          "setId": "worstcase-mixed-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "flow-detail.loaded": {
+        "params": {
+          "setId": "worstcase-signed-out-set-20261201T000000Z",
+          "flowId": "create-report"
+        },
+        "clock": "static"
+      },
+      "flow-detail.partial": {
+        "params": {
+          "setId": "worstcase-signed-out-set-20261201T000000Z",
+          "flowId": "open-long-report"
+        },
+        "clock": "static"
+      },
+      "flow-detail.stale": {
+        "params": {
+          "setId": "worstcase-stale-set-20261201T000000Z",
+          "flowId": "create-report"
+        },
+        "clock": "static"
+      },
+      "flow-detail.not-found": {
+        "params": {
+          "setId": "worstcase-signed-out-set-20261201T000000Z",
+          "flowId": "reach-archive-export"
+        },
+        "clock": "static"
+      },
+      "suggestions.loaded": {
+        "params": {
+          "setId": "worstcase-signed-out-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "suggestions.empty": {
+        "params": {
+          "setId": "worstcase-empty-signed-out-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "suggestions.error": {
+        "params": {
+          "setId": "worstcase-damaged-signed-out-set-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "viewport-compare.loaded": {
+        "params": {
+          "setId": "worstcase-signed-out-set-20261201T000000Z",
+          "snapshotId": "worstcase-signed-out-desktop-20261201T000000Z",
+          "stateId": "a000000000000001"
+        },
+        "clock": "static"
+      },
+      "viewport-compare.stale": {
+        "params": {
+          "setId": "worstcase-stale-set-20261201T000000Z",
+          "snapshotId": "worstcase-stale-desktop-20261201T000000Z",
+          "stateId": "b000000000000001"
+        },
+        "clock": "static"
+      },
+      "viewport-compare.not-measured": {
+        "params": {
+          "setId": "worstcase-mixed-set-20261201T000000Z",
+          "snapshotId": "worstcase-mixed-desktop-20261201T000000Z",
+          "stateId": "d000000000000001"
+        },
+        "clock": "static"
+      },
+      "states-table.loaded": {
+        "params": {
+          "snapshotId": "worstcase-signed-out-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "states-table.empty": {
+        "params": {
+          "snapshotId": "worstcase-empty-signed-out-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "states-table.partial": {
+        "params": {
+          "snapshotId": "worstcase-signed-out-tablet-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "states-table.stale": {
+        "params": {
+          "snapshotId": "worstcase-stale-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "states-table.not-measured": {
+        "params": {
+          "snapshotId": "worstcase-unmeasured-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "states-table.error": {
+        "params": {
+          "snapshotId": "worstcase-broken-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "state-detail.loaded": {
+        "params": {
+          "snapshotId": "worstcase-signed-out-desktop-20261201T000000Z",
+          "stateId": "a000000000000003"
+        },
+        "clock": "static"
+      },
+      "state-detail.stale": {
+        "params": {
+          "snapshotId": "worstcase-stale-desktop-20261201T000000Z",
+          "stateId": "b000000000000001"
+        },
+        "clock": "static"
+      },
+      "state-detail.not-measured": {
+        "params": {
+          "snapshotId": "worstcase-unmeasured-desktop-20261201T000000Z",
+          "stateId": "c000000000000001"
+        },
+        "clock": "static"
+      },
+      "state-detail.error": {
+        "params": {
+          "snapshotId": "worstcase-broken-desktop-20261201T000000Z",
+          "stateId": "8000000000000000"
+        },
+        "clock": "static"
+      },
+      "app-overview.loaded": {
+        "params": {
+          "snapshotId": "worstcase-signed-out-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-overview.partial": {
+        "params": {
+          "snapshotId": "worstcase-signed-out-tablet-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-overview.stale": {
+        "params": {
+          "snapshotId": "worstcase-stale-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-overview.not-measured": {
+        "params": {
+          "snapshotId": "worstcase-unmeasured-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-overview.error": {
+        "params": {
+          "snapshotId": "worstcase-broken-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-graph.loaded": {
+        "params": {
+          "snapshotId": "worstcase-signed-out-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-graph.empty": {
+        "params": {
+          "snapshotId": "worstcase-empty-signed-out-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-graph.partial": {
+        "params": {
+          "snapshotId": "worstcase-signed-out-tablet-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-graph.stale": {
+        "params": {
+          "snapshotId": "worstcase-stale-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-graph.not-measured": {
+        "params": {
+          "snapshotId": "worstcase-unmeasured-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "app-graph.error": {
+        "params": {
+          "snapshotId": "worstcase-broken-desktop-20261201T000000Z"
+        },
+        "clock": "static"
+      },
+      "priorities.loaded": {
+        "params": {
+          "target": "worstcase"
+        },
+        "clock": "static"
+      },
+      "priorities.empty": {
+        "params": {
+          "target": "worstcase-empty"
+        },
+        "clock": "static"
+      },
+      "priorities.error": {
+        "params": {
+          "target": "worstcase-damaged"
+        },
+        "clock": "static"
+      },
+      "job.loaded": {
+        "params": {
+          "id": "20261201T001000Z-done"
+        },
+        "clock": "static"
+      },
+      "job.queued": {
+        "params": {
+          "id": "20261201T001300Z-qued"
+        },
+        "clock": "static"
+      },
+      "job.failed": {
+        "params": {
+          "id": "20261201T001100Z-fail"
+        },
+        "clock": "static"
+      },
+      "job.cancelled": {
+        "params": {
+          "id": "20261201T001200Z-cncl"
+        },
+        "clock": "static"
+      },
+      "job.not-responding": {
+        "params": {
+          "id": "20261201T001400Z-stal"
+        },
+        "clock": "static"
+      },
+      "job.running": {
+        "params": {
+          "id": "20261201T001500Z-runn"
+        },
+        "clock": "restamped"
+      },
+      "job.error": {
+        "params": {
+          "id": "20261201T001600Z-dmgd"
+        },
+        "clock": "static"
+      }
+    },
+    "default": {
+      "home.loaded": {
+        "params": {},
+        "clock": "static"
+      },
+      "progress.loaded": {
+        "params": {},
+        "clock": "static"
+      },
+      "not-found.loaded": {
+        "params": {},
+        "clock": "static"
+      },
+      "set.loaded": {
+        "params": {
+          "setId": "seedapp-signed-out-set-20261202T093015Z"
+        },
+        "clock": "static"
+      },
+      "set.stale": {
+        "params": {
+          "setId": "fixture-signed-out-set-20261202T092618Z"
+        },
+        "clock": "static"
+      },
+      "set.not-measured": {
+        "params": {
+          "setId": "fixture-signed-out-set-20261202T092913Z"
+        },
+        "clock": "static"
+      },
+      "states-table.loaded": {
+        "params": {
+          "snapshotId": "seedapp-signed-out-desktop-20261202T093016Z"
+        },
+        "clock": "static"
+      },
+      "states-table.stale": {
+        "params": {
+          "snapshotId": "fixture-signed-out-tablet-20261202T092717Z"
+        },
+        "clock": "static"
+      },
+      "state-detail.loaded": {
+        "params": {
+          "snapshotId": "seedapp-signed-out-desktop-20261202T093016Z",
+          "stateId": "52b00b671056d054"
+        },
+        "clock": "static"
+      },
+      "app-graph.loaded": {
+        "params": {
+          "snapshotId": "seedapp-signed-out-desktop-20261202T093016Z"
+        },
+        "clock": "static"
+      },
+      "app-overview.loaded": {
+        "params": {
+          "snapshotId": "overview-signed-out-desktop-20261122T000000Z"
+        },
+        "clock": "static"
+      },
+      "features.loaded": {
+        "params": {
+          "setId": "featview-signed-out-set-20261123T000000Z"
+        },
+        "clock": "static"
+      },
+      "flows-table.loaded": {
+        "params": {
+          "setId": "flw-signed-out-set-20261123T000000Z"
+        },
+        "clock": "static"
+      },
+      "flow-detail.loaded": {
+        "params": {
+          "setId": "flw-signed-out-set-20261123T000000Z",
+          "flowId": "publish-campaign"
+        },
+        "clock": "static"
+      },
+      "suggestions.loaded": {
+        "params": {
+          "setId": "sugview-signed-out-set-20261124T000000Z"
+        },
+        "clock": "static"
+      },
+      "suggestions.empty": {
+        "params": {
+          "setId": "sugempty-signed-out-set-20261124T000000Z"
+        },
+        "clock": "static"
+      },
+      "viewport-compare.loaded": {
+        "params": {
+          "setId": "cmp-signed-out-set-20261122T000000Z",
+          "snapshotId": "cmp-signed-out-desktop-20261122T000000Z",
+          "stateId": "da00000000000001"
+        },
+        "clock": "static"
+      },
+      "viewer-graph.loaded": {
+        "params": {
+          "snapshotId": "seedapp-signed-out-desktop-20261202T093016Z"
+        },
+        "clock": "static"
+      },
+      "viewer-table.loaded": {
+        "params": {
+          "snapshotId": "seedapp-signed-out-desktop-20261202T093016Z"
+        },
+        "clock": "static"
+      },
+      "guide-card.loaded": {
+        "params": {
+          "snapshotId": "seedapp-signed-out-desktop-20261202T093016Z"
+        },
+        "clock": "static"
+      }
+    }
+  }
+}

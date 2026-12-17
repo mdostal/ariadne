@@ -1,0 +1,229 @@
+id: perf-lossy-webp-check
+epic: ui-quality-passes
+title: "t-051, conditional: store screenshots as lossy WebP at quality 0.8 only if the mask and overlay checks hold on re-encoded images"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [fix-round-1-intake]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: crawl.screenshot_bytes_lossy_over_lossless
+  direction: down
+  unit: ratio
+  # Lossless WebP is the baseline, so the ratio starts at 1. The outline sets no target figure; it asks for
+  # bytes per image to be reported (0.59 MB mean in the audit, row B18). The audit measured 0.29 on 20 real
+  # desktop images (row B19). The target here is only the floor that makes the claim falsifiable: the
+  # re-encoded fixture images must not be larger than the lossless ones. If the story closes as
+  # "sent to triage", no metric is read and the report says so.
+  baseline: 1.0
+  target: 1.0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run scripts/perf/reencode.mjs on the fixture crawl's screens/*.webp and read `ratio` (output bytes over input bytes) and the mean bytes per image before and after; report both beside the audit's 0.59 MB and 0.29."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Handles triage item t-051 ("Screenshots: lossy WebP up to 16,383 px", .pHive/triage/queue.yaml).
+  The crawler stores each full-page screenshot as lossless WebP (`quality: 100`,
+  src/crawl/screenshot.ts:279) and as PNG above 16,383 px (:275). The audit measured 0.59 MB per
+  image (row B18) and found that lossy WebP at quality 0.8 is 0.29 times the bytes on 20 real images
+  (row B19), while JPEG for the tall PNGs is 1.28 times larger, so PNG stays for tall pages.
+
+  This story is a check first and a change second. The change touches the crawler's capture format,
+  so it ships only if two named checks hold on re-encoded fixture images:
+    1. Mask check. Mask verification gives identical results: every pixel assertion in
+       test/screenshot.test.ts that reads a masked point (the always-on masks, configured masks and
+       typed fields, [SEC MOD-6]) passes unchanged, with no tolerance added.
+    2. Overlay check. test/overlay.test.ts and ui/e2e/state-detail.spec.ts hold on the re-encoded
+       images, so the control boxes still sit on a readable screenshot.
+  If both hold, the default becomes lossy WebP at quality 0.8, PNG is kept above 16,383 px, bytes
+  per image are reported and a decision entry is written. If either fails, no source file changes,
+  the working tree is left clean, and the story closes as "sent to triage" with the evidence; t-051
+  stays open in the queue.
+
+  Audit rows this story must improve if it ships: B18 (bytes per screenshot) and B19 (the lossy
+  ratio, reproduced on fixture images). Nothing is asserted on time; B17 (seconds per shot) is
+  reported.
+
+  Decisions that bind it: locked decision 8 (t-051 only if its check holds). Outline Part 3b,
+  migration: if t-051 ships, new crawls store lossy WebP while existing snapshots stay lossless, and
+  docs/graph-schema.md records it. Masking stays fail-closed (SEC MOD-6); nothing about when a
+  capture is refused changes.
+
+  This story keeps every step of the bdd template: the check is the behavior spec and the test, and
+  the implement step is either the encoder change or a recorded no-op.
+
+  DO: re-encode fixture screenshots at quality 0.8; run the two checks; then either change the one
+  encoder option, the one test assertion about losslessness and the two documents, or change nothing
+  and write the evidence.
+  DO NOT: loosen a mask assertion or add a colour tolerance to make the check pass; change PNG
+  handling, WEBP_MAX_PX, the clip, the mask set, ALWAYS_MASK or any capture refusal; re-encode or
+  rewrite the screenshots of an existing snapshot; change Screenshot's fields or SCHEMA_VERSION;
+  read real crawl images into any model (the check uses fixture images only); edit
+  .pHive/triage/queue.yaml (only the intake stories and the final story write it); edit
+  src/read/screenshot.ts or the screenshot route (perf-screenshot-route).
+
+  Paths are relative to the repository root and were checked at commit 7567073. The outline's line
+  numbers for src/crawl/screenshot.ts (:273-277) were from 54d23a7; at 7567073 the format choice is
+  at :275 and the quality option at :279.
+acceptance_criteria:
+  - "Given the screenshots of the fixture crawl that test/screenshot.test.ts makes (WebP images up to 16,383 px high), when scripts/perf/reencode.mjs runs on them, then each is re-encoded as lossy WebP at quality 0.8 into a scratch directory under /pantheon, the tall PNG is left as PNG, and the script prints input bytes, output bytes and their ratio. No fixture or snapshot file is rewritten in place."
+  - "Given the encoder set to lossy WebP at quality 0.8 in the working tree only, when test/screenshot.test.ts runs, then every assertion that decodes a masked point still reads exactly `#FF00FF` (MASK_COLOR) and every assertion that expects an unmasked point still reads a different colour: the tests named 'AC4 [SEC MOD-6]', 'AC4: screenshots.maskSelectors and signature.ignoreSelectors', '[SEC MOD-6] a field the crawler typed into is masked' and '[SEC MOD-6] in Chromium: a password in a closed shadow root' pass with their assertions unchanged. This is the mask check; a single differing pixel verdict fails it."
+  - "Given the re-encoded images in place of the lossless ones in a scratch copy of the fixture runs root, when test/overlay.test.ts and ui/e2e/state-detail.spec.ts run, then both hold with no assertion edited: the screenshot route serves the image, its natural size equals the recorded width and height, and the Controls overlay's boxes and list render. This is the overlay check."
+  - "Given that the mask check and the overlay check both hold, when the story ships, then src/crawl/screenshot.ts stores WebP at quality 0.8 for pages up to 16,383 px and PNG above that, `Screenshot.format` is still 'webp' or 'png', the one assertion in test/screenshot.test.ts that requires a lossless WebP ('VP8L', :205) is changed to match and no other assertion in that file changes, bytes per image before and after are in the report, docs/decisions.md gains a decision entry, and the 'Format' sentence of docs/graph-schema.md (:317) says lossy WebP at quality 0.8 for new crawls and that existing snapshots stay lossless."
+  - "Given that either check fails, when the story closes, then `git status --porcelain` shows no change under src/, test/, docs/ or ui/, the story's report holds the evidence (which check failed, the failing test names, the decoded pixel values or the failing assertion, and the byte figures), the story's result reads 'sent to triage', and t-051 stays `inbox` in .pHive/triage/queue.yaml for the next intake to attach the evidence to."
+  - "Given either outcome, when the crawl-safety tests in test/screenshot.test.ts run ('AC7: consecutive page requests are at least actionDelayMs apart', 'AC8: risky controls stay unpressed and only GET reaches the fixture'), then they pass unchanged."
+  - "Given either outcome, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then each exits 0; if the change shipped, `scripts/env.sh npm run test:ui` exits 0 as well. Seconds per shot before and after are reported with the load average; no test asserts a wall time."
+steps:
+  - id: research
+    description: >-
+      Read src/crawl/screenshot.ts: WEBP_MAX_PX at :22, the format choice at :275, the `page.screenshot` options at
+      :277-288 (`quality: 100` at :279), the mask comparison before and after the shot at :273 and :293-296, and
+      imageSize. Read test/screenshot.test.ts: the decoder at :82-100, the lossless assertion at :205, the mask pixel
+      assertions at :251-296 and :298-330, and the imageSize test at :825 (it already reads lossy VP8 headers). Read
+      test/overlay.test.ts: at 7567073 it tests the priorities overlay file (overlay.json) and reads no image; the
+      screenshot overlay is covered by ui/e2e/state-detail.spec.ts and test/ui-overlay-layer.test.ts. Read
+      scripts/perf/reencode.mjs (restored by perf-scripts-restore; it measures sizes and writes nothing), audit rows
+      B17 to B19, recommendation 7, and the 'Format' sentence at docs/graph-schema.md:317.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before any change: the re-encode and its byte report; the mask check with its named tests and exact-colour rule; the overlay check on re-encoded images; the ship branch (one option, one assertion, two documents, PNG kept); the triage branch (clean tree, evidence, t-051 left open). State both branches as scenarios so the outcome is decided by the checks, not by the builder."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Give scripts/perf/reencode.mjs an output directory argument so it writes the re-encoded images under
+      /pantheon/scratch as well as printing sizes. Apply the encoder change in the working tree (`quality: 80` in
+      place of 100 for the 'webp' branch; Playwright's scale is 0 to 100) and hand it to the test step uncommitted.
+      After the test step's verdict: if both checks held, keep the change, update the lossless assertion at
+      test/screenshot.test.ts:205, write the docs/decisions.md entry and the docs/graph-schema.md sentence; if
+      either failed, revert every source change and write the evidence.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Run the two checks and record their verdicts before anything is committed: test/screenshot.test.ts on the trial encoder (mask check), then test/overlay.test.ts and ui/e2e/state-detail.spec.ts on a scratch copy of the fixture runs root whose screens are the re-encoded images (overlay check). Record bytes per image, the ratio and seconds per shot with the load average. Then verify the branch taken: full `npm test`, typecheck and, if shipped, the UI suite; or a clean `git status`."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that no mask assertion was loosened, that the verdict of each check is in the report with its evidence, that the branch taken matches the verdicts, that on the ship branch only the quality option, the one lossless assertion and the two documents changed and PNG handling is untouched, that on the triage branch the tree is clean and .pHive/triage/queue.yaml is unedited, and that no file outside files_to_modify changed."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Ship branch: one commit on feat/ui-quality-passes that names t-051. Triage branch: one commit holding only the scripts/perf/reencode.mjs option, if it was added; the report records 'sent to triage'."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", browser: playwright 1.64.1, storage: "graph.json + node:sqlite; screens/<stateId>.webp or .png", ui: "Next.js 16.4.6 standalone (ui/), @playwright/test 1.64.1"}
+  key_files:
+    - {path: src/crawl/screenshot.ts, purpose: "the capture: format choice at :275, `quality: 100` at :279, WEBP_MAX_PX at :22, fail-closed masking"}
+    - {path: test/screenshot.test.ts, purpose: "the mask check: pixel assertions on decoded images (:251-330); the lossless assertion at :205"}
+    - {path: test/overlay.test.ts, purpose: "named by the outline for the overlay check; at 7567073 it tests overlay.json (priorities) and reads no image; must hold"}
+    - {path: ui/e2e/state-detail.spec.ts, purpose: "the overlay check: the screenshot route, the image's natural size (:205) and the Controls overlay; run, not edited"}
+    - {path: test/ui-overlay-layer.test.ts, purpose: "the ScreenshotOverlay layer builder; runs in `npm test`; must hold"}
+    - {path: scripts/perf/reencode.mjs, purpose: "NEW in perf-scripts-restore (from audit.md:679-704): re-encodes images in headless Chromium at quality 0.8 and prints sizes"}
+    - {path: src/read/screenshot.ts, purpose: "the reader sniffs RIFF/WEBP and PNG only, so a lossy WebP is served unchanged; not edited"}
+    - {path: docs/graph-schema.md, purpose: "'Format. Lossless WebP (quality 100), or PNG ...' at :317; changed only if the change ships"}
+    - {path: docs/decisions.md, purpose: "gains a decision entry only if the change ships (the last entry is D15)"}
+    - {path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md, purpose: "rows B17, B18, B19 and recommendation 7"}
+files_to_modify:
+  - {file: scripts/perf/reencode.mjs, change: "NEW in perf-scripts-restore (Step 4), so it exists when this story runs: add an output directory argument so re-encoded images are written under /pantheon/scratch for the two checks"}
+  - {file: src/crawl/screenshot.ts, change: "ONLY IF both checks hold: `quality: 80` for the 'webp' branch at :279; PNG branch and everything else unchanged"}
+  - {file: test/screenshot.test.ts, change: "ONLY IF the change ships: the lossless assertion at :205 and its test title; no mask assertion changes"}
+  - {file: test/overlay.test.ts, change: "listed by the outline; expected to need no edit; must hold in both branches"}
+  - {file: docs/decisions.md, change: "ONLY IF the change ships: a decision entry (what changed, the two checks and their evidence, bytes per image, PNG kept above 16,383 px)"}
+  - {file: docs/graph-schema.md, change: "ONLY IF the change ships: the 'Format' sentence at :317 and the note that existing snapshots stay lossless"}
+contracts: []
+# The outline lists no shared contract for this story. It reads no manifest, budget or state file: the
+# checks run on the fixture crawl of test/screenshot.test.ts and on the e2e fixture runs root.
+code_examples:
+  - title: "The one option that changes if both checks hold"
+    file: src/crawl/screenshot.ts
+    snippet: |
+      const format = opts.pageHeight > WEBP_MAX_PX ? 'png' : 'webp';
+      const height = Math.max(1, Math.min(Math.round(opts.pageHeight), opts.maxHeightPx));
+      const buf = await page.screenshot({
+        type: format,
+        ...(format === 'webp' ? { quality: 100 } : {}),
+        scale: 'css',
+        animations: 'disabled',
+        fullPage: true,
+        // In document coordinates. Playwright trims the clip to the page, so this only ever cuts.
+        clip: { x: 0, y: 0, width: WEBP_MAX_PX, height },
+        mask,
+        maskColor: MASK_COLOR,
+  - title: "The mask check: exact colour at each masked point, read from the decoded image"
+    file: test/screenshot.test.ts
+    snippet: |
+      const img = await decode(shotFile(r, about), [centre(control(about, 'Password')), centre(control(about, 'Show password')), framePoint, centre(select(about))]);
+      assert.deepEqual(img.pixels.slice(0, 3), [MASK_COLOR, MASK_COLOR, MASK_COLOR], 'password, password shown as text, password in the iframe');
+      assert.notEqual(img.pixels[3], MASK_COLOR, 'the select is not masked by default');
+  - title: "The one assertion that must change if the default changes"
+    file: test/screenshot.test.ts
+    snippet: |
+      const home = r.graph.states.find((s) => s.depth === 0)!;
+      assert.equal(home.screenshot!.format, 'webp');
+      assert.equal(home.screenshot!.height, home.pageHeight);
+      assert.ok(readFileSync(shotFile(r, home)).includes(Buffer.from('VP8L')), 'quality 100 is lossless');
+      for (const st of r.graph.states) assert.equal(st.screenshot!.format, st.pageHeight > 16383 ? 'png' : 'webp', st.route);
+  - title: "The re-encode the audit used (restored as scripts/perf/reencode.mjs)"
+    file: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    snippet: |
+      const r = await page.evaluate(async ({ b64, type }) => {
+        const img = new Image(); img.src = `data:${type};base64,${b64}`; await img.decode();
+        const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0);
+        const fmt = c.height > 16383 ? 'image/jpeg' : 'image/webp';
+        const blob = await new Promise((res) => c.toBlob(res, fmt, 0.8));
+        return { w: c.width, h: c.height, fmt, out: blob.size };
+      }, { b64, type });
+design_decisions:
+  - decision: "The story proceeds to a source change only if the mask check and the overlay check both hold. Otherwise nothing under src/, test/, docs/ or ui/ changes and the story closes as 'sent to triage' with its evidence."
+    rationale: "Locked decision 8 and outline criteria 3 and 4. t-051 changes the crawler's capture format, and a mask that no longer reads as a mask is a privacy failure (SEC MOD-6), so the saving is not worth an unproven change."
+  - decision: "'Mask verification gives identical results' means the existing pixel assertions in test/screenshot.test.ts pass unchanged on the lossy encoder: a masked point decodes to exactly #FF00FF. No tolerance is added."
+    rationale: "A lossy encoder can shift a flat colour by a step. Adding a tolerance would change the verification instead of testing the encoder against it; the outline asks for identical results."
+  - decision: "Quality 0.8 is `quality: 80` in Playwright's screenshot options, for pages up to 16,383 px; PNG stays above that."
+    rationale: "Outline criteria 1 and 3. The audit measured JPEG at 1.28 times the size of PNG for tall pages, so the fallback is kept."
+  - decision: "No schema change: `Screenshot.format` stays 'webp' | 'png' and SCHEMA_VERSION is not bumped. Existing snapshots keep their lossless images and are never re-encoded."
+    rationale: "Outline Part 3b, migration. src/read/screenshot.ts sniffs the RIFF/WEBP container and imageSize already reads lossy VP8 headers, so readers need no change."
+  - decision: "On the triage branch the story does not edit .pHive/triage/queue.yaml. t-051 stays `inbox`, and the evidence is in the story's report for fix-round-2-intake or final-grade-scorecard to attach."
+    rationale: "Outline Part 4: the triage queue is written only by the intake stories and the final story."
+  - decision: "The checks use fixture images only."
+    rationale: "Locked decision 5: real crawl data is never shown to a model, and the outline's criterion 1 names fixture screenshots. The audit's 0.29 on real images is quoted beside the fixture figure, not re-measured."
+cross_cutting:
+  - {concern: documentation, action: "Only if the change ships: docs/decisions.md gains a decision entry (the change, the two checks with their evidence, bytes per image before and after, PNG kept above 16,383 px); docs/graph-schema.md 'Format' sentence (:317) is rewritten and says existing snapshots stay lossless. On the triage branch no document changes."}
+  - {concern: crawl-safety, action: "The change is one encoder option. The capture still never clicks, focuses or scrolls, and masking still fails closed. test/screenshot.test.ts 'AC7' (requests at least actionDelayMs apart) and 'AC8' (risky controls unpressed, only GET reaches the fixture) pass unchanged in both branches."}
+  - {concern: snapshot-schema-sync, action: "No field is added, removed or changed: Screenshot.format stays 'webp' | 'png', src/model.ts and SQL_SCHEMA in src/store.ts are untouched, SCHEMA_VERSION is not bumped. Only the prose in docs/graph-schema.md changes, and only if the change ships."}
+risks:
+  - {severity: high, description: "A lossy encoder shifts the mask colour, so a masked field no longer reads as #FF00FF.", mitigation: "The mask check runs the existing exact-colour assertions unchanged; one differing verdict sends the story to triage with the decoded values as evidence."}
+  - {severity: medium, description: "Risk 21 of the plan: lossy WebP hurts overlay legibility.", mitigation: "The overlay check runs ui/e2e/state-detail.spec.ts on re-encoded images before any commit; the change is conditional on it."}
+  - {severity: medium, description: "The outline names test/overlay.test.ts as an overlay check, but at 7567073 that file tests the priorities overlay file and reads no image, so it cannot detect an image problem.", mitigation: "It is still run and must hold. The image side of the overlay check rests on ui/e2e/state-detail.spec.ts; the mismatch is stated in the report."}
+  - {severity: medium, description: "Fixture pages are simple, so the fixture ratio may be far from the audit's 0.29 on real pages, or above 1.", mitigation: "Both figures are reported side by side; the metric's floor (not larger than lossless) is checked on the fixture images, and a ratio above 1 is reported as a finding against shipping."}
+  - {severity: low, description: "A trial encoder change is left in the tree after a failed check.", mitigation: "Acceptance criterion 5 requires a clean `git status` for src/, test/, docs/ and ui/ on the triage branch; the reviewer checks it."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) Fixture screenshots are re-encoded as lossy WebP at quality 0.8. (2) Mask verification gives identical
+      results, and `test/overlay.test.ts` and `ui/e2e/state-detail.spec.ts` hold on the re-encoded images. (3) If both
+      hold, the default changes, PNG is kept above 16,383 px, bytes per image are reported, and a decision entry is
+      written. (4) If either fails, no source changes and the story closes as "sent to triage" with the evidence.
+  - path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    relevant_excerpt: |
+      | B18 | Screenshot bytes | 0.59 MB/img mean; WebP 389 KB mean (n=636), PNG 2.2 MB mean, 12.6 MB max (n=72) |
+      | B19 | Lossy re-encode (q=0.8) | WebP 0.29× (20 imgs, 11.0→3.2 MB); JPEG for tall PNG 1.28× (10 imgs) |
+      7. (Moderate.) Use lossy WebP (q≈0.8) for screenshots up to 16,383 px ... Keep PNG for tall pages.
+      Check the effect on mask verification and overlay legibility first. That check is outside the performance lane.
+  - path: .pHive/triage/queue.yaml
+    relevant_excerpt: |
+      id: t-051
+      title: 'Screenshots: lossy WebP up to 16,383 px'
+      description: 'Audit rec 7: WebP q0.8 is 0.29x the bytes (about -43% of screenshot bytes); keep PNG for tall
+        pages. Check mask verification and overlay legibility first.'
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Migration. ... If t-051 ships, new crawls store lossy WebP while existing snapshots stay lossless, and
+      `docs/graph-schema.md` records it.
+      | 21 | Lossy WebP hurts overlay legibility | low | medium | Conditional on two named checks | `perf-lossy-webp-check` |

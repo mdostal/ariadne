@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "family": "sweep",
+  "view": "viewport-compare",
+  "check": "check-1",
+  "sizes": [
+    "phone",
+    "tablet",
+    "half-window",
+    "reflow"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-viewport-compare",
+  "recorded": "2026-12-02",
+  "note": "loaded scrolls sideways at every check-1 size (323 to 723px), with the column picker or the viewport switcher open too; stale at phone and reflow; not-measured by 4px at reflow with the column picker open."
+}

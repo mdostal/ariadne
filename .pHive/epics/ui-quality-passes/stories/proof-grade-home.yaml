@@ -1,0 +1,574 @@
+id: proof-grade-home
+epic: ui-quality-passes
+title: desktop-operator scores the home view against the sandbox
+status: pending
+complexity: medium
+methodology: bdd
+step: 1
+depends_on: [simman-branch-proto-judge, sandbox-start-fail-closed]
+requires_phase: security:plan-audit
+sidecar_agents: [security-reviewer]
+metric:
+  applies: true
+  name: judge.first_cost_and_time_values_recorded
+  direction: up
+  unit: count
+  baseline: 0
+  target: 2
+  window: "story integrate step"
+  source:
+    kind: manual
+    ref: "Count the two first values in docs/ui-quality/proof.md for the provider that judged the home image: cost per judged image in USD, and seconds per judge call. The outline's metric is these two first values; neither has a target, and both feed checkpoint C1 and the projection calibration-run makes"
+  verify_at: "story integrate step"
+  owner: tester
+description: |
+  The proof of the whole judging path on one view. The home view (`/`) is served by a fail-closed sandbox
+  instance, captured once at desktop size by SimMan at a pinned SHA, and scored as the persona
+  `desktop-operator` by the prototype judge. It is the first live SimMan run on Linux, the first use of a
+  vision key, and the first cost figure. Checkpoint C1 reads its output: does Portunus resolve a key with no
+  prompt, does a provider answer from this host with structured output, and what does one judged image cost?
+  If either of the first two is "no", the judging track pauses and reports; capture and all deterministic
+  work carry on.
+
+  It also delivers three pieces of code the rest of the plan runs on:
+  - `scripts/ui-quality/judge-session.ts`, first version: the judging-session runner of contract C17 and the
+    only code that ever holds the vision key.
+  - `scripts/ui-quality/simman-smoke.ts`: the SimMan smoke run of C17, which every SimMan story ends with.
+  - `scripts/ui-quality/ledger.ts`: reserve, settle and sum the spend ledger (C14) under a lock, and write its
+    committed copy.
+  And two contract files: `scenarios/ui-quality/simman.pin` (C7) and the first lines of the spend ledger
+  (C14): the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl, which is the one that
+  is summed, and its committed copy `docs/ui-quality/spend-ledger.jsonl`.
+
+  Security plan audit. The pre-start audit
+  (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md, 2026-12-01) returned
+  needs_revision with no redesign. Its requirements for this story are the acceptance criteria tagged
+  `[SEC <finding>]`; every item on its list "must be in place before the first model call" is one of them
+  or a criterion of sandbox-start-fail-closed or simman-branch-proto-judge, and resolution.md beside the
+  report maps each. Three items are the owner's and are recorded in docs/ui-quality/owner-decisions.md,
+  which this story creates: a provider-side budget or a key used only by this plan (MAJ-4), an advisory for
+  the weaknesses the audit names in published SimMan (MIN-5), and a tag ruleset with a protected publish
+  environment (MOD-7). Only the first gates anything: the story stops and reports before its first model
+  call until the owner's answer is recorded there, and "proceed on the local controls" is an answer. The
+  local spend controls are required whatever the answer is.
+
+  The key rule. The key is taken from the vault (Portunus) at run time, into the environment of the child
+  process that needs it and nowhere else. It is never written to a file, a log, the ledger, the proof record,
+  a judge report, a state file or a command the script echoes. The sandbox is started from a process that
+  does not hold it.
+
+  Why it is serial: it is the first use of the vision key, and checkpoint C1 waits on its record.
+
+  What this first version does not do yet: walk a capture index against the rubric's applicability table
+  (calibration-run extends the runner once C2, C5 and `simman judge --view --page-state --context
+  --build-id` exist); read-only capture (simman-pr2-read-only); keyless capture (simman-pr3-report-evidence).
+  At the proof SHA `simman run` refuses to start without a key and makes one vision call per native step
+  other than `capture`, so the proof's capture run holds a key and spends about one call.
+
+  DO: the three scripts; the pin; the ledger (host file and committed copy) with its first lines; the limits
+  file; the proof scenario; a draft desktop-operator persona; the data refusals and their tests; the scenario
+  lint; the page-text deny list; docs/ui-quality/owner-decisions.md; docs/ui-quality/proof.md.
+  DO NOT: change SimMan (simman-branch-proto-judge and the PR stories own it); edit scripts/ui-sandbox.sh;
+  write scenarios/ui-quality/rubric.yaml (rubric-core-two-personas; the draft rubric used here stays in
+  scratch and is quoted in proof.md); judge any image that did not come from a `data: fixture` instance;
+  commit a screenshot; store a cumulative spend figure; put a key, or the value of any environment variable,
+  in any file; write under /home or /tmp; set the ceiling by a flag or an environment variable; write anything
+  under `<instance>/home` or `<instance>/runs` (`start` populates the instance, [SEC MAJ-2]); make a model
+  call before the owner's answer on the provider-side budget is recorded in
+  docs/ui-quality/owner-decisions.md.
+acceptance_criteria:
+  - >-
+    Given an unattended shell (no terminal attached, nobody to answer a prompt), when judge-session.ts asks
+    Portunus for a vision key, then the key reaches the child process with no prompt and the run continues; or,
+    if Portunus prompts, refuses or has no such key, the runner exits non-zero without starting a session, and
+    docs/ui-quality/proof.md records the command tried, the exact failure with any secret removed, and "no
+    unattended key" as the answer to checkpoint C1's first question.
+  - >-
+    Given the three scripts, when their sources are read, then judge-session.ts is the only one that asks
+    Portunus for a key or reads a key variable, it hands the key only to the child process it spawns (in that
+    child's environment), and it writes the key to no file and no log. The test of this rule is the leaking
+    stand-in of the `[SEC MAJ-3]` criterion below, which replaces this criterion's earlier canary test (a
+    well-behaved stand-in proved the wrapper only for a child that leaked nothing).
+  - >-
+    Given a judging child that holds the key, when the sandbox instance's processes are inspected while it
+    runs, then /proc/<pid>/environ of every process in the instance's group holds none of GEMINI_API_KEY,
+    GOOGLE_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, OPENAI_API_KEY and ANTHROPIC_API_KEY (the environment check of
+    sandbox-start-fail-closed, repeated here).
+  - >-
+    Given a look instance started by `scripts/ui-sandbox.sh start`, which itself ran
+    ui/e2e/fixtures/make-runs.ts into the instance before the server listened ([SEC MAJ-2]; this story runs no
+    generator and writes nothing under `<instance>/home` or `<instance>/runs`), when the instance is read, then
+    a GET of `/` on its base URL returns 200 and lists set A and set B (the home view is not its empty state),
+    and state.json reads `data: fixture` and carries `content_sha256`.
+  - >-
+    Given the pinned SimMan worktree and the instance's base URL taken from state.json after the liveness check
+    (pid alive, GET of base_url returns 200), when scenarios/ui-quality/proof/home.yaml runs with device
+    1440x900, then one PNG of `/` is stored under /pantheon/scratch/ariadne/ui-quality/proof/, and the scenario
+    uses the native acts `goto` and `capture` only (no `vision`, `tapRole`, `tapText` or `fill` step), because
+    read-only does not exist yet.
+  - >-
+    Given that image, a draft rubric and scenarios/ui-quality/personas/desktop-operator.yaml, when
+    `simman judge <png> --rubric <file> --persona <file>` runs at the pinned SHA through judge-session.ts, then
+    the report (the first real C4, still a draft shape) has a score from 1 to 5, or `unscored`, for each
+    criterion the draft rubric applies to the home view, and every finding names a region of the image.
+  - >-
+    Given each provider tried, when docs/ui-quality/proof.md is read, then it has one row per provider with:
+    the requested model and the model version the provider reported; seconds per call; input and output tokens
+    and cost in USD per judged image; and which of temperature, thinking and structured output the provider
+    accepted, and with what values. A provider that could not be tried (no key, no answer) has a row saying so.
+  - >-
+    Given a judging session, when it starts, then it checks that the SimMan worktree's HEAD equals the SHA in
+    scenarios/ui-quality/simman.pin and that the worktree is not dirty, sums the host ledger
+    (/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl), and refuses to start (non-zero, no key resolved,
+    no call made) when the SHA differs, the worktree is dirty, the host ledger file is missing, or the summed
+    total plus the session's reservation would exceed the ceiling read from
+    scenarios/ui-quality/spend-limits.json (USD 100). It reserves before its first call and settles with a
+    line of kind `judge` when it ends. The `[SEC MAJ-4]` criteria below give the reserve, settle, metering,
+    host-path and ceiling rules, and the `[SEC MOD-3]` criteria give what the pin check also covers.
+  - >-
+    Given a state file whose `data` is `local-real`, and separately a capture index whose `data` is not
+    `fixture`, when judge-session.ts or simman-smoke.ts is given either, then each exits non-zero before it
+    resolves a key or starts SimMan; test/ui-sandbox.test.ts covers both refusals for both scripts (four cases).
+  - >-
+    Given the smoke run of this story (simman-smoke.ts with the proof scenario), when it succeeds, then in
+    order: `npm test` held in the SimMan worktree at the candidate SHA; a sandbox instance with `data: fixture`
+    was started; the scenario ran against its base URL with exit code 0 and the image was written; the run's
+    `reserved` ledger line, appended before the scenario ran, was followed by its `settled` line of kind
+    `smoke`; and only then scenarios/ui-quality/simman.pin was written. The pin file
+    is one line, the 40-character SHA that captured and judged the image.
+  - >-
+    Given the host ledger and its committed copy docs/ui-quality/spend-ledger.jsonl after the story, when each
+    line is parsed, then it has exactly the C14 fields (schema 1, ts, session_id, phase, story
+    `proof-grade-home`, kind, provider, model, calls, input_tokens, output_tokens, usd, estimated), a line whose
+    token counts did not come from the provider's reply has `estimated: true`, the copy is byte-identical to
+    the host file, and no line or other file stores a cumulative total.
+  - "Given the P0 security:plan-audit report, when this story is reviewed, then every finding it addresses to this story is met by a named test or check, or recorded in docs/ui-quality/proof.md as not applicable with the reason."
+  - "Given the whole story run, when /home, /root, /tmp and /var/tmp are compared before and after, then nothing new was written there; every scratch file is under /pantheon/scratch/ariadne/ui-quality/proof/, the instance was stopped, and `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` exit 0."
+  - >-
+    [SEC MAJ-1] Given a pin at or after the SHA at which simman-pr2-read-only lands `--allow-origin` (the pinned
+    SimMan's usage text lists the flag), when simman-smoke.ts starts `simman run`, then the command carries the
+    allowlist with exactly the origins of `base_url` and of the non-null `viewer_url`, `guide_url` and
+    `guide_host_url` in state.json; a test with a stand-in `simman` asserts the argv. Before that pin the flag
+    is not passed, and the scenario lint of `[SEC MOD-4]` is the only confinement.
+  - >-
+    [SEC MAJ-1] Given a run report in which any step's `page_origin` is not one of those origins, when
+    simman-smoke.ts reads it, then the wrapper exits non-zero and the pin is not moved (a test feeds it a report
+    with one foreign `page_origin`); a report with no `page_origin` field is accepted only from a pin before
+    simman-pr3-report-evidence.
+  - >-
+    [SEC MAJ-2] Given a state file, when judge-session.ts or simman-smoke.ts checks it, then besides `data:
+    fixture` each requires: no `<instance>/REAL-DATA` file; `content_sha256` equal to a fresh hash of the
+    instance (look instances: before the first step and after the last; act instances: before the first step);
+    and, once scenarios/ui-quality/seed.id exists (from sandbox-seed-freeze on), `seed_id` equal to its one
+    line. test/ui-sandbox.test.ts covers: a `local-real` state file hand-edited to `fixture` is refused; a
+    fixture instance into whose `runs/` one snapshot folder was copied after `start` is refused; a seed whose
+    embedded id is self-consistent but differs from the committed id is refused (with a stand-in seed.id). Each
+    refusal happens before a key is resolved or SimMan starts.
+  - >-
+    [SEC MAJ-2] Given a capture index, when judge-session.ts is given it, then it refuses an index that lacks
+    `seed_id` or `content_sha256`, or whose `seed_id` is not the committed value (`null` is accepted only for
+    the session named `proof-grade-home`); it recomputes each image's SHA-256 immediately before upload and
+    sends the image only when the hash equals the index entry (a test alters one image after its index was
+    written and finds no call made for it and a non-zero exit).
+  - >-
+    [SEC MAJ-3] Given a stand-in `simman` that deliberately writes its key variable to stdout, to stderr and
+    into its report, when judge-session.ts runs it with a canary key from a stand-in resolver, then the runner's
+    own stdout and stderr hold no canary; the child's raw output exists only in files of mode 0600 under the
+    session's scratch folder; the runner searches every file the session wrote for the key value, deletes any
+    that holds it, stores no C4 file, appends no pin, exits non-zero and reports 'key value found in output;
+    rotate the key' without printing the value.
+  - >-
+    [SEC MAJ-3] Given step 1 of the smoke procedure at a candidate SHA, when `npm test` has run in the SimMan
+    worktree, then simman-smoke.ts fails unless the judge canary test (the fixed name `judge canary: the key
+    reaches no output`) ran and passed in that run; docs/ui-quality/proof.md cites the test by that name at the
+    pinned SHA.
+  - >-
+    [SEC MAJ-4] Given a session or a smoke run that will make vision calls, when it starts, then under the
+    ledger lock it appends a line with `phase: reserved`, a `session_id`, and `usd` equal to its worst case
+    (images x personas x asks x 4 attempts x `max_cost_per_call_usd` from
+    scenarios/ui-quality/spend-limits.json); when it ends it appends a `phase: settled` line with the same
+    `session_id` and the measured figures. The sum the pre-check uses is every settled line plus every
+    reservation that has no settled line. Tests: a runner killed mid-session leaves its reservation counted; of
+    two sessions started at the same moment, the second sees the first's reservation.
+  - >-
+    [SEC MAJ-4] Given a running session, when the usage of each `simman judge` invocation comes back (the finest
+    grain the runner sees; simman-pr5-judge-stored-image bounds one invocation), then the runner adds it to a
+    running total, thinking tokens included, and stops before the call that would take the ledger total plus the
+    running total over the ceiling, appends its settled line and exits with a code of its own, named in the
+    script's header. A test with a stand-in `simman` that reports high usage shows the stop.
+  - >-
+    [SEC MAJ-4] Given the ledger, when ledger.ts sums it, then the file it sums is the one host path
+    /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl, outside every git worktree, mode 0600 and opened for
+    append only, and docs/ui-quality/spend-ledger.jsonl is a copy written from it at the story's end. ledger.ts
+    refuses to start a session when the host file is missing, or when the committed copy in the current checkout
+    holds a line the host file lacks. A test (which calls ledger.ts's functions with a stand-in host path under
+    $TMPDIR; the command line takes no path option) starts a session from a second worktree whose committed copy
+    is older and gets the same sum.
+  - >-
+    [SEC MAJ-4] Given the ceiling, when a session is started with a flag and an environment variable that each
+    name a higher ceiling (the test passes `--ceiling 1000` and sets `UIQ_CEILING_USD=1000`), then the refusal
+    is unchanged: the ceiling is read from scenarios/ui-quality/spend-limits.json and from nowhere else, and a
+    later change to that file is an owner's commit noted in docs/ui-quality/owner-decisions.md. Given a ledger
+    line with `estimated: true`, then its `usd` is `calls` x `max_cost_per_call_usd` and is never 0 when `calls`
+    is above 0 (test).
+  - >-
+    [SEC MAJ-4] Given docs/ui-quality/owner-decisions.md, when the story reaches its first model call (the keyed
+    capture run of the proof), then the entry 'Provider-side budget' carries the owner's answer with a date: a
+    provider-side budget or quota is set (with its amount), or a key used only by this plan is set, or 'proceed
+    on the local controls'. With no answer recorded, the story stops and reports before it resolves a key or
+    makes a call: a test runs judge-session.ts against a copy of the file whose entry is still `open` and gets a
+    non-zero exit with no call to the resolver. docs/ui-quality/proof.md records which answer applied, without
+    the vault entry's name.
+  - >-
+    [SEC MOD-1] Given a caller shell that sets `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS`, `HTTPS_PROXY`,
+    `SIMMAN_MLX_URL`, `MLX_URL`, `BASE_URL` and all five key names to canary values, when judge-session.ts
+    starts its child, then /proc/<pid>/environ of the child holds none of them except the one key variable of
+    the provider in use, with the resolved value; the child's environment is built from an allowlist (`PATH`,
+    `HOME`, `TMPDIR`, `PLAYWRIGHT_BROWSERS_PATH`, that key variable).
+  - >-
+    [SEC MOD-1] Given the spawn calls of judge-session.ts under a stand-in resolver, when a test inspects the
+    argv of each spawn, then no argument of any process it starts contains the key, the child runs with core
+    dumps disabled (`Max core file size` in /proc/<pid>/limits is 0), and a search of the three scripts finds no
+    `inject --target file`, no temp-file resolution and no command that prints a resolved value to a terminal.
+  - >-
+    [SEC MOD-1] Given a vault entry that needs approval, when the story resolves the key, then it uses a
+    time-boxed approval for the session and never clears the entry's approval gate; docs/ui-quality/proof.md
+    records which was used, without the entry's name.
+  - >-
+    [SEC MOD-2] Given this story's keyed `simman run` (the proof capture, at a pin before
+    simman-pr3-report-evidence), when its scenario is read, then it holds only `goto` with a relative `path` and
+    `capture` (the lint of `[SEC MOD-4]`), and docs/ui-quality/proof.md states that the browser held the key
+    during that run.
+  - >-
+    [SEC MOD-3] Given the SimMan worktree, when a session or smoke run starts, then `git status --porcelain
+    --ignored` in it lists nothing but `node_modules/`; a planted `simman.config.yaml` or `.simmanrc.json`
+    causes a refusal before a key is resolved (test with a stand-in worktree).
+  - >-
+    [SEC MOD-3] Given any `simman` invocation by a wrapper, when it is spawned, then its working directory is an
+    empty folder created for it under the session's scratch folder; a `simman.config.yaml` in the Ariadne
+    checkout root that names `provider: mlx` and an `endpoint` has no effect (a test with a stand-in endpoint
+    counts zero requests).
+  - >-
+    [SEC MOD-3] Given a candidate SHA, when the smoke procedure installs SimMan's dependencies, then it runs
+    `npm ci --ignore-scripts` with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` and records the SHA-256 of
+    package-lock.json in `node_modules/.uiq-package-lock.sha256`; a session refuses to start when the worktree's
+    package-lock.json no longer has that hash (test).
+  - >-
+    [SEC MOD-3] Given a pin move, when simman-smoke.ts is about to write the pin, then the new SHA is a
+    descendant of the previous pin (for the first pin, of c7d8643) and is reachable from the integration branch
+    on the remote after a `git fetch`, and `git diff c7d8643..<new pin> -- package.json package-lock.json` shows
+    no change to `version`, `dependencies`, `files`, `bin` or `scripts` unless the story being smoked names it;
+    otherwise the pin is not written (tests with a stand-in repository cover a SHA that is not a descendant and
+    a changed `version`).
+  - >-
+    [SEC MOD-4] Given every YAML file under scenarios/ui-quality/, when test/ui-quality-scenario-lint.test.ts
+    runs, then it fails on: a `baseUrl` key; a `goto` with `url`
+    (scenarios/ui-quality/smoke/simman-pr2-read-only.yaml excepted); any value matching `{{waitFile:`; a
+    non-null `storage_state` or `storageState`; and a `vision` step outside the files the test names
+    (scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml and the five files under
+    scenarios/ui-quality/act/). It also fails if any file under scripts/ui-quality/ invokes `simman synthesize`.
+    The test plants each fault in a scratch copy and is refused each time; the proof scenario passes.
+  - >-
+    [SEC MOD-4] Given a wrapper that is handed a storage-state path, when the path resolves outside the instance
+    folder, then the wrapper refuses before it starts SimMan (test).
+  - >-
+    [SEC MOD-9] Given each provider tried, when its first call is about to be made, then
+    docs/ui-quality/proof.md already records the key's tier or billing state and what the provider's terms say
+    about use of API inputs for training, human review and retention, with the date read; a provider whose terms
+    allow training on inputs is labelled so in the table.
+  - >-
+    [SEC MOD-9] Given a page about to be stored as an image, when the wrapper reads the page's text, then it
+    stores nothing when the text contains `/home/`, the OS user name, the host name, `/pantheon/shared/` or a
+    line of scenarios/ui-quality/page-text-deny.txt (a test serves a stand-in page that holds each in turn);
+    docs/ui-quality/proof.md lists the host strings that are knowingly shown (the instance path and the port).
+  - >-
+    [SEC MOD-10] Given judge-session.ts or simman-smoke.ts receives SIGTERM or SIGINT, or fails, when it exits,
+    then it has ended its child's process group and stopped the instance it started; a test interrupts a run and
+    finds no `simman`, browser or server process of that run ten seconds later.
+  - >-
+    [SEC MIN-1] Given the three scripts, when they run, then they set umask 077, and a test finds mode 0700 on
+    the session and capture folders and mode 0600 on run and judge reports, the child's output files, stored
+    images and the host ledger.
+  - >-
+    [SEC MOD-7, MIN-5] Given docs/ui-quality/owner-decisions.md, when it is read after this story, then it lists
+    three owner decisions, each with the finding it comes from, what it asks, its state (`open`, or the owner's
+    answer with a date) and what it gates: a provider-side budget or a key used only by this plan (MAJ-4; gates
+    only this story's first model call); an advisory for the weaknesses in published SimMan that the audit names
+    (MIN-5; gates nothing); a tag ruleset for `v*` and a protected environment on the publish job of
+    firefly-events/simman (MOD-7; gates nothing).
+steps:
+  - id: research
+    description: >-
+      Read contracts C4, C6, C7, C14 and C17 in the structured outline. Read what simman-branch-proto-judge
+      delivered: the integration worktree under /pantheon/code/worktrees/simman/, the `simman judge` flags
+      (provider, model, temperature, thinking) and the C4 draft it prints. Read SimMan's key check
+      (cli/run.mjs) and key variable names (cli/config.mjs). Find out, in an unattended shell, how Portunus
+      hands a secret to a child process (`portunus resolve --exec`, `portunus find`) and whether it prompts;
+      do not use `portunus inject --target file` or any form that writes the value to disk or puts it in an
+      argument vector ([SEC MOD-1]). Read ui/e2e/fixtures/make-runs.ts (what `start` writes into the
+      instance), and the state file, `content_sha256`, the `REAL-DATA` marker and the stop behaviour of
+      scripts/ui-sandbox.sh. Read the audit report (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md):
+      every finding it addresses to this story and its list "must be in place before the first model call".
+      Read each provider's terms on API inputs and the key's tier ([SEC MOD-9]). Derive
+      `max_cost_per_call_usd` from the published per-token prices of the dearest model the story may request,
+      at the request's token limits. Read docs/ui-quality/owner-decisions.md if the owner has already answered.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria: unattended key or a recorded 'cannot'; key in the child only, canary found nowhere; sandbox processes hold no key while judging; fixture data in the instance; one goto-and-capture image; a score per applicable criterion and a region per finding; the per-provider record; pin, clean worktree and ledger pre-checks; the four data refusals; the smoke run's order; ledger line shape; nothing outside /pantheon. Then one spec per `[SEC ...]` criterion, in the order the criteria are listed."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write scripts/ui-quality/ledger.ts (reserve, settle and sum the host ledger under a lock; write the
+      committed copy; read the ceiling and the maximum cost per call from scenarios/ui-quality/spend-limits.json
+      only; refuse a missing host file, or a copy that holds a line the host file lacks),
+      scripts/ui-quality/judge-session.ts (check the pin, the ignored files and the lock-file hash; refuse on
+      non-fixture data, the `REAL-DATA` marker or a content-hash mismatch; refuse without the owner's answer in
+      docs/ui-quality/owner-decisions.md; reserve; resolve the key into the child only, with an allowlisted
+      environment, an empty working directory and core dumps off; run `simman judge` from the pinned worktree;
+      meter each invocation; keep the child's output in 0600 files and search every written file for the key
+      value; write the C4 file; settle with a `judge` line; end the child and the instance on a signal) and
+      scripts/ui-quality/simman-smoke.ts (the six steps of C17, taking the story id, the instance mode and the
+      scenario; `npm ci --ignore-scripts`; the judge canary test must have run; the pin-move rule). Write
+      scenarios/ui-quality/proof/home.yaml (goto `/`, capture `home`), a draft
+      scenarios/ui-quality/personas/desktop-operator.yaml in the C3 shape, scenarios/ui-quality/spend-limits.json,
+      scenarios/ui-quality/page-text-deny.txt, test/ui-quality-scenario-lint.test.ts and
+      docs/ui-quality/owner-decisions.md. Create the host ledger (mode 0600) and its committed copy. Then, only
+      once the owner's answer on the provider-side budget is recorded, run the proof: record the provider's
+      terms and the key's tier in proof.md, start a look instance (`start` populates it), run the smoke run,
+      judge the image with each provider that has a key, stop the instance, and finish
+      docs/ui-quality/proof.md.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Extend test/ui-sandbox.test.ts with the four data refusals, the leaking stand-in test (a stand-in resolver
+      and a stand-in `simman`, so no real key and no network are used), the pin, dirty-worktree, missing-ledger
+      and over-ceiling refusals, the ledger's reserve, settle and sum, and the test each `[SEC ...]` criterion
+      names; write test/ui-quality-scenario-lint.test.ts. Check the live results by hand against the
+      criteria: the image exists and its SHA-256 is in proof.md; the C4 file parses; the ledger lines parse;
+      the pin equals the worktree's HEAD. Run `scripts/env.sh npm test`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that the key path is the only one (grep the three scripts and proof.md for key variable names and
+      for anything that prints an environment); that refusals happen before key resolution; that the ledger
+      stores no total; that the pin is written last; that no screenshot is committed; that proof.md answers
+      checkpoint C1's three questions in its first lines; that every `[SEC ...]` criterion has its named test or
+      its record in proof.md; and that the owner's answer on the provider-side budget was recorded before the
+      first model call. The security reviewer runs beside this step (see cross_cutting).
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes: the three scripts, the test additions and the scenario lint, the ledger's committed copy, the limits file, the page-text deny list, the pin, the proof scenario, the draft persona, owner-decisions.md and proof.md. The commit that adds the pin is the one that 'moves' it (C17 step 6). Report checkpoint C1's three answers to the orchestrator."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", simman: "the integration branch of firefly-events/simman in a detached worktree under /pantheon/code/worktrees/simman/, run as `node <worktree>/bin/simman` (no npm link, no global install, no npx)", vault: "Portunus CLI", tests: "node:test via tsx, through scripts/env.sh"}
+  key_files:
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed: start and stop; prints the state file's path; read and run, not edited"}
+    - {path: test/ui-sandbox.test.ts, purpose: "NEW in sandbox-start-fail-closed: the guard tests this story adds its refusal, canary-key and ledger tests to"}
+    - {path: ui/e2e/fixtures/make-runs.ts, purpose: "writes set A (three measured members), set B and the xss-fixture snapshot into an empty runs folder; run into the instance so the home view has data"}
+    - {path: ui/e2e/fixtures/hostile.ts, purpose: "the hostile strings make-runs.ts plants; the home view shows them as literal text, so the judged image contains untrusted text"}
+    - {path: ui/app/page.tsx, purpose: "the home view (`/`) that is captured and judged"}
+    - {path: scripts/env.sh, purpose: "every command goes through it; it does not export any API key"}
+    - {path: /pantheon/code/simman/cli/run.mjs, purpose: "SimMan at c7d8643: lines 118 to 123 refuse to run without a key for the grounding and verify roles"}
+    - {path: /pantheon/code/simman/cli/config.mjs, purpose: "SimMan at c7d8643: lines 30 to 35 name the key variables per provider"}
+    - {path: /pantheon/code/simman/engine/flow-runner.mjs, purpose: "SimMan at c7d8643: every native step except capture makes one vision verify call (lines 614 to 625); capture writes a full-page PNG (lines 410 to 425)"}
+    - {path: /pantheon/code/simman/engine/scenario.mjs, purpose: "SimMan at c7d8643: the authored scenario shape (action, expected, do); `capture` takes a screen name matching ^[a-z0-9][a-z0-9-]{0,63}$"}
+files_to_modify:
+  - {file: scripts/ui-quality/judge-session.ts, change: "NEW (first version): the judging-session runner of C17; the only code that holds the vision key"}
+  - {file: scripts/ui-quality/simman-smoke.ts, change: "NEW: the SimMan smoke run of C17"}
+  - {file: scripts/ui-quality/ledger.ts, change: "NEW: reserve, settle and sum the host ledger under a lock; write the committed copy; read the ceiling and the maximum cost per call from scenarios/ui-quality/spend-limits.json only"}
+  - {file: test/ui-sandbox.test.ts, change: "exists from sandbox-start-fail-closed (new in this epic); add: the data refusals of both scripts (label, marker, content hash, seed id), the leaking stand-in test, the pin, worktree, ignored-file and lock-hash refusals, the ledger's reserve, settle, sum and ceiling tests, the child's environment and argv, the signal clean-up and the modes"}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW: C14's committed copy, written by ledger.ts from the host ledger at this story's end; first lines: a reserved and a settled line for the smoke run, and for the judging of each provider tried", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
+  - {file: scenarios/ui-quality/simman.pin, change: "NEW: C7; one line, the 40-character SHA of the integration branch used", shared_append: true, shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
+  - {file: scenarios/ui-quality/proof/home.yaml, change: "NEW: the proof scenario (goto `/`, capture `home`); simman-pr1-provider-fix reuses it for its smoke run"}
+  - {file: scenarios/ui-quality/personas/desktop-operator.yaml, change: "NEW (draft): C3 shape; rubric-core-two-personas finishes its content"}
+  - {file: docs/ui-quality/proof.md, change: "NEW: checkpoint C1's three answers, the per-provider table, the image's SHA-256, the draft rubric quoted, the commands run"}
+  - file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
+    change: "NEW, on the host and outside every git worktree: the one ledger that is summed (C14 as changed by audit finding MAJ-4); mode 0600, opened for append only, written only by ledger.ts under its lock"
+  - file: "scenarios/ui-quality/spend-limits.json"
+    change: "NEW: the one committed source of the spend ceiling and of the maximum cost per call: { schema: 1, ceiling_usd: 100, max_cost_per_call_usd: <derived in the research step> }"
+  - file: "docs/ui-quality/owner-decisions.md"
+    change: "NEW: the owner decisions the security plan audit left open (provider-side budget or a key used only by this plan; an advisory for the weaknesses in published SimMan; a tag ruleset and a protected publish environment), each with its state and what it gates"
+  - file: "test/ui-quality-scenario-lint.test.ts"
+    change: "NEW: the scenario lint of audit finding MOD-4 over every YAML file under scenarios/ui-quality/ and every script under scripts/ui-quality/"
+  - file: "scenarios/ui-quality/page-text-deny.txt"
+    change: "NEW: one string per line that must not appear in the text of a page whose image is kept (audit finding MOD-9); read by the wrappers and by capture.ts"
+code_examples:
+  - title: "The fixture generator run into the instance (ui/e2e/fixtures/make-runs.ts): its runs folder must be empty or missing"
+    file: ui/e2e/fixtures/make-runs.ts
+    snippet: |
+      // The e2e data generator: real snapshot data for the UI's production-build e2e.
+      //
+      //   node --import tsx ui/e2e/fixtures/make-runs.ts <runsDir>      (from the repo root, through scripts/env.sh)
+      //
+      // 1. Set A (ui-crawl-sets-list): crawls the fixture app (test/fixtures/server.ts, on 127.0.0.1 only)
+      //    as one crawl set at desktop, tablet and mobile with maxStates 5 into <runsDir>, which must be
+      //    empty or missing; measures the set (scores.json per member, sets/<id>/scores-set.json); then
+      //    rewrites tablet's graph.json bytes (same graph, other bytes), so tablet's scores read
+      //    "graph changed" and set A carries "Stale scores".
+  - title: "Why the proof's capture run holds a key: SimMan at c7d8643 refuses to run without one"
+    file: /pantheon/code/simman/cli/run.mjs
+    snippet: |
+      // The run command uses grounding + verify; fail early if a hosted role lacks its key.
+      const missing = missingKeyRoles(providers, ['grounding', 'verify']);
+      if (missing.length) {
+        errLog(`error: missing API key for hosted role(s): ${missing.join(', ')}. Set GEMINI_API_KEY (or GOOGLE_API_KEY), or run with --local.`);
+        return 2;
+      }
+  - title: "The key variable names the sandbox must never hold and the child may (SimMan cli/config.mjs)"
+    file: /pantheon/code/simman/cli/config.mjs
+    snippet: |
+      const KEY_ENVS = {
+        google: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY'],
+        gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY'],
+        openai: ['OPENAI_API_KEY'],
+        anthropic: ['ANTHROPIC_API_KEY'],
+      };
+  - title: "The authored scenario shape the proof scenario follows (SimMan scenarios/example.yaml)"
+    file: /pantheon/code/simman/scenarios/example.yaml
+    snippet: |
+      id: example-publish-post
+      baseUrl: http://localhost:3100   # override with --base-url
+
+      steps:
+        - action: Open the compose page
+          expected: The compose form is visible
+          do: { goto: "/compose" }
+design_decisions:
+  - decision: >-
+      Contract C7, the SimMan pin, written first here. `scenarios/ui-quality/simman.pin` holds one line: a
+      40-character SHA on the append-only integration branch. A capture or judging session refuses to start
+      when the SimMan worktree's HEAD differs from the pin or the worktree is dirty. SimMan never shells out to
+      git: the Ariadne wrapper checks the pin and passes `--build-id <sha>` once the pinned SimMan accepts that
+      flag (simman-pr3-report-evidence); until then the wrapper records the SHA beside the report itself. The
+      pin moves only by a commit in Ariadne, after a smoke run succeeded.
+    rationale: "Outline section 2.1, C7. The integration branch only gains commits, so a SHA a baseline was judged at is never orphaned, and a scorecard can name the capture SHA and the judging SHA."
+  - decision: >-
+      Contract C14, the spend ledger, created here and changed by the security plan audit (MAJ-4). The ledger
+      that is summed is one host file outside every git worktree,
+      /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl (mode 0600, opened for append only, written
+      only by ledger.ts under its lock). `docs/ui-quality/spend-ledger.jsonl` is a committed copy that
+      ledger.ts writes from the host file at each story's end; nothing sums the copy. One JSON line:
+      `schema` (1), `ts` (ISO 8601 UTC), `session_id`, `phase` (reserved | settled), `story`, `kind`
+      (smoke | calibration | judge), `provider`, `model`, `calls`, `input_tokens`, `output_tokens`, `usd`,
+      `estimated`. Reserve, then settle: before its first vision call a session or smoke run appends a
+      `reserved` line whose `usd` is its worst case (images x personas x asks x 4 attempts x
+      `max_cost_per_call_usd`); when it ends, however it ends, it appends a `settled` line with the same
+      `session_id` and the measured figures (output tokens include thinking tokens). A run that makes no
+      vision call appends only a settled line with `calls: 0`. The sum is every settled line plus every
+      reserved line that has no settled line of the same `session_id`. `estimated` is true when the tokens
+      did not come from the provider's reply (every SimMan adapter line until
+      simman-pr4-provider-shape-judge-role); an estimated line's `usd` is `calls` x `max_cost_per_call_usd`
+      and is never 0 when `calls` is above 0. No cumulative figure is stored. A session refuses to start when
+      the host file is missing, when the committed copy in the current checkout holds a line the host file
+      lacks, or when the sum plus its reservation would exceed the ceiling. Inside a session the runner adds
+      each invocation's usage to a running total and stops before the call that would pass the ceiling.
+      Capture makes no vision call and writes no line once simman-pr3-report-evidence lands.
+    rationale: "Outline section 2.1, C14, as changed by audit finding MAJ-4 (the outline's section 'Security plan audit (2026-12-02)' records the change). A tracked ledger differs between worktrees and a checkout can reset it; a check made once before a session lets a crashed or retried session spend unseen; and two sessions started together both pass it. One host file, a reservation before the first call and metering inside the session close those three. A missing ledger must stop a session, not start a fresh count."
+  - decision: "The ceiling and the maximum cost per call are read from one committed file, scenarios/ui-quality/spend-limits.json: { schema: 1, ceiling_usd: 100, max_cost_per_call_usd: <number> }. No flag and no environment variable changes either, and ledger.ts takes no override. This story writes the file once: `ceiling_usd` is the plan's USD 100, and `max_cost_per_call_usd` is derived in the research step from the published per-token prices of the dearest model the story may request, at the request's limits (the image's input tokens, `max_output_tokens` and any thinking budget), with the price source and its date recorded in proof.md. A later change to the file is the owner's commit and is noted in docs/ui-quality/owner-decisions.md. A session's projection is its reservation, so no caller passes in a cost."
+    rationale: "Audit finding MAJ-4: an override and a projection supplied by the caller, which could be zero, made the ceiling advisory. A path under scenarios/ui-quality/ is also on the list of paths a finding-derived fix story may not touch (MOD-5). The file's name and its two keys are the planner's; the audit asks only for one committed file."
+  - decision: >-
+      Contract C17, the SimMan smoke run, implemented by simman-smoke.ts exactly as six steps: (1) `npm test`
+      holds in the integration worktree at the candidate SHA; (2) a sandbox instance is started in the mode the
+      story names, with `data: fixture`; (3) the story's scenario runs against the instance's base URL
+      (`scenarios/ui-quality/smoke/<story>.yaml`; for this story and for simman-pr1-provider-fix it is
+      `scenarios/ui-quality/proof/home.yaml`); (4) the run counts as succeeded when the exit code is 0 and the
+      truth the story names holds (here: the PNG was written); (5) the run's `reserved` ledger line, appended
+      before step 3 when the scenario will make vision calls, is followed by its `settled` line of kind `smoke`;
+      (6) only then is the pin file written, and a commit in Ariadne moves the pin.
+    rationale: "Outline section 2.1, C17. Every SimMan story ends with 'smoke run; the pin moves', so the six steps are code, not a habit."
+  - decision: >-
+      Contract C17, the judging session, first version in judge-session.ts: check the pin, a clean worktree
+      with no ignored file but `node_modules/`, and the lock-file hash; refuse a state file or capture index
+      whose `data` is not `fixture`, an instance with a `REAL-DATA` marker, and a `content_sha256` or committed
+      seed id that does not match; pre-check the ledger and reserve; resolve the key from Portunus into the
+      child process only; run `simman judge` from an empty working directory; meter each invocation; write
+      one C4 file per image and persona; settle the ledger; stop if the reported model version changes within
+      a session.
+      Walking a capture index against C2's applicability table is added by calibration-run.
+    rationale: "Outline C17 and the Files line of calibration-run ('walks an index against the applicability table'). The checks come before the key, so a refused session never holds one."
+  - decision: "simman-smoke.ts never reads or resolves a key itself. When a smoke scenario needs one (a `vision` step, or any `simman run` before simman-pr3-report-evidence), it calls the one function judge-session.ts exports that spawns a child with the key in that child's environment."
+    rationale: "The outline says judge-session.ts is the only code that holds the key, and also that smoke runs with vision steps hold one (locked decision 6; the smoke runs of simman-pr1 and simman-pr4). One exported spawn function keeps both true: there is still exactly one place where a key is resolved and handed on."
+  - decision: "The key travels only as an environment variable of the judging or smoke child. It is not written to a file (so no `portunus inject --target file`, no temp file), not printed, and not placed in the ledger, the C4 file, proof.md, the state file or the pin. The scripts never log a child's environment or a full command line that could carry it."
+    rationale: "Part 3b security: 'Resolved from Portunus at run time by judge-session.ts into its child process only.' A file or a log outlives the process and is how a key reaches a report or a commit."
+  - decision: >-
+      The C4 fields this story reads from the prototype's report (a draft until simman-pr5-judge-stored-image):
+      `images[].path` and `sha256`; `persona`; `simman_sha` (filled by the wrapper at this SHA);
+      `model.requested` and `model.reported`; `request.temperature`, `thinking`, `max_output_tokens`,
+      `structured_output`; `cells[]` with `criterion`, `scores`, `median`, `range`, `valid_asks`, `status`
+      (scored | unscored); `findings[]` with `criterion`, `severity`, `region`, `text`; `usage.calls`,
+      `input_tokens`, `output_tokens`. A reply that is not strict JSON is `unscored`, never a number.
+    rationale: "Outline C4. The proof needs the score per criterion, the region per finding, the tokens for the cost figure and the reported model version; the rest of C4 arrives with PR 5."
+  - decision: "The image is captured with `--device 1440x900` (the size that becomes `desktop` in the sizes table, C15) and is a full-page PNG, because the viewport capture option arrives with simman-pr3-report-evidence. It stays in /pantheon/scratch/ariadne/ui-quality/proof/ and is cited in proof.md by its SHA-256."
+    rationale: "Outline criterion 4 and C5 ('PR 3 adds a viewport option to capture'). Images stay in scratch until the owner signs the final scorecard; only the design-of-record screenshots are ever committed."
+  - decision: "The draft persona follows C3: `schema` (1), `id` (desktop-operator), `who`, `knowledge` (new | returning), `goal` (one sentence), `tasks` (one sentence per view; here `home` only), `size` (desktop), `device` (the SimMan device string, which must agree with the size), `point_of_view`, `storage_state` (null)."
+    rationale: "Outline C3 and the Files line ('personas/desktop-operator.yaml (new, draft)'). The persona enters the judge prompt as a header only; rubric-core-two-personas owns its final content."
+  - decision: "[SEC MAJ-1] From the pin at which simman-pr2-read-only lands `--allow-origin`, every `simman run` a wrapper starts carries the flag once for each origin of `base_url` and of the non-null `viewer_url`, `guide_url` and `guide_host_url` in state.json, and for no other origin. The wrapper learns whether the pinned SimMan has the flag from its usage text (`node <worktree>/bin/simman --help`), not from a list of SHAs. From the pin at which simman-pr3-report-evidence lands `page_origin`, the wrapper reads every step's `page_origin` in the run report and fails the run when one is not in that set. Before the PR 2 pin the scenario lint is the only confinement."
+    rationale: "Audit finding MAJ-1. The base URL constrains where a run starts, not what the browser loads afterwards, and every loopback service on this host, the real `ariadne ui` on port 3200 included, is reachable from that browser. Reading the usage text is the planner's choice of mechanism; the audit fixes only the argv and the refusal."
+  - decision: "[SEC MAJ-3] The runner never relays its child's output. The child's stdout and stderr go to files of mode 0600 under the session's scratch folder. When the child exits, the runner searches every file the session wrote (those two, the report, the C4 file and the copies of the ledger lines it appended) for the key value; on a hit it deletes each file that holds it, stores no C4 file, moves no pin, exits non-zero and prints 'key value found in output; rotate the key' without the value. simman-smoke.ts fails step 1 unless SimMan's test `judge canary: the key reaches no output` ran and passed at the candidate SHA."
+    rationale: "Audit finding MAJ-3. A canary test with a well-behaved stand-in proved the wrapper and nothing about SimMan, and the judge's retries and error text are a path of their own. The stand-in now leaks on purpose, and the real judge's canary test is a precondition of the pin. The test's name is fixed by simman-branch-proto-judge."
+  - decision: "[SEC MOD-1] The judging child's environment is built from an allowlist: `PATH`, `HOME`, `TMPDIR`, `PLAYWRIGHT_BROWSERS_PATH` and the one key variable of the provider in use. Nothing is inherited, so `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS`, proxy variables, `SIMMAN_MLX_URL`, `MLX_URL`, `BASE_URL` and the other key names never reach it. The key is in no argument vector of any process the scripts start, the child runs with core dumps disabled, and a vault entry that needs approval gets a time-boxed approval for the session; its gate is never cleared."
+    rationale: "Audit finding MOD-1. An inherited environment lets a caller's shell load code into the key-holding process or redirect its calls, and an argument vector is readable by every user on the host while the process lives."
+  - decision: "[SEC MOD-3] What the pin check covers besides HEAD equal to the pin and a clean worktree. `git status --porcelain --ignored` in the SimMan worktree lists nothing but `node_modules/`. Every `simman` invocation runs from an empty folder created under the session's scratch folder, so no `simman.config.*` or `.simmanrc.*` file is discovered. Dependencies come from `npm ci --ignore-scripts` with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`; the smoke procedure writes the SHA-256 of package-lock.json to `node_modules/.uiq-package-lock.sha256`, and a session compares it with the worktree's lock file before it starts. A pin moves only to a descendant of the previous pin that is reachable from the integration branch on the remote after a fetch, and only if package.json's `version`, `dependencies`, `files`, `bin` and `scripts` are unchanged since c7d8643, unless the story being smoked names the change."
+    rationale: "Audit finding MOD-3. A SHA fixes every tracked byte and nothing untracked beside it: a planted config file can send every screenshot to another endpoint with no key needed, and install scripts run code at install time. The record file lives inside `node_modules/` so that the ignored-files check still lists only that folder; that placement is the planner's."
+  - decision: "[SEC MOD-4] test/ui-quality-scenario-lint.test.ts reads every YAML file under scenarios/ui-quality/ and fails on: a `baseUrl` key; a `goto` with `url` (the one exception is scenarios/ui-quality/smoke/simman-pr2-read-only.yaml, whose foreign-origin step is the test of the allowlist); any value matching `{{waitFile:`; a non-null `storage_state` or `storageState`; and a `vision` step outside the files the test names. That list is fixed here so that later stories need not edit the test: scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml, and the five act scenarios scenarios/ui-quality/act/measure.yaml, queue.yaml, priorities.yaml, accept.yaml and reject.yaml. The test also fails if any file under scripts/ui-quality/ invokes `simman synthesize`. A wrapper refuses a storage-state path that resolves outside the instance folder."
+    rationale: "Audit finding MOD-4. SimMan can type a host file into a page, navigate to an absolute URL, load sign-in state and run a plan a model wrote, and this plan needs none of that. Until the PR 2 pin this lint is also the only origin confinement (MAJ-1). Naming the allowed `vision` files up front is the planner's, so that parallel stories do not share an edit to this test."
+  - decision: "[SEC MOD-9] Before a provider's first call, proof.md records the key's tier or billing state and what the provider's terms say about use of API inputs for training, human review and retention, with the date read; a provider whose terms allow training on inputs is labelled so in the table. Before an image is kept, the wrapper reads the page's text and keeps nothing when it contains `/home/`, the OS user name, the host name, `/pantheon/shared/` or a line of scenarios/ui-quality/page-text-deny.txt. At the proof SHA the SimMan report carries no page text, so the wrapper fetches the captured path from the instance's base URL, strips the markup and checks that text; on a hit it deletes the PNG and exits non-zero before judging. proof.md lists the host strings that are knowingly shown: the instance path and the port."
+    rationale: "Audit finding MOD-9. Fixture screenshots still show instance paths and ports, and that no user or host name is shown is true by accident, not by a check. Fixture images leave the host on the first call, so the terms are read before it. Fetching the path again is the planner's mechanism for the proof SHA; capture-route-views applies the same rule in capture.ts."
+  - decision: "docs/ui-quality/owner-decisions.md is created here; the audit's resolution placed it in this story because epic-base-and-timing was already being built. It holds one entry per owner decision: the finding it comes from, what is asked, its state (`open`, or the owner's answer with a date) and what it gates. Three entries at creation: a provider-side budget or quota, or a key used only by this plan (MAJ-4), which gates this story's first model call until answered, where 'proceed on the local controls' is an answer; an advisory for the weaknesses in published SimMan (MIN-5), open, gating nothing; a tag ruleset for `v*` and a protected environment on the publish job of firefly-events/simman (MOD-7), open, gating nothing."
+    rationale: "Planner ruling on the audit's owner items. The local spend controls are required whatever the owner answers. A provider-side budget is the only control that holds if a script is wrong, so the first call waits until the owner has said which applies. The other two do not gate: the pre-push hook and the public-content check are required regardless."
+cross_cutting:
+  - {concern: documentation, action: "docs/ui-quality/proof.md is new and is the record checkpoint C1 reads. docs/ui-quality/owner-decisions.md is new and holds the owner decisions the security plan audit left open. Each of the three scripts carries a usage header. README.md's section on running a grading session is written by final-grade-scorecard."}
+  - {concern: security, action: "security:impl-audit rides beside this story. The security reviewer checks: the key is resolved in one place, reaches only the child's environment, and appears in no file, log, ledger line, report or echoed command (the canary test and a grep of every written file); refusals on pin, worktree, ledger and non-fixture data all happen before the key is resolved; no sandbox process holds a key while judging runs; the judged image came from a `data: fixture` instance and contains hostile fixture text that the runner treats as data; nothing the story pushes or commits contains a vault entry name or a key; each P0 finding addressed to this story has a named check. The audit's findings for this story are the criteria tagged `[SEC ...]`, and .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md maps its list 'must be in place before the first model call' to them."}
+risks:
+  - {severity: high, description: "Outline risk 1: Portunus cannot resolve a vision key unattended, or no provider answers from this host.", mitigation: "The story's first criterion allows a recorded 'cannot'; checkpoint C1 then pauses only the judging track. The scripts, tests, ledger and refusals still land, and capture needs no key after simman-pr3."}
+  - {severity: high, description: "Outline risk 4: the key reaches a file, a log or a sandbox process.", mitigation: "One resolving function; child environment only; a canary-key test over every output; the sandbox environment check repeated while the child runs; the security reviewer beside the story."}
+  - {severity: medium, description: "`portunus resolve --exec` substitutes a secret into the argv of the command it starts, so a careless form would leave the key readable in a process's command line.", mitigation: "[SEC MOD-1] No argument of any process the scripts start may hold the key, short-lived ones included: a test inspects the argv of each spawn under a stand-in resolver, and the review reads /proc/<pid>/cmdline of the judging child."}
+  - {severity: medium, description: "Outline risk 13: a provider rejects a setting (a non-default temperature, a thinking option) or no longer serves the default model.", mitigation: "The prototype judge takes provider, model, temperature and thinking as flags; proof.md records what each provider accepted, and simman-pr1-provider-fix builds on that record."}
+  - {severity: medium, description: "The judged image contains the hostile fixture strings, which are instructions in the model's eyes.", mitigation: "The prompt asks for findings before scores and the reply is cut to its schema (simman-branch-proto-judge); the runner never acts on reply text; findings text is stored as quoted data."}
+  - {severity: low, description: "Another sandbox story edits test/ui-sandbox.test.ts while this story is open.", mitigation: "Planner ruling: this story owns the file in Step 1. sandbox-build-by-sha and sandbox-seed-freeze write their tests to test/ui-sandbox-build.test.ts and test/ui-sandbox-seed.test.ts; sandbox-viewer-guide extends this file only after this story, through its dependency on capture-route-views."}
+  - severity: high
+    description: "[SEC MAJ-4] A loop, a retry storm or two sessions started together spend past the ceiling before any check sees it, or a checkout resets the ledger."
+    mitigation: "Reserve before the first call, settle after, meter inside the session, sum one host file outside every worktree, and read the ceiling from one committed file. The owner's provider-side budget, if one is set, bounds what a wrong script can spend; proof.md records whether one is set."
+  - severity: high
+    description: "[SEC MAJ-2] An instance labelled `fixture` serves other data, and its screenshots go to a hosted model."
+    mitigation: "The runner refuses on the `REAL-DATA` marker, on a content-hash mismatch before the first step and after the last, and on a seed id that differs from the committed one; each refusal comes before key resolution."
+  - severity: medium
+    description: "[SEC] The story now carries the plan audit's criteria as well as its own, which is far more than a medium story usually holds."
+    mitigation: "The criteria are grouped by finding tag, and most are one test each with stand-ins and no network. The steps keep their order: scripts and tests first, the live proof last, and the live proof starts only when every refusal test holds. If the story is running long, the builder reports to the orchestrator and trims no criterion."
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) A vision key is resolved from Portunus with no prompt in an unattended shell, or the story records
+      that it cannot be. (2) `judge-session.ts` is the only code that holds the key; it passes it to the child process
+      only, and the environment check of the sandbox story is repeated while it runs. (3) The instance holds fixture data
+      from `ui/e2e/fixtures/make-runs.ts`, run into the instance, so the home view is not its empty state.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) One image of `/` at `desktop` size is captured from the base URL in C6, using native `goto` and `capture` only,
+      because read-only does not exist yet. (5) `simman judge` at the pinned SHA returns a score per applicable criterion
+      and findings that each name a region. (6) Seconds, tokens and cost per judged image are recorded for each provider
+      tried, with the temperature, thinking and structured-output settings each accepted.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (7) The session checks the pin and a clean worktree, sums the ledger and appends a line. (8) `judge-session.ts` and
+      `simman-smoke.ts` refuse an instance or a capture index whose `data` is not `fixture`; `test/ui-sandbox.test.ts`
+      covers both refusals. (9) The pin holds the SHA used. (10) Nothing is written under `/home` or `/tmp`.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      The judging session. `scripts/ui-quality/judge-session.ts` (new; first version by `proof-grade-home`) is the only
+      code that holds the vision key. It checks the pin and a clean worktree, refuses a capture index whose `data` is not
+      `fixture`, pre-checks the ledger, resolves the key from Portunus into the child process only, walks the capture
+      index against C2's applicability, writes one C4 file per image and persona, and stops if the reported model
+      version changes.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Validation and checkpoint C1. After `proof-grade-home`: does Portunus resolve a key without a prompt, does a
+      provider answer from this host with structured output, and what does one judged image cost? If either of the first
+      two is "no", the judging track pauses and reports. Capture needs no key, so Steps 2, 4, 5 and every deterministic
+      fix carry on.

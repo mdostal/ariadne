@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "family": "viewer-guide",
+  "view": "viewer-graph",
+  "check": "check-2",
+  "sizes": [
+    "phone",
+    "tablet",
+    "tablet-landscape"
+  ],
+  "scheme": null,
+  "fix_story": "viewer-fixes",
+  "recorded": "2026-12-04",
+  "note": "Check 2 by the route views' definition (shared probe ui/e2e/mobile/geometry-probe.ts, C9 numbers). Every control is under 44x44: 25 of 25 at phone; 27 of 27 at tablet and tablet-landscape (24 standalone, plus the footer's 3 inline links under the 24px inline minimum; the footer is hidden on a phone). Among them the selects, buttons, search and filter inputs and chips at 32px high (viewer.css:34, :56), the chips' number inputs at 64x24 (:57), the close button at 32x32 (:102), and the details panel's route link (viewer.js:350) and link buttons (:101). Neighbouring controls are 6px apart, under the 8px gap: chips, filter inputs and buttons (17 pairs at phone, 12 at tablet and tablet-landscape)."
+}

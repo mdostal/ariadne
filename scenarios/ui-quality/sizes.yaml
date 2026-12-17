@@ -1,0 +1,15 @@
+# Contract C15: the sizes table of plan ui-quality-passes (owner: view-manifest).
+# These ids are the only size names in the epic: C1 (the view files beside this one), C3, C5, C8, C9
+# and C13 name a size by one of them and by nothing else. Read only through
+# scripts/ui-quality/manifest.ts. `touch: false` is a mouse; `scale` is the device scale factor.
+# A field added later is optional with a default; any other change bumps `schema`.
+schema: 1
+sizes:
+  desktop:          { width: 1440, height: 900,  scale: 1, touch: false }  # capture; desktop personas; tree and modes specs
+  desktop-suite:    { width: 1280, height: 720,  scale: 1, touch: false }  # the existing browser suite and the keyboard specs
+  phone:            { width: 390,  height: 844,  scale: 2, touch: true }   # capture; phone-check-in; every clean check
+  tablet:           { width: 768,  height: 1024, scale: 2, touch: true }   # capture; tablet-reviewer; every clean check
+  tablet-landscape: { width: 1024, height: 768,  scale: 2, touch: true }   # check 2 only
+  half-window:      { width: 720,  height: 900,  scale: 1, touch: false }  # capture; checks 1, 9 and 10
+  reflow:           { width: 320,  height: 844,  scale: 2, touch: true }   # check 1 only
+  zoom:             { width: 720,  height: 450,  scale: 2, touch: false }  # low-vision: a stand-in for 200% zoom on 1440x900

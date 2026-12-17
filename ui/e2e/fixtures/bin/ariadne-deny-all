@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// The deny-all stand-in for the `ariadne` CLI (story sandbox-start-fail-closed, contract C6). The UI
+// sandbox (scripts/ui-sandbox.sh) points ARIADNE_BIN here, by absolute path, on `look` and `perf`
+// instances, where a model may click anything: every write route then fails, and nothing runs.
+//
+// It does exactly two things, whatever its argv:
+//   1. When ARIADNE_STUB_LOG is set, it appends one JSON line {argv, caller} to that file, the same line
+//      the e2e stub (./ariadne) writes, so a later story can prove the stub was never invoked.
+//   2. It exits 3 with nothing on stdout (the UI reads that as "the CLI did not print a JSON envelope"
+//      and shows its usual failure) and one line on stderr (the UI drains and drops stderr).
+// It starts no process and writes no file under ARIADNE_HOME or ARIADNE_RUNS. It loads node:fs only:
+// test/ui-sandbox.test.ts checks that no module that can start a process is named in this file.
+"use strict";
+const fs = require("node:fs");
+
+const argv = process.argv.slice(2);
+const log = process.env.ARIADNE_STUB_LOG;
+if (log) {
+  try {
+    fs.appendFileSync(log, `${JSON.stringify({ argv, caller: process.env.ARIADNE_CALLER ?? null })}\n`, { mode: 0o600 });
+  } catch {
+    // Logging is best effort; the answer is the same either way.
+  }
+}
+process.stderr.write("ariadne-deny-all: this sandbox instance runs no command\n");
+process.exit(3);

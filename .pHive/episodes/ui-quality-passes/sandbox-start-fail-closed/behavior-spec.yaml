@@ -1,0 +1,5 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T02:59:26Z"
+artifacts: [.pHive/epics/ui-quality-passes/specs/sandbox-start-fail-closed.feature]
+notes: "One scenario group per acceptance criterion (AC1 to AC12) and per [SEC ...] criterion (AC15 to AC22); AC13 and AC14 are checked in the report and by the test step's commands. Each refusal names a rule id on stderr so the tests can tell refusals apart."

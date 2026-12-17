@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "app-graph",
+  "check": "check-2",
+  "sizes": [
+    "phone",
+    "tablet",
+    "tablet-landscape"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-app-graph",
+  "recorded": "2026-12-02",
+  "note": "At tablet and tablet-landscape the top-bar tabs and .btn controls are 28px high (the 2.75rem rule in globals.css:281-284 sits under max-width 720px only); at every size the brand link (73x32), the running-jobs badge (146x21) and breadcrumb links (18px high) are under 44; the graph selects (28px), radio and check labels (24px), and the list rows (.graph-item, the canvas mirror) touch with 0px between them."
+}

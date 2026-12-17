@@ -14,6 +14,7 @@
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC] (src/cli/contrast.ts)
 // ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout] (src/cli/chart.ts)
 // ariadne guide route|serve|mcp --config <file> <runDir|graph.json>... (docs/guide.md, src/cli/guide.ts)
+// ariadne check <run-dir|set-dir|set-id> (findings.json from stored data: docs/quality.md, src/quality/cli.ts)
 // ariadne auth --config <file> [--if-stale] (src/cli/auth.ts, docs/auth.md)
 // ariadne pin record|show ... (src/cli/pin.ts, docs/pinned-crawls.md)
 // ariadne ui [--port N]
@@ -40,6 +41,7 @@ import { diffCommand, DIFF_USAGE } from './cli/diff.ts';
 import { contrastCommand, CONTRAST_USAGE } from './cli/contrast.ts';
 import { chartCommand, CHART_USAGE } from './cli/chart.ts';
 import { guideCommand, GUIDE_USAGE } from './cli/guide.ts';
+import { CHECK_USAGE } from './quality/usage.ts';
 import { authCommand, AUTH_USAGE } from './cli/auth.ts';
 import { pinCommand, PIN_USAGE } from './cli/pin.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
@@ -84,6 +86,7 @@ ${DIFF_USAGE}
 ${CONTRAST_USAGE}
 ${CHART_USAGE}
 ${GUIDE_USAGE}
+${CHECK_USAGE}
 ${AUTH_USAGE}
 ${PIN_USAGE}
   ariadne jobs list [--active] [--json]   (marks crashed jobs failed)
@@ -410,6 +413,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'contrast') return contrastCommand(rest);
   if (cmd === 'chart') return chartCommand(rest);
   if (cmd === 'guide') return guideCommand(rest);
+  if (cmd === 'check') return (await import('./quality/cli.ts')).checkCommand(rest);
   if (cmd === 'auth') return authCommand(rest);
   if (cmd === 'pin') return pinCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);

@@ -1,0 +1,17 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T16:10:00Z"
+artifacts:
+  - "simman:engine/providers.mjs, engine/flow-runner.mjs, agent/synthesize.mjs, cli/config.mjs, cli/report.mjs, cli/run.mjs, engine/browser-context.mjs (read at 281a421)"
+  - "simman:engine/judge.mjs on integration/judge c7b23e3 (readProviderReply: where each provider puts its tokens and model version)"
+  - "scripts/ui-quality/simman-smoke.ts, scripts/ui-quality/ledger.ts, test/ui-sandbox.test.ts (read)"
+  - ".pHive/episodes/ui-quality-passes/simman-pr{1-provider-fix,2-read-only,3-report-evidence}/review*.yaml, docs/planner-decisions.md, the security audit and resolution, docs/ui-quality/proof.md (read)"
+findings:
+  - "Base: PR 3's branch feat/report-evidence at 281a421 (#5); integration/judge c7b23e3 = current pin."
+  - "Story line numbers moved with PRs 1 to 3: adapters return at providers.mjs:187, :208, :233; askVision :244; ask() flow-runner.mjs:75-84 (parse at :153 and :176); synthesize.mjs:207; ROLES config.mjs:32."
+  - "Token fields (from the prototype judge): Google usageMetadata.promptTokenCount / candidatesTokenCount + thoughtsTokenCount, modelVersion; Anthropic usage.input_tokens (+ cache_creation/cache_read) / output_tokens, model; OpenAI-compatible usage.prompt_tokens / completion_tokens, model."
+  - "No existing test reads askVision's return value; synthesize returns `raw` to its caller, which stays the text."
+  - "Conflict found: cli/__tests__/report-file.test.mjs '[SEC MAJ-1] the report holds exactly the allowlisted keys ... and no usage' asserts models = grounding, synth, verify and no usage on a run that makes (faked) verify calls. AC 4 (judge model in the report) and AC 5 (usage of a run with calls) contradict it, so that one test's assertions must change; every other existing test is kept as is."
+  - "simman-smoke.ts settles every smoke line as estimated with 0 tokens and does not pass --skip-verify to a run with a vision step; it needs to read the run report's usage, settle measured tokens (estimated false) and check non-zero usage for this story."
+  - "checkRunReport checks schema, simman_sha and result only (PR 3 review finding 5); its test passes a 3-key object."
+  - "PR 3 review leftovers 1-4 and nit 8 sit in engine/browser-context.mjs (SPECULATION_RULES_OFF, CONTROL_RE, URL_IN_TEXT_RE, redactUrl), cli/report.mjs requests() and engine/flow-runner.mjs (:615, :618, :742; :651, :666)."

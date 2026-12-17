@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "family": "gesture-lazy",
+  "view": "app-graph",
+  "check": "check-5",
+  "sizes": [
+    "phone",
+    "tablet"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-app-graph",
+  "recorded": "2026-12-02",
+  "note": "a touch drag that starts on the graph canvas ([data-graph-canvas]) leaves window.scrollY unchanged on every page state with a canvas (loaded, partial, stale, not-measured): the graph takes the gesture for panning. The owner count holds at phone (.graph-items, 62vh, lies below the first screen)."
+}

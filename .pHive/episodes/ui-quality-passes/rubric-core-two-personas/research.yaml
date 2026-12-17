@@ -1,0 +1,12 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T10:00:25Z"
+artifacts: []
+notes:
+  - "Design 3.2 table: seven rows; the row labels are prose (Clarity, Hierarchy and density, Cleanliness (judge as if all text were placeholder), ...), the cells at 1, 3 and 5 are the 21 anchor strings, identical to the strings inlined in the story's C2 block."
+  - "Manifest at 46fac50: 18 view files; 57 page-state keys (54 on the 15 route views, one `loaded` on each non-route view; corrected after review). sizes.yaml has desktop 1440x900@1 mouse and phone 390x844@2 touch."
+  - "Seed (seed-worst-case-fixture): every page-state key is clock static except job.running, which is clock restamped, is never captured or judged, and so gets no applicability row."
+  - "SimMan judge at pin c81d15e (engine/judge.mjs): loadRubric/loadPersona read a file and check it with no provider call. Rubric keys schema, scale, criteria, severity, conditions, applicability; criterion keys id, question, note, needs, stops, anchors; anchor keys 1, 3, 5; criterion ids the fixed seven; persona keys schema, id, who, knowledge, goal, tasks, size, device, point_of_view, storage_state; goal one line. It does not check the values of needs, stops, severity, conditions, applicability, tasks, size or device."
+  - "Prototype gaps for the record (not this story's to fix): the prompt at the pin carries every criterion in the file and none of the persona's tasks; applicability is not read by the judge. A session must narrow the criteria per row (calibration-run, PR 5) and PR 5 must put the view's task in the prompt for findability to be judged against it."
+  - "UI controls for the task sentences: the job page offers Cancel (queued, running) and Run again / Resume (stopped crawl jobs; every fixture job but job.running is a crawl-set-chunk job); progress has the Start or resume form and the queue's Cancel; set page has Measure set / Re-measure set; priorities has Add rule and Edit weight, also on its empty state; not-found has a link back to Crawl sets."
+  - "Draft persona from proof-grade-home: desktop-operator with one task (home). docs/ui-quality/proof.md section 9 gives the draft questions; they are the starting point for the questions here."

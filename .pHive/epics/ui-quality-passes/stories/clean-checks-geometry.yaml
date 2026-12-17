@@ -1,0 +1,272 @@
+id: clean-checks-geometry
+epic: ui-quality-passes
+title: Clean checks 2, 3, 4, 9, 10 and 11 as geometry assertions on every view
+status: pending
+complexity: high
+methodology: bdd
+step: 4
+depends_on: [mobile-projects-harness]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.known_failure_files.geometry
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "epic-close"
+  source:
+    kind: manual
+    ref: "ls ui/e2e/known-failures/geometry/*.json | wc -l. The count at this story's integrate step is the first recorded value. At epic close every file is gone or its view and check carry a triage id."
+  verify_at: "epic close"
+  owner: tester
+description: |
+  Writes ui/e2e/mobile/geometry.spec.ts: six of the eleven deterministic "clean" checks, each as one
+  named Playwright test per view, run through the sandbox config against a sandbox instance. The six are
+  check 2 (target size and gap), check 3 (text and control text size), check 4 (sticky columns), check 9
+  (no overlapping controls), check 10 (no clipped text without a way to read it) and check 11 (chrome
+  above the primary content). Every current failure is recorded in a known-failure file (C8) under
+  ui/e2e/known-failures/geometry/ naming its fix story. Nothing is repaired here.
+
+  Why: no spec asserts target size, text size or overlap today. The mobile CSS is a max-width 720px
+  block that raises controls to 44px, so a 768px touch tablet gets 24 to 28px targets. The gate per view
+  is "every deterministic check listed for it holds", so these checks decide the gate; the grade only
+  advises. Check 2 is its own measurement: axe's target-size rule tests 24px only.
+
+  Contracts: consumes C1 (each view's checks, exceptions and `primary` selector) and C9 (every number
+  and the two exception rules). Produces C8 files in family `geometry`. The fields are inlined under
+  `contracts`.
+
+  Decisions that bind it:
+  - Every number comes from scenarios/ui-quality/thresholds.yaml. The spec holds no threshold literal.
+  - The inline-link rule is one global definition in C9. No manifest file lists it.
+  - An `equivalent` exception does not measure the excepted targets; it measures the targets of its
+    `mirror` selector at 44px instead. Overlay boxes (.ov-box) and canvas graph nodes are excepted
+    this way.
+  - Geometry runs once per size, not per colour scheme.
+  - A check runs only on a view whose manifest entry lists it. A failing check lands with a C8 file;
+    the run fails if the check holds while the file exists.
+
+  DO: geometry.spec.ts and the C8 files of family `geometry`.
+  DO NOT: change any file under ui/app or ui/lib; edit thresholds.yaml (owner: mobile-projects-harness,
+  then mobile-foundation); edit a C1 file or add an exception to one (owner: view-manifest, then the
+  view's fix story); edit ui/e2e/mobile/known-failures.ts or the sandbox config; write checks 1, 5, 6,
+  7 or 8; retry a test until it holds.
+acceptance_criteria:
+  - >-
+    [Check 2] Given a view whose entry lists check 2, when geometry.spec.ts runs in the phone, tablet
+    and tablet-landscape projects, then every standalone control measures at least target_min_px (44)
+    in width and in height, and neighbouring controls are at least target_gap_px (8) apart.
+  - >-
+    [Check 2, inline links] Given an anchor with `display: inline` whose parent block holds other
+    text, when check 2 measures it, then it takes the 24px minimum of C9's `inline-link` rule. The rule
+    is defined once in the spec from C9, and no file under scenarios/ui-quality/views/ lists it.
+  - >-
+    [Check 2, equivalent] Given a C1 exception `{check: 2, selector, rule: equivalent, mirror}`, when
+    check 2 runs, then the targets matching `selector` are not measured and the targets matching
+    `mirror` are measured at 44px in their place. Overlay boxes (`.ov-box`, mirrored by
+    `.items-scroll .item-ref` on state-detail) and canvas graph nodes are excepted this way and in no
+    other way.
+  - >-
+    [Check 3] Given a view whose entry lists check 3, when the spec reads computed styles, then no
+    rendered text has a computed font size under text_min_rem (0.75rem), and in the touch projects no
+    form control has a computed font size under control_text_min_px_touch (16px).
+  - >-
+    [Check 4] Given a view whose entry lists check 4, when the spec measures sticky columns, then the
+    phone project finds none (sticky_max_fraction.phone is 0) and the tablet project finds sticky
+    columns taking at most sticky_max_fraction.tablet (0.34) of the viewport width.
+  - >-
+    [Check 9] Given a view whose entry lists check 9, when the spec runs in the phone, tablet and
+    half-window projects, then no two interactive elements have overlapping boxes, except `.ov-box`
+    elements and sticky headers, which are measured at scroll position 0.
+  - >-
+    [Check 10] Given a view whose entry lists check 10, when the spec runs in the phone, tablet and
+    half-window projects, then no text is clipped in the phone and tablet projects; in the half-window
+    project a clipped text passes only when its element carries a `title` attribute with the full
+    text.
+  - >-
+    [Check 11] Given a view whose entry lists check 11, when the spec runs in the phone project, then
+    the chrome above the element matching the entry's `primary` selector takes at most
+    chrome_max_fraction_phone (0.40) of the viewport height.
+  - >-
+    Given geometry.spec.ts, when its source is searched, then it holds no threshold number: 44, 8,
+    0.75, 16, 0.34, 0.40 and 24 are read from scenarios/ui-quality/thresholds.yaml. Each check is one
+    named test per view and size, titled with the view id and the check id.
+  - >-
+    Given every geometry failure found at landing, when the story closes, then each has one C8 file
+    under ui/e2e/known-failures/geometry/ named <view>.<check-id>.json with `family: geometry`, the
+    sizes it fails at, `scheme: null` and a `fix_story` that is a Step 6 story id or `intake`; the
+    sandbox run holds with the files in place, and deleting any one of them makes the run fail.
+  - >-
+    Given the geometry tests, when the sandbox run's test list is read, then each test appears once per
+    size and never once per colour scheme.
+  - >-
+    Given the story's changes, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and
+    the sandbox config's run finish, then each exits 0, `git status --porcelain` shows only
+    ui/e2e/mobile/geometry.spec.ts and files under ui/e2e/known-failures/geometry/, and every artifact
+    is under /pantheon.
+steps:
+  - id: research
+    description: >-
+      Read ui/playwright.sandbox.config.ts, ui/e2e/mobile/known-failures.ts and ui/e2e/mobile/sweep.spec.ts
+      as mobile-projects-harness left them, scenarios/ui-quality/thresholds.yaml, the 18 C1 files (their
+      checks, exceptions and primary selectors) and scripts/ui-quality/manifest.ts. Read the CSS that
+      sets control sizes today: ui/app/globals.css lines 281-284 and 377-380, the sticky rules in
+      states-table.css:56 and compare.css:18, and metric-tree.css:53 (0.7rem).
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specs from the acceptance criteria before any code: one scenario per check,
+      plus the inline-link rule, the equivalent exception with its mirror, the two exemptions of check
+      9, the title rule of check 10 at half-window, and the C8 rule for a failing and a holding check.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write ui/e2e/mobile/geometry.spec.ts: walk C1 through the loader, run each listed check at its
+      sizes, take every number from thresholds.yaml, and settle each result through
+      ui/e2e/mobile/known-failures.ts. Start a sandbox instance from the frozen seed, run the spec, and
+      write one C8 file per failing view and check under ui/e2e/known-failures/geometry/. Change no
+      file under ui/app or ui/lib.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behavior specs. Run the sandbox config with the geometry spec in every
+      project it uses; confirm the run holds with the C8 files, and that removing one C8 file fails it.
+      Run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that no threshold literal is in the spec, that the inline-link rule is defined once, that an
+      equivalent exception measures its mirror and not the excepted targets, that every C8 file names
+      one view, one check and a fix story, that no test runs per colour scheme, and that no file under
+      ui/app or ui/lib changed.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes with the count of geometry known-failure files per check in the commit message."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", runtime: "Node >= 22.5", browser: "playwright 1.64.1 and @playwright/test 1.64.1", ui: "Next.js 16.4.6 standalone (ui/)", tests: "Playwright Test through ui/playwright.sandbox.config.ts"}
+  key_files:
+    - {path: ui/app/globals.css, purpose: "The two max-width 720px blocks (lines 281-284 and 377-380) that raise controls to 2.75rem; the reason tablets fail check 2 today"}
+    - {path: ui/app/components/ScreenshotOverlay.tsx, purpose: "The .ov-box buttons (from line 178) that check 2 excepts and check 9 exempts, and the .item-ref list buttons (line 382) that mirror them"}
+    - {path: ui/app/components/ScreenshotOverlay.css, purpose: ".items-scroll (line 175) and .item-ref (line 181), the mirror selector of the state-detail exception"}
+    - {path: "ui/app/snapshots/[id]/states/states-table.css", purpose: "The sticky column rule at line 56, measured by check 4"}
+    - {path: "ui/app/sets/[setId]/compare/compare.css", purpose: "The sticky rule at line 18, measured by check 4"}
+    - {path: ui/app/components/metric-tree.css, purpose: "The 0.7rem size at line 53, an expected check 3 failure"}
+    - {path: ui/e2e/mobile/known-failures.ts, purpose: "From mobile-projects-harness: the C8 reader and rule. NEW in this plan, not in the tree at 7567073; read only"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "From mobile-projects-harness: C9. NEW in this plan, not in the tree at 7567073; read only"}
+contracts:
+  - id: C1
+    role: consumes
+    file: "scenarios/ui-quality/views/<view>.yaml, read only through scripts/ui-quality/manifest.ts"
+    fields: >-
+      id; route; seed; page_states; sizes; checks; primary (the selector check 11 treats as the primary
+      content, for example ".state-detail"); exceptions, each {check, selector, rule, mirror}, where
+      rule names a key of C9's exception_rules, `equivalent` means the target is exempt because an
+      equivalent control exists, and mirror names the selector whose targets are measured in its place.
+      Example: {check: 2, selector: ".ov-box", rule: equivalent, mirror: ".items-scroll .item-ref"}.
+      Links inside a sentence are a global rule in C9 and are not listed per view. viewer-graph and
+      viewer-table list checks 1, 2, 3, 7 and 8; guide-card lists 1, 2, 3 and 7.
+  - id: C9
+    role: consumes
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: >-
+      target_min_px: 44; target_gap_px: 8; text_min_rem: 0.75; control_text_min_px_touch: 16;
+      sticky_max_fraction: {phone: 0, tablet: 0.34}; chrome_max_fraction_phone: 0.40; exception_rules:
+      inline-link {min_px: 24, scope: global}, equivalent {measure: mirror, scope: per-view};
+      check_sizes: check-2 [phone, tablet, tablet-landscape], check-9 [phone, tablet, half-window],
+      check-10 [phone, tablet, half-window], check-11 [phone]. Check 9 exempts .ov-box and sticky
+      headers measured at scroll position 0. Check 10 allows no clipped text in the phone and tablet
+      projects; a title attribute counts only with a fine pointer. A null threshold makes its test
+      skipped and listed, never held.
+  - id: C8
+    role: produces (files of family geometry)
+    file: "ui/e2e/known-failures/geometry/<view>.<check-id>.json"
+    fields: >-
+      schema (1); family (geometry); view (a C1 id); check (check-2, check-3, check-4, check-9, check-10
+      or check-11); sizes (C15 ids the check fails at); scheme (null); fix_story; recorded (date); note.
+      Rule: while the file exists the check is expected to fail at the listed sizes; the run fails if it
+      holds there while the file exists; with no file, a failing check fails the run. One file per view
+      and check.
+files_to_modify:
+  - {file: ui/e2e/mobile/geometry.spec.ts, change: "NEW: checks 2, 3, 4, 9, 10 and 11 over C1, one named test per view and size, numbers from C9, results settled through the C8 helper"}
+  - {file: ui/e2e/known-failures/geometry/, change: "NEW folder: one <view>.<check-id>.json per failing view and check found at landing"}
+code_examples:
+  - title: "The control-size rule checks 2 and 11 meet today: 44px only at 720px and under"
+    file: ui/app/globals.css
+    snippet: |
+      @media (max-width: 720px) {
+        .btn, .tab { min-height: 2.75rem; min-width: 2.75rem; }
+        .topbar-right { margin-left: 0; }
+      }
+      @media (max-width: 720px) {
+        .facts td a, .facts th a, .open-set { min-height: 2.75rem; }
+        .open-set { margin-left: 0; }
+      }
+  - title: "The overlay box that an `equivalent` exception exempts (measured through its list mirror instead)"
+    file: ui/app/components/ScreenshotOverlay.tsx
+    snippet: |
+              // The tag ("C3") is a sibling, not a child, of the button: the button's
+              // accessible name is exactly the label, with no visible text of its own.
+              return (
+                <Fragment key={o.key}>
+                  <button
+                    type="button"
+                    className="ov-box"
+                    data-style={styleOf(layer, o.item.kind)}
+                    data-kind={o.item.kind}
+  - title: "Reading a measured value from the page and asserting on it, the pattern each geometry test follows"
+    file: ui/e2e/graph.spec.ts
+    snippet: |
+          const search = page.locator("[data-graph-search]");
+          await page.locator("body").press("Tab"); // skip link first
+          for (let i = 0; i < 40 && !(await search.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+          await expect(search).toBeFocused();
+design_decisions:
+  - decision: "Sizes per check: check 2, 9, 10 and 11 run at C9's check_sizes. Check 3 runs at every size the view's entry lists, and its form-control rule only in the touch projects. Check 4 runs in the phone and the tablet project, the two keys of sticky_max_fraction."
+    rationale: "C1: a check runs at the sizes C9's check_sizes gives; where C9 is silent, at every size the entry lists. Check 4's threshold exists for phone and tablet only."
+  - decision: "A standalone control is an interactive element (a, button, input, select, textarea, summary and elements with an interactive role) that is not an inline link under C9's rule and is not excepted by a C1 exception for the view."
+    rationale: "Design discussion 3.5 names three written exceptions for check 2: overlay boxes, graph nodes and links inside a sentence. The outline maps the first two to `equivalent` and the third to the global `inline-link` rule."
+  - decision: "Canvas graph nodes cannot be measured from the DOM, so app-graph's check 2 measures only the mirror targets its C1 exception names. The story adds no exception to a C1 file; a missing one is reported to the file's owner."
+    rationale: "C1 files belong to view-manifest and, from Step 6, to each view's fix story. A contract's owner adds fields."
+  - decision: "fix_story is mobile-foundation for check 2 and check 3 failures on shared controls, the view's own Step 6 story (mobile-app-graph, mobile-state-detail, mobile-states-table, mobile-flows-table, mobile-viewport-compare, mobile-flow-detail) for the six views, and `intake` otherwise."
+    rationale: "mobile-foundation's criterion 2 makes checks 2 and 3 hold on all 15 route views through shared selectors; each view story deletes its own C8 files; the outline allows `intake` where no story is named."
+  - decision: "The numbered ids check-2 to check-11 are the C8 `check` values. A view failing one check at several sizes has one file listing those sizes."
+    rationale: "C8 is one file per view and check, with a sizes list."
+cross_cutting: []
+risks:
+  - {severity: medium, description: "Risk 14: a known-failure file hides a regression.", mitigation: "One file per view and check; the run fails when a check holds while its file exists; the test step deletes one file and confirms the run fails."}
+  - {severity: medium, description: "The thresholds for checks 2, 4 and 11 are the design discussion's and change when the addendum is agreed.", mitigation: "The spec holds no number; mobile-foundation replaces the C9 values and re-records the C8 files in the same story."}
+  - {severity: medium, description: "The tablet project may not match pointer: coarse, so check 2 would measure nothing on tablets.", mitigation: "The harness's first test asserts it; this story's check 2 keys on the project's size id, not on the media query."}
+  - {severity: low, description: "The story is sized high: six checks on 18 views may not fit one session.", mitigation: "Each check is independent; if the story grows it is split by check, not stretched, and the split is reported."}
+  - {severity: low, description: "A check that fails only under host load.", mitigation: "It goes to triage; it is not retried until it holds."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (2) The inline-link rule is one global definition: an anchor with `display: inline` whose parent
+      block holds other text takes the 24px minimum. No manifest file lists it. (3) An `equivalent`
+      exception does not measure the excepted targets; it measures the targets of its `mirror` selector
+      at 44px instead. Overlay boxes (`.ov-box`) and canvas graph nodes are excepted this way.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Check 9** exempts `.ov-box` (the controls it marks nest) and sticky headers measured at scroll
+        position 0. **Check 10** allows no clipped text in the phone and tablet projects; a `title`
+        attribute counts as a way to read the text only with a fine pointer.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      2. Standalone controls measure at least 44x44 with 8px between neighbours, where the width is 720
+         or under or the pointer is coarse. Written exceptions take the 24px rule: overlay boxes, graph
+         nodes (canvas, not measurable from the DOM) and links inside a sentence. This is its own
+         measurement; axe's target-size rule tests 24px only.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      9. No two interactive elements overlap.
+      10. No clipped text without a way to read it in full.
+      11. Chrome above the primary content takes at most 40% of the phone screen height.

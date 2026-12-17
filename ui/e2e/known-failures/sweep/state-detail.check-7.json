@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "sweep",
+  "view": "state-detail",
+  "check": "check-7",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-state-detail",
+  "recorded": "2026-12-02",
+  "note": "axe target-size (wcag22aa) in light and dark at phone: the overview's buttons and .ov-box items in loaded, stale and not-measured are under 24px. Holds at desktop, tablet and half-window."
+}

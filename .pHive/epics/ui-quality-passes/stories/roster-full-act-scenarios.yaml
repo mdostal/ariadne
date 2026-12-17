@@ -1,0 +1,438 @@
+id: roster-full-act-scenarios
+epic: ui-quality-passes
+title: Five personas, the dark sweep, the full applicability table, five act scenarios, scroll stops in the generator and two more calibration kinds
+status: deferred
+deferred:
+  reason: >-
+    Deferred by planner decision 32, ruling 3 (2026-12-04): the three extra personas, the dark sweep, the act
+    scenarios and the two new calibration kinds wait until the owner has seen the first end-to-end result
+    (e2e-self-grade) and asks for more. The grade sessions judge the current build at stop 0 with the two
+    calibrated personas; no story on the plan's main line waits for this one (baseline-full-capture, which needed it,
+    is deferred with it; regrade-round-1 no longer depends on either). Its 4 new calibration images (about USD 0.22)
+    are out of the projected spend.
+  resume_when: "the owner asks for the wider grade after seeing e2e-self-grade"
+  decided_by: planner
+  date: "2026-12-04"
+complexity: medium
+methodology: bdd
+step: 7
+depends_on: [rubric-core-two-personas, simman-pr6-look-step, calibration-run, capture-route-views]
+# capture-route-views is an ordering edge added when the plan was validated: this story extends
+# scripts/ui-quality/gen-scenarios.ts, which capture-route-views creates, and the two stories had no
+# dependency path between them. The outline's index does not list it.
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.rubric.personas_in_applicability
+  direction: up
+  unit: count
+  baseline: 2
+  target: 5
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the distinct persona ids used in rubric.yaml's applicability table. Record beside it the number of applicable cells (view, page state, persona, criterion, plus the dark condition's cells) before and after this story; the outline's metric is that count growing from the two-persona table to the full one."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Widens the grade from the narrow first grade to its full width. It completes the content of contracts C2 and
+  C3, extends the set and reference of C10, writes the five act scenarios, and teaches the scenario generator
+  scroll stops, the dark condition and act runs. baseline-full-capture and regrade-round-1 then capture and judge
+  both builds with this roster.
+
+  What is built:
+  - Three new persona files: `first-visit-reviewer` (new to Ariadne, size desktop), `tablet-reviewer` (size
+    tablet) and `low-vision` (size zoom, the stand-in for 200% zoom). With the two from Step 3 that makes five,
+    each with one `goal` sentence and a `tasks` map.
+  - rubric.yaml: the dark sweep as a `conditions` entry (desktop-operator, cleanliness and readability), and the
+    applicability table over the 15 route views, five personas and seven criteria, by page state. Clarity
+    applies to first-visit-reviewer. Feedback-recovery applies only to before-and-after pairs and to a view's
+    empty, error, stale and job page states, never its loaded state. The three non-route views keep two
+    personas and three criteria.
+  - Five act scenarios (measure, queue, priorities, accept, reject) in SimMan's scenario format. Each uses
+    native acts where a control has a role and a name, and has a network truth on its write route.
+  - gen-scenarios.ts emits look steps with the scroll stops of each view's C1 entry, a dark run where C2 asks
+    for one, and act runs that take a before-and-after pair around the write.
+  - Two seeded calibration kinds: legend and "relative" tag removed (clarity), and a before-and-after pair with
+    no visible change (feedback). The chosen judge is run on them and reference.json is extended.
+
+  Decisions that bind it:
+  - Anchors, criterion ids, notes and severity from Step 3 do not change. Only applicability, `conditions` and
+    the persona list grow.
+  - A persona has no condition. Dark mode is a capture condition named in C2; zoom is low-vision's size.
+  - The model never chooses applicability; a view with no task for a persona has no findability entry.
+  - Act runs happen only on a sandbox instance in `act` mode with fixture data, where a write reaches the e2e
+    stub and nothing else. Look runs stay read-only.
+  - The gate is the deterministic checks plus no open confirmed blocker or major finding. Scores advise and are
+    reported with their spread; widening the table adds cells to report and adds no pass line.
+
+  Spend. One step of this story calls a model: the chosen judge is run on the two new calibration kinds. The
+  ceiling is USD 100 for the whole plan (owner default). The run goes through scripts/ui-quality/judge-session.ts,
+  which computes the projected cost from `cost_per_image_usd`, sums docs/ui-quality/spend-ledger.jsonl and
+  refuses to start if the total would exceed the ceiling or the ledger is missing; it appends one line of kind
+  `calibration`. Stop-and-report rule: if the run is refused, the story stops that step, reports and waits; the
+  content work is still committed, with reference.json unchanged and the gap named. The story also restates the
+  projected total for the full-width sessions from the new table, and if that projection is over the ceiling it
+  reports the options (fewer scroll stops, three asks, a tighter applicability table, no judging of a view whose
+  final image hash equals its baseline hash) before baseline-full-capture starts.
+
+  DO: the files listed under files_to_modify; the ui-designer's verdict on the roster, the table and the two
+  new expectations; the generator's unit checks; the judge run on the new calibration entries.
+  DO NOT: reword an anchor or a severity definition; add a criterion or a sixth persona; give a persona a
+  condition; make an act scenario reachable from a look run; add a non-fixture URL to a scenario; change SimMan
+  (the look act and colour-scheme flag come from simman-pr6-look-step at the pin); judge any view capture (the
+  re-grade does that); add a numeric pass line.
+acceptance_criteria:
+  - >-
+    Given scenarios/ui-quality/personas/, when it is listed, then it holds exactly five files (desktop-operator,
+    first-visit-reviewer, phone-check-in, tablet-reviewer, low-vision); each parses with `schema: 1`, one `goal`
+    sentence, a `tasks` map keyed by view id, a `size` from sizes.yaml and a `device` string that agrees with
+    it; first-visit-reviewer has `knowledge: new`; low-vision has `size: zoom`; none has a condition.
+  - >-
+    Given rubric.yaml, when `conditions` is read, then it holds exactly one entry, `dark`, with persona
+    desktop-operator and criteria cleanliness and readability.
+  - >-
+    Given the applicability table, when it is read, then it covers the 15 route views by page state for the five
+    personas and uses all seven criteria; clarity appears only under first-visit-reviewer; every findability
+    entry has a task for that view in the persona file; and every page-state key is one the view's C1 entry
+    lists.
+  - >-
+    Given every feedback-recovery entry in the table, when its page state is read, then it is an empty, error,
+    stale or job page state, or the entry belongs to a view that an act scenario writes on (so a before-and-after
+    pair exists); no feedback-recovery entry sits on a loaded page state that has no pair.
+  - >-
+    Given the rows for viewer-graph, viewer-table and guide-card, when they are read, then they list only
+    desktop-operator and phone-check-in, with cleanliness and readability, and touch-comfort for the phone only.
+  - >-
+    Given the five files under scenarios/ui-quality/act/, when each is parsed by SimMan's scenario loader at the
+    pinned SHA, then it loads; its write step uses a native act (tapRole, tapText or fill) wherever the control
+    has a role and a name, and any step that needs a vision act is listed in the file's header comment with the
+    reason; and it has a network truth of method POST on its write route: /api/measure for measure, /api/queue
+    for queue, /api/priorities for priorities, and /api/flows for accept and for reject.
+  - >-
+    Given gen-scenarios.ts and a view whose C1 entry has `scroll_stops: [0, 0.5, 1]`, when scenarios are
+    generated for a look run, then the look step lists the three stops, the generated context carries the stop
+    index (0, 1, 2) and not the fraction, and the judging plan asks clarity, findability and hierarchy-density
+    at stop 0 only and the criteria with `stops: all` at every stop.
+  - >-
+    Given the dark condition in C2, when scenarios are generated, then a dark run with `--color-scheme dark` is
+    emitted only for the views, page states and persona the condition and the table name, at size desktop, and
+    its images use the condition `dark` in the path scheme.
+  - >-
+    Given an act scenario, when the generator emits its run, then the run targets an instance in `act` mode
+    only, takes one image before the write and one after it at the same size and scroll position, and marks
+    the two as a before-and-after pair for the flow; a look run never includes an act scenario's write step.
+  - >-
+    Given set.yaml, when the new entries are read, then two seeded kinds were added with the ui-designer's
+    `expect`: legend and "relative" tag removed, expecting clarity, and a before-and-after pair with no visible
+    change, expecting feedback-recovery; both have `judged: true`; the Step 3 entries and their hashes are
+    unchanged.
+  - >-
+    Given the new calibration entries, when the chosen judge of judge-settings.yaml judges them at five asks
+    through judge-session.ts, then reference.json gains their per-image medians and status with the Step 3
+    entries unchanged, one ledger line of kind `calibration` with story `roster-full-act-scenarios` is appended,
+    and the ledger total is under USD 100; if the session is refused, the story records that and stops that
+    step.
+  - >-
+    Given the ui-designer step, when it finishes, then the verdict on the five personas, the per-view tasks, the
+    full applicability table and the two new expectations is recorded in
+    .pHive/episodes/ui-quality-passes/roster-full-act-scenarios/, with each change asked for made or answered.
+  - >-
+    Given the finished story, when the 21 anchor strings and the severity block of rubric.yaml are compared with
+    their Step 3 values, then they are identical; rubric.yaml and all five persona files load in `simman judge`'s
+    schema at the pin; `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` exit 0; and nothing
+    under ui/ changed.
+  - >-
+    [review of sandbox-seed-freeze] Given a sandbox instance this story captures from, judges or drives, when it is
+    accepted, then its state.json `seed_id` equals `git show HEAD:scenarios/ui-quality/seed.id` (never a root's own
+    seed.id), it has no TEST-SEED or BUILD-OVERRIDE marker, and `data` is `fixture`; any other instance is refused
+    before a key is resolved or an image is kept (a test plants each).
+  - >-
+    [review of rubric-core-two-personas] Given this story edits scenarios/ui-quality/rubric.yaml, when it
+    lands, then the rubric content check (anchors byte-identical to the design table, applicability shape,
+    cleanliness and readability on every row, touch-comfort on every phone row) lives under test/ and runs
+    in npm test; and job.failed is listed for feedback-recovery, so the missing retry after an internal error
+    is graded.
+steps:
+  - id: research
+    description: >-
+      Read design-discussion.md sections 3.1, 3.2 and 3.4 and structured-outline.md C1, C2, C3, C5, C6, C10 and
+      C15 and the roster-full-act-scenarios block. Read rubric.yaml and the two persona files as Step 3 left
+      them, the 18 view files for page states and scroll stops, gen-scenarios.ts and capture.ts from
+      capture-route-views, make-calibration.ts and set.yaml, judge-settings.yaml and calibration.md. In the
+      SimMan worktree at the pin read docs/overlay-schema.md for the look act and the scenario format. In the
+      UI read the four write routes and the pages that carry their controls (MeasureButton, the set page's
+      enqueue, PrioritiesEditor, SuggestionList) to find each control's role and name, and
+      ui/e2e/fixtures/bin/ariadne for what the stub does on each write.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/roster-full-act-scenarios.feature from the acceptance
+      criteria: five personas, the dark condition, the table's coverage and its clarity, feedback and
+      non-route rules, act scenarios with native acts and network truths, scroll stops and stop indexes, the
+      dark run, pairs on act instances only, the two calibration kinds, the reference extension under the
+      spend rule, and anchors unchanged.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write the three persona files. Extend rubric.yaml: add the dark condition and fill the applicability
+      table view by view from the manifest's page states. Write the five act scenarios. Extend
+      gen-scenarios.ts for scroll stops, the dark condition and act runs with pairs. Extend
+      make-calibration.ts with the two new injections and add their entries to set.yaml.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: designer-verdict
+    description: >-
+      The ui-designer reads the persona files, the full applicability table and the two new calibration
+      images, writes `expect` for the two new kinds, and returns a verdict. Changes asked for are made before
+      the judge run. The verdict is the record acceptance criterion 12 names.
+    agent: ui-designer
+    depends_on: [implement]
+  - id: test
+    description: >-
+      Derive checks from the behavior specs. Without a key: parse every file; load the rubric, personas and
+      act scenarios with SimMan's loaders at the pin; generate scenarios from fixture manifest entries and
+      assert stops, indexes, the dark run and the act-only pairing; compare anchors with Step 3. Then, under
+      the spend rule, run the chosen judge on the new calibration entries through judge-session.ts and extend
+      reference.json. Run `scripts/env.sh npm test` and `npm run typecheck`.
+    agent: tester
+    depends_on: [designer-verdict]
+  - id: review
+    description: >-
+      Check that no anchor or severity changed, that feedback-recovery never sits on a loaded state without a
+      pair, that clarity is only first-visit-reviewer's, that no scenario names a host other than the instance
+      base URL, that an act write cannot run on a look instance, that the Step 3 calibration entries and
+      reference values are untouched, and that the ledger line and total are right.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the persona files, rubric.yaml, the act scenarios, the generator and calibration changes and the ledger line to feat/ui-quality-passes"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "YAML content plus typescript (tsx, no build)", judge: "simman at the SHA in scenarios/ui-quality/simman.pin, which includes the look act and --color-scheme from PR 6", sandbox: "scripts/ui-sandbox.sh, look and act instances from the frozen seed", tests: "node:test via tsx"}
+  key_files:
+    - {path: scenarios/ui-quality/rubric.yaml, purpose: "NEW in rubric-core-two-personas: seven criteria, severity, the two-persona table; this story adds the dark condition and the full table"}
+    - {path: scenarios/ui-quality/personas/desktop-operator.yaml, purpose: "NEW in proof-grade-home, completed in rubric-core-two-personas: the model for the three new persona files"}
+    - {path: scripts/ui-quality/gen-scenarios.ts, purpose: "NEW in capture-route-views: generates goto and capture scenarios from C1; this story adds scroll stops, the dark condition and act runs"}
+    - {path: scripts/ui-quality/make-calibration.ts, purpose: "NEW in calibration-set: gains two injections"}
+    - {path: scenarios/ui-quality/calibration/set.yaml, purpose: "NEW in calibration-set: gains the two Step 7 kinds"}
+    - {path: scenarios/ui-quality/calibration/reference.json, purpose: "NEW in calibration-run: extended with the chosen judge's medians on the new entries"}
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "NEW in proof-grade-home: the only code that holds the key; runs the judge on the new entries"}
+    - {path: /pantheon/code/simman/scenarios/example.yaml, purpose: "SimMan at c7d8643: the scenario format, with a native act and a network truth"}
+    - {path: /pantheon/code/simman/docs/overlay-schema.md, purpose: "SimMan at c7d8643: acts and truth kinds; PR 6 adds the look act to it"}
+    - {path: ui/app/api/measure/route.ts, purpose: "The write route of the measure flow: POST /api/measure"}
+    - {path: ui/app/api/queue/route.ts, purpose: "The write route of the queue flow: POST /api/queue"}
+    - {path: ui/app/api/priorities/route.ts, purpose: "The write route of the priorities flow: POST /api/priorities"}
+    - {path: ui/app/api/flows/route.ts, purpose: "The write route of accept and reject: POST /api/flows with action accept or reject"}
+    - {path: ui/app/components/MeasureButton.tsx, purpose: "The measure control an act scenario presses by role and name"}
+    - {path: ui/app/components/PrioritiesEditor.tsx, purpose: "The priorities form an act scenario fills and saves"}
+    - {path: ui/app/components/SuggestionList.tsx, purpose: "The accept and reject controls of the suggestions view"}
+    - {path: ui/app/components/ScoreScale.tsx, purpose: "The legend and the relative tag that the clarity calibration kind removes (RELATIVE_LEGEND_TITLE, the Q tag)"}
+    - {path: ui/e2e/fixtures/bin/ariadne, purpose: "The e2e stub that receives every write on an act instance; on a done measure it runs the real measure on the fixture run directory"}
+files_to_modify:
+  - {file: scenarios/ui-quality/rubric.yaml, change: "NEW in rubric-core-two-personas. Add the dark entry under `conditions`; replace the two-persona applicability table with the full table. Anchors, notes, needs, stops and severity unchanged"}
+  - {file: scenarios/ui-quality/personas/first-visit-reviewer.yaml, change: "NEW: C3 persona, knowledge new, size desktop"}
+  - {file: scenarios/ui-quality/personas/tablet-reviewer.yaml, change: "NEW: C3 persona, size tablet"}
+  - {file: scenarios/ui-quality/personas/low-vision.yaml, change: "NEW: C3 persona, size zoom"}
+  - {file: scenarios/ui-quality/act/measure.yaml, change: "NEW: act scenario with a network truth on POST /api/measure"}
+  - {file: scenarios/ui-quality/act/queue.yaml, change: "NEW: act scenario with a network truth on POST /api/queue"}
+  - {file: scenarios/ui-quality/act/priorities.yaml, change: "NEW: act scenario with a network truth on POST /api/priorities"}
+  - {file: scenarios/ui-quality/act/accept.yaml, change: "NEW: act scenario with a network truth on POST /api/flows"}
+  - {file: scenarios/ui-quality/act/reject.yaml, change: "NEW: act scenario with a network truth on POST /api/flows"}
+  - {file: scenarios/ui-quality/calibration/set.yaml, change: "NEW in calibration-set. Add the entries of the two Step 7 kinds with the ui-designer's expect"}
+  - {file: scenarios/ui-quality/calibration/reference.json, change: "NEW in calibration-run. Add the chosen judge's medians and status for the new entries; Step 3 values unchanged"}
+  - {file: scripts/ui-quality/make-calibration.ts, change: "NEW in calibration-set. Add the two injections: remove the legend and the relative tag; take a before-and-after pair with no visible change"}
+  - {file: scripts/ui-quality/gen-scenarios.ts, change: "NEW in capture-route-views. Emit look steps with C1's scroll stops, the dark run named by C2, and act runs that take a before-and-after pair on an act instance"}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW in proof-grade-home; append one line of kind calibration for the judge run on the new entries (through ledger.ts only)", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
+code_examples:
+  - title: "SimMan scenario format: a native act with a network truth on the write route (the shape of each act scenario), then a vision act, which an act scenario avoids where a role and name exist"
+    file: /pantheon/code/simman/scenarios/example.yaml
+    snippet: |
+        - action: Click Post
+          expected: The post is submitted
+          do: { tapRole: "Post" }       # role defaults to button
+          truth:                        # network ground truth: the app's publish call fired
+            kind: network
+            match: /api/posts
+            method: POST
+
+        - action: Confirm visually
+          expected: A success confirmation is shown
+          do: { vision: "the green 'Posted!' confirmation banner" }
+  - title: "The legend text and the relative tag that the clarity calibration kind removes"
+    file: ui/app/components/ScoreScale.tsx
+    snippet: |
+      /** The legend's first line for the relative palette, exactly as rule (a) fixes it. */
+      export const RELATIVE_LEGEND_TITLE = "relative (within-set quantile, not a score)";
+      /** The first line on the compare view, where each column is ranked within its own viewport class (rule (a)). */
+      export const RELATIVE_EACH_VIEWPORT_TITLE = "relative within each viewport";
+      export const SCORE_LEGEND_TITLE = "score (basic average)";
+  - title: "The write route of the measure flow, which the measure act scenario's network truth names"
+    file: ui/app/api/measure/route.ts
+    snippet: |
+      // POST /api/measure {"id": "<snapshot or crawl set id>"} -> spawns `ariadne measure --background
+      // --json -- <id>` and answers {ok: true, jobId}; the page then polls /api/jobs/<jobId> (useJob).
+      // proxy.ts has already checked Host (every method) and, for this POST, Origin, Sec-Fetch-Site and
+      // Content-Type. Then (R15, SEC MOD-2, SEC MOD-7), before any spawn:
+      //   body {id} only                                         else 400 invalid-config
+      //   id matches MEASURE_ID_RE and is a listed snapshot/set  else 404 not-found
+      //   no active measure job for this id, fewer than two      else 409 running (+ the active jobId)
+contracts:
+  - id: C2
+    role: produces (completes the content; schema owner is simman-pr5-judge-stored-image)
+    file: scenarios/ui-quality/rubric.yaml
+    fields: |
+      Version rule: `schema: 1`; a reader rejects an unknown schema and an unknown key.
+      Criterion ids, fixed: clarity, findability, hierarchy-density, cleanliness, readability, touch-comfort,
+      feedback-recovery. Anchors verbatim from design section 3.2; unchanged by this story.
+      needs    single-image | before-after (the generator must take a pair around a write on an act run, and the
+               judge gets both with roles) | state-page (the criterion applies only to a view's empty, error,
+               stale or job page states)
+      stops    first | all. Clarity, findability and hierarchy-density are asked at stop 0 only.
+      severity { blocker: "evidence for a 1", major: "evidence for a 2 or 3", minor: "evidence for a 4" }
+      conditions: holds the dark sweep. This story writes
+                 dark: { persona: desktop-operator, criteria: [cleanliness, readability] }
+      applicability: view -> page state -> persona -> list of criteria. The model never chooses it; every "n/a"
+                 is the absence of an entry. A view with no task for a persona has no findability entry for that
+                 persona. The three non-route views list only desktop-operator and phone-check-in, with
+                 cleanliness, readability and, on the phone, touch-comfort.
+      Shape of a row, as C2 gives it:
+        states-table:
+          loaded:
+            desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+            phone-check-in:   [findability, hierarchy-density, cleanliness, readability, touch-comfort]
+          empty:
+            desktop-operator: [feedback-recovery]
+      The rubric hash is the SHA-256 of the file's bytes, so it changes with this story; every session after it
+      records the new hash.
+  - id: C3
+    role: produces (three new files; schema owner is simman-pr5-judge-stored-image, run-time use added by simman-pr7-personas)
+    file: "scenarios/ui-quality/personas/<id>.yaml"
+    fields: |
+      schema: 1, id, who, knowledge (new | returning), goal (one sentence), tasks (view id -> one sentence),
+      size (a C15 id), device (the SimMan device string; must agree with size), point_of_view, storage_state
+      (optional). A persona has no condition. The low-vision persona's zoom is its size.
+      The roster, from design section 3.1 (the starting matrix; the table is fixed with the ui-designer):
+        desktop-operator      returning operator; queues a crawl, watches progress, measures, sets a priority;
+                              1440x900 mouse (size desktop); findability, hierarchy-density, cleanliness,
+                              readability, feedback-recovery
+        first-visit-reviewer  new; a designer who has never seen Ariadne and wants the most complex screens and
+                              the reason; 1440x900 mouse (size desktop); clarity, findability, hierarchy-density
+        phone-check-in        returning operator away from the desk; checks a crawl, cancels or requeues, opens
+                              the top-ranked state; 390x844 touch (size phone); findability, hierarchy-density,
+                              cleanliness, readability, touch-comfort, feedback-recovery
+        tablet-reviewer       returning, hurried; accepts and rejects suggested flows, compares viewports;
+                              768x1024 touch (size tablet); findability, cleanliness, readability, touch-comfort,
+                              feedback-recovery
+        low-vision            returning; reads a metric tree at 200% zoom; size zoom (720x450 at scale 2, a
+                              stand-in for 200% on 1440x900); readability, cleanliness, hierarchy-density
+  - id: C10
+    role: extends the set and the reference
+    file: "scenarios/ui-quality/calibration/set.yaml and reference.json"
+    fields: |
+      Step 7 adds two judged kinds: legend and "relative" tag removed (clarity), and a before-and-after pair
+      with no visible change (feedback).
+      Entry fields: id, image, sha256, kind (seeded | clean), judged, size, defect,
+      expect { criterion, max_score }. For the pair, the entry names both images with their roles.
+      "Caught": the median on the entry's named criterion is at or under its `max_score`.
+      reference.json holds the chosen judge's per-image medians; a later session's re-judge is inside tolerance
+      when the bar still holds and no more than recal_tolerance.max_status_changes images change status.
+  - id: C1
+    role: consumes, through scripts/ui-quality/manifest.ts
+    file: "scenarios/ui-quality/views/<view>.yaml"
+    fields: |
+      id, kind, route, seed, page_states, sizes
+      scroll_stops   a list of fractions; a stop f means scroll position f x (scrollHeight - clientHeight). In
+                     file names and in C4 a stop is its index in the list, not the fraction.
+  - id: C5
+    role: consumes (path scheme and index the generated scenarios must fit)
+    file: "capture index and images"
+    fields: |
+      Path scheme: <view>/<page_state>/<size>/<condition>/<stop>.png, condition light or dark.
+      Every judged image is viewport-sized at a scroll stop. Image roles are subject, before and after; pairs
+      arrive in Step 7.
+      Index image entry: { path, sha256, kind: "viewport", view, page_state, size, condition, scroll_stop }
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json"
+    fields: |
+      mode   look | act | perf. In look the binary is a deny-all stub that exits non-zero and spawns nothing; in
+             act it is the e2e stub. Act scenarios run on `act` only.
+      data   must be `fixture` for any capture, judging or SimMan run.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: |
+      desktop 1440x900 scale 1 mouse; phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch;
+      zoom 720x450 scale 2 mouse (low-vision, a stand-in for 200% zoom on 1440x900)
+  - id: C14
+    role: "consumes and appends (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
+    fields: |
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line: { schema: 1, ts, session_id, phase: reserved | settled, story: roster-full-act-scenarios, kind: calibration, provider,
+      model, calls, input_tokens, output_tokens, usd, estimated }
+      Reserve, then settle: before its first call a session appends a `reserved` line whose usd is its worst case
+      (images x personas x asks x 4 attempts x max_cost_per_call_usd from scenarios/ui-quality/spend-limits.json);
+      when it ends it appends a `settled` line with the same session_id and the measured figures. The sum is every
+      settled line plus every reservation that has no settled line. No cumulative figure is stored.
+      A session refuses to start when the host file is missing, when the committed copy holds a line the host file
+      lacks, or when the sum plus its reservation would exceed the ceiling, which is read from that limits file
+      only. Inside the session the runner meters each invocation and stops before the call that would pass the
+      ceiling. A re-judge is a new session with a new reservation, and happens at most once.
+      Where this story's text says "one line of kind `calibration` is appended to docs/ui-quality/spend-ledger.jsonl", read
+      it under this contract: the session's settled line of that kind, in the host ledger, after its reservation;
+      the committed file is the copy.
+design_decisions:
+  - decision: "The applicability table starts from the matrix in design section 3.1 and is fixed with the ui-designer view by view. Where the matrix gives a persona a criterion and the view has no task for that persona, findability is left out for that view."
+    rationale: "Design 3.1 calls the matrix a starting proposal that the rubric story fixes with the ui-designer; C2 ties findability to a task."
+  - decision: "Feedback-recovery is entered in two places only: on empty, error, stale and job page states (needs state-page), and on the view and page state an act scenario writes on, where the generator supplies a before-and-after pair (needs before-after)."
+    rationale: "Outline criterion 3: never on a loaded state. A loaded state gets it only through a pair."
+  - decision: "A before-and-after pair is stored beside the look images of its view, page state, size and condition, named by the act scenario id with the suffixes before and after, and is listed in the capture index with an optional `role` (before or after; subject when absent) and an optional `flow` holding the scenario id."
+    rationale: "C5's path scheme and index entry describe single images, and C4 already has the roles subject, before and after. Optional fields with a default follow the version rule. If scripts/ui-quality/capture.ts must change to index the pair, that change is asked of its owner (capture-route-views, complete by Step 7) and made in this story's commit."
+  - decision: "A write step uses tapRole, tapText or fill. A vision act is used only where a control has no role and name, and the scenario's header comment lists each such step. A scenario with a vision step needs a key, so its capture is run through the session rules and counts against the ledger."
+    rationale: "Outline criterion 5. Capture is planned to hold no key (C14); a vision step is the one case that would."
+  - decision: "The generator asks nothing itself. It emits the stops and the stop index; which criteria are asked at which stop is decided by the judge from C2's `stops` field. The generator's judging plan (the list of image, persona and criterion triples) is derived the same way and is what the test asserts."
+    rationale: "Part 8 team default: the generator learns scroll stops here, with C2's `stops` field deciding which criteria are asked at each stop; simman-pr5-judge-stored-image enforces it in the judge."
+  - decision: "The Step 3 calibration entries, their hashes and their reference values are not regenerated or re-judged here."
+    rationale: "reference.json is the committed baseline of the chosen judge; only the two new kinds are added (outline criterion 7)."
+cross_cutting:
+  - {concern: documentation, action: "Each act scenario and each new persona file carries a header comment saying what it is for and how it is run. docs/ui-quality/calibration.md gains a short section for the two new kinds and the judge's result on them."}
+  - {concern: crawl-safety, action: "No crawler file changes. The related rule here is that act scenarios press write controls only on an act-mode sandbox instance with fixture data, where the write reaches the e2e stub; the generator refuses to emit an act run for a look instance."}
+risks:
+  - {severity: medium, description: "The full table multiplies the call count and the full-width sessions no longer fit under USD 100.", mitigation: "The story restates the projection from the new table and reports the options before baseline-full-capture starts."}
+  - {severity: medium, description: "An act scenario's control has no stable role and name, so the step needs a vision act and a key.", mitigation: "Native acts are required where a role and name exist; each exception is listed and goes through the session rules."}
+  - {severity: medium, description: "The rubric hash changes, so first-grade cells and full-width cells are not comparable.", mitigation: "Expected: the paired comparison is made only inside one session (re-grade and final), which re-judges the baseline images with the new rubric."}
+  - {severity: low, description: "An act write on a `done` measure outcome runs the real measure on the fixture run directory and changes later captures.", mitigation: "Each act run uses its own instance started from the frozen seed; look captures use a separate instance."}
+  - {severity: medium, description: "Risk 12: the no-visible-change pair or the removed legend text is treated as an instruction or a defect to fix in the UI.", mitigation: "They exist only as calibration images made by the script; nothing under ui/ changes."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) Five persona files, each with one `goal` and a `tasks` map. `low-vision` has size `zoom`. (2) The
+      dark sweep is a `conditions` entry in C2: `desktop-operator`, cleanliness and readability. (3) The applicability
+      table covers the 15 route views, five personas and seven criteria, by page state. Clarity applies to
+      `first-visit-reviewer`. Feedback and recovery applies only to before-and-after pairs and to a view's empty,
+      error, stale and job page states, never its loaded state.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) The three non-route views keep two personas and three criteria. (5) Each act scenario uses native acts where
+      a role and name exist, and has a network truth on its write route (`/api/measure`, `/api/queue`,
+      `/api/priorities`, `/api/flows`). (6) The generator emits look steps with the scroll stops of C1 and asks each
+      criterion only at the stops its `stops` field allows.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (7) Two seeded kinds are added to the calibration set: legend and "relative" tag removed, for clarity; and a
+      before-and-after pair with no visible change, for feedback. The chosen judge is run on them and
+      `reference.json` is extended. (8) The ui-designer's verdict is recorded.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      Look runs and act runs. A look run is `--read-only` and may visit everything. An act run covers the named write
+      flows (measure, queue, priorities, accept, reject) and lets writes reach the stub, on fixture data only, so
+      feedback can be judged. One disclosure: on a `done` outcome the stub runs the real `ariadne measure` on the
+      fixture run directory, as e2e does today.

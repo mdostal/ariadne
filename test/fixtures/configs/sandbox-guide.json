@@ -1,0 +1,11 @@
+{
+  "target": "seedapp",
+  "startUrl": "http://127.0.0.1:1/",
+  "budget": { "maxStates": 30, "maxDepth": 4, "timeLimitSec": 600, "perRouteCap": 6, "maxActionsPerState": 40, "maxSelectOptions": 2 },
+  "screenshots": { "enabled": false },
+  "outDir": "runs",
+  "guide": {
+    "goals": [{ "name": "meet the team", "aliases": ["who works here"], "goal": { "route": "from=menu" } }],
+    "server": { "host": "127.0.0.1", "port": 0, "corsOrigins": [], "driftLog": "", "maxBodyBytes": 16384 }
+  }
+}

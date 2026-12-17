@@ -26,10 +26,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
-  isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, leafQuantiles, loadGraph, loadSetViewports, NotFoundError, stateCoverage,
+  isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, leafQuantiles, loadGraph, loadRunQuality, loadSetViewports, NotFoundError, stateCoverage,
   type CurvesSelection, type LeafDef, type LeafQuantiles, type LoadedScores, type ScoredFamily, type ScoredLeaf,
   type ScoredSubject, type SetViewports, type SnapshotGraph, type StaleReason,
 } from "@/lib/read";
+import { FINDING_CHECKS, FINDING_CLASSES } from "@/lib/overlay-layers";
+import { emptyFindingCounts, findingsByState, judgementNotice, NOT_CHECKED } from "@/lib/quality";
 import { plural, text } from "@/lib/format";
 import { compareHref } from "@/lib/compare-url";
 import { leafCell as leafCellOf, leavesOf, type LeafCell } from "@/lib/leaf-cells";
@@ -65,6 +67,7 @@ interface View {
   cols: Selection;
   sort: { col: string; dir: "asc" | "desc" } | null;
   group: boolean;
+  findings: string;
 }
 
 const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
@@ -79,6 +82,7 @@ function queryOf(v: View, over: Partial<View> = {}): URLSearchParams {
   if (cols !== DEFAULT_COLS) q.set("cols", cols);
   if (p.sort) q.set("sort", `${p.sort.col}:${p.sort.dir}`);
   if (p.group) q.set("group", "route");
+  if (p.findings) q.set("findings", p.findings);
   return q;
 }
 
@@ -307,6 +311,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
     cols,
     sort: parseSort(first(sp.sort), cols),
     group: first(sp.group) === "route",
+    findings: "",
   };
 
   // Scores first; the graph only when there are no scores to list the states from.
@@ -367,9 +372,32 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         : "No relative colour: this snapshot is not a member of a crawl set, so there is no set to rank within.";
   const quantileN = quantiles ? new Set(Object.values(quantiles).flatMap((q) => Object.keys(q))).size : 0;
 
-  const rows = sortRows(scored ? scoredRows(scored, view.scope) : graph ? graphRows(graph) : [], view.sort, view.scope);
+  const { findings, judgement } = loadRunQuality(id);
+  const checked = findings.status === "available";
+  const allFindings = checked ? findings.data.findings : [];
+  const findingChecks = [...new Set([...FINDING_CHECKS, ...allFindings.map((finding) => finding.check)])].sort();
+  const byState = findingsByState(allFindings);
+  const filterOptions = new Map<string, string>([
+    ["", "All states"], ["any", "Any finding"], ...Object.entries(FINDING_CLASSES),
+    ...findingChecks.map((check) => [`check:${check}`, check] as const),
+  ]);
+  const requested = first(sp.findings);
+  if (checked && requested && filterOptions.has(requested)) view.findings = requested;
+
+  const allRows = scored ? scoredRows(scored, view.scope) : graph ? graphRows(graph) : [];
+  const filtered = view.findings ? allRows.filter((row) => {
+    const entry = row.stateId ? byState.get(row.stateId) : undefined;
+    if (!entry) return false;
+    const filter = view.findings;
+    if (filter === "any") return true;
+    if (filter === "decisive" || filter === "judge-confirms") return entry.counts[filter] > 0;
+    return entry.checks.has(filter.slice("check:".length));
+  }) : allRows;
+  const rows = sortRows(filtered, view.sort, view.scope);
   const counts = { complete: 0, partial: 0, unexplored: 0 };
-  for (const r of rows) if (r.coverage) counts[r.coverage]++;
+  // Coverage describes the crawl, so it is counted over every state, whatever the findings filter shows.
+  for (const r of allRows) if (r.coverage) counts[r.coverage]++;
+  const shown = view.findings ? `${rows.length} of ${allRows.length}` : `${rows.length}`;
 
   const measured = scored !== null;
   const shownFamilies = measured ? FAMILIES.filter((f) => f.leaves.some((l) => view.cols.leaves.includes(l.id))) : [];
@@ -378,7 +406,8 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
   /** The crawl set the "Compare viewports" links open (ui-viewport-compare): only for a member of a set. */
   const compareSet = set && member ? set.id : null;
   const compareCols = serializeCols(view.cols) === DEFAULT_COLS ? null : serializeCols(view.cols);
-  const totalCols = 3 + shownFamilies.reduce((n, f) => n + leafCols(f).length, 0) + scoreCols + (compareSet ? 1 : 0);
+  const stateCols = checked ? 4 : 3;
+  const totalCols = stateCols + shownFamilies.reduce((n, f) => n + leafCols(f).length, 0) + scoreCols + (compareSet ? 1 : 0);
   /** A leaf column is "score" when the selected curves calibrate it here, "relative" when it is coloured by quantile. */
   const columnTag = (leafId: string): "score" | "relative" | null =>
     rows.some((r) => r.leaves.get(leafId)?.calibration === "calibrated") ? "score" : quantiles ? "relative" : null;
@@ -397,40 +426,47 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
   }
   const keep = Object.fromEntries([...queryOf(view).entries()].filter(([k]) => k !== "cols"));
 
-  const renderRow = (r: Row) => (
-    <tr key={r.key} data-state-id={r.stateId ?? undefined}>
-      <th scope="row" className="route-cell">
-        {r.stateId ? <a href={`${pathOf(id)}/${encodeURIComponent(r.stateId)}${viewQuery(view.scope, view.curves)}`}>{r.route || "(no route)"}</a> : r.route}
-      </th>
-      <td data-col="title">{r.title}</td>
-      <td data-col="coverage">{r.coverage ? <CoverageLabel coverage={r.coverage} /> : "—"}</td>
-      {shownFamilies.flatMap((f) =>
-        leafCols(f).map((leafId) => (
-          <LeafTd key={leafId} row={r} leafId={leafId} scope={view.scope} quantiles={quantiles} quantileKey={quantileKey(r)} />
-        )),
-      )}
-      {measured && view.cols.families && FAMILIES.map((f) => <FamilyTd key={f.id} fam={familyOf(r, f.id)} familyId={f.id} />)}
-      {measured && view.cols.complexity && <ComplexityTd subject={r.subject} />}
-      {compareSet && (
-        <td data-col="compare">
-          {r.stateId && (
-            <a
-              href={compareHref(compareSet, { snapshot: id, state: r.stateId, scope: view.scope, curves: view.curves, cols: compareCols })}
-              data-compare-link
-            >
-              Compare viewports<span className="sr-only"> for {r.route || "(no route)"}</span>
-            </a>
-          )}
-        </td>
-      )}
-    </tr>
-  );
+  const renderRow = (r: Row) => {
+    const findingCounts = (r.stateId ? byState.get(r.stateId)?.counts : undefined) ?? emptyFindingCounts();
+    return (
+      <tr key={r.key} data-state-id={r.stateId ?? undefined}>
+        <th scope="row" className="route-cell">
+          {r.stateId ? <a href={`${pathOf(id)}/${encodeURIComponent(r.stateId)}${viewQuery(view.scope, view.curves)}`}>{r.route || "(no route)"}</a> : r.route}
+        </th>
+        <td data-col="title">{r.title}</td>
+        <td data-col="coverage">{r.coverage ? <CoverageLabel coverage={r.coverage} /> : "—"}</td>
+        {checked && <td data-col="findings">
+          <div>{findingCounts.decisive} decided by code</div>
+          <div>{findingCounts["judge-confirms"]} sent to the judge</div>
+        </td>}
+        {shownFamilies.flatMap((f) =>
+          leafCols(f).map((leafId) => (
+            <LeafTd key={leafId} row={r} leafId={leafId} scope={view.scope} quantiles={quantiles} quantileKey={quantileKey(r)} />
+          )),
+        )}
+        {measured && view.cols.families && FAMILIES.map((f) => <FamilyTd key={f.id} fam={familyOf(r, f.id)} familyId={f.id} />)}
+        {measured && view.cols.complexity && <ComplexityTd subject={r.subject} />}
+        {compareSet && (
+          <td data-col="compare">
+            {r.stateId && (
+              <a
+                href={compareHref(compareSet, { snapshot: id, state: r.stateId, scope: view.scope, curves: view.curves, cols: compareCols })}
+                data-compare-link
+              >
+                Compare viewports<span className="sr-only"> for {r.route || "(no route)"}</span>
+              </a>
+            )}
+          </td>
+        )}
+      </tr>
+    );
+  };
 
   return (
     <>
       <Crumbs here={`${viewportLabel} · States`} set={setCrumb} />
       <div className="title-row">
-        <h1>States · {rows.length}</h1>
+        <h1>States · {shown}</h1>
         {stale && <StaleBadge reason={stale} remeasure />}
         {/* ui-measure-action: Measure / Re-measure and its inline JobProgress (view 5b). */}
         <MeasureButton id={id} kind="snapshot" measured={scores.kind !== "not-measured"} initialJob={activeMeasureJobFor(id)} />
@@ -480,7 +516,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
           </nav>
         )}
         <form method="get" action={pathOf(id)} className="view-form">
-          <Hidden v={view} omit={["scope", "curves", "group"]} />
+          <Hidden v={view} omit={["scope", "curves", "group", "findings"]} />
           <fieldset className="scope-field">
             <legend>Scope</legend>
             {(["fold", "page"] as const).map((s) => (
@@ -505,13 +541,22 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
             <input type="checkbox" name="group" value="route" defaultChecked={view.group} />
             Group by route
           </label>
+          {checked && <label className="field">
+            <span className="field-label">Findings</span>
+            <select name="findings" defaultValue={view.findings}>
+              {[...filterOptions].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>}
           <button type="submit" className="btn">
             Apply
           </button>
         </form>
         {measured && (
           // Keyed by the selection, so a new choice remounts the picker closed with a fresh draft.
-          <ColumnPicker key={serializeCols(view.cols)} families={FAMILIES} presets={PRESETS} selection={view.cols} action={pathOf(id)} keep={keep} />
+          <ColumnPicker
+            key={serializeCols(view.cols)} families={FAMILIES} presets={PRESETS} selection={view.cols}
+            action={pathOf(id)} keep={keep} identity={checked ? { label: "State", columns: "route, title, coverage, findings" } : undefined}
+          />
         )}
         {measured && (
           <ScoreScale
@@ -554,20 +599,23 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         </p>
       )}
 
+      {!checked && <p className="notice">{findings.status === "missing" ? NOT_CHECKED : findings.message}</p>}
+      {(judgement.status === "refused" || judgement.status === "pending") && <p className="notice">{judgementNotice(judgement)}</p>}
+
       {/* The sort buttons in the headers submit this form (form="sort-form"), keeping the other parameters. */}
       <form id="sort-form" method="get" action={pathOf(id)}>
         <Hidden v={view} omit={["sort"]} />
       </form>
 
       {rows.length === 0 ? (
-        <p className="empty panel">This snapshot has no states.</p>
+        <p className="empty panel">{view.findings ? "No states match this findings filter." : "This snapshot has no states."}</p>
       ) : (
         <div className="table-scroll states-scroll" role="region" aria-labelledby="states-caption" tabIndex={0}>
           <table className="facts states-table">
             <caption id="states-caption">
-              {plural(rows.length, "state")} · {viewportLabel} · {SCOPE_LABEL[view.scope]}
+              {view.findings ? `${shown} states` : plural(rows.length, "state")} · {viewportLabel} · {SCOPE_LABEL[view.scope]}
             </caption>
-            <colgroup span={3} />
+            <colgroup span={stateCols} />
             {shownFamilies.map((f) => (
               <colgroup key={f.id} span={leafCols(f).length} />
             ))}
@@ -575,7 +623,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
             {compareSet && <colgroup span={1} />}
             <thead>
               <tr className="group-head">
-                <th scope="colgroup" colSpan={3}>
+                <th scope="colgroup" colSpan={stateCols}>
                   State
                 </th>
                 {shownFamilies.map((f) => (
@@ -602,6 +650,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
                   Title
                 </SortTh>
                 <th scope="col">Coverage</th>
+                {checked && <th scope="col">Findings</th>}
                 {shownFamilies.flatMap((f) =>
                   leafCols(f).map((leafId) => {
                     const tag = columnTag(leafId);

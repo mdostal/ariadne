@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Research Brief: ui-quality-passes</title>
+  <style>*, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+  }
+  .page-wrap {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 2rem;
+    display: flex;
+    gap: 2rem;
+    align-items: flex-start;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 2.5rem 3rem;
+  }
+  h1, h2, h3, h4 { margin-top: 2rem; margin-bottom: 0.5rem; font-weight: 600; }
+  h1 { font-size: 1.75rem; border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.35rem; border-bottom: 1px solid #f0f0f0; padding-bottom: 0.25rem; }
+  p { margin: 0.75rem 0; }
+  pre {
+    background: #f6f6f6;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.875em;
+  }
+  code { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.875em; background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.5rem 1rem; color: #555; }
+  ul, ol { padding-left: 1.5rem; }
+  li { margin: 0.25rem 0; }
+  figure {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px dashed #ccc;
+    border-radius: 4px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  figure img { max-width: 100%; height: auto; border-radius: 3px; }
+  figure figcaption { font-size: 0.85em; color: #666; margin-top: 0.5rem; }
+  figure[data-placeholder]::before {
+    content: attr(data-placeholder);
+    display: block;
+    font-style: italic;
+    color: #888;
+    padding: 2rem;
+  }
+  .mermaid { margin: 1.5rem 0; }
+  hr { border: none; border-top: 1px solid #e5e5e5; margin: 2rem 0; }
+  a { color: #0066cc; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.5rem 0.75rem; text-align: left; }
+  th { background: #f5f5f5; font-weight: 600; }
+
+  /* ── Story cards ─────────────────────────────────────────── */
+  .story-card {
+    border: 1px solid #e0e7ef;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07);
+  }
+  .story-card > h2:first-child { margin-top: 0; }
+  .complexity-low    { border-left: 4px solid #10b981; }
+  .complexity-medium { border-left: 4px solid #f59e0b; }
+  .complexity-high   { border-left: 4px solid #ef4444; }
+
+  /* ── Status badges ───────────────────────────────────────── */
+  .badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 700;
+    padding: 0.2em 0.65em;
+    border-radius: 12px;
+    vertical-align: middle;
+    margin-left: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-pending     { background: #fef3c7; color: #92400e; }
+  .badge-in-progress { background: #dbeafe; color: #1e40af; }
+  .badge-done        { background: #d1fae5; color: #065f46; }
+  .badge-blocked     { background: #fee2e2; color: #991b1b; }
+  .badge-todo        { background: #f3f4f6; color: #374151; }
+
+  /* ── Collapsible details ─────────────────────────────────── */
+  details {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin: 0.75rem 0;
+    overflow: hidden;
+  }
+  details > summary {
+    padding: 0.55rem 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #f9fafb;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: 'B6';
+    font-size: 0.6em;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+    color: #9ca3af;
+  }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { border-bottom: 1px solid #e5e7eb; }
+  .details-body { padding: 0.75rem 1rem; }
+
+  /* ── Sticky TOC ──────────────────────────────────────────── */
+  .toc-nav {
+    position: sticky;
+    top: 1rem;
+    width: 210px;
+    flex-shrink: 0;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    font-size: 0.82em;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    line-height: 1.45;
+  }
+  .toc-nav h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #6b7280;
+  }
+  .toc-nav ol { padding-left: 1rem; margin: 0; list-style: none; padding-left: 0; }
+  .toc-nav li { margin: 0.25rem 0; }
+  .toc-nav li.toc-h3 { padding-left: 0.9rem; }
+  .toc-nav a { color: #374151; text-decoration: none; }
+  .toc-nav a:hover { color: #0066cc; text-decoration: underline; }
+
+  /* ── Syntax highlight ────────────────────────────────────── */
+  .hl-k { color: #7c3aed; font-weight: 600; }
+  .hl-s { color: #059669; }
+  .hl-c { color: #9ca3af; font-style: italic; }
+  .hl-n { color: #d97706; }
+
+  /* ── Dark mode ───────────────────────────────────────────── */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; background: #0f172a; }
+    .content { background: #1e293b; border-color: #334155; }
+    h1 { border-bottom-color: #334155; }
+    h2 { border-bottom-color: #263045; }
+    pre { background: #0f172a; border-color: #334155; }
+    code { background: #334155; color: #e2e8f0; }
+    blockquote { border-color: #4b5563; color: #9ca3af; }
+    th { background: #334155; }
+    th, td { border-color: #4b5563; }
+    figure { border-color: #4b5563; background: #0f172a; }
+    figure figcaption { color: #9ca3af; }
+    a { color: #60a5fa; }
+    hr { border-color: #334155; }
+    .story-card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .toc-nav { background: #0f172a; border-color: #334155; }
+    .toc-nav h4 { color: #9ca3af; }
+    .toc-nav a { color: #d1d5db; }
+    .toc-nav a:hover { color: #60a5fa; }
+    details { border-color: #334155; }
+    details > summary { background: #0f172a; }
+    details[open] > summary { border-color: #334155; }
+    .badge-pending     { background: #451a03; color: #fde68a; }
+    .badge-in-progress { background: #1e3a5f; color: #93c5fd; }
+    .badge-done        { background: #064e3b; color: #6ee7b7; }
+    .badge-blocked     { background: #450a0a; color: #fca5a5; }
+    .badge-todo        { background: #1e293b; color: #9ca3af; }
+    .hl-k { color: #a78bfa; }
+    .hl-s { color: #34d399; }
+    .hl-c { color: #6b7280; }
+    .hl-n { color: #fbbf24; }
+  }
+
+  /* ── Print ───────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; color: #000; }
+    .page-wrap { display: block; padding: 0; max-width: 100%; }
+    .toc-nav { display: none; }
+    .content { border: none; box-shadow: none; border-radius: 0; padding: 0.5rem 0; }
+    .story-card { box-shadow: none; break-inside: avoid; border: 1px solid #ccc; }
+    details > :not(summary) { display: block !important; }
+    details { border: none; }
+    details > summary { background: none; border: none; cursor: default; }
+    details > summary::before { display: none; }
+    a { color: #000; text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  }</style>
+  
+</head>
+<body>
+  <div class="page-wrap">
+    <nav class="toc-nav"><h4>Contents</h4><ol><li><a href="#corrections-after-the-merge-2026-12-01">Corrections after the merge (2026-12-01)</a></li><li><a href="#1-summary">1. Summary</a></li><li><a href="#2-key-files-amp-surfaces">2. Key files &amp;amp; surfaces</a></li><li class="toc-h3"><a href="#simman">SimMan</a></li><li class="toc-h3"><a href="#ariadne-ui-app-ui">Ariadne UI app (ui/)</a></li><li class="toc-h3"><a href="#the-other-two-interfaces-read-from-originmain-not-from-this-branch">The other two interfaces (read from origin/main, not from this branch)</a></li><li class="toc-h3"><a href="#tests-and-tooling">Tests and tooling</a></li><li class="toc-h3"><a href="#design-and-hive">Design and Hive</a></li><li><a href="#3-patterns-amp-conventions">3. Patterns &amp;amp; conventions</a></li><li><a href="#4-constraints">4. Constraints</a></li><li><a href="#5-risks">5. Risks</a></li><li><a href="#6-open-questions">6. Open questions</a></li><li><a href="#7-inconsistency-risk-signals">7. inconsistency_risk_signals</a></li></ol></nav>
+    <div class="content">
+      <h1 id="research-brief-ui-quality-passes">Research Brief: ui-quality-passes</h1>
+<p>Sources: <code>/pantheon/scratch/ariadne/plan-ui-quality/research/simman-findings.md</code> (SimMan at <code>c7d8643</code>), <code>/pantheon/scratch/ariadne/plan-ui-quality/research/ui-surface-findings.md</code> (Ariadne at <code>feat/ui-complexity-scoring</code>, HEAD <code>54d23a7</code>), <code>planner-input.md</code> in the same scratch folder, and in this worktree <code>.pHive/CONTEXT.md</code>, <code>.pHive/project-profile.yaml</code>, <code>.pHive/cross-cutting-concerns.yaml</code>, <code>.pHive/design/ariadne-ui-g1/brief.md</code> and <code>.pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md</code>.</p>
+<p>SimMan paths below are relative to <code>/pantheon/code/simman/</code>. Ariadne paths are relative to the repo root. &quot;Unverified&quot; marks a claim the researchers did not run, render or check against code.</p>
+<section class="story-card"><h2 id="corrections-after-the-merge-2026-12-01">Corrections after the merge (2026-12-01)</h2>
+<p>The body below was written from <code>54d23a7</code>, before the previous plan's branch was merged. It is left as written. These facts replace the ones it carries. Each was checked on the merged tree, commit <code>7567073</code> on <code>lane/merge-main</code>, unless it says otherwise.</p>
+<p>| Topic | What the body says | What is true now | |---|---|---| | The merged tree | Stories &quot;must assume the merged tree&quot;, which did not exist (section 4, Dependency; signal 4) | It exists: <code>7567073</code>. Stories build on it. Reaching <code>dev</code> matters only when this epic ships | | The state cap | <code>MAX_HARD_MAX_STATES = 1_000_000</code> at <code>src/config.ts:66</code> and a default of 20000 (signal 3; open question 7) | <code>src/config.ts:72</code> has <code>MAX_HARD_MAX_STATES = 5000</code>. The audit's 5,049-state rows are above the cap, so 5,000 is the top data size | | Chart viewer and guide client | Absent from the branch; read from <code>origin/main</code> only; unverified (section 2; open question 5; signal 4) | Present: <code>src/viewer/</code> (<code>index.html</code> 67 lines, <code>shared.js</code> 341, <code>viewer.css</code> 124, <code>viewer.js</code> 653) and <code>src/guide-client/guide.js</code> (396). The 32px buttons at <code>viewer.css:34</code> and <code>transition:all .15s</code> at <code>guide.js:147</code> hold there | | New commands | Not mentioned | <code>ariadne digest</code>, <code>ariadne chart</code>, <code>ariadne guide</code> and <code>ariadne contrast</code> exist (<code>src/cli.ts:397-400</code>) | | The contrast stage | Not mentioned | <code>src/contrast.ts</code> is in the merged tree. At <code>7567073</code> it is switched off (<code>CONTRAST_ENABLED = false</code>, <code>:28</code>). Commit <code>89f0e44</code> on <code>lane/contrast-port</code>, one commit above <code>7567073</code>, removes that constant and switches it on. The plan's base contains <code>89f0e44</code> or its landed equivalent. The stage reads a run directory (<code>src/cli/contrast.ts</code>) | | <code>ui/</code> line numbers | Taken at <code>54d23a7</code> | <code>git diff 54d23a7 7567073 -- ui/</code> is empty, so every <code>ui/</code> citation holds. <code>src/</code> line numbers must be re-pinned | | Merge shape | &quot;The branches diverged by 33 and 80 commits&quot; (section 5) | Merged. The root package has <code>elkjs</code> 0.10.2 and <code>ui/</code> has 0.12.1, as before. The root package also has <code>@axe-core/playwright</code> 4.14.0 | | Who can change SimMan | Not stated; the design draft treated a reviewer as unknown | The account these sessions use has admin on <code>firefly-events/simman</code>; <code>main</code> is unprotected; the repository is public and publishes to npm on a <code>v*</code> tag (checked live by the grill pass, not on the merged tree) | | The flayr set the audit used | Said to be copied into scratch and deleted after the audit | The source set is still on disk at <code>/pantheon/code/worktrees/ariadne/lane-measure/runs/sets/flayr-signed-out-set-20261124T035351Z</code> |</p>
+<p>Signals 3 and 4 of section 7, and open questions 5 and 7 of section 6, are settled by the rows above. Still unverified after the merge: whether the merged tree's tests hold, any live SimMan run, and whether Portunus resolves a key without a prompt.</p>
+</section><section class="story-card"><h2 id="1-summary">1. Summary</h2>
+<p>The research covered two things: what SimMan (<code>firefly-events/simman</code>, alpha 0.2.0) can do today, and the current state of every Ariadne interface against the mobile, accessibility, performance and design passes.</p>
+<ul>
+<li><strong>SimMan is a pass/fail flow runner.</strong> It has no personas, no rubric, no scores and no report file. The &quot;visual users&quot; and the grade in the request do not exist yet; they need PRs against SimMan or a harness around it.</li>
+<li><strong>Ariadne's UI is desktop-tested only.</strong> The Next.js app has 14 routes and a 404. It is axe-clean in light and dark at one desktop viewport. No e2e spec runs at a phone or tablet size, and the design brief gives mobile two bullets.</li>
+<li><strong>Five UI-facing performance items are open</strong> (t-038, t-047, t-048, t-049, t-051), and nothing has been measured on a phone CPU profile.</li>
+<li><strong>Two more interfaces arrive from <code>origin/main</code></strong>: a static chart viewer and an embeddable guide client. Neither uses Ariadne's design tokens or has an axe test.</li>
+</ul>
+<p>Nothing in either findings file was run or rendered. The SimMan facts come from reading source, and the mobile findings are inferences from stylesheets.</p>
+<p>Validation note: codebase-only. The findings record no library documentation lookup, and <code>.pHive/project-profile.yaml</code> lists context7 as missing.</p>
+</section><section class="story-card"><h2 id="2-key-files-amp-surfaces">2. Key files &amp; surfaces</h2>
+<details open><summary id="simman">SimMan</summary><div class="details-body">
+<ul>
+<li><code>engine/flow-runner.mjs</code> (826 lines): locate, verify, vision tap, native acts, truth and <code>runFlow</code>. The judge prompt (<code>:151-176</code>) asks only for <code>{&quot;pass&quot;, &quot;why&quot;}</code> and hardcodes the voice &quot;A tester just performed an action…&quot; (<code>:156</code>). Pass precedence is at <code>:549-553</code>; the report at <code>:658-683</code>.</li>
+<li><code>engine/scenario.mjs</code>: the YAML loader. A step names exactly one act (<code>:42</code>). Unknown keys are ignored (<code>:53-116</code>, <code>:126-149</code>), so <code>persona:</code> or <code>title:</code> keys do not break a run today.</li>
+<li><code>engine/bindings.mjs:189-249</code>: the two truth kinds, <code>network</code> and <code>element_enabled</code>.</li>
+<li><code>engine/providers.mjs:165-200</code>: adapters for <code>google</code>, <code>openai</code>, <code>anthropic</code> and <code>mlx</code> (any OpenAI-compatible endpoint). The Anthropic adapter sends <code>temperature: 0</code> (<code>:129</code>).</li>
+<li><code>engine/browser-context.mjs</code>: device parsing (<code>:4-20</code>), storage state and request blocking (<code>:38-134</code>).</li>
+<li><code>cli/run.mjs</code>: commands (<code>:20-49</code>), flags (<code>:62-82</code>), headless by default (<code>:74</code>), 90 s per-request timeout (<code>:142</code>).</li>
+<li><code>cli/config.mjs</code>: config discovery in the current directory (<code>:37</code>), config keys (<code>:65-115</code>), the default model <code>gemini-2.5-flash</code> (<code>:25</code>, <code>:79</code>), key variable names (<code>:30-35</code>), and the bug that gives every hosted role the Gemini model name (<code>:77</code>).</li>
+<li><code>cli/doctor.mjs:58-66</code>: knows two Gemini variables only and never contacts the model.</li>
+<li><code>agent/synthesize.mjs</code> and <code>gate/</code>: plan synthesis and the human approval gate. <code>gate/</code> is not grading. There is no non-interactive approve flag.</li>
+<li><code>docs/providers.md:60-63</code>: hosted adapters other than Gemini are &quot;untested live&quot;.</li>
+<li><code>scenarios/example.yaml</code>: the only scenario in the repo.</li>
+</ul>
+</div></details><details open><summary id="ariadne-ui-app-ui">Ariadne UI app (ui/)</summary><div class="details-body">
+<ul>
+<li><code>ui/app/**/page.tsx</code>: 14 routes plus <code>not-found.tsx</code>. Every page is <code>force-dynamic</code> and links with plain <code>&lt;a href&gt;</code>, so each navigation is a full server render. No route has <code>loading.tsx</code> or <code>error.tsx</code>.</li>
+<li><code>ui/app/layout.tsx:34-56</code>: the shell (skip link, header, primary nav, running-jobs badge, <code>&lt;main id=&quot;main&quot;&gt;</code>).</li>
+<li><code>ui/app/globals.css</code>: tokens (<code>:4-109</code>), body <code>15px</code> (<code>:119</code>), focus ring (<code>:127-130</code>), the 44px rules at 720px (<code>:281-284</code>, <code>:377-380</code>), the one reduced-motion rule (<code>:303</code>).</li>
+<li>Write endpoints: <code>POST /api/measure</code>, <code>POST /api/jobs/[id]</code> (cancel), <code>POST /api/queue</code>, <code>POST</code>/<code>DELETE /api/priorities</code>, <code>POST /api/flows</code>. Client call sites are listed in <code>ui-surface-findings.md</code> section 1.</li>
+<li><code>ui/lib/host-guard.ts:5</code>, <code>ui/proxy.ts:33-54</code>, <code>ui/lib/security-headers.ts:31-32</code>: loopback-only hosts, forwarding headers rejected, same-origin and JSON checks on writes, a nonce CSP with <code>frame-ancestors 'none'</code>.</li>
+<li><code>ui/app/components/AppGraph.tsx</code>: lazy cytoscape and elkjs with layout on every load (<code>:449-455</code>), the 4,000-edge cap (<code>:68-71</code>), no touch configuration (<code>:466-477</code>), timing attributes <code>data-layout-ms</code>, <code>data-recolor-ms</code>, <code>data-filter-ms</code>, <code>data-layout-runs</code> (<code>:773-790</code>).</li>
+<li><code>ui/app/components/ScreenshotOverlay.css</code>: overlay boxes sized as a percentage of the image with a 4px minimum (<code>:97-102</code>); nested scroll regions (<code>:82-84</code>, <code>:175</code>).</li>
+<li><code>MetricTree.tsx:175</code>, <code>metric-tree.css:49</code>, <code>:53</code>, <code>:63</code>: the one table with no scroll wrapper; a 0.7rem size.</li>
+<li><code>flows.css:11</code>, <code>:14</code>, <code>:36-39</code>; <code>states-table.css:53</code>, <code>:95</code>; <code>compare.css:62-66</code>: the sticky-column and fixed-width rules behind the mobile findings.</li>
+<li><code>ui/app/snapshots/[id]/states/page.tsx:566</code>: the unpaginated states table (t-049).</li>
+<li><code>src/read/scores.ts:372</code>, <code>src/read/sets.ts:207</code>, <code>:292-309</code>: read caches that hash whole files per request (t-048).</li>
+<li><code>ui/app/api/screenshot/[snapshot]/[state]/route.ts:17</code>, <code>:31</code>: <code>no-store</code>, and a graph parse per thumbnail (t-038).</li>
+<li><code>src/crawl/screenshot.ts:273-277</code>: lossless WebP, <code>quality: 100</code> (t-051).</li>
+<li><code>ui/lib/use-job.ts:10</code>, <code>ProgressLive.tsx:27</code>: one-second polling; the progress page re-renders each second while a job is active.</li>
+</ul>
+</div></details><details open><summary id="the-other-two-interfaces-read-from-originmain-not-from-this-branch">The other two interfaces (read from origin/main, not from this branch)</summary><div class="details-body">
+<ul>
+<li><code>src/viewer/</code> (<code>index.html</code> 67 lines, <code>viewer.js</code> 653, <code>shared.js</code> 341, <code>viewer.css</code> 124): a static, read-only chart site with its own tokens (<code>--surface-1</code>, <code>--accent: #eb6834</code>, 6px radii, system-ui), a manual Dark toggle, 32px buttons (<code>viewer.css:34</code>) and a bottom sheet at or below 720px (<code>viewer.css:107-121</code>). Tested from <code>file://</code> at 1280x800 and 390x844 touch in <code>test/chart-site.test.ts</code>. No axe test.</li>
+<li><code>src/guide-client/guide.js</code> (396 lines): a widget served at <code>GET /client.js</code> by <code>ariadne guide serve</code>, running inside the host app. Inline <code>cssText</code>, hard-coded colours, <code>transition: all .15s</code> with no reduced-motion fallback, a text-only &quot;Stop&quot; button (<code>:144-162</code>). Five tests at 1280x800 only in <code>test/guide-client.test.ts</code>.</li>
+</ul>
+</div></details><details open><summary id="tests-and-tooling">Tests and tooling</summary><div class="details-body">
+<ul>
+<li><code>ui/playwright.config.ts</code>: Playwright 1.64.1, one project (<code>devices[&quot;Desktop Chrome&quot;]</code>, <code>:34</code>), <code>workers: 1</code>, <code>retries: 0</code>, <code>trace: &quot;off&quot;</code>. Each run does <code>npm ci</code>, a production build and the standalone server (<code>:36-41</code>).</li>
+<li><code>ui/e2e/env.ts:8-14</code>: fixed ports 3301 (app), 3302 (framing origin), 3303 (second server).</li>
+<li><code>ui/e2e/helpers.ts:111-115</code>: the axe helper, tags <code>wcag2a, wcag2aa, wcag21a, wcag21aa</code>, about 154 call sites in light and dark.</li>
+<li><code>ui/e2e/fixtures/bin/ariadne</code>: the stub CLI every e2e write goes to. <code>ui/e2e/fixtures/make-*.ts</code>: fixture generators.</li>
+<li><code>test/ui-*.test.ts</code> (76 tests in 10 files) plus <code>queue-ui-add.test.ts</code>: source guards (no raw-HTML sink, no colour literals, no inline style, palette tokens only) and argv pins against the real CLI.</li>
+<li><code>scripts/env.sh</code>: sets <code>TMPDIR</code>, a sandbox <code>HOME</code>, <code>PLAYWRIGHT_BROWSERS_PATH=/pantheon/scratch/ms-playwright</code> and the npm cache. That browser folder already holds <code>chromium-1248</code>, the build Playwright 1.64.1 wants.</li>
+<li><code>audit.md:294-704</code>: the audit's 12 scripts preserved as source (the files were deleted); commands at <code>:234-288</code>; baselines B7 to B15 at <code>:166-191</code>.</li>
+</ul>
+</div></details><details open><summary id="design-and-hive">Design and Hive</summary><div class="details-body">
+<ul>
+<li><code>.pHive/design/ariadne-ui-g1/brief.md</code>, <code>index.yaml</code>, <code>v1-views/01…29-*.png</code>: the wireframe of record. The mobile specification is <code>brief.md:281-282</code>; &quot;Nothing animates beyond the progress bar&quot; is <code>:283</code>.</li>
+<li><code>.pHive/triage/queue.yaml</code>: t-038, t-039, t-043, t-047 to t-049, t-051, t-012 to t-016, t-032, all <code>state: inbox</code>.</li>
+<li>Hive passes: <code>/hive:design-review</code> (<code>--artifact-target implementation</code>), <code>/hive:polish-audit</code>, <code>/hive:visual-qa</code>, <code>/hive:test</code> in <code>actual</code> mode (<code>skills/hive/skills/test-mode-actual/SKILL.md</code>), and the <code>performance:audit</code> trigger.</li>
+<li><code>.pHive/cross-cutting-concerns.yaml</code>: three concerns (documentation, crawl-safety, snapshot-schema-sync). None covers UI testing, mobile, performance or SimMan.</li>
+</ul>
+</div></details></section><section class="story-card"><h2 id="3-patterns-amp-conventions">3. Patterns &amp; conventions</h2>
+<ul>
+<li><strong>SimMan scenario format.</strong> One YAML file: <code>id</code>, optional <code>baseUrl</code>, and <code>steps</code> of <code>{action, expected, do, truth?}</code>. Acts are <code>goto</code>, <code>tapRole</code>, <code>tapText</code>, <code>fill</code> (needs a CSS selector), <code>wait</code>, <code>vision</code> and <code>capture</code>. Truth overrides the judge; on native steps the judge runs but is advisory.</li>
+<li><strong>SimMan runs one scenario per invocation.</strong> There is no directory, glob or device matrix. Config and <code>synthesize</code> output are relative to the current directory.</li>
+<li><strong>Run SimMan from source, not npm.</strong> npm has 0.2.0 from July 2026; <code>--device</code>, <code>--block</code>, <code>--storage-state</code>, <code>capture</code> and <code>waitFile</code> landed in November and are unreleased. The working recipe is <code>scripts/env.sh node /pantheon/code/simman/bin/simman run …</code> with <code>PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1</code> for <code>npm ci</code>. <code>npm link</code>, <code>npm i -g</code>, <code>npx simman</code> and <code>doctor --fix</code> outside <code>env.sh</code> write under <code>/home</code> or pull the old release.</li>
+<li><strong>SimMan scenarios live in a root <code>scenarios/</code> folder</strong>, as pantheon-v2 does. Hive's own scenario loader rejects the SimMan format, so they do not go in <code>.pHive/test-scenarios/</code>.</li>
+<li><strong>Mobile CSS pattern.</strong> Most stylesheets have one <code>@media (max-width: 720px)</code> block that raises controls to <code>2.75rem</code> (44px). Two components also collapse at 1100px. Every table except the metric tree sits in a focusable <code>.table-scroll</code> region.</li>
+<li><strong>Accessibility pattern.</strong> Every UI spec except <code>guards</code> and <code>headers</code> calls <code>expectAxeClean</code> in light and dark and asserts zero violations. Landmarks, one h1 per page and a global <code>:focus-visible</code> ring are in place. Focus is managed after writes in PrioritiesEditor and SuggestionList.</li>
+<li><strong>E2E pattern.</strong> Production standalone build, stub CLI through <code>ARIADNE_BIN</code>, throwaway <code>ARIADNE_HOME</code> and <code>ARIADNE_RUNS</code>. Playwright owns the server's lifecycle.</li>
+<li><strong>Design tokens.</strong> Portunus base tokens plus text-safe variants; type floor 0.75rem; square corners; a 2px brass focus outline; dark mode follows the OS with no switcher. Two data palettes: blue &quot;relative&quot; chips and orange &quot;score&quot; pills.</li>
+<li><strong>Guards are tests, not linters.</strong> There is no ESLint, Prettier, stylelint or Biome config. The no-inline-style rule is a regex on <code>style={</code> over named files.</li>
+<li><strong>Performance audit method.</strong> Every timing carries the host's 1-minute load average, which moved between 2.4 and 30. Timings are medians of repeated runs on synthetic sets at 1x, 4x, 10x and 33x the flayr set. The audit served the UI on port 3417 and stopped it by PID.</li>
+<li><strong>Deterministic first.</strong> <code>.pHive/CONTEXT.md</code> says an LLM may label states or fill forms but never drives the crawl. The Epic 1 research brief extends that to scores: &quot;an LLM judge may be an option, never the baseline&quot;.</li>
+</ul>
+</section><section class="story-card"><h2 id="4-constraints">4. Constraints<span class="badge badge-blocked">blocked</span></h2>
+<ul>
+<li><strong>Host rule.</strong> Everything an agent creates lives under <code>/pantheon</code>; <code>TMPDIR=/pantheon/scratch/tmp</code>; Ariadne commands run through <code>scripts/env.sh</code>. SimMan PR work goes in <code>/pantheon/code/worktrees/simman/&lt;branch&gt;</code>.</li>
+<li><strong>No real jobs.</strong> A SimMan run must never start a real crawl or measure job: stub CLI, throwaway <code>ARIADNE_HOME</code>, and request blocking (planner input).</li>
+<li><strong>Blocking limits.</strong> <code>--block</code> matches by URL substring and cannot filter by HTTP method. <code>/api/queue</code>, <code>/api/measure</code>, <code>/api/flows</code> and <code>/api/priorities</code> are write-only and can be blocked. <code>/api/jobs/&lt;id&gt;</code> is polled by GET, so its cancel POST cannot be blocked without breaking polling. Blocking does not cover service workers, WebSockets or popups.</li>
+<li><strong>Loopback only.</strong> The UI accepts <code>localhost</code>, <code>127.0.0.1</code> and <code>[::1]</code> only and refuses framing. Mobile testing is emulation on this host, not a phone, tunnel or iframe preview.</li>
+<li><strong>Chromium only.</strong> SimMan has no WebKit, named devices, user-agent override or orientation, and no swipe, scroll, long-press or key-press act.</li>
+<li><strong>SimMan needs <code>http(s)</code>.</strong> The static chart viewer must be served over HTTP to be tested with it.</li>
+<li><strong>Keys.</strong> SimMan reads keys from the environment only. Portunus lists <code>dostal-shared-gemini</code>, <code>gemini-api-key</code> and <code>claude-api-mathew-dostal</code> as enabled. Keys are resolved at run time and never written to files or logs. No key was set in the research shell.</li>
+<li><strong>No local model.</strong> MLX is Apple Silicon only; this host is x86_64 and its Ollama holds only an embedding model.</li>
+<li><strong>Hive adapter limits.</strong> <code>test-mode-actual</code> passes only <code>--base-url</code> and <code>--provider</code>, cannot collect captures, and kills a run at 300 s by default. <code>--simulated-manual</code> was removed and must not be reintroduced.</li>
+<li><strong>Epic 1 rules still hold.</strong> No inline styles, palette tokens only, the read-library import rule, the proxy guard on every write path, the configHash pin, axe-clean in light and dark.</li>
+<li><strong>Dependency.</strong> This epic sits on <code>ui-complexity-scoring</code>, which still has two fix commits, a merge of <code>origin/main</code> and a PR to <code>dev</code> in flight. Stories must assume the merged tree.</li>
+<li><strong>Polish gate.</strong> <code>/hive:polish-audit</code> needs <code>.pHive/audits/ui-audit/latest.yaml</code>, which an implementation design review writes. It does not exist.</li>
+<li><strong>Visual QA reads code.</strong> <code>/hive:visual-qa</code> compares the brief and wireframe PNGs with implementation files; it does not screenshot the running app. Its scope must be mapped by hand because the index has <code>linked_story: ui-design-pass</code>.</li>
+<li><strong>Release intent.</strong> The orchestrator proposes <code>version_bump: minor</code>.</li>
+</ul>
+</section><section class="story-card"><h2 id="5-risks">5. Risks<span class="badge badge-in-progress">in-progress</span></h2>
+<p>Severity is given only where a source rates it.</p>
+<ul>
+<li><strong>No live SimMan run exists on Linux.</strong> The pantheon-v2 trial got 1 of 4 steps because it had no key. SimMan's tests were not run for this research. CI runs unit tests only.</li>
+<li><strong>Cost and time are undocumented.</strong> A native step makes one judge call with a full-page PNG; a vision step adds one to three locate calls per attempt, up to three attempts; fixed waits are at least 1.7 s per step. Token usage is not reported.</li>
+<li><strong>Large images.</strong> The judge receives a full-page screenshot. Tall pages at device scale 3 produce very large images; the findings advise <code>@2</code>.</li>
+<li><strong>Vision clicks are unguarded.</strong> A vision step clicks whatever pixel the model returns. SimMan has no risky-action check, dry run or read-only mode. <code>locate</code> takes the first two integers in the model reply (<code>flow-runner.mjs:139</code>), which is brittle.</li>
+<li><strong><code>capture</code> side effect.</strong> A <code>width</code>/<code>height</code> on <code>capture</code> resizes the viewport mid-run and does not restore it (<code>flow-runner.mjs:417-420</code>).</li>
+<li><strong>Provider gaps.</strong> <code>--provider anthropic</code> alone is broken (<code>config.mjs:77</code>), and a per-role provider in the config file beats the flag (<code>config.mjs:71</code>).</li>
+<li><strong>Mobile findings are unrendered.</strong> The ranked list of views likely to break at 390x844 (App graph, State detail, Flows table, States table, Viewport compare, Flow detail) comes from reading CSS.</li>
+<li><strong>Port clashes.</strong> Ports 3301 to 3303 are fixed and lanes already serialise e2e (t-014, t-015). A second consumer of the same server clashes.</li>
+<li><strong>Thin mobile specification.</strong> Two bullets and no mobile or tablet wireframes, so a mobile design review or visual QA has little to compare against.</li>
+<li><strong>Performance at scale</strong> (audit severity: moderate for each). States table 44 MB of HTML and 15.3 to 15.6 s browser load at 5,049 states; graph layout about 17 ms per state with a 4,000-edge cap reached near 380 states; 515 + 272 ms of hashing per request at 5k states; home listing 9 to 13 s at 2.35 GB; 0.59 MB mean per screenshot.</li>
+<li><strong>t-051 needs a check outside the performance lane.</strong> Lossy WebP must not hurt overlay legibility or mask verification.</li>
+<li><strong>t-039 trap.</strong> A naive <code>loading.tsx</code> would turn 404s into 200s.</li>
+<li><strong>Missing screenshots.</strong> 18 to 19% of tablet and mobile states on flayr have no screenshot (t-032), so empty thumbnails will be common in those views.</li>
+<li><strong>Merge shape.</strong> <code>origin/main</code> has no <code>ui/</code> at all; the branches diverged by 33 and 80 commits; root <code>elkjs</code> is <code>^0.10.2</code> on main against <code>0.12.1</code> in <code>ui/</code>.</li>
+<li><strong>Stale Hive state.</strong> <code>project-profile.yaml</code> says the UI &quot;is not built yet&quot; and lists Next.js only under <code>planned</code>, so an implementation design review needs explicit paths. Two Epic 1 stories show <code>in_progress</code> and <code>pending</code> although both are committed. <code>.pHive/cycle-state/ui-complexity-scoring.yaml:2</code> still says <code>phase: planning:structured-outline</code>.</li>
+<li><strong>Unchecked audit items.</strong> The UI researcher checked t-047, t-049 and t-051 against the code. t-038 and t-048 are cited from the audit and triage queue without that check.</li>
+</ul>
+</section><section class="story-card"><h2 id="6-open-questions">6. Open questions</h2>
+<ol>
+<li>What does the product owner mean by &quot;visual users&quot;? The research reading is a persona (who, goal, device, patience) that looks at each screen through the vision model and judges it. The term appears nowhere in SimMan.</li>
+<li>Do personas, the look-and-judge step and rubric output go into SimMan by PR, or into a harness in Ariadne that works from captures? The findings size both.</li>
+<li>Which vision provider judges? Gemini is the only adapter tested live. The Anthropic adapter needs a smoke test against a current Claude model.</li>
+<li>What does a full run cost in calls, tokens and minutes? Not documented and not measured.</li>
+<li>Do the chart viewer and guide client look and behave in the merged tree as they do on <code>origin/main</code>? <code>src/viewer</code> and <code>src/guide-client</code> are absent from this branch and from local <code>main</code> (6c8d554).</li>
+<li>How far are the chart viewer and guide client brought to Ariadne's tokens, given they come from another team's branch?</li>
+<li>Is the 5,000-state cap in the merged tree? The planner input says so; this branch does not have it (see signal 3).</li>
+<li>Does a polish pass respect &quot;nothing animates beyond the progress bar&quot;, or does the owner relax it?</li>
+<li>Which data does the safe test server serve: e2e fixtures, or a copy of a real flayr set?</li>
+<li>Can Ariadne crawl and measure its own UI? <code>project-profile.yaml</code> says it &quot;should also be able to&quot;. Neither findings file looked at this.</li>
+<li>Where the brief and the implementation have drifted (skeletons, snapshots outside a set on the home page, the Measure action missing from the &quot;not measured&quot; states of State detail and App overview, a stale graph line), does the code change or the brief?</li>
+<li>How are SimMan-format scenarios wired into Hive, if at all? <code>hive.config.yaml</code> has no <code>test:</code> block and the adapter cannot pass device, blocks or captures.</li>
+</ol>
+</section><section class="story-card"><h2 id="7-inconsistency-risk-signals">7. inconsistency_risk_signals<span class="badge badge-blocked">blocked</span></h2>
+<p>These are signals for the adversarial pass, not findings.</p>
+<p>INCONSISTENCY_RISK_SIGNALS:</p>
+<ul>
+<li>Signal: vocabulary mismatch | Where: user requirement | Detail: &quot;visual users&quot; has no definition in SimMan (zero hits for persona, visual user, profile or actor); the working definition is the orchestrator's and the researcher's reading, not the owner's.</li>
+<li>Signal: vocabulary mismatch | Where: user requirement; <code>engine/flow-runner.mjs:151-176</code>; <code>gate/</code> | Detail: &quot;grade with it&quot; assumes a grader; SimMan returns pass or fail only, and its <code>gate/</code> folder is the plan approval gate, not grading.</li>
+<li>Signal: hidden assumption | Where: <code>planner-input.md</code>; <code>src/config.ts:66</code>, <code>:249</code> | Detail: the planner input says &quot;the 5,000-state cap is in&quot; on the merged tree; this branch has <code>MAX_HARD_MAX_STATES = 1_000_000</code> and a default of 20000 (spot-checked in the planning worktree at <code>54d23a7</code>), and t-046's text also claims the cap.</li>
+<li>Signal: hidden assumption | Where: <code>planner-input.md</code>; planning worktree | Detail: stories must assume a merged tree that does not exist yet; <code>src/viewer</code> and <code>src/guide-client</code> are absent from the planning worktree (spot-checked), and every file:line citation here is from <code>54d23a7</code> and will shift after the merge.</li>
+<li>Signal: unresolved tension | Where: <code>brief.md:283</code>; <code>/hive:polish-audit</code> | Detail: the brief says nothing animates beyond the progress bar; the polish audit exists to list motion opportunities.</li>
+<li>Signal: unresolved tension | Where: <code>ui/lib/host-guard.ts:5</code>; user requirement | Detail: a mobile pass &quot;across everything&quot; is asked of a UI no phone can reach; testing is Chromium emulation only, with no WebKit, so iOS behaviour such as focus zoom cannot be observed.</li>
+<li>Signal: unresolved tension | Where: <code>brief.md:281-282</code> | Detail: the mobile specification is two bullets with desktop-only wireframes, so mobile &quot;cleanliness&quot; has no approved design to be judged against.</li>
+<li>Signal: unresolved tension | Where: <code>planner-input.md</code> constraints; <code>simman-findings.md</code> section 7 | Detail: every SimMan run is to block write requests, yet judging what the UI says after a write needs the write to reach the stub CLI; the cancel POST on <code>/api/jobs/&lt;id&gt;</code> cannot be blocked by URL at all.</li>
+<li>Signal: unresolved tension | Where: <code>brief.md:281</code>; <code>globals.css:281-284</code> and the other 720px blocks | Detail: the 44px target rule keys on width below 720px, so a 768px touch tablet gets 24 to 28px desktop targets; meeting the tablet half of the request means changing a brief rule.</li>
+<li>Signal: vocabulary mismatch | Where: Hive <code>/hive:test</code>; SimMan | Detail: two incompatible formats are both called &quot;scenario&quot; (Hive's walk schema and SimMan's), <code>--simulated-manual</code> no longer exists, and Hive's per-step <code>actor</code> field is not a SimMan persona.</li>
+<li>Signal: vocabulary mismatch | Where: <code>.pHive/CONTEXT.md</code> (Viewport, State); <code>ui/playwright.config.ts:34</code>; specs | Detail: &quot;viewport&quot; and &quot;state&quot; are product terms (a crawl's window size, a crawled screen condition) and are easily confused with test device sizes and page states; e2e runs at 1280x720, the presets are 1440x900, 768x1024 and 390x844, the &quot;390x844&quot; strings in specs are fixture member names, and CONTEXT.md still says today's code has only desktop 1280x800 and phone.</li>
+<li>Signal: hidden assumption | Where: <code>docs/providers.md:60-63</code>; <code>cli/config.mjs:77</code> | Detail: using Claude as the judge assumes an adapter that is untested live and a provider flag that currently resolves to a Gemini model name; no full live run on Linux is recorded for any provider.</li>
+<li>Signal: hidden assumption | Where: <code>ui/e2e/env.ts:8-14</code>; <code>ui/playwright.config.ts:36-41</code> | Detail: reusing &quot;the existing e2e setup&quot; as the SimMan target assumes a server whose ports are fixed and whose lifecycle Playwright owns.</li>
+<li>Signal: convention violation | Where: <code>flows.css:14</code>; <code>metric-tree.css:53</code> | Detail: two 0.7rem sizes sit under the brief's 0.75rem type floor.</li>
+<li>Signal: convention violation | Where: <code>ScreenshotOverlay.tsx:187</code>, <code>:200</code>, <code>:319</code>; <code>test/ui-states-columns.test.ts:112-141</code> | Detail: the style prop is used after mount by design while the no-inline-style guard is a regex over named files only, so new files added by the passes are unguarded unless they are named.</li>
+<li>Signal: convention violation | Where: <code>origin/main:src/viewer/viewer.css</code>; <code>src/guide-client/guide.js</code> | Detail: the chart viewer and guide client use their own tokens, hard-coded colours, inline <code>cssText</code>, a manual Dark toggle and an unguarded transition; Epic 1's rules were written for <code>ui/</code> and it is undecided whether they extend to another team's files.</li>
+<li>Signal: posture mismatch | Where: <code>.pHive/CONTEXT.md</code> conventions; <code>.pHive/epics/ui-complexity-scoring/docs/research-brief.md</code> section 3 | Detail: the project holds that an LLM never drives the crawl and that &quot;an LLM judge may be an option, never the baseline&quot;; this plan's grade is a model judgement and SimMan's vision steps let a model choose where to click.</li>
+<li>Signal: posture mismatch | Where: <code>.pHive/project-profile.yaml</code> (<code>ui_plan.ui_tests</code>, north star) | Detail: Ariadne exists to score UI complexity and &quot;should also be able to crawl and score its own UI&quot;, yet the plan grades Ariadne's UI with another tool's rubric; Ariadne's own family and complexity scores read &quot;not yet calibrated&quot; until Epic 2.</li>
+<li>Signal: unresolved tension | Where: <code>origin/main:src/viewer</code>; <code>ui/app/graph/[id]/page.tsx</code> | Detail: two graph interfaces (the static chart viewer and the App graph page) both draw the graph with Cytoscape, on different elkjs versions and different tokens; the passes will polish both without a decision on whether both stay.</li>
+<li>Signal: unresolved tension | Where: <code>audit.md</code> recommended change 7; t-051 | Detail: lossy WebP is listed as UI-facing but changes the crawler's capture format and needs an overlay-legibility and mask check &quot;outside the performance lane&quot;.</li>
+<li>Signal: hidden assumption | Where: <code>.pHive/project-profile.yaml:7</code>, <code>tech_stack</code>; <code>.pHive/audits/</code> | Detail: the Hive passes assume an accurate profile and an existing <code>ui-audit/latest.yaml</code>; the profile says the UI is not built, and the audit file does not exist.</li>
+<li>Signal: hidden assumption | Where: <code>audit.md</code> host and load notes | Detail: before-and-after performance numbers assume comparable conditions; the audit's host load moved between 2.4 and 30 and one timing doubled under load (15.3 s against 28 s at 5,049 states).</li>
+</ul></section>
+    </div>
+  </div>
+</body>
+</html>

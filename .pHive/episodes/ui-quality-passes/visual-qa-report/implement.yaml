@@ -1,0 +1,10 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-05T01:20:00Z"
+artifacts:
+  - .pHive/audits/visual-qa/2026-12-05T0058/report.md
+notes:
+  - "The visual-qa skill's procedure was run by the builder as the ui-designer (no subagent allowed): scope mapped by hand from index.yaml and brief section 5, 20 full-fidelity wireframe images and 26 stored desktop light full.png captures from root 4a8ab68 (data: fixture) were read image by image, and the cited code paths were read to confirm the drifts that have a code cause."
+  - "Report: scope map, capture root with build_sha, 26 pairs with path and SHA-256 (re-hashed, all match the index), 2 'not compared' entries with reasons (view 1c: no wireframe; 5b job states 3 to 14: no capture), the 4 known drifts marked known with decided change and capture evidence, 26 findings (0 blocker, 5 major, 21 minor) as C12-shaped records with no id."
+  - "Checked by script: the JSON block parses; 26 records; every view is one of the 18 C1 ids; every image_sha256 matches the index entry for view/page_state/desktop/light/full.png; build_sha matches the root; no record has an id; key set is C12's minus id."
+  - "No source file changed. No browser, build, sandbox or capture was run; no model call."

@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Horizontal Plan: ui-quality-passes</title>
+  <style>*, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+  }
+  .page-wrap {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 2rem;
+    display: flex;
+    gap: 2rem;
+    align-items: flex-start;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 2.5rem 3rem;
+  }
+  h1, h2, h3, h4 { margin-top: 2rem; margin-bottom: 0.5rem; font-weight: 600; }
+  h1 { font-size: 1.75rem; border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.35rem; border-bottom: 1px solid #f0f0f0; padding-bottom: 0.25rem; }
+  p { margin: 0.75rem 0; }
+  pre {
+    background: #f6f6f6;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.875em;
+  }
+  code { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.875em; background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.5rem 1rem; color: #555; }
+  ul, ol { padding-left: 1.5rem; }
+  li { margin: 0.25rem 0; }
+  figure {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px dashed #ccc;
+    border-radius: 4px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  figure img { max-width: 100%; height: auto; border-radius: 3px; }
+  figure figcaption { font-size: 0.85em; color: #666; margin-top: 0.5rem; }
+  figure[data-placeholder]::before {
+    content: attr(data-placeholder);
+    display: block;
+    font-style: italic;
+    color: #888;
+    padding: 2rem;
+  }
+  .mermaid { margin: 1.5rem 0; }
+  hr { border: none; border-top: 1px solid #e5e5e5; margin: 2rem 0; }
+  a { color: #0066cc; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.5rem 0.75rem; text-align: left; }
+  th { background: #f5f5f5; font-weight: 600; }
+
+  /* ── Story cards ─────────────────────────────────────────── */
+  .story-card {
+    border: 1px solid #e0e7ef;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07);
+  }
+  .story-card > h2:first-child { margin-top: 0; }
+  .complexity-low    { border-left: 4px solid #10b981; }
+  .complexity-medium { border-left: 4px solid #f59e0b; }
+  .complexity-high   { border-left: 4px solid #ef4444; }
+
+  /* ── Status badges ───────────────────────────────────────── */
+  .badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 700;
+    padding: 0.2em 0.65em;
+    border-radius: 12px;
+    vertical-align: middle;
+    margin-left: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-pending     { background: #fef3c7; color: #92400e; }
+  .badge-in-progress { background: #dbeafe; color: #1e40af; }
+  .badge-done        { background: #d1fae5; color: #065f46; }
+  .badge-blocked     { background: #fee2e2; color: #991b1b; }
+  .badge-todo        { background: #f3f4f6; color: #374151; }
+
+  /* ── Collapsible details ─────────────────────────────────── */
+  details {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin: 0.75rem 0;
+    overflow: hidden;
+  }
+  details > summary {
+    padding: 0.55rem 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #f9fafb;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: 'B6';
+    font-size: 0.6em;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+    color: #9ca3af;
+  }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { border-bottom: 1px solid #e5e7eb; }
+  .details-body { padding: 0.75rem 1rem; }
+
+  /* ── Sticky TOC ──────────────────────────────────────────── */
+  .toc-nav {
+    position: sticky;
+    top: 1rem;
+    width: 210px;
+    flex-shrink: 0;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    font-size: 0.82em;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    line-height: 1.45;
+  }
+  .toc-nav h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #6b7280;
+  }
+  .toc-nav ol { padding-left: 1rem; margin: 0; list-style: none; padding-left: 0; }
+  .toc-nav li { margin: 0.25rem 0; }
+  .toc-nav li.toc-h3 { padding-left: 0.9rem; }
+  .toc-nav a { color: #374151; text-decoration: none; }
+  .toc-nav a:hover { color: #0066cc; text-decoration: underline; }
+
+  /* ── Syntax highlight ────────────────────────────────────── */
+  .hl-k { color: #7c3aed; font-weight: 600; }
+  .hl-s { color: #059669; }
+  .hl-c { color: #9ca3af; font-style: italic; }
+  .hl-n { color: #d97706; }
+
+  /* ── Dark mode ───────────────────────────────────────────── */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; background: #0f172a; }
+    .content { background: #1e293b; border-color: #334155; }
+    h1 { border-bottom-color: #334155; }
+    h2 { border-bottom-color: #263045; }
+    pre { background: #0f172a; border-color: #334155; }
+    code { background: #334155; color: #e2e8f0; }
+    blockquote { border-color: #4b5563; color: #9ca3af; }
+    th { background: #334155; }
+    th, td { border-color: #4b5563; }
+    figure { border-color: #4b5563; background: #0f172a; }
+    figure figcaption { color: #9ca3af; }
+    a { color: #60a5fa; }
+    hr { border-color: #334155; }
+    .story-card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .toc-nav { background: #0f172a; border-color: #334155; }
+    .toc-nav h4 { color: #9ca3af; }
+    .toc-nav a { color: #d1d5db; }
+    .toc-nav a:hover { color: #60a5fa; }
+    details { border-color: #334155; }
+    details > summary { background: #0f172a; }
+    details[open] > summary { border-color: #334155; }
+    .badge-pending     { background: #451a03; color: #fde68a; }
+    .badge-in-progress { background: #1e3a5f; color: #93c5fd; }
+    .badge-done        { background: #064e3b; color: #6ee7b7; }
+    .badge-blocked     { background: #450a0a; color: #fca5a5; }
+    .badge-todo        { background: #1e293b; color: #9ca3af; }
+    .hl-k { color: #a78bfa; }
+    .hl-s { color: #34d399; }
+    .hl-c { color: #6b7280; }
+    .hl-n { color: #fbbf24; }
+  }
+
+  /* ── Print ───────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; color: #000; }
+    .page-wrap { display: block; padding: 0; max-width: 100%; }
+    .toc-nav { display: none; }
+    .content { border: none; box-shadow: none; border-radius: 0; padding: 0.5rem 0; }
+    .story-card { box-shadow: none; break-inside: avoid; border: 1px solid #ccc; }
+    details > :not(summary) { display: block !important; }
+    details { border: none; }
+    details > summary { background: none; border: none; cursor: default; }
+    details > summary::before { display: none; }
+    a { color: #000; text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  }</style>
+  
+</head>
+<body>
+  <div class="page-wrap">
+    <nav class="toc-nav"><h4>Contents</h4><ol><li><a href="#1-layer-inventory">1. Layer Inventory</a></li><li><a href="#2-per-layer-requirements">2. Per-Layer Requirements</a></li><li class="toc-h3"><a href="#layer-l1-simman-engine">Layer L1: SimMan engine</a></li><li class="toc-h3"><a href="#layer-l2-simman-cli-report-tests-and-docs">Layer L2: SimMan CLI, report, tests and docs</a></li><li class="toc-h3"><a href="#layer-l3-sandbox-and-e2e-harness">Layer L3: Sandbox and e2e harness</a></li><li class="toc-h3"><a href="#layer-l4-manifest-and-grading-assets">Layer L4: Manifest and grading assets</a></li><li class="toc-h3"><a href="#layer-l5-deterministic-checks">Layer L5: Deterministic checks</a></li><li class="toc-h3"><a href="#layer-l6-ui-shell-and-shared-pieces">Layer L6: UI shell and shared pieces</a></li><li class="toc-h3"><a href="#layer-l7-ui-views">Layer L7: UI views</a></li><li class="toc-h3"><a href="#layer-l8-read-library-and-server-routes">Layer L8: Read library and server routes</a></li><li class="toc-h3"><a href="#layer-l9-performance-instruments">Layer L9: Performance instruments</a></li><li class="toc-h3"><a href="#layer-l10-chart-viewer-and-guide-client">Layer L10: Chart viewer and guide client</a></li><li class="toc-h3"><a href="#layer-l11-design-brief-and-mobile-addendum">Layer L11: Design brief and mobile addendum</a></li><li class="toc-h3"><a href="#layer-l12-hive-state-reports-and-triage">Layer L12: Hive state, reports and triage</a></li><li><a href="#3-cross-layer-dependencies">3. Cross-Layer Dependencies</a></li><li class="toc-h3"><a href="#contracts">Contracts</a></li><li class="toc-h3"><a href="#point-dependencies">Point dependencies</a></li><li><a href="#4-layer-map-diagram">4. Layer Map Diagram</a></li><li><a href="#5-scope-summary">5. Scope Summary</a></li></ol></nav>
+    <div class="content">
+      <h1 id="horizontal-plan-ui-quality-passes">Horizontal Plan: ui-quality-passes</h1>
+<blockquote><p><strong>Note, 2026-12-01.</strong> The structured outline (rev 2, <code>structured-outline.md</code>) is the source of truth; where this plan differs, the outline wins. The plan now has 63 stories written up front plus 14 placeholder fix stories. Since this plan was written, <code>sandbox-build-seed</code> was split in two (<code>sandbox-build-by-sha</code> and <code>sandbox-seed-freeze</code>), and <code>sandbox-self-crawl</code> and <code>visual-qa-mobile</code> were added. The body below is unchanged.</p></blockquote>
+<p><strong>Epic:</strong> ui-quality-passes · <strong>Branch:</strong> <code>feat/ui-quality-passes</code> · <strong>Base:</strong> commit <code>7567073</code> on <code>lane/merge-main</code> <strong>Inputs:</strong> design-discussion.md rev 2, research-brief.md, grill-record.md round 1, <code>planner-decisions.md</code>, the architect's and ui-designer's reviews, the Ariadne tree at <code>7567073</code> and SimMan at <code>c7d8643</code>.</p>
+<p>This is the map: what each layer needs overall. It gives no order. The vertical plan cuts it into steps.</p>
+<p>The words &quot;pass&quot;, &quot;gate&quot;, &quot;result&quot;, &quot;view&quot;, &quot;device size&quot;, &quot;page state&quot;, &quot;look&quot; and &quot;cell&quot; keep the single meanings the design discussion gives them. Ariadne paths are relative to the repository root. SimMan paths are relative to <code>/pantheon/code/simman/</code>. &quot;New&quot; marks a file or folder that does not exist yet; its name is a proposal the story may change.</p>
+<hr>
+<section class="story-card"><h2 id="1-layer-inventory">1. Layer Inventory</h2>
+<p>The work spans two repositories and twelve layers.</p>
+<p>| Layer | Where | Today | What this epic does | |---|---|---|---| | L1 SimMan engine | <code>engine/</code> (SimMan) | Runs authored steps and returns ok or failed per step | Gains a rubric judge for stored images, a look step, personas, a read-only rule and evidence | | L2 SimMan CLI, report, tests, docs | <code>cli/</code>, <code>docs/</code>, <code>*/__tests__/</code> (SimMan) | Prints a report to stdout; only Gemini is proven | Gains <code>--read-only</code>, <code>--report</code>, <code>simman judge</code>, a <code>judge</code> role, a provider fix and seven stacked PRs | | L3 Sandbox and e2e harness | <code>scripts/</code>, <code>ui/e2e/env.ts</code>, <code>ui/playwright.config.ts</code>, <code>ui/e2e/fixtures/</code> | One browser suite on fixed ports 3301 to 3303 with a stub CLI | Gains <code>scripts/ui-sandbox.sh</code>, per-lane ports and roots, a frozen seed and a worst-case fixture | | L4 Manifest and grading assets | <code>scenarios/ui-quality/</code> (new), <code>scripts/ui-quality/</code> (new), <code>docs/ui-quality/</code> (new) | Nothing | The manifest of 18 views, rubric, personas, calibration set, capture and scorecard tools, the SimMan pin | | L5 Deterministic checks | <code>ui/e2e/</code>, <code>test/ui-*.test.ts</code> | Desktop only, 1280x720, axe at WCAG 2.1 AA | Phone and tablet projects, the eleven &quot;clean&quot; checks, keyboard and tree assertions, count and byte budgets | | L6 UI shell and shared pieces | <code>ui/app/globals.css</code>, <code>ui/app/layout.tsx</code>, shared components and stylesheets | Mobile rules key on <code>max-width: 720px</code> only | The pointer rule, the cross-cutting phone rules, forced colors, reduced motion, polish | | L7 UI views | <code>ui/app/**/page.tsx</code> and each view's components and stylesheet | 14 routes and a 404, desktop-tested | New phone layouts for six views; leftovers on the other nine; two drift fixes | | L8 Read library and server routes | <code>src/read/</code>, <code>ui/app/api/screenshot/</code>, <code>src/crawl/screenshot.ts</code> | Unpaginated states table, hashing on every request, a graph parse per thumbnail | t-049, t-048, t-038; t-051 only if its check holds | | L9 Performance instruments | <code>scripts/perf/</code> (new) | The audit's 12 scripts exist only as text in <code>audit.md:294-704</code> | Restored scripts, a re-baseline at three data sizes, an interleaved A/B harness | | L10 Chart viewer and guide client | <code>src/viewer/</code>, <code>src/guide-client/guide.js</code>, <code>test/chart-site.test.ts</code>, <code>test/guide-client.test.ts</code> | Own tokens, no axe test, an inverted colour rule | Narrow accessibility, phone and colour fixes; no rebuild | | L11 Design brief and mobile addendum | <code>.pHive/design/ariadne-ui-g1/</code> | The mobile specification is two bullets (<code>brief.md:281-282</code>) | The mobile addendum, four brief edits, the mobile design of record | | L12 Hive state, reports and triage | <code>.pHive/project-profile.yaml</code>, <code>.pHive/cross-cutting-concerns.yaml</code>, <code>.pHive/audits/</code>, <code>.pHive/triage/queue.yaml</code> | The profile says the UI is not built; no <code>ui-audit/latest.yaml</code> | Refreshed profile, new concerns, four reports, triage of leftovers |</p>
+<p>No layer of the crawler, the measure step or the queue is touched, apart from the one conditional capture-format change in L8 (t-051).</p>
+<hr>
+</section><section class="story-card"><h2 id="2-per-layer-requirements">2. Per-Layer Requirements<span class="badge badge-done">done</span></h2>
+<details open><summary id="layer-l1-simman-engine">Layer L1: SimMan engine</summary><div class="details-body">
+<p>RESPONSIBILITY: drive a browser through authored steps, ask a vision model about a screenshot, and decide each step's result.</p>
+<p>KEY FILES AND SEAMS:</p>
+<ul>
+<li><code>engine/providers.mjs</code> (200 lines): <code>askVision</code> at <code>:165</code>. Every adapter returns a bare string and hardcodes <code>temperature: 0</code>. Anthropic and OpenAI-compatible adapters default to 300 output tokens.</li>
+<li><code>engine/browser-context.mjs</code>: <code>installBlockRouting</code> at <code>:76</code> returns early when there are no patterns; <code>matchesBlockPattern</code> at <code>:38</code> matches by URL only.</li>
+<li><code>engine/flow-runner.mjs</code> (826 lines): <code>verify</code> at <code>:151</code>, <code>native</code> at <code>:338</code> (its <code>capture</code> act writes one full-page PNG), <code>runFlow</code> at <code>:566</code> and its report object from <code>:657</code>. Every native step except <code>capture</code> makes one vision call to <code>verify</code> (<code>:614-625</code>), so a capture run of <code>goto</code> plus <code>capture</code> spends about one call per image.</li>
+<li><code>engine/scenario.mjs:42</code> (<code>ACT_KEYS</code>) and <code>engine/bindings.mjs</code> (<code>KNOWN_ACT_VALUES</code>).</li>
+<li>There is no <code>engine/judge.mjs</code> and no persona code.</li>
+</ul>
+<p>NEEDS:</p>
+<ul>
+<li><strong>Providers.</strong> Output tokens raised for every adapter. Temperature and thinking configurable. A return shape that carries the text, token usage and the model version the provider reports, used by locate, verify and synthesize. Structured-output mode for the judge.</li>
+<li><strong>Read-only rule.</strong> A method-aware block rule. It stops POST, PUT, PATCH and DELETE, including the cancel POST on <code>/api/jobs/&lt;id&gt;</code>, while GET polling continues.</li>
+<li><strong>Evidence.</strong> Per-step screenshots, console and page errors, failed requests and timings, with the query redaction <code>recordBlocked</code> already applies.</li>
+<li><strong>Judge.</strong> New <code>engine/judge.mjs</code>: a stored image, a rubric and a persona go in; strict JSON comes out, findings before the number, each finding naming a region. A reply that does not parse becomes &quot;unscored&quot;, never a number. Three retries with backoff, five asks per image, median and range per cell. Every report records the SimMan SHA, the prompt hash, the rubric hash and the model version.</li>
+<li><strong>Look step.</strong> A third <code>how</code>. It stores one image per fixed scroll stop and calls the judge. A low score never changes <code>flowPassed</code> or the exit code.</li>
+<li><strong>Personas.</strong> Data plus a prompt header, with device and storage-state precedence.</li>
+</ul>
+<p>DEPENDS ON: L3 for every live smoke run (SimMan's CI has no browser and no key). L4 supplies rubric and persona content; the schema for both lives here.</p>
+</div></details><details open><summary id="layer-l2-simman-cli-report-tests-and-docs">Layer L2: SimMan CLI, report, tests and docs</summary><div class="details-body">
+<p>RESPONSIBILITY: flags, configuration, the report a run leaves behind, and the public face of the repository.</p>
+<p>KEY FILES AND SEAMS:</p>
+<ul>
+<li><code>cli/run.mjs</code>: commands at <code>:20-49</code>, the flag table at <code>:62-82</code>, the report printed to stdout at <code>:150</code>. <code>run</code> refuses to start without a key for the grounding and verify roles (<code>:118-123</code>), even for a scenario that only navigates and captures.</li>
+<li><code>cli/config.mjs</code>: <code>resolveProviders</code> at <code>:65</code> puts <code>apiKey</code> into each role's config; <code>:77</code> gives every hosted role the Gemini model name; <code>resolveBrowserOptions</code> at <code>:93</code>. The roles are grounding, verify and synth.</li>
+<li><code>cli/doctor.mjs:58</code> knows two Gemini variables and never contacts the model.</li>
+<li><code>cli/synthesize.mjs</code> (<code>replayCommand</code>), <code>cli/report.mjs</code>, <code>docs/providers.md</code>, <code>CHANGELOG.md</code>.</li>
+<li><code>.github/workflows/ci.yml</code>: unit tests only, on Node 20.19 and 22.</li>
+</ul>
+<p>NEEDS:</p>
+<ul>
+<li>A default model per provider and a provider-aware <code>doctor</code>.</li>
+<li><code>--read-only</code>, also emitted by <code>replayCommand</code>.</li>
+<li><code>--report &lt;file&gt;</code> with an allowlist of fields and a unit test that plants a canary key and looks for it in the report.</li>
+<li>A <code>judge</code> role, pinned and reported apart from the grounding model.</li>
+<li><code>simman judge &lt;image&gt; --rubric --persona</code>, and <code>--persona</code> on <code>run</code>.</li>
+<li>Unit tests on fakes for every change; provider and judge docs.</li>
+<li>One integration branch in <code>firefly-events/simman</code>, with seven PRs opened in stacked order. Nothing public may show an Ariadne screenshot, a <code>/pantheon</code> path or a vault entry name.</li>
+</ul>
+<p>DEPENDS ON: L1.</p>
+</div></details><details open><summary id="layer-l3-sandbox-and-e2e-harness">Layer L3: Sandbox and e2e harness</summary><div class="details-body">
+<p>RESPONSIBILITY: serve Ariadne's UI on fixture data with a stub CLI, safely, to more than one consumer at once.</p>
+<p>KEY FILES AND SEAMS:</p>
+<ul>
+<li><code>ui/e2e/env.ts:8-14</code> fixes ports 3301, 3302 and 3303, and the root at <code>$TMPDIR/ariadne-ui-e2e</code>.</li>
+<li><code>ui/playwright.config.ts</code> deletes that root when it loads, has one project (<code>Desktop Chrome</code>), one worker, and runs <code>npm ci</code>, a build and the standalone server on every run.</li>
+<li><code>ui/e2e/global-setup.ts</code> wipes and regenerates the runs.</li>
+<li><code>scripts/env.sh</code> defaults <code>ARIADNE_HOME</code> to the real home, <code>/pantheon/shared/ariadne/home</code>.</li>
+<li><code>ui/e2e/fixtures/bin/ariadne</code> is the stub CLI. On a <code>done</code> outcome it runs the real <code>ariadne measure</code> on the fixture run directory (near <code>:130</code>).</li>
+<li><code>ui/e2e/fixtures/make-*.ts</code>: nine fixture generators. <code>test/fixtures/</code> holds the fixture app.</li>
+<li><code>src/cli/chart.ts</code> and <code>src/cli/guide.ts</code> produce the chart site and the guide server; the flags the sandbox needs are unverified.</li>
+</ul>
+<p>NEEDS:</p>
+<ul>
+<li><code>scripts/ui-sandbox.sh</code> (new) with four verbs:</li>
+</ul>
+<p>  - <code>build</code>: once per commit into an immutable directory keyed by SHA.   - <code>seed</code>: every generator plus a larger crawl of the fixture app in three viewports, frozen.   - <code>start</code>: a per-instance home and runs directory, a port from 3310 to 3399 under a lock, a state file with the base URL. It refuses unless <code>ARIADNE_BIN</code> is the stub and both directories are inside the instance directory. It is launched from a process that does not hold the vision key.   - <code>stop</code>: kills the process group, because the stub's workers are detached.</p>
+<ul>
+<li>The browser suite takes its ports and root from the environment, with today's values as defaults (triage t-015, and the port-free check of t-014).</li>
+<li>A worst-case fixture: a 120-character route, five members, seven groups, missing screenshots and each empty state.</li>
+<li>The chart site built by the real <code>ariadne chart</code> and served over HTTP; <code>ariadne guide serve</code> against the same snapshot with the fixture app as host page.</li>
+<li>Guard tests: <code>start</code> refuses a non-stub binary or a home outside the instance; a run leaves the real <code>ARIADNE_HOME</code> untouched.</li>
+</ul>
+<p>DEPENDS ON: nothing in this epic. Every other layer that runs a browser depends on it.</p>
+</div></details><details open><summary id="layer-l4-manifest-and-grading-assets">Layer L4: Manifest and grading assets</summary><div class="details-body">
+<p>RESPONSIBILITY: say what the views are, how they are captured and judged, and what the grade was.</p>
+<p>KEY FILES AND SEAMS: none exist. <code>scenarios/</code> is absent from the Ariadne tree.</p>
+<p>NEEDS:</p>
+<ul>
+<li><strong>Manifest of views</strong> (<code>scenarios/ui-quality/views/</code>, new): 18 entries. That is 15 route views, the chart viewer's graph and table, and the guide client's card. Each entry holds route, seed set, page states, scroll stops, the checks and personas that apply, and written exceptions. One file per view, so two stories working on different views never edit the same file.</li>
+<li><strong>A loader</strong> with a schema test, used by the capture tool, the mobile sweep, the performance scripts and the scorecard.</li>
+<li><strong>Rubric</strong> (<code>rubric.yaml</code>): seven criteria on a 1 to 5 scale with the ui-designer's anchors, and the fixed table of which criteria apply to which view and persona.</li>
+<li><strong>Personas</strong>: five files, plus the dark sweep and the zoom stand-in as conditions.</li>
+<li><strong>Scenarios</strong>: capture scenarios generated from the manifest (native navigation only), and hand-written act scenarios for measure, queue, priorities, accept and reject.</li>
+<li><strong>Calibration set</strong>: about 20 images, clean references plus seeded defects, each with the ui-designer's expected result and an image hash.</li>
+<li><strong>Judge settings</strong>: the chosen model, the retry, valid-ask and re-judge numbers, and the rule for a grade change, all recorded by the calibration story.</li>
+<li><strong>SimMan pin</strong>: <code>scenarios/ui-quality/simman.pin</code>, one SHA.</li>
+<li><strong>Tools</strong> (<code>scripts/ui-quality/</code>, new): capture runner, calibration image maker, scorecard builder, spend ledger.</li>
+<li><strong>Scorecards</strong> under <code>docs/ui-quality/</code> (new): baseline, re-grade and final, with image hashes, medians, ranges, unscored cells and the gate per view. One final screenshot per view per size is committed as the mobile design of record.</li>
+</ul>
+<p>DEPENDS ON: L1 and L2 for the judge and its schemas; L3 for the pages to capture; L11 for check thresholds that are design decisions.</p>
+</div></details><details open><summary id="layer-l5-deterministic-checks">Layer L5: Deterministic checks</summary><div class="details-body">
+<p>RESPONSIBILITY: the assertions that decide the gate.</p>
+<p>KEY FILES AND SEAMS:</p>
+<ul>
+<li><code>ui/e2e/*.spec.ts</code>: 20 spec files and about 150 <code>expectAxeClean</code> call sites, all at 1280x720.</li>
+<li><code>ui/e2e/helpers.ts:110-112</code>: the axe helper, tagged up to WCAG 2.1 AA.</li>
+<li><code>test/ui-source-guards.test.ts</code>, <code>test/ui-states-columns.test.ts:94</code> (<code>TABLE_SOURCES</code>) and <code>test/ui-graph-color-filter.test.ts</code>: source guards that work from named file lists, so a new file is unguarded until someone names it.</li>
+</ul>
+<p>NEEDS:</p>
+<ul>
+<li>Phone (390x844 touch) and tablet (768x1024 touch) Playwright projects limited to <code>ui/e2e/mobile/</code> (new), plus runs at 320 wide, 1024x768 touch and 720 wide with a mouse.</li>
+<li>The eleven &quot;clean&quot; checks of design section 3.5, driven by the manifest, on the worst-case fixture. Geometry checks run once per size; axe runs in light and dark with the WCAG 2.2 AA tag.</li>
+<li>A first assertion that the tablet project matches <code>pointer: coarse</code>.</li>
+<li>A way to land a failing check without breaking the suite: a small known-failure file per check family and view, naming the fix story. The check is expected to fail while the file exists and must hold once it is removed.</li>
+<li>Keyboard assertions for the states table, flows, compare, overview, crawl sets, engine A/B and measure.</li>
+<li>Aria-snapshot assertions per view, labelled as a tree review.</li>
+<li>Reduced-motion and forced-colors assertions (focus outline present, chips keep their text).</li>
+<li>Count and byte budgets asserted for t-049, t-047, t-048, t-038 and polling.</li>
+<li>Source guards that find <code>ui/</code> files by walking the tree, with a written exception list.</li>
+</ul>
+<p>DEPENDS ON: L3 (ports, seed, worst-case fixture), L4 (manifest), L11 (thresholds for checks 2, 4, 5 and 11).</p>
+</div></details><details open><summary id="layer-l6-ui-shell-and-shared-pieces">Layer L6: UI shell and shared pieces</summary><div class="details-body">
+<p>RESPONSIBILITY: everything more than one view uses.</p>
+<p>KEY FILES AND SEAMS:</p>
+<ul>
+<li><code>ui/app/globals.css</code> (380 lines): tokens <code>:4-109</code>, the 44px rules at <code>:281-284</code> and <code>:377-380</code> keyed on width only, the one reduced-motion rule at <code>:303</code>.</li>
+<li><code>ui/app/layout.tsx</code> and <code>ui/app/components/PrimaryNav.tsx</code>: the shell.</li>
+<li>Shared components: <code>Badges.tsx</code> (11 pages), <code>ScoreScale.tsx</code> (5), <code>SetTabs.tsx</code> (5), <code>LeafCells.tsx</code> and <code>ColumnPicker.tsx</code> (states table, flows table, compare), <code>ViewportSwitcher.tsx</code> (state detail, compare), <code>ScreenshotOverlay.tsx</code> (state detail, flow detail), <code>MeasureButton.tsx</code>, <code>MembersTable.tsx</code>, <code>ScreenshotThumb.tsx</code>.</li>
+<li>Two stylesheets are shared without looking shared. <code>ui/app/snapshots/[id]/states/states-table.css</code> is imported by the states table, the flows table, compare and flow detail (context bar, member tabs, view form, sort button, table cells). <code>ui/app/sets/[setId]/flows/flows.css</code> is imported by the flows table and flow detail.</li>
+</ul>
+<p>NEEDS:</p>
+<ul>
+<li>Target size keyed on width or <code>pointer: coarse</code>; layout keyed on width.</li>
+<li>The addendum's cross-cutting rules: breakpoints, the context bar on a phone, tabs, breadcrumb, table-to-card, one scroll owner.</li>
+<li>Rules used by more than one view moved out of <code>states-table.css</code> and <code>flows.css</code> into the shell stylesheet, so each view's stylesheet belongs to one view.</li>
+<li>Phone variants of the shared components (labelled values in <code>LeafCells</code>, a sort select, tabs).</li>
+<li>Forced-colors and reduced-motion rules.</li>
+<li>The non-motion polish list: hover and pressed states, static edge hints on tables that scroll sideways, right-aligned tabular numbers, <code>scroll-margin</code> under sticky headers, one shared snapshot-tabs component in place of three.</li>
+<li>No type under 0.75rem (two 0.7rem sizes exist, in <code>flows.css:14</code> and <code>metric-tree.css:53</code>).</li>
+</ul>
+<p>DEPENDS ON: L11 (the addendum), L5 (the checks that prove a rule).</p>
+</div></details><details open><summary id="layer-l7-ui-views">Layer L7: UI views</summary><div class="details-body">
+<p>RESPONSIBILITY: the 15 route views.</p>
+<p>| View | Page file under <code>ui/app/</code> | Own components and stylesheet | Needs | |---|---|---|---| | App graph | <code>graph/[id]/page.tsx</code> | <code>AppGraph.tsx</code>, <code>GraphFilters.tsx</code>, <code>GraphColorControls.tsx</code>, <code>graph.css</code> | New phone layout (list first, capped map); layout cached by <code>graphHash</code> (t-047) | | State detail | <code>snapshots/[id]/states/[stateId]/page.tsx</code> | <code>ScreenshotOverlay.*</code>, <code>MetricTree.tsx</code>, <code>metric-tree.css</code> | New phone layout (one scroll owner, full-screen viewer); Measure button in place of CLI text | | States table | <code>snapshots/[id]/states/page.tsx</code> | <code>states-table.css</code> | Pagination (t-049), then ranked cards on a phone | | Flows table | <code>sets/[setId]/flows/page.tsx</code> | <code>flows.css</code> | Cards per member on a phone; sticky column at most a third on a tablet | | Viewport compare | <code>sets/[setId]/compare/page.tsx</code> | <code>compare.css</code> | Leaf name on its own row, no sticky first column on a phone | | Flow detail | <code>sets/[setId]/flows/[flowId]/page.tsx</code> | <code>FlowSteps.tsx</code>, <code>OperatorBreakdown.tsx</code>, <code>EngineAB.tsx</code> | Steps as cards with cropped, lazy thumbnails | | App overview | <code>snapshots/[id]/overview/page.tsx</code> | <code>overview.css</code> | Measure button in place of CLI text; leftovers | | Home, set page, features, suggestions, progress, job page, priorities, 404 | <code>page.tsx</code>, <code>sets/[setId]/page.tsx</code>, <code>sets/[setId]/features/</code>, <code>sets/[setId]/suggestions/</code>, <code>progress/</code>, <code>jobs/[id]/</code>, <code>targets/[target]/priorities/</code>, <code>not-found.tsx</code> | <code>features.css</code>, <code>suggestions.css</code>, <code>progress.css</code>, <code>PrioritiesEditor.*</code> | Whatever the checks and the grade find; &quot;Other snapshots&quot; on home documented in the brief |</p>
+<p>Also needed across views: <code>ui/app/error.tsx</code> (new), conditional static skeletons placed below the id check so a 404 stays a 404, static image placeholders that reserve their aspect ratio, and per-page titles.</p>
+<p>DEPENDS ON: L6 (shared rules first), L8 (pagination before the states table's phone layout), L11 (the addendum), L5 (checks).</p>
+</div></details><details open><summary id="layer-l8-read-library-and-server-routes">Layer L8: Read library and server routes</summary><div class="details-body">
+<p>RESPONSIBILITY: what the server reads, hashes and sends for each request.</p>
+<p>KEY FILES AND SEAMS (line numbers are from <code>54d23a7</code>; each story re-pins them):</p>
+<ul>
+<li><code>ui/app/snapshots/[id]/states/page.tsx:566</code>: the unpaginated table (t-049).</li>
+<li><code>src/read/scores.ts:372</code>, <code>src/read/sets.ts:207</code> and <code>:292-309</code>: caches that hash whole files on every request (t-048).</li>
+<li><code>ui/app/api/screenshot/[snapshot]/[state]/route.ts:17</code> and <code>:31</code>: <code>no-store</code>, and a graph parse per thumbnail (t-038). <code>src/read/screenshot.ts</code> and <code>src/read/graph-json.ts</code> sit behind it.</li>
+<li><code>src/crawl/screenshot.ts:273-277</code>: lossless WebP at <code>quality: 100</code> (t-051).</li>
+<li><code>ui/lib/use-job.ts:10</code> and <code>ui/app/progress/ProgressLive.tsx:27</code>: one-second polling.</li>
+<li><code>src/config.ts:72</code>: the 5,000-state cap, which sets the top data size.</li>
+</ul>
+<p>NEEDS:</p>
+<ul>
+<li>States table: HTML bytes and DOM nodes at 5,000 states within 10% of one page of rows, plus a task-level measure (sort across all states, reach state N) so pagination is not credited for moving cost.</li>
+<li>Read caches: zero bytes hashed on a warm request with unchanged files.</li>
+<li>Screenshot route: one graph parse per snapshot on a compare or flow-detail view.</li>
+<li>Polling: a polls-per-minute budget set by the baseline.</li>
+<li>t-051: lossy WebP only if mask verification gives identical results and the overlay specs hold on re-encoded fixture images; otherwise triage.</li>
+</ul>
+<p>DEPENDS ON: L9 (baseline and budgets before any fix), L5 (where budgets are asserted).</p>
+</div></details><details open><summary id="layer-l9-performance-instruments">Layer L9: Performance instruments</summary><div class="details-body">
+<p>RESPONSIBILITY: numbers a loaded host cannot move.</p>
+<p>KEY FILES AND SEAMS: <code>.pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md:294-704</code> holds the 12 scripts as text; commands at <code>:234-288</code>; baselines B7 to B15 at <code>:166-191</code>. <code>ui/app/components/AppGraph.tsx:773-790</code> already exposes <code>data-layout-ms</code>, <code>data-layout-runs</code> and two more timing attributes.</p>
+<p>NEEDS:</p>
+<ul>
+<li>The scripts restored into <code>scripts/perf/</code> (new) and shown to reproduce the audit's rows.</li>
+<li>Synthetic sets at 1x, 10x and exactly 5,000 states per member, with a disk budget (36 GB were free on <code>/pantheon</code> when this plan was written).</li>
+<li>Counts and bytes as acceptance; server CPU through <code>process.cpuUsage()</code> and browser task, script and layout time over CDP as reported values.</li>
+<li>A phone profile: the same rows at 390x844 with 4x CPU throttling, reported as a ratio.</li>
+<li>An interleaved A/B harness: two builds served side by side, at least 10 alternating pairs, median ratio and minimum.</li>
+<li>Every budget written to the scorecard before any fix starts.</li>
+</ul>
+<p>DEPENDS ON: L3 (two immutable builds side by side), L4 (the manifest names the views to measure).</p>
+</div></details><details open><summary id="layer-l10-chart-viewer-and-guide-client">Layer L10: Chart viewer and guide client</summary><div class="details-body">
+<p>RESPONSIBILITY: two interfaces that are not part of <code>ui/</code>. Changes go to the same repository's <code>main</code> and are described in the pull request.</p>
+<p>KEY FILES AND SEAMS:</p>
+<ul>
+<li><code>src/viewer/</code>: <code>index.html</code>, <code>viewer.js</code>, <code>shared.js</code>, <code>viewer.css</code>. The &quot;Score&quot; ramp is blue at <code>shared.js:14</code>; <code>cy.animate</code> runs for 250 ms at <code>viewer.js:315</code> and <code>:445</code>; buttons are 32px at <code>viewer.css:34</code>; the look runs through ten custom properties.</li>
+<li><code>src/guide-client/guide.js</code>: <code>transition:all .15s</code> at <code>:147</code>, a &quot;Stop&quot; button with zero padding, inline <code>cssText</code>.</li>
+<li><code>test/chart-site.test.ts</code> (1280x800 and 390x844 touch, no axe) and <code>test/guide-client.test.ts</code> (desktop only).</li>
+</ul>
+<p>NEEDS:</p>
+<ul>
+<li>Chart viewer: an axe test, phone-size targets, a reduced-motion check on <code>cy.animate</code>, Pantheon token values through the ten properties, square corners, and the &quot;Score&quot; ramp changed to follow brief rule (a). The Dark toggle stays.</li>
+<li>Guide client: no transition under reduced motion, a real hit area on &quot;Stop&quot;, a visible focus style, card width clamped to the screen, a phone-size test. Its neutral look stays.</li>
+<li>Neither is put under Epic 1's source guards; the guide's inline <code>cssText</code> is a written exception.</li>
+</ul>
+<p>DEPENDS ON: L3 (served over HTTP for capture), L4 (three manifest entries).</p>
+</div></details><details open><summary id="layer-l11-design-brief-and-mobile-addendum">Layer L11: Design brief and mobile addendum</summary><div class="details-body">
+<p>RESPONSIBILITY: what the UI is meant to look like at each size.</p>
+<p>KEY FILES AND SEAMS: <code>.pHive/design/ariadne-ui-g1/brief.md</code> (mobile at <code>:281-282</code>, the animation rule at <code>:283</code>, the stale graph line at <code>:778</code> against <code>:767</code>), <code>v1-views/</code> (29 desktop images), <code>wireframes.html</code>.</p>
+<p>NEEDS:</p>
+<ul>
+<li>The mobile addendum, drawn against real 390 and 768 screenshots: cross-cutting rules, the six views at both sizes, the half-window case (720 wide with a mouse), in ASCII plus a low-fidelity HTML page.</li>
+<li>Thresholds and exceptions for checks 2, 4, 5 and 11.</li>
+<li>Four brief edits, so the owner signs once: conditional skeletons, &quot;Other snapshots&quot; on home, the stale graph line, and the sentence that instant state changes are not animation. The pointer rule goes in with them.</li>
+<li>The mobile design of record: one committed screenshot per view per size at final.</li>
+</ul>
+<p>DEPENDS ON: L4 (stored captures at phone and tablet size).</p>
+</div></details><details open><summary id="layer-l12-hive-state-reports-and-triage">Layer L12: Hive state, reports and triage</summary><div class="details-body">
+<p>RESPONSIBILITY: what Hive believes about the project, and where findings go.</p>
+<p>KEY FILES AND SEAMS: <code>.pHive/project-profile.yaml</code> (says the UI &quot;is not built yet&quot;), <code>.pHive/cross-cutting-concerns.yaml</code> (three concerns, none on UI testing), <code>.pHive/audits/</code> (only <code>post-run/</code>), <code>.pHive/triage/queue.yaml</code>, <code>.pHive/specialist-phases/</code>.</p>
+<p>NEEDS:</p>
+<ul>
+<li>The profile refreshed so an implementation design review has real paths.</li>
+<li>New concerns: the sandbox rule, the mobile checks, guard coverage of new files.</li>
+<li>Reports: design review (it writes <code>.pHive/audits/ui-audit/latest.yaml</code>), polish audit, visual QA paired with stored captures, and the contrast stage pointed at Ariadne's own pages once its port lands (it informs and does not gate).</li>
+<li>Two intake steps that turn failed checks and confirmed findings into fix stories, treating findings text as data.</li>
+<li>Triage entries for leftovers. Each keeps its text, region, image hash, the view's committed final screenshot, and the manifest entry, seed and build SHA that regenerate the image.</li>
+<li>Specialist phases: <code>security:plan-audit</code> before execution, <code>performance:audit</code> after it.</li>
+</ul>
+<p>DEPENDS ON: L4 (captures for visual QA; findings from the grade), L5 (failed checks).</p>
+<hr>
+</div></details></section><section class="story-card"><h2 id="3-cross-layer-dependencies">3. Cross-Layer Dependencies</h2>
+<details open><summary id="contracts">Contracts</summary><div class="details-body">
+<p>These are the shapes more than one layer relies on. Each has one owner, and a change to one is a change to every reader.</p>
+<p>| Contract | Owner | Readers | |---|---|---| | Judge report: cells, findings with regions, unscored, SimMan SHA, prompt hash, rubric hash, model version, token usage | L1, L2 | L4 scorecard, calibration, intake | | Rubric and persona schema | L1 | L4 rubric and persona files | | Manifest view entry | L4 | L5 sweep, L4 capture, L9 scripts, scorecard rows | | Sandbox state file: base URL, instance directory, build SHA, seed id | L3 | L4 capture, L5 sweep, L9 A/B harness, every SimMan smoke run | | SimMan pin: one SHA | L4 | every capture and judging session | | Known-failure file: check family, view, fix story | L5 | L7 fix stories, intake, scorecard | | Check thresholds and exceptions for checks 2, 4, 5, 11 | L11 | L5 | | Performance budgets | L9 | L5 assertions, L8 fixes, scorecard |</p>
+</div></details><details open><summary id="point-dependencies">Point dependencies</summary><div class="details-body">
+<pre><code>DEPENDENCIES:
+
+L1 judge, look step, personas    -&gt; L3 sandbox        (each change needs one live smoke run)
+L2 --report                      -&gt; L1 evidence       (and the allowlist covers what L1 adds)
+L4 capture runner                -&gt; L2 --read-only, --report; L3 seed; L4 manifest; a vision key
+                                    (simman run will not start without one)
+L4 calibration and every grade   -&gt; L1 judge; L4 rubric; a vision key from Portunus
+L4 feedback criterion            -&gt; L1 look step and personas; L4 act scenarios; L3 stub CLI
+L4 scorecard                     -&gt; L1/L2 judge report; L5 check results; L9 budgets
+L5 mobile sweep                  -&gt; L3 per-lane ports, seed, worst-case fixture; L4 manifest
+L5 checks 2, 4, 5, 11 (final)    -&gt; L11 addendum
+L5 budgets asserted              -&gt; L9 baseline
+L6 cross-cutting phone rules     -&gt; L11 addendum
+L7 six phone layouts             -&gt; L6 shared rules; L11 addendum; L5 checks to turn green
+L7 states table on a phone       -&gt; L8 pagination
+L7 app graph on a phone          -&gt; L7 layout cache (same component, AppGraph.tsx)
+L7 flow detail on a phone        -&gt; L7 state detail (ScreenshotOverlay) and flows table (flows.css)
+L7 skeletons                     -&gt; L9 baseline (only where a real wait is measured)
+L8 fixes                         -&gt; L9 baseline and budgets
+L9 A/B harness                   -&gt; L3 immutable builds
+L10 capture                      -&gt; L3 chart site and guide server over HTTP
+L11 addendum                     -&gt; L4 phone and tablet captures
+L12 visual QA                    -&gt; L4 desktop captures
+L12 polish audit                 -&gt; L12 design review (ui-audit/latest.yaml)
+L12 intake                       -&gt; L4 grade findings; L5 known-failure files; L12 reports</code></pre>
+<p>Two dependencies run between the repositories. SimMan stories need Ariadne's sandbox for their smoke run. Ariadne's capture and judging need the SimMan integration branch at the pinned SHA. Nothing depends on a merge to SimMan <code>main</code>.</p>
+<hr>
+</div></details></section><section class="story-card"><h2 id="4-layer-map-diagram">4. Layer Map Diagram</h2>
+<p>Use standard fenced <code> </code>`<code>mermaid </code>`<code> </code> blocks per <code>hive/references/planning-format-contract.md §3</code>. <code>A --&gt; B</code> means B depends on A.</p>
+<figure class="diagram">
+<pre class="mermaid-fallback">graph TD
+accTitle: Layer Map Diagram
+accDescr: The twelve layers of the ui-quality-passes epic across two repositories. An arrow from A to B means B depends on A. The sandbox and the manifest are the hubs. SimMan and the grading assets depend on each other through the sandbox and the pinned SHA. The mobile addendum sits between the captures and the UI fixes.
+  L3[&quot;L3 Sandbox and e2e harness&lt;br/&gt;ui-sandbox.sh, per-lane ports, seed, worst-case fixture&quot;]
+  L1[&quot;L1 SimMan engine&lt;br/&gt;providers, read-only rule, evidence, judge, look step, personas&quot;]
+  L2[&quot;L2 SimMan CLI, report, tests, docs&lt;br/&gt;--read-only, --report, simman judge, seven PRs&quot;]
+  L4[&quot;L4 Manifest and grading assets&lt;br/&gt;18 views, rubric, personas, calibration, pin, scorecards&quot;]
+  L5[&quot;L5 Deterministic checks&lt;br/&gt;phone and tablet projects, eleven clean checks,&lt;br/&gt;keyboard, tree, budgets, guards&quot;]
+  L9[&quot;L9 Performance instruments&lt;br/&gt;restored scripts, baseline, A/B harness&quot;]
+  L11[&quot;L11 Design brief and mobile addendum&lt;br/&gt;rules, six views at 390 and 768, brief edits&quot;]
+  L6[&quot;L6 UI shell and shared pieces&lt;br/&gt;globals.css, layout, shared components&quot;]
+  L7[&quot;L7 UI views&lt;br/&gt;15 route views, six new phone layouts&quot;]
+  L8[&quot;L8 Read library and server routes&lt;br/&gt;t-049, t-048, t-038, t-051 if it holds&quot;]
+  L10[&quot;L10 Chart viewer and guide client&lt;br/&gt;narrow accessibility, phone and colour fixes&quot;]
+  L12[&quot;L12 Hive state, reports and triage&lt;br/&gt;profile, concerns, four reports, intake&quot;]
+
+  L3 --&gt; L1
+  L1 --&gt; L2
+  L2 --&gt; L4
+  L3 --&gt; L4
+  L3 --&gt; L5
+  L4 --&gt; L5
+  L3 --&gt; L9
+  L4 --&gt; L9
+  L4 --&gt; L11
+  L11 --&gt; L5
+  L11 --&gt; L6
+  L5 --&gt; L6
+  L6 --&gt; L7
+  L11 --&gt; L7
+  L8 --&gt; L7
+  L9 --&gt; L8
+  L9 --&gt; L5
+  L3 --&gt; L10
+  L4 --&gt; L10
+  L4 --&gt; L12
+  L5 --&gt; L12
+  L12 --&gt; L7
+  L12 --&gt; L6</pre>
+<figcaption><span class="diagram-title">4. Layer Map Diagram</span></figcaption>
+</figure>
+<hr>
+</section><section class="story-card"><h2 id="5-scope-summary">5. Scope Summary</h2>
+<pre><code>HORIZONTAL SCOPE:
+  Layers affected: 12, in two repositories (Ariadne and firefly-events/simman)
+  Total items: about 140
+    SimMan changes                         ~20  (seven PRs)
+    Sandbox and harness                    ~12
+    Manifest and grading assets            ~20  (18 view entries count as one)
+    Deterministic checks                   ~25  (eleven clean checks, keyboard in seven views,
+                                                 tree assertions, five budgets, guards)
+    UI shell and shared pieces             ~15
+    UI views                               ~25  (six phone layouts at two sizes, two drift fixes,
+                                                 leftovers on nine views)
+    Read library and routes                 5
+    Performance instruments                 6
+    Chart viewer and guide client          11
+    Brief and addendum                      6
+    Hive state and reports                  8
+  New vs modified: about 60% new files (SimMan judge, sandbox script, scenarios/, scripts/ui-quality,
+                   scripts/perf, ui/e2e/mobile and its sibling folders, addendum, scorecards),
+                   about 40% changes to existing files (mostly ui/ stylesheets, pages and components)
+  Files affected: about 120 (the design discussion's count)
+  Estimated total effort: xlarge
+
+  LARGEST LAYER: L7 UI views, with L5 checks close behind. Six views get new phone layouts, and
+                 the size of the leftovers on the other nine is unknown until the first sweep.
+  RISKIEST LAYER: L1 and L2 (SimMan). No live run on Linux exists, only one provider is proven,
+                  and whether a rubric judge is steady enough to use is unmeasured.
+  MOST SHARED: L6. `ui/app/globals.css` and the shared components are touched by the mobile
+               rules, the accessibility rules and the polish list, so they need one writer at a time.
+  HUBS: L3 (every browser consumer) and L4's manifest (four consumers).</code></pre>
+<p>Three facts from the code shape the vertical plan more than the counts do:</p>
+<ol>
+<li><strong>The browser suite cannot run twice at once today.</strong> Ports and root are fixed in <code>ui/e2e/env.ts</code>. Until that changes, every lane that touches <code>ui/</code> queues for one suite.</li>
+<li><strong>The six views with new phone layouts do not own disjoint files today.</strong> <code>states-table.css</code> serves four of them, <code>flows.css</code> two, <code>ScreenshotOverlay.*</code> two, and <code>LeafCells.tsx</code> and <code>ColumnPicker.tsx</code> three. The shared rules have to move first.</li>
+<li><strong>The source guards work from named file lists.</strong> Every new <code>ui/</code> file would otherwise mean an edit to the same test file from every lane.</li>
+</ol></section>
+    </div>
+  </div>
+</body>
+</html>

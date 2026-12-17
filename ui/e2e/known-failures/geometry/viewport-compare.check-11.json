@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "viewport-compare",
+  "check": "check-11",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-viewport-compare",
+  "recorded": "2026-12-02",
+  "note": "At phone the top bar alone is 201px; with breadcrumbs, the title row and the panels before it, .compare-table starts 617px down (73%), over chrome_max_fraction_phone (40%)."
+}

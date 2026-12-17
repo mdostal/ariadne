@@ -1,0 +1,560 @@
+id: simman-pr5-judge-stored-image
+epic: ui-quality-passes
+title: "SimMan PR 5: simman judge, hardened: score a stored image against a rubric as a persona"
+status: pending
+complexity: high
+methodology: bdd
+step: 3
+depends_on: [simman-pr4-provider-shape-judge-role]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+sidecar_agents: [security-reviewer]
+metric:
+  applies: true
+  name: simman.judge_unscored_cell_share
+  direction: down
+  unit: ratio
+  baseline: null
+  target: 0.05
+  window: "the calibration-run session"
+  source:
+    kind: manual
+    ref: "calibration-run judges the calibration set at five asks through judge-session.ts and records the share of cells whose status is `unscored` per candidate in docs/ui-quality/calibration.md. The target is C10's `rejudge_unscored_fraction` (0.05): a session above it is re-judged."
+  verify_at: "calibration-run integrate step"
+  owner: tester
+description: |
+  The fifth of seven stacked SimMan PRs, and the last one the first grade needs. It replaces the prototype
+  judge with the real command: `simman judge` scores one or more stored images against a rubric file (contract
+  C2), from a persona's point of view (C3), and writes a judge report (C4). This story produces C4 and owns
+  the schemas of C2 and C3; their content is written in Ariadne by `rubric-core-two-personas`.
+
+  What is built:
+  - The command line of C4:
+    `simman judge <image>... --rubric <file> --persona <file> --view <id> --page-state <key> --context <json>
+    --build-id <sha> [--asks N] [--report <file>]`. `--view` and `--page-state` select the applicability row
+    of the rubric. `--context` is copied into the report verbatim.
+  - One or more images, each with a role: `subject`, `before` or `after`.
+  - The provider's structured-output mode where one exists, through the `judge` role of PR 4.
+  - Schema hardening of the model's reply. This control belongs to this story: a reply with an extra field, a
+    criterion not in the applicability row, a score off the scale, or findings text over a stated length is
+    rejected or cut to the schema. A rejected reply is retried up to three times and is then `unscored`. A
+    reply that is not strict JSON is never turned into a number.
+  - Per cell: one score per ask (`null` for an invalid ask), the median, the range, `valid_asks` and `status`.
+    The median of an even number of valid asks is the lower of the two middle values. A finding counts when
+    the same criterion has a finding at major or worse in at least three of five asks, or in a majority of the
+    valid asks when fewer than five are valid.
+  - Validation of the rubric and the persona: a file that breaks C2 or C3 is rejected before any call.
+  - Every field of C4 in the report, with `prompt_hash` over the prompt template alone.
+
+  The report allowlist and the canary-key test are not here; they belong to `simman-pr3-report-evidence`.
+
+  The code lives in SimMan (/pantheon/code/simman, remote firefly-events/simman). This story file, its review
+  verdict and its done state live in Ariadne's .pHive/.
+
+  Branches and the pin.
+  - Base branch: PR 4's branch (`feat/provider-return-shape`, or the second PR on top of it if PR 4 was
+    split). PR branch: proposed name `feat/judge-stored-image`. The PR is opened on top of PR 4's branch,
+    fifth in the stack.
+  - The PR stack starts at `main`, so on the PR branch engine/judge.mjs and its test are new files. On the
+    integration branch they replace the prototype that `simman-branch-proto-judge` put there: the merge
+    commit takes this PR's version of engine/judge.mjs, engine/__tests__/judge.test.mjs and the `judge` entry
+    in cli/run.mjs.
+  - Integration branch: the one append-only branch `simman-branch-proto-judge` cut from c7d8643 (proposed name
+    `integration/judge`). It takes this PR's branch by a merge commit after PR 4's, with a plain push. It is
+    never rebased, reset or force-pushed. The candidate SHA is the integration head after the merge.
+  - The pin (C7, scenarios/ui-quality/simman.pin, one 40-character SHA) moves to the candidate SHA only after
+    the smoke run of C17, run by scripts/ui-quality/simman-smoke.ts: (1) `npm test` holds in the integration
+    worktree at the candidate SHA; (2) a sandbox instance is started in `look` mode with `data: fixture`;
+    (3) scenarios/ui-quality/smoke/simman-pr5-judge-stored-image.yaml stores one viewport image of a fixture
+    view from the instance's base URL (C6), and that stored image is judged with `simman judge`; (4) both exit
+    codes are 0 and the judge report carries every field of C4; (5) a ledger line of kind `smoke` is appended
+    (C14) with the measured tokens; (6) one commit on feat/ui-quality-passes writes the SHA to the pin.
+  - The judging half of this smoke run holds a vision key. simman-smoke.ts resolves it into the child process
+    only; this story adds no key handling.
+
+  Public repository. firefly-events/simman is public, and its release workflow publishes to npm when a `v*`
+  tag is pushed. Nothing this story pushes there (code, fixtures, commit messages, PR title or body) may
+  contain an Ariadne screenshot, a `/pantheon` path or a vault entry name. The unit tests and docs/judge.md
+  use a small generic rubric and persona and SimMan's own fixture image; Ariadne's rubric, personas and
+  images stay in Ariadne and /pantheon scratch. No `v*` tag is pushed and `npm version` is not run.
+
+  This story carries `security:impl-audit`: the security-reviewer reads the change beside the review step, and
+  the findings of the plan audit (P0) for this story are added to its acceptance criteria.
+
+  DO: engine/judge.mjs and cli/judge.mjs, the `judge` entry in cli/run.mjs, validation of C2 and C3, reply
+  hardening, the per-cell arithmetic, the report, tests, docs/judge.md and README text, the PR, the merge, the
+  smoke scenario, the ledger line and the pin commit.
+  DO NOT: extend or call `verify()`; turn any non-JSON or off-schema reply into a score; let the model choose
+  which criteria apply; gate anything on a score; add a look step or colour-scheme emulation (PR 6); give
+  `simman run` a `--persona` flag (PR 7); write rubric or persona content (Ariadne's stories); merge to
+  `main`; push a tag; rewrite the integration branch.
+  All six bdd steps apply.
+acceptance_criteria:
+  - >-
+    Given the command line of C4, when `simman judge <image>... --rubric <file> --persona <file> --view <id>
+    --page-state <key> --context <json> --build-id <sha> [--asks N] [--report <file>]` runs, then `--view` and
+    `--page-state` select the applicability row, `--context` is copied into the report verbatim, and
+    `--build-id` is written as `simman_sha`.
+  - >-
+    Given one or more images with roles, when the judge runs, then each image is listed in the report with its
+    role (`subject`, `before` or `after`), its path and its SHA-256.
+  - >-
+    Given a provider that has a structured-output mode, when the judge calls it, then the request uses that
+    mode and the report's `request.structured_output` is true; for a provider without one it is false.
+  - >-
+    Given a model reply with an extra field, a criterion not in the applicability row, a score off the scale,
+    or findings text over the stated length, when the reply is checked, then it is rejected or cut to the
+    schema; a rejected reply is retried up to three times; and if it is still rejected, that ask is invalid
+    and no number is taken from it.
+  - >-
+    Given the asks for one image, when the cell is computed, then `scores` has one entry per ask with `null`
+    for an invalid ask, and the median, the range, `valid_asks` and the counted findings follow C4: the median
+    of an even number of valid asks is the lower of the two middle values, and a finding counts when the same
+    criterion has a finding at major or worse in at least three of five asks, or in a majority of the valid
+    asks when fewer than five are valid.
+  - >-
+    Given a finished judge run, when the report is read, then it carries every field of C4 (inlined under
+    `contracts`), `prompt_hash` is the hash of the prompt template alone, `rubric_hash` is the SHA-256 of the
+    rubric file's bytes, and `status` of each cell is `scored` or `unscored`.
+  - >-
+    Given a rubric or a persona that breaks C2 or C3 (an unknown criterion id, an unknown key, a `needs` or
+    `stops` value outside its list, or an unknown `schema`), when the judge starts, then it exits with an
+    error that names the file and the fault, and makes no provider call.
+  - >-
+    Given a criterion whose `stops` is `first`, when the image's scroll stop is not 0, then the judge does not
+    ask that criterion; a criterion whose `stops` is `all` is asked at every stop.
+  - >-
+    Given a canned noisy provider in engine/__tests__/judge.test.mjs, when the judge runs five asks, then the
+    median and the range are the expected ones, including the lower-middle rule for four valid asks (scores
+    2, 3, 4, 4 and one invalid ask give median 3 and range 2 to 4).
+  - >-
+    Given the PR branch, when `scripts/env.sh npm --prefix <worktree> test` runs, then every test holds.
+  - >-
+    Given the candidate SHA on the integration branch and a sandbox instance in `look` mode with
+    `data: fixture`, when the smoke run stores one viewport image of a fixture view and judges it with
+    `simman judge`, then both exit codes are 0, the judge report carries every field of C4 with non-zero
+    usage, and one ledger line of kind `smoke` is appended to docs/ui-quality/spend-ledger.jsonl.
+  - >-
+    Given a green `npm test` in the integration worktree at the candidate SHA and a succeeded smoke run, when
+    the story is integrated, then one commit on feat/ui-quality-passes sets scenarios/ui-quality/simman.pin to
+    that 40-character SHA, a PR from the PR branch is open on top of PR 4's branch, and the integration branch
+    was only added to (no force-push, rebase or reset).
+  - >-
+    Given the PR branch, its commit messages and the PR title and body, when they are searched, then there is
+    no Ariadne screenshot, no `/pantheon` path and no vault entry name; and `git ls-remote --tags origin` lists
+    exactly the tags it listed before the story (v0.1.1 and v0.2.0): no `v*` tag was pushed.
+  - >-
+    [SEC] Given a reply in which the model repeats instruction text it read in the image (for example a new
+    key, a score for a criterion that was not asked, or a score of 9), when the reply is checked, then nothing
+    outside the schema reaches the report and no cell gains a score it would not otherwise have; the test
+    uses a fake provider.
+  - >-
+    [SEC MAJ-3] Given engine/__tests__/judge.test.mjs plants a canary key in every key variable and in the role
+    config, and a fake provider that in turn (a) answers normally, (b) answers 401 with a body that echoes the
+    request headers, (c) fails with a network error whose message holds the URL, (d) returns non-JSON until the
+    retries are used up, when `simman judge` runs with and without `--report`, then the canary is in none of
+    stdout, stderr, the report file, or the message of any error thrown. The test keeps the fixed name `judge
+    canary: the key reaches no output`, which the smoke procedure looks for.
+  - >-
+    [SEC MAJ-3] Given a hosted provider, when the judge calls it, then the key is sent only in a request header,
+    the URL has no query string, and the host is the provider's fixed https host
+    (`generativelanguage.googleapis.com`, `api.anthropic.com`, `api.openai.com`); no flag, config key or
+    environment variable changes the host for a hosted provider, and a config that gives a hosted provider an
+    `endpoint` is rejected before any call. A unit test asserts each.
+  - >-
+    [SEC MAJ-3] Given a judge report, when its keys are listed, then the top level and each of `images[]`,
+    `model`, `request`, `cells[]`, `findings[]`, `counted_findings[]` and `usage` hold exactly the keys C4 names
+    (inlined under `contracts`); the report is built field by field and no config or environment object is
+    spread into it (unit test on each key set).
+  - >-
+    [SEC MAJ-4] Given a judge run, when its requests and its usage are read, then every request carries
+    `max_output_tokens`, `usage` counts thinking tokens (in `output_tokens`), and `usage.calls + usage.retries`
+    is at most `asks` x 4; a unit test with a provider that always fails shows the bound.
+  - >-
+    [SEC MOD-5] Given a reply, when `text` and `region` are cut to length, then no control character, no
+    bidirectional control (U+202A to U+202E, U+2066 to U+2069) and no zero-width character remains in either
+    (unit test with a reply that holds each).
+  - >-
+    [SEC MOD-9] Given two runs whose `--context` differs only in keys other than `size`, `scroll_stop` and
+    `condition`, when the prompt each sends is compared, then the two are byte-identical (unit test); no other
+    context key enters the prompt.
+  - >-
+    [SEC MOD-3] Given this story's candidate SHA, when its smoke run and its pin move happen, then SimMan's
+    dependencies were installed with `npm ci --ignore-scripts` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, the new
+    pin is a descendant of the previous pin and is reachable from the integration branch on the remote after a
+    `git fetch`, and `git diff c7d8643..<new pin> -- package.json package-lock.json` shows no change to
+    `version`, `dependencies`, `files`, `bin` or `scripts` (this story names none).
+  - >-
+    [SEC MOD-7] Given the integration branch and this story's PR branch, when each commit and each push of this
+    story is checked, then `version` in package.json is `0.2.0` on every commit (`git show <sha>:package.json`
+    over the range), every push named its refspec in full (`HEAD:refs/heads/<branch>`) and passed the pre-push
+    hook, and `git ls-remote --tags origin`, read before and after each push, is unchanged.
+  - >-
+    [SEC MOD-8] Given a push, a `gh pr create` or a `gh pr edit` in this story, when it is about to run, then
+    scripts/ui-quality/simman-public-check.ts ran first on the exact outgoing commit range, or on the body file
+    passed with `--body-file`, and nothing is sent when it exits non-zero; the PR title and body hold no smoke
+    output and no figure from the spend ledger.
+  - >-
+    [SEC MOD-8] Given this PR's diff, when the files it adds are listed, then any file it adds under
+    `scenarios/` or `docs/` is a generic example that passes the check, and any image it adds was produced by a
+    committed SimMan script from SimMan's own fixture page.
+  - >-
+    [SEC MIN-5] Given this PR's title, body and commit messages, when they describe a change that closes a
+    weakness the audit names in the published SimMan (the browser inheriting the key, config discovery from the
+    working directory, the host-file and absolute-URL features of scenarios), then the text describes the change
+    and not a way to misuse the released version; and docs/ui-quality/owner-decisions.md in Ariadne shows the
+    entry for an advisory, with the owner's answer or still `open` (an open entry gates nothing), before `gh pr
+    create` runs.
+  - >-
+    [review of rubric-core-two-personas] Given a persona file with `tasks` and a judge run given `--view`, when the
+    prompt is built, then the persona header carries that view's task, or one line saying the persona has no
+    task on this view, and the rubric's severity definitions reach the prompt (unit tests on the built prompt).
+    Given a rubric or persona file with no `schema` key, an unknown severity value, an unknown criterion id
+    inside `applicability`, or a `tasks` value that is not a map of view ids to sentences, then the loader
+    refuses it with a message naming the file and the field (a fixture plants each).
+steps:
+  - id: research
+    description: >-
+      Read the prototype engine/judge.mjs on the integration branch and docs/ui-quality/proof.md (what each
+      provider accepted for structured output, temperature and thinking). Read SimMan at PR 4's branch:
+      engine/providers.mjs (the `{ text, usage, model_version }` return and what `askVision` accepts),
+      cli/config.mjs (the `judge` role), cli/run.mjs (:20-49 USAGE, :60-87 the strict parseArgs, :99-107 the
+      dispatch), cli/report.mjs (PR 3's field-by-field builder, as the pattern for writing a report), and
+      engine/flow-runner.mjs:151-176 (`verify()`, not to be reused). Read C2, C3, C4 and C10 as inlined below,
+      and the P0 audit's findings for this story.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/simman-pr5-judge-stored-image.feature in Ariadne from the
+      acceptance criteria: the command line, image roles, structured output, each hardening case and the
+      retry-then-unscored rule, scores per ask, the median with the lower-middle rule, the range, the
+      counted-findings rule, every C4 field and the three hashes, rejection of a broken rubric or persona, the
+      `stops` rule, the injection case, the smoke run, the pin move and the public-repository rule.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      On `feat/judge-stored-image` from PR 4's branch, in
+      /pantheon/code/worktrees/simman/feat/judge-stored-image: write engine/judge.mjs (pure exported loaders
+      and validators for C2 and C3, the prompt builder with the persona as a header and findings before
+      scores, the ask loop with retries, the reply check, the per-cell arithmetic, the report object) and
+      cli/judge.mjs (flags, images with roles, writing the report); add the `judge` dispatch and USAGE line to
+      cli/run.mjs; let the provider layer take a response schema and more than one image; write docs/judge.md
+      and the README section. In Ariadne, write scenarios/ui-quality/smoke/simman-pr5-judge-stored-image.yaml.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive tests from the behavior specs on a fake provider: engine/__tests__/judge.test.mjs (hardening
+      cases, unscored, retries, the median of four, the range, the counted-findings rule, the hashes, the
+      `stops` rule, the injection case, rejected rubric and persona files) and cli/__tests__/judge.test.mjs
+      (the command line, roles, `--context` copied verbatim, `--report`). No live provider call. Run
+      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci --ignore-scripts` and
+      `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that no path turns a non-JSON or off-schema reply into a number, that `verify()` is neither
+      called nor copied, that the model never chooses applicability, that a low score changes no exit code,
+      that the loaders run with no provider call, that the report is built field by field, and that the diff,
+      commit messages, test fixtures, docs and PR text hold no Ariadne screenshot, `/pantheon` path or vault
+      entry name. The security-reviewer reads the same diff beside this step.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Push the PR branch and open the PR on top of PR 4's branch. Merge the PR branch into the integration
+      branch with a merge commit that takes this PR's judge files over the prototype's, and a plain push. Run
+      scripts/ui-quality/simman-smoke.ts through scripts/env.sh for this story's scenario in `look` mode (the
+      six steps of C17). Only when it succeeds, commit the smoke scenario, the ledger line and the new SHA in
+      scenarios/ui-quality/simman.pin to feat/ui-quality-passes. Push no tag.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/simman
+  ariadne_codebase: /pantheon/code/ariadne
+  path_convention: "A path with the prefix `simman:` is relative to the SimMan worktree (base /pantheon/code/simman at c7d8643). A bare relative path is in the Ariadne repository on feat/ui-quality-passes."
+  tech_stack: {language: "JavaScript ES modules (.mjs), no build step", runtime: "Node 20.19 or later", browser: "playwright ~1.64.1, Chromium only (the judge itself needs no browser)", tests: "node:test through `npm test`", yaml: "js-yaml 4.2.0"}
+  key_files:
+    - {path: "simman:engine/judge.mjs", purpose: "NEW on the PR branch; on the integration branch it replaces the prototype from simman-branch-proto-judge"}
+    - {path: "simman:cli/run.mjs", purpose: "The strict parseArgs at :60-87 rejects unknown flags; the dispatch at :99-107 is where `judge` is routed to cli/judge.mjs"}
+    - {path: "simman:engine/providers.mjs", purpose: "askVision at :165-200 takes one image and no response schema at c7d8643; after PR 4 it returns { text, usage, model_version }"}
+    - {path: "simman:cli/config.mjs", purpose: "resolveProviders at :65-90 resolves the `judge` role (PR 4) with its provider, model, temperature and thinking (PR 1)"}
+    - {path: "simman:engine/flow-runner.mjs", purpose: "Read only: verify() at :151-176 guesses a verdict with regexes; the judge does not extend it"}
+    - {path: "simman:cli/report.mjs", purpose: "PR 3's allowlisted builder: the pattern for writing a report field by field"}
+    - {path: scenarios/ui-quality/rubric.yaml, purpose: "NEW in rubric-core-two-personas (Ariadne): C2 content that must validate against this story's schema"}
+    - {path: scenarios/ui-quality/personas/desktop-operator.yaml, purpose: "NEW in proof-grade-home as a draft, completed by rubric-core-two-personas (Ariadne): C3 content"}
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "NEW in proof-grade-home (Ariadne): the session runner that calls `simman judge` once per image and persona and is the reader of its report"}
+    - {path: scripts/ui-quality/simman-smoke.ts, purpose: "NEW in proof-grade-home: runs the six steps of the C17 smoke run"}
+contracts:
+  - id: C4
+    role: "produces (owner)"
+    file: "one JSON file per subject image and persona, named by --report"
+    fields: |
+      Version rule: `schema: 1`; a reader rejects an unknown schema and an unknown key; a field added later is
+      optional with a default.
+      { "schema": 1, "session": "baseline-first-grade", "judged_at": "2026-12-03T10:00:00Z",
+        "images": [ { "role": "subject", "path": "states-table/loaded/phone/light/0.png", "sha256": "…" } ],
+        "view": "states-table", "page_state": "loaded",
+        "context": { "size": "phone", "scroll_stop": 0, "condition": "light", "build_sha": "…" },
+        "persona": "phone-check-in", "persona_hash": "…",
+        "simman_sha": "…", "prompt_hash": "…", "rubric_hash": "…",
+        "model": { "requested": "…", "reported": "…" },
+        "request": { "temperature": null, "thinking": null, "max_output_tokens": 2048, "structured_output": true },
+        "cells": [ { "criterion": "cleanliness", "scores": [3, 3, null, 3, 4], "median": 3, "range": [3, 4],
+                     "valid_asks": 4, "status": "scored" } ],
+        "findings": [ { "ask": 0, "criterion": "cleanliness", "severity": "major",
+                        "region": "top right, sort controls", "text": "…" } ],
+        "counted_findings": [ { "criterion": "cleanliness", "severity": "major", "asks": [0, 1, 3] } ],
+        "usage": { "calls": 5, "retries": 0, "input_tokens": 0, "output_tokens": 0 } }
+      Image roles are subject, before and after. Image paths are relative to the capture root of the build.
+      An image's identity is its SHA-256.
+      prompt_hash is the hash of the prompt template alone, without rubric or persona text. rubric_hash and
+      persona_hash cover those.
+      scores has one entry per ask, null when that ask was invalid. The median of an even number of valid asks
+      is the lower of the two middle values.
+      Findings from all asks are kept, each with its ask index. A finding counts when the same criterion has a
+      finding at major or worse in at least three of five asks, or in a majority of the valid asks when fewer
+      than five are valid. Counted findings are listed apart.
+      status is scored or unscored. A reply that is not strict JSON is never turned into a number.
+      Added by the security plan audit: the key sets are exact (MAJ-3): the top level and each of images[],
+      model, request, cells[], findings[], counted_findings[] and usage hold exactly the keys shown above, and
+      the report is built field by field. usage.output_tokens includes thinking tokens, and usage.calls +
+      usage.retries is at most asks x 4 (MAJ-4). `text` and `region` hold no control character, no
+      bidirectional control and no zero-width character (MOD-5). Of `--context`, only size, scroll_stop and
+      condition can change the prompt (MOD-9).
+      Readers: the scorecard builder, calibration, intake.
+  - id: C2
+    role: "owns the schema (content: rubric-core-two-personas, then roster-full-act-scenarios)"
+    file: "scenarios/ui-quality/rubric.yaml in Ariadne; any path given to --rubric"
+    fields: |
+      schema: 1
+      scale: { min: 1, max: 5 }
+      criteria: a list; each item has
+        id        one of the fixed list: clarity, findability, hierarchy-density, cleanliness, readability,
+                  touch-comfort, feedback-recovery
+        question  the criterion question, identical across personas
+        note      what to ignore
+        needs     a list of: single-image (the judge gets one image), before-after (the judge gets a pair with
+                  roles), state-page (applies only to a view's empty, error, stale or job page states)
+        stops     first | all. A criterion with `first` is asked at stop 0 only.
+        anchors   { 1: "…", 3: "…", 5: "…" }
+      severity: { blocker: "evidence for a 1", major: "evidence for a 2 or 3", minor: "evidence for a 4" }
+      conditions: e.g. dark: { persona: desktop-operator, criteria: [cleanliness, readability] }
+      applicability: keyed by view, then page state, then persona; the value is the list of criterion ids.
+        The model never chooses it; every "n/a" is the absence of an entry.
+      The rubric hash is the SHA-256 of the file's bytes.
+  - id: C3
+    role: "owns the schema (simman-pr7-personas adds the run-time use and no field)"
+    file: "scenarios/ui-quality/personas/<id>.yaml in Ariadne; any path given to --persona"
+    fields: |
+      schema: 1
+      id: phone-check-in
+      who: "An operator away from the desk"
+      knowledge: returning               # new | returning
+      goal: one sentence
+      tasks: one sentence per view; findability is judged against it
+      size: an id from Ariadne's sizes table (kept as given; SimMan does not read that table)
+      device: "390x844@2,touch"          # the SimMan device string; must agree with size
+      point_of_view: text for the prompt header
+      storage_state: null                # optional
+      The persona enters the judge prompt as a header only. Criterion questions are identical across personas.
+      A persona has no condition.
+  - id: C10
+    role: "consumes (numbers only; the files are calibration-run's)"
+    file: "scenarios/ui-quality/judge-settings.yaml"
+    fields: |
+      asks: 5, retries: 3, min_valid_asks: 3, request: { temperature: null, thinking: null,
+      max_output_tokens: 2048, structured_output: true }, rejudge_unscored_fraction: 0.05.
+      The judge's built-in defaults are these numbers; the session runner passes the request settings through
+      the `judge` role's config.
+  - id: C17
+    role: "consumes (the SimMan smoke run)"
+    file: "scripts/ui-quality/simman-smoke.ts"
+    fields: |
+      1. `npm test` holds in the integration worktree at the candidate SHA.
+      2. A sandbox instance is started in the mode the story names (`look`), with `data: fixture`.
+      3. The story's scenario, scenarios/ui-quality/smoke/simman-pr5-judge-stored-image.yaml, runs against the
+         instance's base URL.
+      4. The run counts as succeeded when the exit code is 0 and the truth the story names holds (here: one
+         stored fixture image is judged and its report carries every field of C4).
+      5. A ledger line of kind `smoke` is appended.
+      6. Only then does a commit in Ariadne move the pin to that SHA.
+  - id: C7
+    role: "consumes and produces (reads the build id; moves the pin)"
+    file: "scenarios/ui-quality/simman.pin"
+    fields: |
+      One line: a 40-character SHA on the integration branch. SimMan learns its SHA from the wrapper, which
+      passes `--build-id <sha>` after checking the pin. SimMan does not shell out to git.
+  - id: C14
+    role: "produces (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
+    fields: |
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line:
+      { "schema": 1, "ts": …, "session_id": …, "phase": "reserved" | "settled", "story": "simman-pr5-judge-stored-image",
+        "kind": "smoke", "provider": …, "model": …, "calls": …, "input_tokens": …, "output_tokens": …, "usd": …,
+        "estimated": … }
+      Reserve, then settle: a smoke run that will make vision calls appends a `reserved` line before the scenario
+      runs (usd = its worst case: calls x 4 attempts x max_cost_per_call_usd from
+      scenarios/ui-quality/spend-limits.json) and a `settled` line with the measured figures when it ends. A run that
+      makes no vision call appends only its settled line, with calls 0 and usd 0.0. The sum is every settled line
+      plus every reservation that has no settled line. A line with `estimated: true` has usd = calls x
+      max_cost_per_call_usd, never 0 when calls is above 0. No cumulative figure is stored.
+      This smoke run judges one image, so it reserves first; its settled line carries the measured tokens and
+      `estimated: false`.
+      Where this story's text says "a ledger line of kind `smoke` is appended to docs/ui-quality/spend-ledger.jsonl",
+      read it under this contract: the settled line of that kind, in the host ledger, after its reservation if it
+      has one; the committed file is the copy.
+files_to_modify:
+  - file: "simman:engine/judge.mjs"
+    change: "NEW on the PR branch (replaces the prototype on the integration branch): exported pure loaders and validators for C2 and C3, the prompt builder, the ask loop with retries, the reply check, medians, ranges, counted findings, the C4 object"
+  - file: "simman:cli/judge.mjs"
+    change: "NEW: the `simman judge` command: its flags, images with roles, the `judge` role's config, stdout or --report"
+  - file: "simman:cli/run.mjs"
+    change: "One USAGE line (:20-49) and the `judge` dispatch to cli/judge.mjs before the shared parseArgs call (:60-87)"
+  - file: "simman:engine/__tests__/judge.test.mjs"
+    change: "NEW on the PR branch (replaces the prototype's test on the integration branch): hardening, unscored, retries, median of four, range, counted findings, hashes, stops, injection, rejected rubric and persona; the canary test `judge canary: the key reaches no output` over normal, error and retry paths with and without --report; the fixed-host rule; exact key sets; the call bound; the character rule; the context rule"
+  - file: "simman:cli/__tests__/judge.test.mjs"
+    change: "NEW: the command line, image roles, --context copied verbatim, --build-id, --report"
+  - file: "simman:docs/judge.md"
+    change: "NEW: the command, the rubric and persona schemas, the reply schema and its length limits, how a cell is computed, what `unscored` means, with a generic example"
+  - file: "simman:README.md"
+    change: "A short `simman judge` section that links to docs/judge.md"
+  - file: "simman:engine/providers.mjs"
+    change: "askVision (:165-200) and the adapters accept an optional response schema (the provider's structured-output mode) and a list of images (not in the outline's file list for this PR; criteria 2 and 3 need the provider layer to carry them)"
+  - file: "simman:engine/__tests__/providers.test.mjs"
+    change: "The structured-output request and a two-image request per adapter, through a faked fetch (follows the providers.mjs change)"
+  - file: "simman:CHANGELOG.md"
+    change: "`[Unreleased]` entry (SimMan's contributing rule; the outline's file list for this PR does not name the file)"
+  - file: scenarios/ui-quality/smoke/simman-pr5-judge-stored-image.yaml
+    change: "NEW (Ariadne): `goto` a fixture view and one viewport `capture`; the smoke run then judges the stored image"
+  - file: scenarios/ui-quality/simman.pin
+    change: "Ariadne, created by proof-grade-home in this epic: its one line becomes the candidate SHA after the smoke run"
+    shared_append: true
+    shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+  - file: docs/ui-quality/spend-ledger.jsonl
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with measured tokens; the line goes to the host ledger through ledger.ts, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])"
+    shared_append: true
+    shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+code_examples:
+  - title: "An unknown flag fails the shared parser with exit code 2, so `judge` is dispatched before it and parses its own flags (cli/run.mjs:83-90)"
+    file: /pantheon/code/simman/cli/run.mjs
+    snippet: |
+      } catch (e) {
+        errLog(e.message);
+        errLog(USAGE);
+        return 2;
+      }
+
+      const { values, positionals } = parsed;
+      const [cmd, file] = positionals;
+  - title: "The provider entry point the judge calls through the `judge` role: one image and no response schema today (engine/providers.mjs:165-177)"
+    file: /pantheon/code/simman/engine/providers.mjs
+    snippet: |
+      export async function askVision(b64, text, cfg = {}) {
+        const provider = cfg.provider || 'mlx';
+        const maxTokens = cfg.maxTokens;
+        switch (provider) {
+          case 'mlx':
+          case 'local':
+          case 'openai-compat':
+            return askOpenAICompat({
+              endpoint: cfg.endpoint || DEFAULT_LOCAL_ENDPOINT,
+              apiKey: cfg.apiKey,
+              model: cfg.model || DEFAULT_LOCAL_MODEL,
+              b64, text, timeoutMs: cfg.timeoutMs, maxTokens,
+            });
+  - title: "How a role's config is resolved; the judge reads its `judge` role the same way (cli/config.mjs:84-89)"
+    file: /pantheon/code/simman/cli/config.mjs
+    snippet: |
+      const out = {};
+      for (const r of ROLES) out[r] = build(r);
+      out.coords = flags.coords || data.coords || providerCoords(out.grounding.provider);
+      out.configPath = configPath;
+      out.browser = resolveBrowserOptions({ flags, data, env, cwd });
+      return out;
+  - title: "What the judge must not do: verify() accepts loose text and falls back to regexes (engine/flow-runner.mjs:168-175)"
+    file: /pantheon/code/simman/engine/flow-runner.mjs
+    snippet: |
+      const passTrue =
+        /"?pass"?\s*[:=]\s*true/i.test(s) ||
+        /\b(confirmed|success|is shown|does appear|did happen|now shows)\b/i.test(s);
+      const pass = passFalse ? false : passTrue;
+      const why =
+        s.match(/"why"\s*:\s*"([^"]+)"/i)?.[1] ||
+        s.replace(/```[a-z]*|[{}"]/gi, ' ').trim().slice(0, 140);
+      return { pass, why };
+design_decisions:
+  - decision: "The judge is its own module and command. It does not extend verify()."
+    rationale: "Design section 3.3, PR 5 row: verify()'s regex fallbacks would misread findings text."
+  - decision: "One ask is one provider call that covers every criterion asked for that image and persona. The reply schema lists findings first (criterion, severity, region, text), then one integer score per criterion. `--asks` defaults to 5."
+    rationale: "C4: `scores` has one entry per ask and `usage.calls` is 5 in the example. Design 3.2: the model writes findings before the number, each naming a region."
+  - decision: "Hardening, case by case. Not strict JSON: the ask is rejected. A score that is missing, not an integer or outside `scale`: rejected. A score or finding for a criterion that was not asked: that entry is cut. A key the schema does not name: cut. Findings `text` or `region` over the limit: cut to the limit. Severity outside blocker, major, minor: that finding is cut. A rejected reply is retried up to three times with backoff; after that the ask is invalid and its score is null."
+    rationale: "Acceptance criterion 4 allows \"rejected or cut\". Anything that would change a score is rejected, so no number is ever guessed; anything that is only extra is cut, so an instruction echoed from the image cannot add content. The retry count is the outline's."
+  - decision: "Proposed limits, stated in docs/judge.md: 500 characters for a finding's `text` and 120 for its `region`."
+    rationale: "The outline asks for \"a stated length\" and gives no number. The story owns C4 and states one."
+  - decision: "A cell is `scored` when at least three asks are valid (C10's `min_valid_asks`), and `unscored` otherwise, with a null median and range. These defaults and the three retries are built into the judge; C4's command line has no flag for them."
+    rationale: "Design 3.2: a cell with fewer than three valid asks is unscored and shown as such. If calibration-run changes the numbers it asks this story's owner for a flag, under the version rule."
+  - decision: "Applicability comes only from the rubric: `applicability[view][page_state][persona id]`. With no entry the judge makes no call and writes no cell. When `--context` carries a `condition` that is a key of the rubric's `conditions`, only that entry's criteria are asked, and only for the persona it names."
+    rationale: "C2: the model never chooses applicability, and every n/a is the absence of an entry. `conditions` holds the dark sweep; the judge is the only place that can narrow the criteria for a dark image, because its command line takes no list of criteria. The condition rule is a proposal; C2 states the entry and not how it is applied."
+  - decision: "The scroll stop is read from `--context`'s `scroll_stop` (0 when absent). A criterion with `stops: first` is asked only at stop 0."
+    rationale: "Criterion 8. C4's command line has no separate stop flag, and its example context carries `scroll_stop`."
+  - decision: "Proposed spelling for image roles: a positional `role=path` (`before=a.png after=b.png`); a bare path is the subject. A criterion whose `needs` includes `before-after` is asked only when a before and an after image are given."
+    rationale: "Criterion 2 and C2's `needs`. The outline fixes the three role names and not how the command line carries them. Pairs arrive in Step 7."
+  - decision: "Proposed optional flag `--session <name>`, written as C4's `session` (null when absent). `judged_at` is the time of the run in UTC."
+    rationale: "C4's example carries `session`, and criterion 6 requires every field of C4, but C4's command line has no input for it."
+  - decision: "The loaders and validators for the rubric and the persona, and the prompt builder, are exported pure functions that make no provider call."
+    rationale: "rubric-core-two-personas validates its files with the judge's loader at the pin without a vision call, and simman-pr7-personas tests that the question text is byte-identical across personas."
+  - decision: "The judge calls the provider through the adapters of PR 4 and the `judge` role. The provider layer gains an optional response schema and a list of images."
+    rationale: "After PRs 1 and 4 the reasons for the prototype's own call path are gone: the adapters resolve the right model, accept settings and return usage and the model version. One provider layer keeps keys and requests in one place."
+  - decision: "For the smoke run, the scenario stores one viewport image from the look instance and the smoke run judges that file."
+    rationale: "C17 runs a scenario against an instance; the outline's truth for this story is that one stored fixture image is judged. Storing first and judging second is also the order every graded session uses."
+  - decision: "[SEC MAJ-3] `simman judge` has its own canary test, kept under the fixed name `judge canary: the key reaches no output` that the prototype set and simman-smoke.ts looks for: a canary in every key variable and in the role config, a fake provider that answers normally, answers 401 echoing the request headers, fails with a network error whose message holds the URL, and returns non-JSON until the retries are used up, with and without `--report`. The judge report is built field by field, and a test asserts the exact key set of the top level and of each nested object. The judge reaches a hosted provider only under the fixed-host, header-only rule."
+    rationale: "Audit finding MAJ-3. The canary test of PR 3 covers `simman run --report`; `simman judge` is another command with its own report, retries and error text, and its role config carries `apiKey`. The story used to leave 'holds no key' to a reviewer's reading."
+  - decision: "[SEC MAJ-4] One judge run is bounded: every request carries `max_output_tokens`, `usage.calls + usage.retries` is at most `asks` x 4 (one call and three retries per ask), and thinking tokens are counted in `usage.output_tokens`, so C4 gains no key."
+    rationale: "Audit finding MAJ-4: the session runner meters between judge invocations, so the bound on one invocation has to hold inside SimMan. Counting thinking tokens in `output_tokens` keeps C4's exact key set; that choice is the planner's."
+  - decision: "[SEC MOD-5, MOD-9] When `text` and `region` are cut to length, control characters, bidirectional controls (U+202A to U+202E, U+2066 to U+2069) and zero-width characters are removed. Of `--context`, only `size`, `scroll_stop` and `condition` can change the prompt; the object is still copied into the report verbatim."
+    rationale: "Audit findings MOD-5 and MOD-9: finding text travels from a screenshot to story files, and a context key such as a build SHA must not reach the provider through the prompt."
+  - decision: "[SEC MOD-7, MOD-8, MOD-3] The public-repository guard of this PR. Every push goes through the pre-push hook that simman-branch-proto-judge installed (it refuses every ref under `refs/tags/` and every push to `refs/heads/main`) and names its refspec in full. Before each push, scripts/ui-quality/simman-public-check.ts runs on the exact outgoing range; before `gh pr create` and `gh pr edit`, it runs on the body file, which is passed with `--body-file`. `version` in package.json stays `0.2.0`, dependencies are installed with `npm ci --ignore-scripts`, and the pin moves only as simman-smoke.ts's pin-move rule allows."
+    rationale: "Audit findings MOD-7 and MOD-8: the rules were checked after the push, and a published npm version or a public PR text cannot be recalled. MOD-3: the pin check did not see install scripts or a changed package.json."
+cross_cutting:
+  - {concern: documentation, action: "SimMan: docs/judge.md (new: command, rubric and persona schemas, reply schema and limits, cell arithmetic, unscored), README.md (a short section), the USAGE text in cli/run.mjs, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes; calibration-run records the settings."}
+  - {concern: security, action: "security:impl-audit rides on this story (sidecar security-reviewer). The reviewer checks schema hardening of model replies, which this story owns: strict JSON only; each rejected-or-cut case; retries then `unscored`, never a number; no regex fallback; the model cannot choose criteria or add fields; findings text, region and `--context` are stored as quoted data with length limits and are never read back as instructions; an image reaches the provider only as image content; rubric, persona and `--context` are validated before any call; the report is built field by field and holds no key. The live injection pair is calibration-set's; this story covers the same case on a fake provider. The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding)."}
+risks:
+  - {severity: high, description: "Outline risk 12: screenshot text is followed as an instruction and moves a score or adds content to a report.", mitigation: "Replies are cut to the schema and off-scale scores rejected; applicability is fixed by the rubric; a unit test replays an injected reply; the calibration set carries a live injection pair whose scores must agree."}
+  - {severity: high, description: "A malformed reply becomes a number.", mitigation: "JSON.parse on the whole reply and a schema check are the only path to a score; every other outcome is an invalid ask; unit tests cover each hardening case."}
+  - {severity: medium, description: "Outline risk 2: too many cells are unscored for a usable grade.", mitigation: "Structured output where the provider has it, three retries per ask, and the unscored share measured by calibration-run against 0.05."}
+  - {severity: medium, description: "The merge into the integration branch conflicts with the prototype's judge files.", mitigation: "The merge commit takes this PR's version of the three files; `npm test` at the candidate SHA and the smoke run precede the pin."}
+  - {severity: medium, description: "Outline risk 16: a public SimMan branch or PR shows Ariadne material, or a tag publishes to npm.", mitigation: "Tests and docs use a generic rubric, persona and SimMan's own fixture image; the review step searches the diff, fixtures, commit messages and PR text; criterion 13 checks the tag list."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      `simman-pr5-judge-stored-image` · Step 3 · high · `simman judge`, hardened
+      Depends on: `simman-pr4-provider-shape-judge-role`. Parallel: bounded-slice: SimMan only.
+      Audit: `security:impl-audit`. Base branch: PR 4's.
+      Contracts: produces C4. Owns the schemas of C2 and C3.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) Schema hardening: a reply with an extra field, a criterion not in the applicability row, a score off
+      the scale, or findings text over a stated length is rejected or cut to the schema, and a rejected reply
+      is retried up to three times and then `unscored`. (5) `scores` has one entry per ask with `null` for
+      invalid asks; the median, range, `valid_asks` and the counted-findings rule follow C4.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Command: `simman judge <image>... --rubric <file> --persona <file> --view <id> --page-state <key>
+      --context <json> --build-id <sha> [--asks N] [--report <file>]`. `--view` and `--page-state` select the
+      applicability row. `--context` is copied into the report verbatim.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      When a cell cannot be scored. The judge parses strict JSON and fails to "unscored", never to a number.
+      A failed ask is retried three times with backoff. A cell with fewer than three valid asks is "unscored"
+      and shown as such. A session with more than 5% unscored cells is re-judged, which costs no browser time.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | 5 | Judge a stored image | New `engine/judge.mjs` and `simman judge`. Does not extend `verify()`, whose
+      regex fallbacks would misread findings text |
+      What a SimMan PR may show. No Ariadne screenshots, no `/pantheon` paths, no vault entry names.

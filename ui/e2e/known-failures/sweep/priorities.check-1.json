@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "family": "sweep",
+  "view": "priorities",
+  "check": "check-1",
+  "sizes": [
+    "phone",
+    "reflow"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-foundation",
+  "recorded": "2026-12-02",
+  "note": "table.facts.prio-table is 430px wide (11px sideways at phone, 81px at reflow); the shared facts table has no phone pattern yet."
+}

@@ -1,0 +1,36 @@
+# The settings half of contract C10 (owner: calibration-run). Readers: every judging session, the scorecard.
+# Version rule: schema 1; a reader rejects an unknown schema and an unknown key.
+# Chosen on 2026-12-04 by the rule of docs/ui-quality/calibration.md (eligible by usable_if and the three injection pairs,
+# then most caught, then fewest false alarms, then lowest cost): gemini-4-hydrogen, the only eligible one of the three
+# calibrated candidates (gemini-4-neon was not calibrated: the orchestrator's decision of 2026-12-03 on cost).
+# Walk mode (graded sessions, --set required) and view mode take provider, model, temperature, thinking, asks and
+# rejudge_unscored_fraction from this file and refuse a flag that differs; reported_version is the alias Gemini
+# reports, so a silent update behind it is held only by the calibration set re-judged in each grade session, and only
+# as far as it changes which images are caught or false-alarmed on, beyond recal_tolerance (calibration.md, section 6).
+# Session calibration-run-20261204T001529Z-ae924691 (55 images at 5 asks; reference.json beside the set).
+# The scores advise; no pass line for scores is set here. The gate per view stays the deterministic checks and tests
+# plus no open confirmed blocker or major finding.
+schema: 1
+judge: { provider: "google", model: "gemini-4-hydrogen", reported_version: "gemini-4-hydrogen" }
+# As the judge accepted them: no temperature sent (the model's default), thinking "low" (proof.md 16.5, 16.6),
+# SimMan's output limit, structured output on.
+request: { temperature: null, thinking: "low", max_output_tokens: 2048, structured_output: true }
+asks: 5
+retries: 3
+min_valid_asks: 3
+rejudge_unscored_fraction: 0.05
+change_rule: "medians differ and ranges do not overlap"
+# of_clean_images is the set's count: set.yaml holds 22 clean images, not the 20 the story's text names; the bar is
+# read as at most 2 false alarms of those 22 (calibration.md, section 2).
+usable_if: { min_caught_fraction: 0.80, min_caught_fraction_per_kind: 0.50,
+             max_false_alarms: 2, of_clean_images: 22 }
+# C10 as amended by the planner's ruling of calibration-run review round 3: a graded session is refused when its
+# re-judged calibration set is outside recal_tolerance, and also when the re-judged set no longer meets usable_if
+# (calibration-table.ts --recal exits 5 and 6 respectively; recal.json records both and the scorecard refuses on
+# either). --recal reads only this file and the committed reference.json (calibration.md, section 6).
+recal_tolerance: { max_status_changes: 3 }
+on_model_version_change: stop-and-rejudge
+# USD per 1M tokens, output including thinking (aistudio.google.com/docs/pricing, read 2026-12-03; proof.md 16.3).
+prices: { as_of: "2026-12-03", input_usd_per_mtok: 1.50, output_usd_per_mtok: 7.50 }
+# Measured: the session's settled USD over its 55 judged images (USD 3.064408 / 55), at 5 asks.
+cost_per_image_usd: 0.055717

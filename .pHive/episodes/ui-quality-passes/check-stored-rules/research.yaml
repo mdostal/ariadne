@@ -1,0 +1,12 @@
+step_id: research
+status: completed
+timestamp: "2026-12-05T02:38:20Z"
+artifacts: []
+notes:
+  - "Re-ran try-rules.mjs, breakdown.mjs and triage.mjs read-only on the three stored runs; their counts match the research (sections 2 and 4). Outputs kept in the story scratch only."
+  - "State.headings holds up to 10 h1/h2 texts with no level (src/browser/collect.js:352-356, docs/graph-schema.md State). So 'no level-1 heading' is decidable only when headings is empty; otherwise missing-h1 is undecided with fact heading-level."
+  - "Control.href is the absolute URL (https:, mailto: seen; null for buttons). Control.key is role|name|nth (docs/graph-schema.md Control), so a key holds the name."
+  - "None of the three runs has measures.json; the public runs have scores.json. Dead ends come from the measure library (measureConnectivity over structuralContext, src/measure/leaves/connectivity.ts:149-198); heavy screens from measures.json or, when absent, measureScreens with DEFAULTS.measure (src/digest.ts:189, src/config.ts:429)."
+  - "snapshot.signIn (email, storageStateAt) is on dev-written graphs only and is not in this branch's SnapshotMeta type; it is read untyped and in memory only."
+  - "Public runs: 590 / 238 control names hold a Cf character (zero-width spaces in API-doc names), 31 / 47 names are email-shaped (mailto links). Evidence strips Cc/Cf; the email scan is the writer's."
+  - "C12 character rule: FORBIDDEN_CHAR and NOTE_MAX in scripts/ui-quality/findings.ts:66,117; C9 values via scripts/ui-quality/thresholds.ts readThresholds."

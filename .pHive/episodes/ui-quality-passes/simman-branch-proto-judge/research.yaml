@@ -1,0 +1,12 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T01:28:19Z"
+artifacts: []
+notes:
+  - "SimMan main and origin/main are at c7d86435ec949136a93054720089c6fa9eb37c0f; remote heads before the story: feat/fill-wait-file, feat/phone-auth-block, main; remote tags before the story: v0.1.1, v0.2.0."
+  - "cli/run.mjs: USAGE :20-49, strict parseArgs :60-87, dispatch :99-107. The judge is dispatched before parseArgs and parses its own flags."
+  - "engine/providers.mjs: every adapter returns a bare string and sets temperature 0; postJson prints 200 characters of an error body (:96) and the URL on a timeout (:92). The judge does not import it."
+  - "cli/config.mjs: KEY_ENVS (:30-35) is not exported, so the judge keeps its own copy of the variable names; :77 gives each hosted provider the Gemini model; loadConfigFile reads config names from the working directory, so the prototype reads no config file."
+  - "engine/flow-runner.mjs verify() (:151-176) falls back to regexes; the judge parses with JSON.parse only."
+  - "No pre-push hook is installed in the SimMan repository and core.hooksPath is unset, so a hook in the common git directory covers the main checkout and every worktree."
+  - "Every commit in SimMan is authored by one other person (two names, one address). The prototype commit uses this host's plain git identity instead; see the integrate marker."

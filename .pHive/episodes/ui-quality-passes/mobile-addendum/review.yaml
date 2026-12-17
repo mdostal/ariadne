@@ -1,0 +1,11 @@
+step_id: review
+status: failed
+timestamp: "2026-12-05T02:20:00Z"
+verdict: NEEDS_FIXES
+notes: >-
+  Architect review. Buildable without a new design decision once the listed document fixes land (the
+  ::details-content guard, the 320 case, the State detail h1, the crop formula, the 768 region/collapse/
+  exception lines, the -20px "seen" offsets, wording). Selectors, classes and the pane, show and member
+  parameters fit the code. No contradiction with the brief, C9's shape or decisions 25 and 28. The
+  chrome_max_fraction_phone 0.40 -> 0.45 change is within the addendum's remit but needs an explicit planner
+  ruling. Full review: /pantheon/scratch/ariadne/review/mobile-addendum-review.md.

@@ -1,0 +1,90 @@
+step_id: review
+status: failed
+timestamp: "2026-12-03T17:42:00Z"
+verdict: NEEDS_FIXES
+reviewed: "08ad60f..7136024 (4367228 implementation, 7136024 test marker), branch uq/clean-checks-gesture-lazy"
+findings:
+  - id: 1
+    severity: major
+    where: "ui/e2e/mobile/gesture-lazy.spec.ts:140 (scrollOwners first screen) and :161-163, :173, :199 (gesture measured on window.scrollY)"
+    summary: >-
+      Check 5 measures the layout viewport, not the screen. On a page that overflows sideways, the layout
+      viewport is wider and taller than what the phone shows: state-detail loaded at phone has innerWidth 956,
+      innerHeight 2067, and a 390x844 visual viewport at scale 1. A drag there pans the visual viewport
+      (visualViewport.pageTop 736 -> 888) while window.scrollY stays 0. The same happens with a drag that starts
+      on the plain h1 (pageTop 15 -> 167, scrollY 0), so the recorded phone failure "the screenshot takes the
+      drag" is an artifact. At phone the screenshot region does not overflow (548/548). The owner count likewise
+      counts .items-scroll at y 1883, inside the 2067 px layout viewport but below the 844 px screen. So
+      state-detail check 5 at phone fails only because of the measure, and the note in
+      ui/e2e/known-failures/gesture-lazy/state-detail.check-5.json names the wrong cause for the fix story. On stale
+      at phone (innerWidth 586) the gesture held only because scrollIntoView left the visual viewport at the
+      bottom of the layout viewport, so the result depends on where the page sits.
+    fix: >-
+      Measure page movement as the change in visualViewport.pageTop (equal to scrollY wherever the visual
+      viewport fills the layout viewport, so no other outcome moves), both in the stillness poll and in the
+      expect.poll. Take the first screen as the visual viewport's rectangle at load, not innerHeight/innerWidth.
+      Add a unit case with a page that overflows sideways, where a drag on a plain block must count as moving
+      the page. Rerun at landing and rewrite state-detail.check-5.json (expected: sizes [tablet], with a note
+      that the screenshot region overflows vertically at tablet, 1121/817). Rerun the sandbox spec and the
+      20-run count at the final commit. Have the planner note against AC2 that "window.scrollY" means the page's
+      position as the visual viewport shows it.
+  - id: 2
+    severity: minor
+    where: "ui/e2e/mobile/gesture-lazy.spec.ts:347-373"
+    summary: >-
+      At tablet, check 5 has no owner count, so on the 12 route views that show neither a canvas nor a
+      screenshot the test measures nothing and passes, with only a "nothing to start a gesture on" note. Those
+      12 vacuous passes read as check 5 holding at tablet.
+    fix: >-
+      When a run measured nothing (tablet, no start element), skip it with a listed reason ("no gesture start
+      on this view") so it never counts as holding, as the plan's null-threshold rule does.
+  - id: 3
+    severity: nit
+    where: "ui/e2e/mobile/gesture-lazy.spec.ts:248-251 (check6AttrRatio)"
+    summary: >-
+      A page state with no image at domcontentloaded adds a note and no problem. If a check-6 view stopped
+      server-rendering its images, check 6 would hold with nothing measured. Today every check-6 view has
+      images on at least one static state.
+    fix: "Require at least one image across a check-6 view's static states, as REQUIRED_START does for check 5."
+  - id: 4
+    severity: nit
+    where: "scenarios/ui-quality/thresholds.yaml:22-28"
+    summary: >-
+      Chromium's lazy-load margin depends on the effective connection type. The measurement and the check
+      both run under page.route, so they agree, but the comment does not say so.
+    fix: "Add a short clause to the comment: measured under page.route, where Chromium's margin is the unknown or 4G figure."
+  - id: 5
+    severity: nit
+    where: ".pHive/episodes/ui-quality-passes/clean-checks-gesture-lazy/test.yaml (metric.note)"
+    summary: >-
+      "The only change in what the spec loads is one added field" leaves out two other upstream changes between
+      21bf185 and 4367228: the check-4 line in thresholds.yaml and scripts/ui-quality/browser-inputs.ts gaining
+      primary_fallback. Neither is read by checks 5 and 6, so the argument stands.
+    fix: "Correct the note when the marker is rewritten."
+rulings:
+  gesture_substitute: >-
+    Faithful, and closer to a thumb than the method the story names. Probed on Chromium 156.0.8078.4: a
+    synthesizeScrollGesture with a touch source left scrollY at 0 after 3.6 s, while mouse and default sources
+    scrolled 300 px as a wheel. Input.dispatchTouchEvent goes through the renderer's touch pipeline
+    (touch-action, non-passive listeners, scroll latching), and the unit test tells the three cases apart: a
+    plain block, an inner region and touch-action none. planner-decisions.md does not name the method. Only the
+    story's design decision 1 and its research step do, so amend the story text, not a planner decision. This
+    ruling does not cover what the drag is measured against (finding 1).
+  out_of_list_edits: >-
+    Minimal and needed. Both tests pinned the real file's lazy_distance_px to null, so any value breaks them.
+    The edits change only those assertions, and each keeps the null path covered (a scratch copy in
+    test/ui-quality-thresholds.test.ts, an in-memory copy in sweep.spec.ts:370-371). Correct AC8's file list
+    to name the two tests (or "tests that pin lazy_distance_px").
+  stability_pre_rebase: >-
+    The argument is sound for the rebase alone. Between 21bf185 and 4367228 nothing under ui/app, ui/lib,
+    ui/playwright.sandbox.config.ts, known-failures.ts, the spec or its C8 files changed, and the same seed
+    88105fd5 was used. But the fix for finding 1 changes the spec, so the 20-run count must be rerun at the
+    final commit. If the planner rejects finding 1, the pre-rebase count can stand.
+  beside_geometry: >-
+    No overlap. Geometry registers checks 2, 3, 4, 9, 10 and 11, the sweep 1, 7 and 8, gesture-lazy 5 and 6,
+    and each family's file rules reject other checks. All 6 gesture-lazy files failed as expected in the
+    review run (18 runs). None passes, and none belongs to another family.
+evidence:
+  sandbox_run: "build 43672288, look instance i-3310, seed 88105fd5: 53 passed, exit 0, 1.4 m, load 7.93 -> 11.43; 18 known-failure runs, all under the 6 files; instance stopped"
+  targeted: "typecheck root 0, ui 0; thresholds 15/15, manifest 57/57, simman-public 25/25"
+  unit_shards: "not rerun. The diff changes no source under src/ or scripts/, and of the unit tests only test/ui-quality-thresholds.test.ts and test/ui-quality-manifest.test.ts read the files it changes; both were rerun and pass."

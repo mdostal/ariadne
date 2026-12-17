@@ -1,0 +1,11 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T14:42:00Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/sandbox-self-crawl.feature
+notes: >-
+  One scenario group per criterion: the fixed port and the restart; the consumer rule of C6 (an outline
+  of six planted instances, checked by a scratch script, since the story commits no code); the crawl's own lock,
+  home and runs; no write (blocked-request count, equal hashed listings, content_sha256, empty stub log) and the
+  write controls mapped as activated false; the kept set with SHA-256 sums; the run summary and the route-view
+  count; the close-with-reason path (@closed); the end state.

@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vertical Plan: ui-quality-passes</title>
+  <style>*, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+  }
+  .page-wrap {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 2rem;
+    display: flex;
+    gap: 2rem;
+    align-items: flex-start;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 2.5rem 3rem;
+  }
+  h1, h2, h3, h4 { margin-top: 2rem; margin-bottom: 0.5rem; font-weight: 600; }
+  h1 { font-size: 1.75rem; border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.35rem; border-bottom: 1px solid #f0f0f0; padding-bottom: 0.25rem; }
+  p { margin: 0.75rem 0; }
+  pre {
+    background: #f6f6f6;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.875em;
+  }
+  code { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.875em; background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.5rem 1rem; color: #555; }
+  ul, ol { padding-left: 1.5rem; }
+  li { margin: 0.25rem 0; }
+  figure {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px dashed #ccc;
+    border-radius: 4px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  figure img { max-width: 100%; height: auto; border-radius: 3px; }
+  figure figcaption { font-size: 0.85em; color: #666; margin-top: 0.5rem; }
+  figure[data-placeholder]::before {
+    content: attr(data-placeholder);
+    display: block;
+    font-style: italic;
+    color: #888;
+    padding: 2rem;
+  }
+  .mermaid { margin: 1.5rem 0; }
+  hr { border: none; border-top: 1px solid #e5e5e5; margin: 2rem 0; }
+  a { color: #0066cc; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.5rem 0.75rem; text-align: left; }
+  th { background: #f5f5f5; font-weight: 600; }
+
+  /* ── Story cards ─────────────────────────────────────────── */
+  .story-card {
+    border: 1px solid #e0e7ef;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07);
+  }
+  .story-card > h2:first-child { margin-top: 0; }
+  .complexity-low    { border-left: 4px solid #10b981; }
+  .complexity-medium { border-left: 4px solid #f59e0b; }
+  .complexity-high   { border-left: 4px solid #ef4444; }
+
+  /* ── Status badges ───────────────────────────────────────── */
+  .badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 700;
+    padding: 0.2em 0.65em;
+    border-radius: 12px;
+    vertical-align: middle;
+    margin-left: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-pending     { background: #fef3c7; color: #92400e; }
+  .badge-in-progress { background: #dbeafe; color: #1e40af; }
+  .badge-done        { background: #d1fae5; color: #065f46; }
+  .badge-blocked     { background: #fee2e2; color: #991b1b; }
+  .badge-todo        { background: #f3f4f6; color: #374151; }
+
+  /* ── Collapsible details ─────────────────────────────────── */
+  details {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin: 0.75rem 0;
+    overflow: hidden;
+  }
+  details > summary {
+    padding: 0.55rem 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #f9fafb;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: 'B6';
+    font-size: 0.6em;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+    color: #9ca3af;
+  }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { border-bottom: 1px solid #e5e7eb; }
+  .details-body { padding: 0.75rem 1rem; }
+
+  /* ── Sticky TOC ──────────────────────────────────────────── */
+  .toc-nav {
+    position: sticky;
+    top: 1rem;
+    width: 210px;
+    flex-shrink: 0;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    font-size: 0.82em;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    line-height: 1.45;
+  }
+  .toc-nav h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #6b7280;
+  }
+  .toc-nav ol { padding-left: 1rem; margin: 0; list-style: none; padding-left: 0; }
+  .toc-nav li { margin: 0.25rem 0; }
+  .toc-nav li.toc-h3 { padding-left: 0.9rem; }
+  .toc-nav a { color: #374151; text-decoration: none; }
+  .toc-nav a:hover { color: #0066cc; text-decoration: underline; }
+
+  /* ── Syntax highlight ────────────────────────────────────── */
+  .hl-k { color: #7c3aed; font-weight: 600; }
+  .hl-s { color: #059669; }
+  .hl-c { color: #9ca3af; font-style: italic; }
+  .hl-n { color: #d97706; }
+
+  /* ── Dark mode ───────────────────────────────────────────── */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; background: #0f172a; }
+    .content { background: #1e293b; border-color: #334155; }
+    h1 { border-bottom-color: #334155; }
+    h2 { border-bottom-color: #263045; }
+    pre { background: #0f172a; border-color: #334155; }
+    code { background: #334155; color: #e2e8f0; }
+    blockquote { border-color: #4b5563; color: #9ca3af; }
+    th { background: #334155; }
+    th, td { border-color: #4b5563; }
+    figure { border-color: #4b5563; background: #0f172a; }
+    figure figcaption { color: #9ca3af; }
+    a { color: #60a5fa; }
+    hr { border-color: #334155; }
+    .story-card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .toc-nav { background: #0f172a; border-color: #334155; }
+    .toc-nav h4 { color: #9ca3af; }
+    .toc-nav a { color: #d1d5db; }
+    .toc-nav a:hover { color: #60a5fa; }
+    details { border-color: #334155; }
+    details > summary { background: #0f172a; }
+    details[open] > summary { border-color: #334155; }
+    .badge-pending     { background: #451a03; color: #fde68a; }
+    .badge-in-progress { background: #1e3a5f; color: #93c5fd; }
+    .badge-done        { background: #064e3b; color: #6ee7b7; }
+    .badge-blocked     { background: #450a0a; color: #fca5a5; }
+    .badge-todo        { background: #1e293b; color: #9ca3af; }
+    .hl-k { color: #a78bfa; }
+    .hl-s { color: #34d399; }
+    .hl-c { color: #6b7280; }
+    .hl-n { color: #fbbf24; }
+  }
+
+  /* ── Print ───────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; color: #000; }
+    .page-wrap { display: block; padding: 0; max-width: 100%; }
+    .toc-nav { display: none; }
+    .content { border: none; box-shadow: none; border-radius: 0; padding: 0.5rem 0; }
+    .story-card { box-shadow: none; break-inside: avoid; border: 1px solid #ccc; }
+    details > :not(summary) { display: block !important; }
+    details { border: none; }
+    details > summary { background: none; border: none; cursor: default; }
+    details > summary::before { display: none; }
+    a { color: #000; text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  }</style>
+  
+</head>
+<body>
+  <div class="page-wrap">
+    <nav class="toc-nav"><h4>Contents</h4><ol><li><a href="#1-slicing-strategy">1. Slicing Strategy</a></li><li class="toc-h3"><a href="#specialist-phases-and-checkpoints">Specialist phases and checkpoints</a></li><li class="toc-h3"><a href="#rules-for-running-side-by-side">Rules for running side by side</a></li><li class="toc-h3"><a href="#shared-resources-that-force-serial-work">Shared resources that force serial work</a></li><li class="toc-h3"><a href="#changes-to-the-writers-story-count">Changes to the writer's story count</a></li><li><a href="#2-vertical-slice-plan">2. Vertical Slice Plan</a></li><li><a href="#phase-p0-securityplan-audit-pre-exec">Phase P0: security:plan-audit (pre-exec)</a></li><li><a href="#step-1-proof-one-view-graded-end-to-end">Step 1: Proof. One view graded end to end</a></li><li><a href="#step-2-capture-every-view-stored-as-images-from-a-seeded-sandbox">Step 2: Capture. Every view stored as images from a seeded sandbox</a></li><li><a href="#step-3-first-grade-all-18-views-scored-narrow">Step 3: First grade. All 18 views scored, narrow</a></li><li><a href="#step-4-instruments-deterministic-checks-budgets-and-reports">Step 4: Instruments. Deterministic checks, budgets and reports</a></li><li><a href="#step-5-mobile-addendum-a-design-step">Step 5: Mobile addendum (a design step)</a></li><li><a href="#step-6-fix-round-1">Step 6: Fix round 1</a></li><li><a href="#step-7-full-width-grade-and-re-grade">Step 7: Full-width grade and re-grade</a></li><li><a href="#step-8-fix-round-2">Step 8: Fix round 2</a></li><li><a href="#step-9-final-grade-and-the-before-and-after-scorecard">Step 9: Final grade and the before-and-after scorecard</a></li><li><a href="#step-10-stretch-ariadnes-own-values-for-its-own-ui">Step 10 (stretch): Ariadne's own values for its own UI</a></li><li><a href="#phase-p-post-performanceaudit-post-exec">Phase P-post: performance:audit (post-exec)</a></li><li><a href="#3-overlay-diagram">3. Overlay Diagram</a></li><li><a href="#4-deferred-items">4. Deferred Items</a></li><li><a href="#5-risk-by-slice">5. Risk by Slice</a></li><li class="toc-h3"><a href="#risks-to-delivery-and-what-the-plan-does-about-each">Risks to delivery, and what the plan does about each</a></li><li><a href="#6-moldability-notes">6. Moldability Notes</a></li></ol></nav>
+    <div class="content">
+      <h1 id="vertical-plan-ui-quality-passes">Vertical Plan: ui-quality-passes</h1>
+<blockquote><p><strong>Note, 2026-12-01.</strong> The structured outline (rev 2, <code>structured-outline.md</code>) is the source of truth; where this plan differs, the outline wins. The plan now has 63 stories written up front plus 14 placeholder fix stories. Since this plan was written, <code>sandbox-build-seed</code> was split in two (<code>sandbox-build-by-sha</code> and <code>sandbox-seed-freeze</code>), and <code>sandbox-self-crawl</code> and <code>visual-qa-mobile</code> were added. The body below is unchanged.</p></blockquote>
+<p><strong>Epic:</strong> ui-quality-passes · <strong>Branch:</strong> <code>feat/ui-quality-passes</code> · <strong>Base:</strong> commit <code>7567073</code> on <code>lane/merge-main</code> <strong>Inputs:</strong> horizontal-plan.md (layers L1 to L12), design-discussion.md rev 2, research-brief.md, grill-record.md round 1, <code>planner-decisions.md</code>, the architect's and ui-designer's reviews, and the planner's confirmation of the writer's seven defaults (18 views; what &quot;confirmed&quot; means; the unscored-cell numbers; the grade-change rule; the states-table budget; the contrast stage informs only; the viewer and guide go to the same repository's <code>main</code>).</p>
+<p>&quot;Pass&quot;, &quot;gate&quot;, &quot;result&quot;, &quot;view&quot;, &quot;device size&quot;, &quot;page state&quot;, &quot;look&quot; and &quot;cell&quot; keep the single meanings the design discussion gives them. This plan adds five delivery words:</p>
+<p>| Word | Meaning here | |---|---| | lane | One worktree and one agent, working one story at a time | | track | Stories that share one resource and so run one after another | | wave | The stories of a step that become ready together | | suite slot | Permission to run the full browser suite. A small fixed number exist | | checkpoint | A point where the plan reads a measurement and may change course. It is not a gate |</p>
+<p><strong>For Phase C.</strong> Each story's <code>depends_on</code> below is complete. Do not add a blanket &quot;depends on the previous step&quot; edge: Steps 2, 3, 4 and 5 run side by side on purpose, and the mobile addendum must hold back only the mobile fix stories.</p>
+<p>Story size: <strong>low</strong> is under half a day for one agent with review and no unknown; <strong>medium</strong> is half a day to a day, or one unknown; <strong>high</strong> is one to two days, or an unknown that can change the story's shape.</p>
+<p>The parallel column uses Hive's three rationales. <code>‖ bounded-slice</code> names the files the story owns. <code>‖ read-only</code> writes only reports under <code>.pHive/</code> or images in scratch. <code>‖ variation</code> is one of several sibling stories built from one template. &quot;serial&quot; gives the reason.</p>
+<hr>
+<section class="story-card"><h2 id="1-slicing-strategy">1. Slicing Strategy</h2>
+<pre><code>STRATEGY:
+  Total horizontal items: about 140 across 12 layers and two repositories
+  Planned steps: 10, with two specialist phases and two checkpoints
+  Stories: 74. 60 are written up front. 14 are placeholders that two intake stories fill
+           (8 in fix round 1, 6 in fix round 2)
+  First step goal: one view, the home view, is served by a fail-closed sandbox and scored by
+                   the `desktop-operator` persona through a prototype judge on the SimMan
+                   integration branch. First live SimMan run on Linux; first cost figure.
+  First grade of the whole UI: end of Step 3. It needs SimMan PRs 1 to 5 only.
+  Final step goal: the before-and-after scorecard for all 18 views, the SimMan PRs open in
+                   stacked order at a pinned SHA, and Ariadne's own complexity values beside
+                   the grade as a stretch.
+  Longest dependency chain: 21 stories (20 without the stretch story)
+  Widest moment: fix round 1, wave 1. Nine named stories side by side, and up to 17 if
+                 every placeholder is given files nobody else owns.</code></pre>
+<p>Why the map is cut this way:</p>
+<ul>
+<li><strong>Proof before breadth.</strong> Step 1 crosses every layer the grade needs (sandbox, SimMan, scenario, judge, key) for one view. The seven unknowns in the design discussion's scale assessment are either settled here or have a named later story.</li>
+<li><strong>Capture is separated from judging, and so the two are separate steps.</strong> Step 2 stores images of every view. Step 3 judges them. The mobile addendum and visual QA need only the images, so they start after Step 2 and do not wait for a grade.</li>
+<li><strong>The first grade is narrow on purpose.</strong> It covers all 18 views with two personas (<code>desktop-operator</code>, <code>phone-check-in</code>) and the five criteria that can be judged from one stored image. That needs the provider fix, read-only, the report file and the stored-image judge (PRs 1 to 5), and neither the look step nor the persona mechanism (PRs 6 and 7). It opens fix round 1.</li>
+<li><strong>The full-width grade arrives at the re-grade.</strong> The sandbox keeps each build in an immutable directory keyed by SHA, and the seed is frozen. The unfixed UI can therefore be re-served at any time. Step 7 captures it at full width (scroll stops, all five personas, the dark sweep, the zoom stand-in, act runs) and judges it beside the round-1 build in one session. This is a change from design section 3.9, which put the full rubric and roster before the baseline; see &quot;Changes&quot; below.</li>
+<li><strong>Deterministic work never waits for a model.</strong> Step 4 (checks, budgets, reports) depends on Step 1 and on three Step 2 stories. It needs no key.</li>
+<li><strong>Two repositories are two tracks.</strong> SimMan stories run beside every Ariadne story. Inside SimMan the seven PRs are one serial track, because the architect stacked them: PRs 2, 3 and 4 all edit <code>runFlow</code>, its report object and the flag table in <code>cli/run.mjs</code>.</li>
+<li><strong>Fixes are cut by file ownership, not by pass.</strong> Fix round 1 moves shared rules first, then runs one story per view.</li>
+</ul>
+<p>Estimated elapsed time is five to eight working days of agent time, most of it in Steps 2, 3 and 6. This is unmeasured; Step 1 records the first real durations.</p>
+<details open><summary id="specialist-phases-and-checkpoints">Specialist phases and checkpoints</summary><div class="details-body">
+<p>| Id | What | When | Scope | |---|---|---|---| | P0 | <code>security:plan-audit</code> (pre-exec, moderate; raised by the architect) | Before Step 1 | The report as a key-leak path; the key reaching only the judging process; fail-closed sandbox start; screenshot text as untrusted input; what a public SimMan PR may show; the provider's data terms | | C1 | Checkpoint after <code>proof-grade-home</code> | End of Step 1 | Does Portunus resolve a vision key without a prompt? Does a provider answer from this host with structured output? What does one judged image cost? If either of the first two is &quot;no&quot;, the judging track pauses and reports. Steps 4 and 5 and every deterministic fix carry on | | C2 | Checkpoint after <code>calibration-run</code> | Step 3 | Is any candidate judge usable (seeded defects caught, few false alarms)? Does the projected spend fit under USD 100? Records the chosen judge and the unscored-cell and grade-change numbers | | — | <code>ui:major</code> (pre-exec, major; raised by the ui-designer) | Step 5 | Carried as the <code>mobile-addendum</code> story, because Hive 2.16.0 logs this trigger and skips it | | — | <code>security:impl-audit</code> (append, moderate; raised here by the TPM, not yet in cycle state) | Rides on seven stories | A security reviewer beside <code>sandbox-start-fail-closed</code>, <code>proof-grade-home</code>, <code>simman-pr2-read-only</code>, <code>simman-pr3-report-evidence</code>, <code>simman-pr5-judge-stored-image</code> and both intake stories. These carry the controls P0 will ask for, and three of them put code in a public repository that publishes to npm | | P-post | <code>performance:audit</code> (post-exec, moderate; raised by the architect) | After Step 10 | An independent re-measurement of t-049, t-047, t-048 and t-038 on the final tree. It only reads, so it may start as soon as fix round 2 closes |</p>
+</div></details><details open><summary id="rules-for-running-side-by-side">Rules for running side by side</summary><div class="details-body">
+<ol>
+<li><strong>Other repository.</strong> A SimMan story never conflicts with an Ariadne story. Its only Ariadne file is <code>scenarios/ui-quality/simman.pin</code>, which the SimMan track writes in order.</li>
+<li><strong>New files first.</strong> Instruments go in new folders (<code>ui/e2e/mobile/</code>, <code>ui/e2e/keyboard/</code>, <code>ui/e2e/a11y-tree/</code>, <code>ui/e2e/perf/</code>, <code>scripts/perf/</code>, <code>scripts/ui-quality/</code>). The design discussion puts keyboard assertions &quot;in the seven specs that lack them&quot;; this plan puts them in new files beside those specs, so that no instrument story edits a spec a fix story will also edit.</li>
+<li><strong>One file per view in the manifest</strong> (<code>scenarios/ui-quality/views/&lt;view&gt;.yaml</code>), and one known-failure file per check family and view (<code>ui/e2e/known-failures/&lt;family&gt;/&lt;view&gt;.json</code>). A check story writes only its own family's folder. A view story touches only files named for its view.</li>
+<li><strong>One writer for the shell.</strong> <code>ui/app/globals.css</code>, <code>ui/app/layout.tsx</code> and the shared components belong to the shell track: <code>mobile-foundation</code>, then <code>a11y-motion-forced-colors</code>, then <code>polish-non-motion</code>. A view story that needs a shared rule asks for it in its report; it does not edit the shell.</li>
+<li><strong>A view story owns its page, its own components, its stylesheet and its desktop spec.</strong> The table in Step 6 lists them.</li>
+<li><strong>A known failure is recorded, not hidden.</strong> A check that fails on today's UI lands with a known-failure file naming the fix story. The run fails if the check holds while the file still exists, so the files cannot go stale. The fix story deletes the file. This keeps the suite usable after every step.</li>
+<li><strong>After each wave merges</strong>, one full browser-suite run and one <code>npm test</code> run on the epic branch tip must hold before the next wave is dispatched.</li>
+</ol>
+</div></details><details open><summary id="shared-resources-that-force-serial-work">Shared resources that force serial work</summary><div class="details-body">
+<p>| Resource | Why it is shared | How the plan handles it | |---|---|---| | Browser-suite ports 3301 to 3303 and the suite root (<code>ui/e2e/env.ts:8-14</code>) | Fixed; <code>ui/playwright.config.ts</code> deletes the root on load | <code>e2e-per-lane-ports</code> in Step 1 makes both come from the environment. Until it lands, one full-suite run at a time on the host | | Host CPU | Load average was 24 to 31 during the architect's review and 49.8 on 32 cores when this plan was written | Suite slots: three to start with, reset by <code>epic-base-and-timing</code> from the measured duration. A lane takes a slot only for its full run; it runs its own specs freely | | <code>ui/app/globals.css</code>, <code>ui/app/layout.tsx</code>, shared components | Every pass wants to edit them | Shell track, one writer (rule 4) | | <code>states-table.css</code> (four views), <code>flows.css</code> (two views) | Imported across views | <code>mobile-foundation</code> moves the rules used by more than one view into the shell stylesheet, and changes no page file. Each view story then owns its stylesheet | | <code>ScreenshotOverlay.*</code>, <code>flows.css</code>, <code>ui/e2e/flows.spec.ts</code> | Flow detail shares them with state detail and the flows table | <code>mobile-flow-detail</code> depends on both | | <code>AppGraph.tsx</code>; <code>snapshots/[id]/states/page.tsx</code>; the state detail page | A performance or drift fix and a mobile fix both edit each | The earlier story is a dependency of the later: t-047 before the graph's phone layout, t-049 before the states table's, the Measure button before state detail's | | <code>ui/app/components/ScreenshotThumb.tsx</code> | Lazy loading (check 6) and t-038 | Owned by <code>perf-screenshot-route</code> | | <code>ui/playwright.config.ts</code>, <code>ui/e2e/helpers.ts</code> | Ports, then the new projects and axe tags | <code>e2e-per-lane-ports</code>, then <code>mobile-projects-harness</code> | | <code>scripts/ui-sandbox.sh</code> | Three stories extend it | Sandbox track, in order | | The SimMan integration branch | Stacked PRs | SimMan track, in order | | The vision key | Unknown rate limits; one spend ceiling | Judging track: one judging session at a time, with a spend ledger in <code>/pantheon/scratch/ariadne/ui-quality/</code> checked before each session | | Guard file lists (<code>test/ui-states-columns.test.ts:94</code> and two more) | Every new <code>ui/</code> file would mean an edit | <code>hive-wiring-and-guards</code> makes the guards walk the tree | | <code>.pHive/design/ariadne-ui-g1/brief.md</code> | Four edits, one sign-off | Only <code>mobile-addendum</code> edits it | | <code>.pHive/triage/queue.yaml</code> | Many stories find leftovers | Only the two intake stories and <code>final-grade-scorecard</code> write it; other stories list leftovers in their reports |</p>
+</div></details><details open><summary id="changes-to-the-writers-story-count">Changes to the writer's story count</summary><div class="details-body">
+<p>The writer counted 48 to 50 stories before fix-round stories. This plan has 60, and budgets 14 placeholders.</p>
+<p>| Change | Count | Why | |---|---|---| | The SimMan prototype judge is split from the proof run | +1 | It starts beside the sandbox story instead of after it | | Sandbox becomes three stories; per-lane ports and the worst-case fixture become their own | +3 | Per-lane ports unlock every later lane, so they land in Step 1. Viewer and guide serving has unverified flags and must not hold back the route views | | Calibration is split into the set and the run | +1 | The set is built while the SimMan track is busy | | The scorecard builder and the full-width baseline capture are their own stories | +2 | The builder is written against the proof's report. The full-width capture is the first real use of the look step and personas, and it runs beside fix round 1 | | The &quot;clean&quot; checks are three stories, not two | +1 | The two time-based checks (5 and 6) are kept apart from the geometry checks | | The performance baseline is split into restoring the scripts and measuring | +1 | Restoring is light and early; measuring is heavy | | Drift fixes are two named stories | +2 | The Measure button must precede state detail's phone layout; skeletons must follow the view stories | | Guard coverage joins the Hive wiring story | 0 | One small story | | Design review and polish audit are one story | −1 | The second needs the first's output and both only read |</p>
+<hr>
+</div></details></section><section class="story-card"><h2 id="2-vertical-slice-plan">2. Vertical Slice Plan</h2>
+</section><section class="story-card"><h2 id="phase-p0-securityplan-audit-pre-exec">Phase P0: <code>security:plan-audit</code> (pre-exec)</h2>
+<p>Runs before Step 1. Its findings become acceptance criteria on the stories named in the table above. <code>epic-base-and-timing</code> has no security surface and may start during the audit if the orchestrator wants a head start.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-1-proof-one-view-graded-end-to-end">Step 1: Proof. One view graded end to end</h2>
+<p>WHAT WORKS AFTER THIS STEP:   <code>scripts/ui-sandbox.sh start</code> serves the UI on fixture data from a port between 3310 and 3399   and refuses to start on anything but the stub CLI and an instance-local home. A hand-written   scenario opens the home view there, and <code>simman judge</code> at a pinned SHA returns scores and   findings for it as <code>desktop-operator</code>. Two browser-suite runs can run side by side.</p>
+<p>LAYERS TOUCHED:   L3:  <code>scripts/ui-sandbox.sh</code> (new) with a minimal <code>build</code>, a fail-closed <code>start</code>, and <code>stop</code>        by process group; <code>ui/e2e/env.ts</code>, <code>ui/playwright.config.ts</code> and <code>ui/e2e/global-setup.ts</code>        take ports and root from the environment (closes t-015; covers the port check of t-014)   L1:  prototype <code>engine/judge.mjs</code> on a new integration branch in <code>firefly-events/simman</code>,        with unit tests on fakes   L2:  a <code>judge</code> command entry; a detached worktree under <code>/pantheon/code/worktrees/simman/</code>   L4:  <code>scenarios/ui-quality/simman.pin</code>; one scenario; a draft of the judge report shape   L12: the epic branch brought onto <code>7567073</code>; <code>src/</code> citations re-pinned</p>
+<p>NOT YET:   - the seed, the manifest, any view but home, any device size but 1440x900   - read-only, the report file, usage figures from the adapters (the prototype logs its own)   - any check, any fix</p>
+<p>VERIFIED BY:   - <code>scripts/env.sh npm test</code>: <code>start</code> refuses a non-stub <code>ARIADNE_BIN</code> and a home outside the     instance directory; after <code>start</code> and <code>stop</code> the real <code>ARIADNE_HOME</code> is unchanged and no     process of the instance's group is left   - Two full browser-suite runs on different ports and roots, side by side, both hold. The     duration of one run and the host load are recorded   - SimMan <code>npm test</code> holds on the integration branch   - Live: one judged image of the home view, with a score per applicable criterion, findings     that each name a region, and token counts. The key came from Portunus with no prompt, and     the sandbox server's environment does not contain it   - Recorded in <code>/pantheon/scratch/ariadne/ui-quality/proof/</code>: seconds and tokens per call, cost     per judged image, which provider settings were accepted</p>
+<p>COMMIT REPRESENTS: A fail-closed sandbox, per-lane suite ports, and the first SimMan grade of one Ariadne view</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>epic-base-and-timing</code> | Bring the epic branch onto <code>7567073</code>, re-pin <code>src/</code> citations, record one full browser-suite run and the host load, set the number of suite slots | low | [] | serial: every lane branches from it, and its timing run uses the fixed ports | | <code>simman-branch-proto-judge</code> | Create the SimMan integration branch and worktree; prototype judge of a stored image with unit tests on fakes | medium | [] | ‖ bounded-slice: SimMan only. <code>engine/judge.mjs</code> (new), <code>engine/__tests__/judge.test.mjs</code> (new), one entry in <code>cli/run.mjs</code> | | <code>sandbox-start-fail-closed</code> | <code>ui-sandbox.sh</code> with <code>start</code> (fail closed, locked port, state file), <code>stop</code> and a minimal <code>build</code>; guard tests | medium | [epic-base-and-timing] | ‖ bounded-slice: <code>scripts/ui-sandbox.sh</code> (new), <code>test/ui-sandbox.test.ts</code> (new) | | <code>e2e-per-lane-ports</code> | The browser suite takes its ports and root from the environment; suite slots | medium | [epic-base-and-timing] | ‖ bounded-slice: <code>ui/e2e/env.ts</code>, <code>ui/playwright.config.ts</code>, <code>ui/e2e/global-setup.ts</code> | | <code>proof-grade-home</code> | <code>desktop-operator</code> scores the home view against the sandbox; key resolution, provider settings and cost per call recorded; the pin file | medium | [simman-branch-proto-judge, sandbox-start-fail-closed] | serial: first use of the vision key; checkpoint C1 reads its output |</p>
+<p><code>e2e-per-lane-ports</code> is not part of the proof. It rides in Step 1 because every later lane needs it.</p>
+<p><strong>Checkpoint C1</strong> follows. See the table in section 1.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-2-capture-every-view-stored-as-images-from-a-seeded-sandbox">Step 2: Capture. Every view stored as images from a seeded sandbox<span class="badge badge-blocked">blocked</span></h2>
+<p>BUILDS ON: Step 1 WHAT WORKS AFTER THIS STEP:   <code>ui-sandbox.sh build</code> and <code>seed</code> give an immutable build and a frozen seed: every fixture   generator, a larger crawl of the fixture app in three viewports, and the worst-case fixture.   One manifest lists the 18 views. A read-only SimMan run, generated from the manifest, stores   one full-page image and one report file per view, page state and device size for the 15   route views at 1440x900, 390x844 touch, 768x1024 touch and 720 wide with a mouse. The chart   viewer and the guide client are served and captured the same way.</p>
+<p>LAYERS TOUCHED:   L3:  <code>build</code> keyed by SHA; <code>seed</code> with frozen ids; <code>ui/e2e/fixtures/make-worst-case-set.ts</code>        (new); the chart site from the real <code>ariadne chart</code>, served over HTTP; `ariadne guide        serve` with the fixture app as host page   L4:  <code>scenarios/ui-quality/views/</code> (18 files), a loader and schema test; the capture runner        in <code>scripts/ui-quality/</code>   L1:  the method-aware block rule; evidence per step   L2:  PR 1 (provider fix), PR 2 (<code>--read-only</code>), PR 3 (<code>--report</code> with the allowlist and the        canary-key test)</p>
+<p>NOT YET:   - any score; scroll stops; act runs; the dark sweep and the zoom stand-in   - any check at phone or tablet size (Step 4)</p>
+<p>VERIFIED BY:   - <code>seed</code> twice gives the same ids. Two <code>start</code> calls give two instances on different ports     with the same data. <code>stop</code> leaves no stub worker   - Manifest test: 18 entries, and a walk of <code>ui/app/**/page.tsx</code> fails on a route with no entry   - SimMan unit tests, including a canary key that must not appear in the report file   - SimMan smoke run against the sandbox: with <code>--read-only</code>, a scenario that presses Cancel     shows the POST blocked in the report while job polling continues   - Capture count equals the manifest's count of view, page state and device size; each image     has a report naming the SimMan SHA; console errors and failed requests are in the evidence   - Vision calls spent by the capture are recorded (see the note below)</p>
+<p>COMMIT REPRESENTS: A frozen seed, a manifest of 18 views, and a read-only capture of every view at four sizes</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>simman-pr1-provider-fix</code> | Default model per provider, provider-aware <code>doctor</code>, output tokens raised, temperature and thinking configurable | medium | [proof-grade-home] | ‖ bounded-slice: SimMan. <code>cli/config.mjs</code>, <code>cli/doctor.mjs</code>, <code>engine/providers.mjs</code>, <code>docs/providers.md</code> | | <code>simman-pr2-read-only</code> | Method-aware block rule and <code>--read-only</code>; <code>replayCommand</code> emits it | medium | [simman-pr1-provider-fix] | ‖ bounded-slice: SimMan. <code>engine/browser-context.mjs</code>, <code>cli/config.mjs</code>, <code>cli/run.mjs</code>, <code>cli/synthesize.mjs</code> | | <code>simman-pr3-report-evidence</code> | <code>--report &lt;file&gt;</code>, evidence per step, field allowlist, canary-key test, query redaction | medium | [simman-pr2-read-only] | ‖ bounded-slice: SimMan. <code>engine/flow-runner.mjs</code>, <code>cli/run.mjs</code>, <code>cli/report.mjs</code> | | <code>sandbox-build-seed</code> | <code>build</code> keyed by SHA; <code>seed</code> with every generator and the larger fixture crawl, frozen | high | [sandbox-start-fail-closed] | ‖ bounded-slice: <code>scripts/ui-sandbox.sh</code>, <code>ui/e2e/fixtures/make-sandbox-seed.ts</code> (new). Sandbox track | | <code>seed-worst-case-fixture</code> | A fixture with a 120-character route, five members, seven groups, missing screenshots and each empty state | medium | [epic-base-and-timing] | ‖ bounded-slice: <code>ui/e2e/fixtures/make-worst-case-set.ts</code> and <code>worst-case-set.ts</code> (new) | | <code>view-manifest</code> | 18 view entries, one file each, with a loader and a schema test | medium | [epic-base-and-timing] | ‖ bounded-slice: <code>scenarios/ui-quality/views/</code> (new), <code>scripts/ui-quality/manifest.ts</code> (new), <code>test/ui-quality-manifest.test.ts</code> (new) | | <code>capture-route-views</code> | Scenario generator and capture runner; the 15 route views captured at four sizes, read-only. <strong>This is the phone and tablet capture story</strong> | medium | [simman-pr3-report-evidence, sandbox-build-seed, seed-worst-case-fixture, view-manifest] | ‖ bounded-slice: <code>scripts/ui-quality/capture.ts</code> (new) | | <code>sandbox-viewer-guide</code> | Serve the chart site and the guide server from the seed; capture their three views | medium | [sandbox-build-seed, capture-route-views] | ‖ bounded-slice: <code>scripts/ui-sandbox.sh</code>. Sandbox track |</p>
+<p>The SimMan track (PRs 1 to 3) and the Ariadne stories of this step run side by side. Inside the step, <code>sandbox-build-seed</code>, <code>seed-worst-case-fixture</code> and <code>view-manifest</code> run side by side.</p>
+<p><strong>A cost the design discussion's call count leaves out.</strong> <code>simman run</code> will not start without a key (<code>cli/run.mjs</code>, near <code>:118</code>), and every native step except <code>capture</code> makes one vision call (<code>engine/flow-runner.mjs:614-625</code>). A capture of <code>goto</code> plus <code>capture</code> therefore spends about one call per image, roughly 270 per build at full width, on top of the judging calls. <code>capture-route-views</code> records the real figure. If checkpoint C1 found no unattended key, this story takes the same images with a Playwright script driven by the manifest, marks them &quot;not captured by SimMan&quot;, and the addendum and visual QA proceed.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-3-first-grade-all-18-views-scored-narrow">Step 3: First grade. All 18 views scored, narrow</h2>
+<p>BUILDS ON: Step 2 WHAT WORKS AFTER THIS STEP:   <code>simman judge &lt;image&gt; --rubric --persona</code> at the pinned SHA scores a stored image as strict   JSON, five asks per image, and fails to &quot;unscored&quot;. A calibration set of about 20 images has   ranked the candidate models and chosen one. The first scorecard is committed: all 18 views,   as <code>desktop-operator</code> and <code>phone-check-in</code>, on findability, hierarchy and density,   cleanliness, readability and (phone only) touch comfort, each cell a median with its range.</p>
+<p>LAYERS TOUCHED:   L1:  the adapters' return shape (text, usage, model version); <code>engine/judge.mjs</code> hardened:        structured output, retries, hashes   L2:  PR 4 (the <code>judge</code> role), PR 5 (<code>simman judge</code>)   L4:  <code>rubric.yaml</code> with the seven anchors and the fixed applicability table for two personas;        two persona files; the calibration set and its expected results; judge settings; the        scorecard builder; <code>docs/ui-quality/scorecard-baseline.md</code></p>
+<p>NOT YET:   - clarity, and feedback and recovery (they need the first-visit persona and act runs)   - <code>tablet-reviewer</code>, <code>first-visit-reviewer</code>, <code>low-vision</code>, the dark sweep, scroll stops   - any fix</p>
+<p>VERIFIED BY:   - SimMan unit tests: a reply that is not strict JSON becomes &quot;unscored&quot;; three retries; a     canned noisy provider yields the right median and range; the report carries the SimMan SHA,     prompt hash, rubric hash, model version and token usage   - Calibration table: per candidate, seeded defects caught, false alarms on clean images, cost     per image. The chosen judge, the three unscored-cell numbers and the grade-change rule are     written to the scorecard   - The scorecard has every applicable cell as a median and range or as &quot;unscored&quot;; unscored     cells are at or under 5% or the session was re-judged; the calibration set was re-judged in     the same session; every finding names a region and an image hash   - Scorecard builder unit test on stored reports</p>
+<p>COMMIT REPRESENTS: SimMan judges stored images against a rubric, and the first scorecard of Ariadne's current UI</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>simman-pr4-provider-shape-judge-role</code> | Every adapter returns text, usage and model version; a <code>judge</code> role pinned and reported apart | high | [simman-pr3-report-evidence] | ‖ bounded-slice: SimMan. <code>engine/providers.mjs</code>, <code>engine/flow-runner.mjs</code>, <code>agent/synthesize.mjs</code>, <code>cli/config.mjs</code> | | <code>simman-pr5-judge-stored-image</code> | <code>simman judge</code> and <code>engine/judge.mjs</code> hardened: strict JSON, &quot;unscored&quot;, retries, five asks, hashes | high | [simman-pr4-provider-shape-judge-role] | ‖ bounded-slice: SimMan. <code>engine/judge.mjs</code>, <code>cli/judge.mjs</code> (new), <code>cli/run.mjs</code> | | <code>rubric-core-two-personas</code> | Rubric file with the seven anchors; applicability for two personas on the five single-image criteria; agreed with the ui-designer | medium | [proof-grade-home] | ‖ bounded-slice: <code>scenarios/ui-quality/rubric.yaml</code>, <code>scenarios/ui-quality/personas/</code> (new) | | <code>calibration-set</code> | About 20 images: clean references and seeded defects injected as styles on sandbox pages; the ui-designer's expected result for each | medium | [sandbox-build-seed, rubric-core-two-personas] | ‖ bounded-slice: <code>scenarios/ui-quality/calibration/</code> (new), <code>scripts/ui-quality/make-calibration.ts</code> (new) | | <code>scorecard-builder</code> | Builds a scorecard from judge reports, check results and the manifest | medium | [proof-grade-home, view-manifest] | ‖ bounded-slice: <code>scripts/ui-quality/scorecard.ts</code> (new), <code>test/ui-quality-scorecard.test.ts</code> (new) | | <code>calibration-run</code> | Rank the candidate models, choose the judge, measure cost per image, state the projected spend | medium | [simman-pr5-judge-stored-image, calibration-set] | serial: judging track | | <code>baseline-first-grade</code> | Judge the stored baseline images; commit the first scorecard and its findings | medium | [calibration-run, capture-route-views, sandbox-viewer-guide, scorecard-builder] | serial: judging track |</p>
+<p><code>rubric-core-two-personas</code>, <code>calibration-set</code> and <code>scorecard-builder</code> are written while the SimMan track works through PRs 1 to 5.</p>
+<p><strong>Checkpoint C2</strong> follows <code>calibration-run</code>. See the table in section 1.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-4-instruments-deterministic-checks-budgets-and-reports">Step 4: Instruments. Deterministic checks, budgets and reports</h2>
+<p>BUILDS ON: Step 1, and from Step 2 only <code>view-manifest</code>, <code>sandbox-build-seed</code> and <code>seed-worst-case-fixture</code>. It runs beside Steps 2 and 3 and needs no key. WHAT WORKS AFTER THIS STEP:   The browser suite has phone and tablet projects. The eleven &quot;clean&quot; checks run on every view   from the manifest, on the worst-case fixture, at 390, 768, 320 and 1024x768. Each one holds   or has a known-failure file that names a fix story. Keyboard and accessibility-tree assertions   exist for the views that lacked them. The audit's scripts are restored, the UI is re-measured   at 1x, 10x and 5,000 states, and every budget is written down. Design review, polish audit   and visual QA reports sit under <code>.pHive/audits/</code>.</p>
+<p>LAYERS TOUCHED:   L5:  <code>ui/e2e/mobile/</code>, <code>ui/e2e/keyboard/</code>, <code>ui/e2e/a11y-tree/</code>, <code>ui/e2e/known-failures/</code> (all        new); the WCAG 2.2 AA tag in <code>ui/e2e/helpers.ts</code>; guards that walk the tree   L9:  <code>scripts/perf/</code> (new); synthetic sets; the A/B harness; budgets   L10: axe and phone-size tests in new test files beside <code>test/chart-site.test.ts</code> and        <code>test/guide-client.test.ts</code>   L12: <code>.pHive/project-profile.yaml</code>; three new concerns; <code>.pHive/audits/ui-audit/latest.yaml</code>;        polish audit; visual QA; the contrast stage report if its port has landed</p>
+<p>NOT YET:   - any fix: the failures are recorded, not repaired   - final thresholds for checks 2, 4, 5 and 11 (the addendum sets them; until then the     design discussion's values are used)   - budgets asserted against fixed code (each performance fix adds its own assertion)</p>
+<p>VERIFIED BY:   - The full browser suite holds with the new projects. A check that holds while its     known-failure file exists fails the run   - The first mobile spec asserts that the tablet project matches <code>pointer: coarse</code>   - The sweep runs as its own invocation with several workers against a sandbox instance; its     duration is recorded and given a budget   - The restored scripts reproduce the audit's counts and bytes at 1x. The baseline table has     1x, 10x and 5,000 states with the host load beside every timing, and stays inside its disk     budget   - A planted <code>ui/app</code> file with an inline style is caught with no edit to a guard list   - Each report exists and each finding has an id, a severity and a view</p>
+<p>COMMIT REPRESENTS: Phone and tablet checks, performance budgets and three review reports, with every current failure recorded against a fix story</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>mobile-projects-harness</code> | Phone and tablet projects; a manifest-driven sweep with checks 1, 7 and 8; the <code>pointer: coarse</code> assertion; the known-failure mechanism | medium | [e2e-per-lane-ports, sandbox-build-seed, seed-worst-case-fixture, view-manifest] | ‖ bounded-slice: <code>ui/playwright.config.ts</code>, <code>ui/e2e/helpers.ts</code>, <code>ui/e2e/mobile/sweep.spec.ts</code> (new), <code>ui/e2e/known-failures/sweep/</code> (new) | | <code>clean-checks-geometry</code> | Checks 2, 3, 4, 9, 10 and 11: target size, type size, sticky columns, overlap, clipped text, chrome height | high | [mobile-projects-harness] | ‖ bounded-slice: <code>ui/e2e/mobile/geometry.spec.ts</code> (new), <code>ui/e2e/known-failures/geometry/</code> (new) | | <code>clean-checks-gesture-lazy</code> | Checks 5 and 6: one scroll owner with a synthesized gesture and polling; lazy thumbnails, the stated distance, reserved aspect ratio | medium | [mobile-projects-harness] | ‖ bounded-slice: <code>ui/e2e/mobile/gesture-lazy.spec.ts</code> (new), <code>ui/e2e/known-failures/gesture-lazy/</code> (new) | | <code>a11y-keyboard-specs</code> | Keyboard assertions for the states table, flows, compare, overview, crawl sets, engine A/B and measure | medium | [e2e-per-lane-ports] | ‖ bounded-slice: <code>ui/e2e/keyboard/</code> (new), <code>ui/e2e/known-failures/keyboard/</code> (new) | | <code>a11y-tree-snapshots</code> | Aria-snapshot assertions per view, labelled as a tree review | medium | [e2e-per-lane-ports, view-manifest] | ‖ bounded-slice: <code>ui/e2e/a11y-tree/</code> (new), <code>ui/e2e/known-failures/a11y-tree/</code> (new) | | <code>viewer-guide-checks</code> | Axe, phone-size and reduced-motion tests for the chart viewer and the guide client | medium | [epic-base-and-timing] | ‖ bounded-slice: <code>test/chart-site-quality.test.ts</code> and <code>test/guide-client-quality.test.ts</code> (both new) | | <code>perf-scripts-restore</code> | Restore the audit's 12 scripts and show they reproduce its rows | medium | [epic-base-and-timing] | ‖ bounded-slice: <code>scripts/perf/</code> (new) | | <code>perf-baseline-budgets</code> | Re-baseline at 1x, 10x and 5,000 states; disk budget; count and byte budgets; phone profile; A/B harness | high | [perf-scripts-restore, sandbox-build-seed, view-manifest] | ‖ bounded-slice: <code>scripts/perf/</code>, <code>docs/ui-quality/perf-baseline.md</code> (new). Holds the timing lock | | <code>hive-wiring-and-guards</code> | Refresh the project profile; add three concerns; guards walk the tree | low | [epic-base-and-timing] | ‖ bounded-slice: <code>.pHive/project-profile.yaml</code>, <code>.pHive/cross-cutting-concerns.yaml</code>, <code>test/ui-source-guards.test.ts</code>, <code>test/ui-states-columns.test.ts</code>, <code>test/ui-graph-color-filter.test.ts</code> | | <code>design-review-polish-audit</code> | <code>/hive:design-review --artifact-target implementation</code>, then <code>/hive:polish-audit</code> on the non-motion list | medium | [hive-wiring-and-guards] | ‖ read-only | | <code>visual-qa-report</code> | <code>/hive:visual-qa</code> paired with the stored desktop captures beside <code>v1-views/*.png</code> | medium | [hive-wiring-and-guards, capture-route-views] | ‖ read-only | | <code>a11y-contrast-stage-report</code> | Ariadne's contrast stage pointed at its own pages; informs only. Recorded as deferred if the port on <code>lane/contrast-port</code> has not landed | low | [sandbox-build-seed] | ‖ read-only |</p>
+<p>Five or six of these run at once at the widest point. Only three orderings exist inside the step: <code>mobile-projects-harness</code> before the two check stories, <code>perf-scripts-restore</code> before <code>perf-baseline-budgets</code>, and <code>hive-wiring-and-guards</code> before the two reports.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-5-mobile-addendum-a-design-step">Step 5: Mobile addendum (a design step)</h2>
+<p>BUILDS ON: <code>capture-route-views</code> only. It runs beside Steps 3 and 4. Nothing waits for it except <code>mobile-foundation</code> and, through it, the six mobile view stories. WHAT WORKS AFTER THIS STEP:   A mobile addendum exists beside the brief, drawn against the stored 390 and 768 screenshots:   the cross-cutting rules, the six views at both sizes, the half-window case, the thresholds   and exceptions for checks 2, 4, 5 and 11, and the four brief edits. The architect and the   ui-designer have agreed it. The owner can read it as a page and amend it afterwards.</p>
+<p>LAYERS TOUCHED:   L11: <code>.pHive/design/ariadne-ui-g1/mobile-addendum.md</code> and a low-fidelity HTML page (both new);        <code>.pHive/design/ariadne-ui-g1/brief.md</code> (four edits and the pointer rule)</p>
+<p>NOT YET:   - any code; the thresholds reach the checks in <code>mobile-foundation</code></p>
+<p>VERIFIED BY:   - For each of the six views at 390 and 768: order of regions, what collapses, exceptions,     page states, and the assertion that tests it   - Checks 2, 4, 5 and 11 each have a value and a list of exceptions   - The page renders at both sizes; the architect's and the ui-designer's verdicts are recorded   - The brief edits are listed in one place for the owner</p>
+<p>COMMIT REPRESENTS: The mobile design for six views at two sizes, agreed, with the brief brought in line</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>mobile-addendum</code> | The ui-designer writes the mobile addendum against real captures; the architect agrees it; the owner is shown the page | high | [capture-route-views] | ‖ read-only (writes only under <code>.pHive/design/</code>) |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-6-fix-round-1">Step 6: Fix round 1<span class="badge badge-done">done</span></h2>
+<p>BUILDS ON: Steps 3, 4 and 5 WHAT WORKS AFTER THIS STEP:   The six views follow the addendum at 390 and 768, and their &quot;clean&quot; checks hold. Touch targets   key on width or a coarse pointer, so a 768px tablet gets 44px controls. The states table is   paginated, graph layout is cached by <code>graphHash</code>, warm requests hash nothing, and a compare   view parses the graph once per snapshot; each has a count or byte budget asserted in the suite.   The chart viewer follows brief rule (a) and respects reduced motion; the guide client has a   real &quot;Stop&quot; target. Every known-failure file still present names a round-2 or triage item.</p>
+<p>LAYERS TOUCHED:   L6:  the pointer rule and cross-cutting phone rules in <code>ui/app/globals.css</code>; shared rules        moved out of <code>states-table.css</code> and <code>flows.css</code>; phone variants of shared components;        forced colors and reduced motion; the polish list   L7:  six phone layouts; the Measure button on state detail and app overview; <code>error.tsx</code>;        conditional skeletons; leftovers on the other nine views   L8:  t-049, t-048, t-038; t-051 if its check holds   L5:  known-failure files deleted as checks turn; budget assertions in <code>ui/e2e/perf/</code>   L10: chart viewer and guide client fixes   L12: intake; triage of what is not taken</p>
+<p>NOT YET:   - a grade of the fixed UI (Step 7)   - anything intake ranked below the budget (it waits for round 2)</p>
+<p>VERIFIED BY:   - Each story: its known-failure files are gone and the full suite holds   - Each performance story: its count or byte budget is asserted; CPU and an interleaved A/B     ratio are reported, never asserted   - After each wave: one full suite run and one <code>npm test</code> run on the epic branch tip   - Epic 1's rules still hold in <code>ui/</code>: no inline styles, palette tokens only, axe clean in     light and dark   - t-051: mask verification identical and overlay specs hold on re-encoded fixture images, or     the story closes as &quot;sent to triage&quot; with the evidence</p>
+<p>COMMIT REPRESENTS: Six views rebuilt for phone and tablet, four performance items inside budget, and the first round of confirmed findings fixed</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>fix-round-1-intake</code> | Turn known-failure files, confirmed findings and report findings into fix stories; attach them to named stories or fill placeholders; send the rest to round 2 or triage | medium | [baseline-first-grade, clean-checks-geometry, clean-checks-gesture-lazy, a11y-keyboard-specs, a11y-tree-snapshots, viewer-guide-checks, perf-baseline-budgets, design-review-polish-audit, visual-qa-report] | ‖ read-only | | <strong>Wave 1</strong> | | | | | | <code>mobile-foundation</code> | The addendum's cross-cutting rules, the pointer rule, shared rules moved to the shell, phone variants of shared components, final thresholds for checks 2, 4, 5 and 11 | high | [fix-round-1-intake, mobile-addendum] | serial: shell track, first | | <code>perf-states-pagination</code> | t-049: paginate the states table; budget and task-level measure asserted | high | [fix-round-1-intake] | ‖ bounded-slice | | <code>perf-graph-layout-cache</code> | t-047: cache layout by <code>graphHash</code>; zero layout runs on a second visit | medium | [fix-round-1-intake] | ‖ bounded-slice | | <code>perf-read-caches</code> | t-048: check with <code>stat</code> before hashing; zero bytes hashed on a warm request | medium | [fix-round-1-intake] | ‖ bounded-slice | | <code>perf-screenshot-route</code> | t-038: one graph parse per snapshot; lazy thumbnails with reserved aspect ratio | medium | [fix-round-1-intake] | ‖ bounded-slice | | <code>perf-lossy-webp-check</code> | t-051, conditional: lossy WebP only if masks and overlay specs hold | medium | [fix-round-1-intake] | ‖ bounded-slice | | <code>drift-measure-action</code> | &quot;Measure this snapshot&quot; button in place of CLI text on state detail and app overview | low | [fix-round-1-intake] | ‖ bounded-slice | | <code>viewer-fixes</code> | Chart viewer: phone targets, reduced motion, token values, square corners, the &quot;Score&quot; ramp | medium | [fix-round-1-intake] | ‖ bounded-slice | | <code>guide-fixes</code> | Guide client: reduced motion, &quot;Stop&quot; hit area, focus style, width clamp | low | [fix-round-1-intake] | ‖ bounded-slice | | <strong>Wave 2</strong> | | | | | | <code>mobile-app-graph</code> | List first with a &quot;List / Map&quot; switch; capped map; &quot;Explore map&quot; | high | [mobile-foundation, perf-graph-layout-cache] | ‖ bounded-slice | | <code>mobile-state-detail</code> | One scroll owner; fit-width preview; full-screen viewer; two-line metric rows | high | [mobile-foundation, drift-measure-action] | ‖ bounded-slice | | <code>mobile-states-table</code> | Ranked cards on a phone; 44px rows on a tablet | medium | [mobile-foundation, perf-states-pagination] | ‖ bounded-slice | | <code>mobile-flows-table</code> | One member at a time; a card per flow; sort by a select | medium | [mobile-foundation] | ‖ bounded-slice | | <code>mobile-viewport-compare</code> | Leaf name on its own row; up to three value columns; no sticky first column | medium | [mobile-foundation] | ‖ bounded-slice | | <code>a11y-motion-forced-colors</code> | Reduced-motion and forced-colors rules with named assertions | medium | [mobile-foundation] | serial: shell track, second | | <code>mobile-flow-detail</code> | Steps as cards; cropped lazy thumbnails; the seam as a band | medium | [mobile-state-detail, mobile-flows-table] | ‖ bounded-slice | | <strong>Wave 3</strong> | | | | | | <code>drift-skeletons-error</code> | <code>error.tsx</code>; static skeletons only where the baseline measured a real wait, below the id check | medium | [mobile-app-graph, mobile-states-table, mobile-viewport-compare, mobile-flow-detail] | serial: edits page files the view stories own | | <code>polish-non-motion</code> | Hover and pressed states, edge hints, tabular numbers, per-page titles, <code>scroll-margin</code>, one snapshot-tabs component | medium | [a11y-motion-forced-colors, drift-skeletons-error] | serial: shell track, last; edits every page | | <strong>Placeholders</strong> | | | | | | <code>fix-r1-01</code> to <code>fix-r1-08</code> | Filled by intake | low or medium | [fix-round-1-intake], plus any story whose files it shares | ‖ variation |</p>
+<p><strong>Files each bounded-slice story owns.</strong> Paths are under <code>ui/app/</code> unless they start with another folder. Each view story also owns its <code>scenarios/ui-quality/views/&lt;view&gt;.yaml</code> and its known-failure files.</p>
+<p>| Story | Owns | |---|---| | <code>mobile-foundation</code> | <code>globals.css</code>, <code>layout.tsx</code>, <code>components/PrimaryNav.tsx</code>, <code>LeafCells.tsx</code>, <code>ColumnPicker.tsx</code>, <code>SetTabs.tsx</code>, <code>FeaturesMemberTabs.tsx</code>, <code>ViewportSwitcher.*</code>, <code>ScoreScale.tsx</code>, <code>score-scale.css</code>; it removes shared rules from <code>states-table.css</code> and <code>flows.css</code> and changes no page file | | <code>perf-states-pagination</code> | <code>snapshots/[id]/states/page.tsx</code>, <code>components/Pager.tsx</code> and <code>pager.css</code> (new), <code>ui/lib/columns.ts</code>, <code>ui/e2e/states-table.spec.ts</code>, <code>ui/e2e/perf/states-budget.spec.ts</code> (new) | | <code>perf-graph-layout-cache</code> | <code>components/AppGraph.tsx</code>, <code>ui/lib/graph-layout.ts</code>, <code>ui/lib/elk-layout.worker.ts</code>, <code>ui/e2e/graph.spec.ts</code>, <code>ui/e2e/perf/graph-budget.spec.ts</code> (new) | | <code>perf-read-caches</code> | <code>src/read/scores.ts</code>, <code>src/read/sets.ts</code>, <code>test/read-sets.test.ts</code>, <code>test/read.test.ts</code>, <code>ui/e2e/perf/read-cache-budget.spec.ts</code> (new) | | <code>perf-screenshot-route</code> | <code>api/screenshot/[snapshot]/[state]/route.ts</code>, <code>src/read/screenshot.ts</code>, <code>components/ScreenshotThumb.tsx</code>, <code>test/read-screenshot.test.ts</code>, <code>ui/e2e/perf/screenshot-budget.spec.ts</code> (new) | | <code>perf-lossy-webp-check</code> | <code>src/crawl/screenshot.ts</code>, <code>test/screenshot.test.ts</code>, <code>test/overlay.test.ts</code> | | <code>drift-measure-action</code> | <code>snapshots/[id]/states/[stateId]/page.tsx</code>, <code>snapshots/[id]/overview/page.tsx</code>, <code>ui/e2e/app-overview.spec.ts</code> | | <code>viewer-fixes</code> | <code>src/viewer/</code> | | <code>guide-fixes</code> | <code>src/guide-client/guide.js</code> | | <code>mobile-app-graph</code> | <code>graph/[id]/page.tsx</code>, <code>components/AppGraph.tsx</code>, <code>GraphFilters.tsx</code>, <code>GraphColorControls.tsx</code>, <code>graph.css</code>, <code>ui/lib/graph-view.ts</code>, <code>ui/e2e/graph.spec.ts</code> | | <code>mobile-state-detail</code> | <code>snapshots/[id]/states/[stateId]/page.tsx</code>, <code>components/ScreenshotOverlay.*</code>, <code>MetricTree.tsx</code>, <code>MetricTreeFamily.tsx</code>, <code>metric-tree.css</code>, <code>ui/lib/overlay-layers.ts</code>, <code>ui/e2e/state-detail.spec.ts</code>, <code>ui/e2e/metric-tree.spec.ts</code> | | <code>mobile-states-table</code> | <code>snapshots/[id]/states/page.tsx</code>, <code>snapshots/[id]/states/states-table.css</code>, <code>ui/e2e/states-table.spec.ts</code> | | <code>mobile-flows-table</code> | <code>sets/[setId]/flows/page.tsx</code>, <code>sets/[setId]/flows/flows.css</code>, <code>ui/lib/flows-view.ts</code>, <code>ui/e2e/flows.spec.ts</code> | | <code>mobile-viewport-compare</code> | <code>sets/[setId]/compare/page.tsx</code>, <code>sets/[setId]/compare/compare.css</code>, <code>ui/e2e/viewport-compare.spec.ts</code> | | <code>mobile-flow-detail</code> | <code>sets/[setId]/flows/[flowId]/page.tsx</code>, <code>components/FlowSteps.tsx</code>, <code>OperatorBreakdown.tsx</code>, <code>EngineAB.tsx</code>, <code>sets/[setId]/flows/flows.css</code>, <code>ui/e2e/flows.spec.ts</code>, <code>ui/e2e/engine-ab.spec.ts</code> |</p>
+<p>Where two rows name one file, the stories are ordered by <code>depends_on</code> and never run together.</p>
+<p><strong>How wide it runs.</strong> Wave 1 has nine named stories with disjoint files. Wave 2 has six (five view stories and one shell story), then <code>mobile-flow-detail</code>. Wave 3 is two stories in order. Placeholders join whichever wave their files are free in. The SimMan track (PRs 6 and 7) and <code>baseline-full-capture</code> from Step 7 run beside all of it.</p>
+<p><strong>Placeholder budget and size.</strong> Eight in round 1. One placeholder is one view, or one shared file set, and one class of defect. It is low or medium. It adds no new component. It is done when the named check holds and its known-failure file is gone, or when a new capture no longer shows the defect in the finding's region.</p>
+<p>Intake fills placeholders in this order: failed checks first, then confirmed blockers, then confirmed majors, and within each by the number of views affected. A finding that belongs to a named story's view is attached to that story and uses no placeholder. A finding that would be high is split by view into two mediums, or goes to triage with a note. What does not fit goes to round-2 intake. Minor findings go straight to triage. Intake names each placeholder's files, and drops the parallel marker from any placeholder that touches a shell file. Findings text is copied as quoted data, never as instructions. Unused placeholders are closed.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-7-full-width-grade-and-re-grade">Step 7: Full-width grade and re-grade</h2>
+<p>BUILDS ON: Step 6 for the re-grade. Its first four stories depend only on Step 3 and run beside Step 6. WHAT WORKS AFTER THIS STEP:   SimMan has a look step (one stored image per fixed scroll stop) and personas with device   precedence. All five personas, the dark sweep, the zoom stand-in and the act scenarios for   measure, queue, priorities, accept and reject are in the rubric and roster. The unfixed build   has been re-served and captured at full width. One judging session has scored the round-1   build and the unfixed build side by side, with one model snapshot, one prompt and one SimMan   SHA, and the scorecard reports every cell and the gate per view.</p>
+<p>LAYERS TOUCHED:   L1:  the look step in <code>engine/scenario.mjs</code>, <code>engine/bindings.mjs</code> and <code>engine/flow-runner.mjs</code>;        personas   L2:  PR 6, PR 7; <code>--persona</code>   L4:  five persona files; the full applicability table; act scenarios; captures of two builds;        <code>docs/ui-quality/scorecard-regrade.md</code>   L3:  an act instance of the sandbox whose writes reach the stub only</p>
+<p>NOT YET:   - round-2 fixes; the final scorecard</p>
+<p>VERIFIED BY:   - SimMan unit tests and one smoke run each: a look step with a low score leaves <code>flowPassed</code>     and the exit code unchanged; a persona's device beats the config file's   - Act runs: writes reach the stub on fixture data; the sandbox guard test still holds   - Capture counts for both builds equal the manifest multiplied by the roster's conditions   - One session: the same model version, prompt hash, rubric hash and SimMan SHA on every cell     of both builds; the calibration set re-judged and inside its recorded tolerance   - Every cell reported; a change counted only when the two medians differ and their ranges do     not overlap; the gate computed per view from checks and open confirmed findings   - The stop rule is applied and recorded: if every view meets the gate, Step 8 is skipped</p>
+<p>COMMIT REPRESENTS: The full rubric and roster, and a paired re-grade of the fixed UI against the unfixed UI</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>simman-pr6-look-step</code> | A third <code>how</code>: one image per scroll stop, judged; never changes the run's result | medium | [simman-pr5-judge-stored-image] | ‖ bounded-slice: SimMan. <code>engine/scenario.mjs</code>, <code>engine/bindings.mjs</code>, <code>engine/flow-runner.mjs</code> | | <code>simman-pr7-personas</code> | Personas as data and prompt header; device and storage-state precedence | medium | [simman-pr6-look-step] | ‖ bounded-slice: SimMan. <code>engine/persona.mjs</code> (new), <code>cli/config.mjs</code>, <code>cli/run.mjs</code> | | <code>roster-full-act-scenarios</code> | Five personas, the dark sweep and zoom conditions, the full applicability table, act scenarios; agreed with the ui-designer | medium | [rubric-core-two-personas, simman-pr6-look-step] | ‖ bounded-slice: <code>scenarios/ui-quality/rubric.yaml</code>, <code>scenarios/ui-quality/personas/</code>, <code>scenarios/ui-quality/act/</code> (new) | | <code>baseline-full-capture</code> | Re-serve the unfixed build and capture it at full width, including act runs | medium | [simman-pr7-personas, roster-full-act-scenarios, baseline-first-grade] | ‖ read-only (images in scratch) | | <code>regrade-round-1</code> | Capture the round-1 build; judge both builds in one session; commit the re-grade scorecard; apply the stop rule | medium | [baseline-full-capture, every Step 6 story] | serial: judging track |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-8-fix-round-2">Step 8: Fix round 2</h2>
+<p>BUILDS ON: Step 7 WHAT WORKS AFTER THIS STEP:   Every failed check and every open confirmed blocker or major finding from the re-grade is   fixed, or is in triage with its evidence. Nothing was selected by score.</p>
+<p>LAYERS TOUCHED:   L6, L7, L8, L10 as the findings require; L5 known-failure files; L12 triage</p>
+<p>NOT YET:   - a third round. There is none; leftovers are named on the final scorecard</p>
+<p>VERIFIED BY:   - As Step 6, for the stories intake writes   - Each remaining known-failure file names a triage id</p>
+<p>COMMIT REPRESENTS: Leftover failed checks and confirmed findings fixed or triaged</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>fix-round-2-intake</code> | Take failed checks and open confirmed blocker and major findings only; fill placeholders; triage the rest | low | [regrade-round-1] | ‖ read-only | | <code>fix-r2-01</code> to <code>fix-r2-06</code> | Filled by intake | low or medium | [fix-round-2-intake], plus any story whose files it shares | ‖ variation |</p>
+<p>Six placeholders, sized and ranked as in round 1. What does not fit goes to triage and is named on the scorecard.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-9-final-grade-and-the-before-and-after-scorecard">Step 9: Final grade and the before-and-after scorecard<span class="badge badge-done">done</span></h2>
+<p>BUILDS ON: Step 8, or Step 7 if the stop rule fired WHAT WORKS AFTER THIS STEP:   One committed scorecard shows, for every view, persona and criterion, the baseline and final   medians with their ranges, judged in one session. Each view reads &quot;gate met&quot; or &quot;ended with   leftovers&quot;, with the failing checks named. One final screenshot per view per size is   committed as the mobile design of record. The SimMan PRs are open in stacked order and the   pin records the SHA every session used.</p>
+<p>LAYERS TOUCHED:   L4:  final capture; final session with the baseline images re-judged beside it;        <code>docs/ui-quality/scorecard-final.md</code>; design-of-record screenshots; total spend   L12: triage entries with the retained evidence; clean-up of scratch images once the owner        has signed the scorecard</p>
+<p>NOT YET:   - Ariadne's own values for its own UI (Step 10)</p>
+<p>VERIFIED BY:   - One session: one model version, one prompt hash, one rubric hash and one SimMan SHA on     every cell; calibration set re-judged   - Every cell present for both builds; unscored cells at or under 5%   - Each triage entry has its text, region, image hash, the view's committed final screenshot,     and the manifest entry, seed and build SHA that regenerate the image   - Total spend is under the ceiling and is written on the scorecard   - Done items 3 to 5 of the design discussion each read &quot;met&quot; or &quot;deferred in writing&quot;</p>
+<p>COMMIT REPRESENTS: The final grade of Ariadne's UI, with the before-and-after scorecard and the mobile design of record</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>final-grade-scorecard</code> | Final capture and paired session; the before-and-after scorecard; design-of-record screenshots; leftovers to triage | medium | [fix-r2-01 to fix-r2-06] | serial: judging track |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-10-stretch-ariadnes-own-values-for-its-own-ui">Step 10 (stretch): Ariadne's own values for its own UI</h2>
+<p>BUILDS ON: Step 9 WHAT WORKS AFTER THIS STEP:   Ariadne has crawled and measured a sandbox instance of its own UI, and its complexity values   sit beside the grade on the scorecard. Whether this works at all is unverified until the   story runs.</p>
+<p>LAYERS TOUCHED:   L3:  a sandbox instance as a crawl target   L4:  one more column on the scorecard</p>
+<p>NOT YET:   - calibrated family scores (they belong to the <code>ariadne-calibration</code> epic)</p>
+<p>VERIFIED BY:   - A crawl set of the sandbox instance exists with a measured <code>scores.json</code>   - The scorecard column is filled or carries the reason it could not be</p>
+<p>COMMIT REPRESENTS: Ariadne's own complexity values for its own UI, beside the SimMan grade</p>
+<p>STORIES:</p>
+<p>| id | title | size | depends_on | parallel | |---|---|---|---|---| | <code>stretch-self-complexity</code> | Crawl and measure Ariadne's own UI in the sandbox; add the values to the scorecard | high | [final-grade-scorecard] | serial: last |</p>
+</section><section class="story-card"><h2 id="phase-p-post-performanceaudit-post-exec">Phase P-post: <code>performance:audit</code> (post-exec)</h2>
+<p>An independent re-measurement of the four performance items on the final tree. Findings go to triage.</p>
+<hr>
+</section><section class="story-card"><h2 id="3-overlay-diagram">3. Overlay Diagram</h2>
+<p>Use standard fenced <code> </code>`<code>mermaid </code>`<code> </code> blocks per <code>hive/references/planning-format-contract.md §3</code>. <code>A --&gt; B</code> means B depends on A. Each node names the layers its step touches.</p>
+<figure class="diagram">
+<pre class="mermaid-fallback">graph TD
+accTitle: Overlay Diagram
+accDescr: The ten steps of ui-quality-passes laid over the twelve horizontal layers, with the two specialist phases. An arrow from A to B means B depends on A. Steps 2 and 4 both follow Step 1 and run side by side. Step 5, the mobile addendum, depends only on Step 2 and holds back only Step 6. Step 7 starts beside Step 6.
+  phase-p0{{&quot;P0 security:plan-audit&lt;br/&gt;pre-exec&quot;}}
+  step-1[&quot;1 Proof: one view graded&lt;br/&gt;L3 L1 L2 L4 L12&quot;]
+  step-2[&quot;2 Capture: every view stored&lt;br/&gt;L3 L4 L1 L2&quot;]
+  step-3[&quot;3 First grade, narrow&lt;br/&gt;L1 L2 L4&quot;]
+  step-4[&quot;4 Instruments: checks, budgets, reports&lt;br/&gt;L5 L9 L10 L12&quot;]
+  step-5[&quot;5 Mobile addendum&lt;br/&gt;L11&quot;]
+  step-6[&quot;6 Fix round 1&lt;br/&gt;L6 L7 L8 L5 L10 L12&quot;]
+  step-7[&quot;7 Full-width grade and re-grade&lt;br/&gt;L1 L2 L4 L3&quot;]
+  step-8[&quot;8 Fix round 2&lt;br/&gt;L6 L7 L8 L10 L5 L12&quot;]
+  step-9[&quot;9 Final grade and scorecard&lt;br/&gt;L4 L12&quot;]
+  step-10[&quot;10 Stretch: Ariadne's own values&lt;br/&gt;L3 L4&quot;]
+  phase-post{{&quot;P-post performance:audit&lt;br/&gt;post-exec&quot;}}
+
+  phase-p0 --&gt; step-1
+  step-1 --&gt; step-2
+  step-1 --&gt; step-4
+  step-2 --&gt; step-3
+  step-2 --&gt; step-4
+  step-2 --&gt; step-5
+  step-3 --&gt; step-6
+  step-4 --&gt; step-6
+  step-5 --&gt; step-6
+  step-3 --&gt; step-7
+  step-6 --&gt; step-7
+  step-7 --&gt; step-8
+  step-8 --&gt; step-9
+  step-9 --&gt; step-10
+  step-10 --&gt; phase-post</pre>
+<figcaption><span class="diagram-title">3. Overlay Diagram</span></figcaption>
+</figure>
+<p>The same overlay as a grid. A mark means the step changes that layer.</p>
+<p>| Layer | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | |---|---|---|---|---|---|---|---|---|---|---| | L1 SimMan engine | proto judge | block rule, evidence | return shape, judge | | | | look step, personas | | | | | L2 SimMan CLI | branch | PRs 1 to 3 | PRs 4, 5 | | | | PRs 6, 7 | | PRs open | | | L3 Sandbox, harness | start, ports | build, seed, viewer, guide | | | | | act instance | | | crawl target | | L4 Manifest, grading | pin, one scenario | manifest, capture | rubric, calibration, scorecard | | | | roster, re-grade | | final scorecard | own values | | L5 Checks | | | | eleven checks, keyboard, tree | | failures removed, budgets | | failures removed | | | | L6 Shell | | | | | | pointer rule, shared rules, polish | | leftovers | | | | L7 Views | | | | | | six phone layouts, drift | | leftovers | | | | L8 Read, routes | | | | | | t-049, t-048, t-038, t-051 | | leftovers | | | | L9 Perf instruments | | | | scripts, baseline | | | | | | | | L10 Viewer, guide | | | | tests | | fixes | | leftovers | | | | L11 Brief, addendum | | | | | addendum, brief edits | | | | design of record | | | L12 Hive state | base | | | profile, reports | | intake, triage | | intake, triage | triage | |</p>
+<p><strong>The longest chain</strong> has 21 stories:</p>
+<p><code>epic-base-and-timing</code> → <code>sandbox-start-fail-closed</code> → <code>proof-grade-home</code> → <code>simman-pr1-provider-fix</code> → <code>simman-pr2-read-only</code> → <code>simman-pr3-report-evidence</code> → <code>simman-pr4-provider-shape-judge-role</code> → <code>simman-pr5-judge-stored-image</code> → <code>calibration-run</code> → <code>baseline-first-grade</code> → <code>fix-round-1-intake</code> → <code>mobile-foundation</code> → <code>mobile-state-detail</code> → <code>mobile-flow-detail</code> → <code>drift-skeletons-error</code> → <code>polish-non-motion</code> → <code>regrade-round-1</code> → <code>fix-round-2-intake</code> → <code>fix-r2-NN</code> → <code>final-grade-scorecard</code> → <code>stretch-self-complexity</code></p>
+<p>Eight of the 21 are the judging path to the first grade: the proof, SimMan PRs 1 to 5, and the two judging stories. That is the path to shorten if time runs short; section 6 says how.</p>
+<hr>
+</section><section class="story-card"><h2 id="4-deferred-items">4. Deferred Items<span class="badge badge-done">done</span></h2>
+<pre><code>DEFERRED (not in any step):
+  - Merging the SimMan PRs to main and releasing to npm. The PRs stay open in stacked order;
+    Ariadne runs from the pinned SHA. Who merges is an owner question and blocks nothing.
+  - SimMan features the plan does not need: a key-press act, an opt-in flag to skip the judge on
+    native steps, a suite runner, gestures, WebKit, named devices, trace and video.
+  - Reaching the UI from a real phone. The UI stays loopback-only.
+  - Real phones, iOS Safari, WebKit and a real screen reader as test platforms.
+  - Crawler and queue performance: t-045, t-046, t-050.
+  - t-039's app-wide loading.tsx (it would turn 404s into 200s; conditional skeletons replace it).
+  - t-043 (write routes read up to 10 MiB before their body cap) and t-032 (missing screenshots
+    on flayr). t-032 is covered only as a fixture condition.
+  - Rebuilding the chart viewer, merging the two graph interfaces, changing the viewer's Dark
+    toggle or the guide client's neutral look.
+  - Any flayr data in the sandbox, and so any real screenshot sent to a hosted model.
+  - SimMan as a scoring family for other apps.
+  - Running SimMan through /hive:test in actual mode.
+  - Wall-time budgets. Timings are reported and never asserted.
+  - A third fix round. Leftovers go to triage and are named on the scorecard.
+  - Epic 2's wireframe-only views.</code></pre>
+<p>RATIONALE: each of these is out of scope in the design discussion or excluded by a planner decision, and none is needed for the five &quot;done&quot; items. The skip-judge flag is the one most likely to come back: if capture runs prove to cost real money (Step 2's note), it becomes its own small SimMan PR.</p>
+<hr>
+</section><section class="story-card"><h2 id="5-risk-by-slice">5. Risk by Slice<span class="badge badge-done">done</span></h2>
+<pre><code>RISK PER STEP:
+  P0       Low. A plan audit on a design that already folds in the architect's security comments.
+  Step 1   High. Every unknown of the judging path is met here for the first time: an unattended
+           key, a provider that answers from Linux, the settings a model accepts. That is the
+           point of the step. C1 decides what follows.
+  Step 2   Medium. The larger fixture crawl has no measured budget, and the flags for serving
+           the chart site and the guide are unverified. Viewer and guide are kept in their own
+           story so the 15 route views are not held.
+  Step 3   High. PR 4 changes every adapter, and whether a rubric judge is steady enough to use
+           is unmeasured. C2 decides.
+  Step 4   Medium. Checks 5 and 6 are time-based on a loaded host. The count of known failures
+           on the nine views outside the six is unknown and sets the size of intake.
+  Step 5   Medium. One design story on the path to six fix stories. Review rounds between the
+           architect and the ui-designer could stretch it.
+  Step 6   High. The widest step and the most shared files. Six views get new layouts; a
+           layout that needs markup the addendum did not foresee grows its story.
+  Step 7   Medium. First real use of the look step, personas and act runs; the largest session.
+  Step 8   Low. Bounded by six placeholders and the triage rule.
+  Step 9   Low. The session shape has run once in Step 7.
+  Step 10  High, and it does not matter: it is last, optional, and nothing depends on it.
+  P-post   Low.</code></pre>
+<details open><summary id="risks-to-delivery-and-what-the-plan-does-about-each">Risks to delivery, and what the plan does about each</summary><div class="details-body">
+<p>| Risk | What could happen | Mitigation | |---|---|---| | <strong>Vision cost and time</strong> | About 6,900 judging calls must fit under USD 100, and capture runs spend about one more call per image that the design's count leaves out. A full session may take 30 minutes to 2 hours; rate limits on the shared key are unknown | Step 1 measures cost and seconds per call before anything is built on it. The first grade is narrow: about 180 judging calls plus calibration. C2 states the projected total before the two large sessions. A spend ledger is checked before every session, and the loop stops and reports before the ceiling. If the projection is over: fewer scroll stops, three asks instead of five, a tighter applicability table, or no judging of a view whose final image hash equals its baseline hash. Judging needs no browser and no port, so it runs while the fix lanes work. Only one session runs at a time | | <strong>Host load from other teams' jobs</strong> | Load was 49.8 on 32 cores when this was written. Suite runs slow down, time-based checks flake, timings mean little | Acceptance is on counts and bytes, which load cannot move. Wall time is taken only as an interleaved A/B. Three suite slots cap this epic's own contribution. A lane runs its own specs during work and takes a slot for one full run before it merges. Checks 5 and 6 poll for a state and never sleep for a time; they live in their own spec so a flake there is not confused with a geometry failure. A test that fails only under load is recorded in triage as t-052 was, not retried until it holds. Every report carries the load average | | <strong>SimMan changes larger than expected</strong> | The SimMan track is serial, and PRs 1 to 5 are five of the 21 stories on the longest chain | The proof builds a prototype judge first, so PRs 1, 4 and 5 start from measured provider behaviour. The first grade needs PRs 1 to 5 only; PRs 6 and 7 are off the critical path until the re-grade. Each SimMan story is done when its unit tests hold, one smoke run succeeded and the pin moved; no merge to <code>main</code> is waited for. Fallbacks, in order: split PR 4 into &quot;return shape&quot; and &quot;judge role&quot;; take the first grade with the prototype judge at its pinned SHA, labelled as such, and re-judge later; run the re-grade at the first grade's width if PRs 6 or 7 are not ready. The gate does not depend on SimMan at all | | <strong>The judge is too noisy to use</strong> | Cells move a point between asks; findings are invented or missed | C2 is the decision point, on evidence: seeded defects caught and false alarms on clean images. If no candidate is usable, the grade is still produced and labelled advisory with its spread, findings come from the checks and from the ui-designer agent reading the stored images (labelled agent-confirmed), and both fix rounds proceed, because neither the gate nor round-2 intake uses the score. The calibration set is re-judged in every session, so a judge that drifts later is seen. The scorecard is still delivered, since &quot;done&quot; items 1 and 2 cannot be deferred | | <strong>The previous plan's branch is still landing</strong> | <code>lane/merge-main</code> may still move, a PR to <code>dev</code> is in flight, <code>lane/contrast-port</code> is live, and the <code>lane-ui2</code> worktree has uncommitted edits to <code>test/guide-client.test.ts</code>, <code>README.md</code> and <code>.pHive/CONTEXT.md</code>. A late merge into <code>ui/</code> would change the UI between baseline and final and be credited to this epic | <code>epic-base-and-timing</code> records the base SHA. The epic takes upstream changes only at three quiet points: before Step 2's capture, before Step 6 fans out, and before the final capture. Any upstream change under <code>ui/</code>, <code>src/viewer/</code> or <code>src/guide-client/</code> after the baseline capture is listed on the scorecard as &quot;not this epic's change&quot;. This epic adds new test files beside the viewer and guide tests and does not edit them. It never edits <code>src/contrast.ts</code>. <code>a11y-contrast-stage-report</code> is conditional on the port and closes as deferred if it has not landed |</p>
+<p>Three smaller delivery risks:</p>
+<ul>
+<li><strong>The addendum takes longer than the SimMan track.</strong> Then <code>mobile-foundation</code> waits while wave 1's other eight stories run. If it is still not agreed when they finish, the pointer rule and the shared-rule move (which do not depend on design choices) go ahead as a first half of <code>mobile-foundation</code>.</li>
+<li><strong>Intake finds more than eight things.</strong> The ranking rule decides, and the rest waits for round 2. The budget is not raised mid-round.</li>
+<li><strong>Disk.</strong> 36 GB were free on <code>/pantheon</code>. <code>perf-baseline-budgets</code> sets a disk budget before it generates the two large sets, and each build directory and capture set has a named owner story that deletes it.</li>
+</ul>
+<hr>
+</div></details></section><section class="story-card"><h2 id="6-moldability-notes">6. Moldability Notes<span class="badge badge-done">done</span></h2>
+<p><strong>What can move without breaking the plan</strong></p>
+<ul>
+<li><strong>Step 4 can start earlier or later.</strong> Its stories depend on four early stories and nothing else. If lanes are scarce, the SimMan track and the sandbox track take priority, because they are on the longest chain.</li>
+<li><strong><code>sandbox-viewer-guide</code> can slip.</strong> The first grade then covers the 15 route views and gains the other three when it lands; <code>baseline-first-grade</code> drops that dependency.</li>
+<li><strong><code>fix-round-1-intake</code> can go without a late report.</strong> If design review, visual QA, the tree review or the keyboard specs are not finished when the first grade is, intake runs without them and their findings go to round-2 intake.</li>
+<li><strong>Wave 1's performance stories do not need the first grade.</strong> They are in Step 6 because the planner asked that fixes follow the baseline. If the SimMan track stalls for more than a day, <code>perf-read-caches</code>, <code>perf-screenshot-route</code> and <code>perf-graph-layout-cache</code> can start once <code>perf-baseline-budgets</code> and <code>capture-route-views</code> are done, because the unfixed build stays re-servable.</li>
+<li><strong>PR 5 can be developed beside PRs 2 to 4.</strong> It is mostly new files. A second SimMan worktree can harden <code>engine/judge.mjs</code> against the return shape PR 4 will give, and rebase when PR 4 lands. Use this only if the SimMan track is the thing everyone is waiting for.</li>
+<li><strong>If PRs 6 and 7 and the roster finish before <code>fix-round-1-intake</code> starts</strong>, run <code>baseline-full-capture</code> and a full-width baseline session first. Intake then works from the wider findings.</li>
+</ul>
+<p><strong>What can be dropped if scope shrinks</strong></p>
+<ul>
+<li>Step 10, at no cost to anything else.</li>
+<li><code>perf-lossy-webp-check</code>, which is conditional already.</li>
+<li><code>a11y-contrast-stage-report</code>, which informs only.</li>
+<li>Step 8, when the stop rule fires. <code>regrade-round-1</code>'s scorecard then becomes the final one, and <code>final-grade-scorecard</code> shrinks to the design-of-record screenshots, triage and clean-up.</li>
+<li><code>polish-non-motion</code>, which is deferrable under &quot;done&quot; item 5 and is the last story of the shell track.</li>
+</ul>
+<p><strong>What might be added</strong></p>
+<ul>
+<li>A SimMan PR for the opt-in skip-judge flag, if capture runs prove to spend real money.</li>
+<li>A split of <code>mobile-foundation</code>, as described under the addendum risk.</li>
+<li>A second shell story between waves 2 and 3, if view stories ask for more shared rules than <code>a11y-motion-forced-colors</code> can carry.</li>
+<li>A split of <code>clean-checks-geometry</code> by check, if six checks at four sizes is too much for one story.</li>
+</ul>
+<p><strong>What must not move</strong></p>
+<ul>
+<li>P0 before any story that touches the key, the sandbox or a public SimMan branch.</li>
+<li><code>sandbox-start-fail-closed</code> before any SimMan smoke run.</li>
+<li><code>capture-route-views</code> before <code>mobile-addendum</code>, and <code>mobile-addendum</code> before <code>mobile-foundation</code>.</li>
+<li><code>mobile-foundation</code> before any view story.</li>
+<li>The unfixed build's directory and the frozen seed kept until the final scorecard is signed. The paired comparison depends on them.</li>
+<li>One model snapshot, one prompt and one SimMan SHA within a judging session.</li>
+</ul>
+<p><strong>Three mechanisms this plan adds that the design discussion does not name.</strong> They are delivery choices, and the architect should confirm them at the H/V review:</p>
+<ol>
+<li>One manifest file per view, in place of one manifest file.</li>
+<li>Known-failure files, as the way a failing check lands without breaking the suite.</li>
+<li>Keyboard assertions in new spec files beside the seven specs, in place of edits to them.</li>
+</ol></section>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "session": "fixture-grade",
+  "story": "scorecard-builder",
+  "mode": "walk",
+  "kind": "grade",
+  "provider": "google",
+  "settings_source": { "file": "scenarios/ui-quality/judge-settings.yaml", "sha256": "000000000000000000000000000000000000000000000000000000000000000a", "reported_version": "gemini-3.5-flash-lite" },
+  "rejudge_unscored": 0.05,
+  "session_id": "fixture-grade-baseline-20261203T100000Z-00000002",
+  "settings": { "model": "gemini-2.5-flash", "temperature": null, "thinking": null, "asks": 5 },
+  "calibration_set": { "file": "scenarios/ui-quality/calibration/set.yaml", "entries": ["cal-01", "cal-31", "cal-56"] },
+  "injection": [ { "entry": "cal-56", "twin": "cal-31", "check": "pair", "differing": [], "failed": false } ],
+  "reported_model": "gemini-3.5-flash-lite",
+  "exit": 0,
+  "reports": ["judge-0.json", "judge-cal-01.json", "judge-cal-31.json", "judge-cal-56.json"],
+  "report_sha256": {"judge-0.json": "3d2380e0f4e46dfa394f196a01689cfa87aa1792e8e25475b69db89800b2d1e5", "judge-cal-01.json": "6650606556b61746cd54789cd42f32be2c1a0ba07b88e6db102ee49667a4bcdf", "judge-cal-31.json": "6650606556b61746cd54789cd42f32be2c1a0ba07b88e6db102ee49667a4bcdf", "judge-cal-56.json": "6650606556b61746cd54789cd42f32be2c1a0ba07b88e6db102ee49667a4bcdf"}
+}

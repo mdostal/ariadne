@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "app-graph",
+  "check": "check-11",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-app-graph",
+  "recorded": "2026-12-02",
+  "note": "At phone the top bar alone is 201px; with breadcrumbs, the title row and the panels before it, .graph-columns starts 965 to 1077px down (114 to 128% of 844), over chrome_max_fraction_phone (40%)."
+}

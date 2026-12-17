@@ -7,7 +7,7 @@
 // by aria-current (styled by weight and border as well as colour).
 import { isTarget } from "@/lib/priorities";
 
-export function SetTabs({ setId, target, here }: { setId: string; target: string; here: "members" | "features" | "flows" | "suggestions" }) {
+export function SetTabs({ setId, target, here }: { setId: string; target: string; here: "members" | "features" | "flows" | "suggestions" | "quality" }) {
   const base = `/sets/${encodeURIComponent(setId)}`;
   return (
     <nav className="section-tabs" aria-label="Set sections">
@@ -30,6 +30,11 @@ export function SetTabs({ setId, target, here }: { setId: string; target: string
         <li>
           <a className="tab" href={`${base}/suggestions`} aria-current={here === "suggestions" ? "page" : undefined} data-set-tab="suggestions">
             Suggestions
+          </a>
+        </li>
+        <li>
+          <a className="tab" href={`${base}/quality`} aria-current={here === "quality" ? "page" : undefined} data-set-tab="quality">
+            Quality
           </a>
         </li>
         {isTarget(target) && (

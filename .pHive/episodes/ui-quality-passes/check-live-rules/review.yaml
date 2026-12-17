@@ -1,0 +1,14 @@
+step_id: review
+status: passed
+timestamp: "2026-12-12T09:34:00Z"
+verdict: approved
+notes: >-
+  Two independent Opus 5.5 review rounds completed. Round 1 (e9d58c0) identified 1 Major (M1 dotted handles
+  refusing live check) and 4 Minors (m1 fixed edge-overflow, m2 input[role=switch] label, m3 fixed-vs-flow
+  containment overlap, m4 WCAG 2.5.8 spacing exemption docs) plus n1-n5; all resolved in 18793a7. Round 2
+  (18793a7) returned APPROVE WITH MINOR COMMENTS after 600k fuzz checks and byte-identical verification across
+  203 stored crawl runs and 9,732 live findings. Final polish commit resolves N1 (full-screen fixed backdrop
+  exclusion via BACKDROP_MIN_FRACTION), N2 (fixed inner-scroller row exclusion in edge-overflow), N3 (handle
+  redaction docs), N4 (removed unused pseudonymised export), and N5 (sticky-vs-fixed containment test); n2
+  (.ov-sample for boxless checks) intentionally kept to preserve ui/e2e/quality-findings.spec.ts. Follow-up
+  noted outside story scope: ariadne check --triage raw route-path handling for dotted handles like /u/@jane.doe.

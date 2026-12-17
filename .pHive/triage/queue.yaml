@@ -1029,3 +1029,51 @@ items:
   state_history:
   - state: inbox
     at: '2026-12-02T07:30:00Z'
+- id: t-060
+  state: inbox
+  kind: bug
+  title: 'crawler-reload "capture dropped because the page reloaded" is load-flaky'
+  description: 'Failed once at 1-minute load about 101 (graph.states[1] was /depth/x, not /depth/a: exploration order shifted); passed twice alone at load about 100 and in the full suite at 95add09. The test should find the dropped-capture state by its reload-log entry, not by index.'
+  reporter: PR #8 pre-merge check
+  reported_at: '2026-12-02T17:10:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-02T17:10:00Z'
+- id: t-061
+  state: inbox
+  kind: feature
+  title: 'Hosted screenshot service as an opt-in per-user option (calotype.dev)'
+  description: 'Owner (2026-12-02): calotype.dev, a hosted screenshot service built by one of our agents, can be integrated and offered as an option for Ariadne, per user who rolls it out. Constraints to design for: it only reaches public pages (no loopback, private or signed-in pages), so it suits public targets and never the UI sandbox; a page URL leaves the host, so it must be opt-in per target with the same robots, excluded-route and no-write rules; screenshots it returns are untrusted input and must keep the masking and size rules.'
+  reporter: owner
+  reported_at: '2026-12-02T17:10:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-02T17:10:00Z'
+- id: t-062
+  state: inbox
+  kind: feature
+  title: 'Sample-build process: use the UI insights to generate cleaned-up samples with the same features'
+  description: 'Owner (2026-12-02): once a target (flayr first) is crawled, measured and graphed and the owner can review the insights dashboard, a follow-on pass uses every skill, plugin and tool available to generate and build SAMPLES that keep the same features in a cleaner, better form. That pass is driven manually by the owner, with Ariadne feedback going back and forth, until a solid repeatable process exists; plan it as a separate epic after this one, starting from the owner-led sessions.'
+  reporter: owner
+  reported_at: '2026-12-02T17:10:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-02T17:10:00Z'

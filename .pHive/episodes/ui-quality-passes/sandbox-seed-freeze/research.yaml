@@ -1,0 +1,35 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T10:05:00Z"
+artifacts:
+  - scripts/ui-sandbox.sh
+  - test/ui-sandbox.test.ts
+  - test/ui-sandbox-build.test.ts
+  - ui/e2e/fixtures/make-runs.ts
+  - ui/e2e/fixtures/make-worst-case-set.ts
+  - ui/e2e/fixtures/worst-case-set.ts
+  - scripts/ui-quality/manifest.ts
+  - src/lock.ts
+  - src/paths.ts
+  - src/crawl/crawl-set.ts
+  - ui/lib/job-health.ts
+  - .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+notes: >-
+  (1) test/ui-sandbox.test.ts and test/ui-sandbox-build.test.ts start fixture instances under a root of
+  their own with no seed and expect make-runs data and seed_id null; they are not edited, so `start` keeps
+  that path only for a root other than the default that holds no <root>/seed (consumers accept default-root
+  instances only, and a null seed_id fails their seed.id comparison). The default root always serves the seed.
+  (2) Generator order: make-runs (crawls; its set A desktop member is the source snapshot), then table,
+  compare (source id), features, flows (home, source id), graph-color, overview (home/curves), suggestions,
+  tree, worst-case (home, source id); every generator prints its summary as its last stdout line. Their ids
+  do not collide in one runs root. (3) The crawl lock is ARIADNE_LOCK, else ARIADNE_HOME/crawl.lock
+  (src/lock.ts); runCrawlSet takes it once per set. (4) In-process crawls write set.json with configPath ''
+  and absolute member runDir; run directories resolve by snapshot id (crawl-set.ts:371), so the seed rewrites
+  runDir to the snapshot id, as the worst-case generator already writes it ([SEC MIN-2]). (5) The v1 fixture
+  app never links into /v2/ and its crawl ends `complete` at maxStates 30 (test/fixtures/README.md), so a
+  budget of 30 states lifts the 5-state cap of make-runs without reaching the hang routes. (6) The worst-case
+  stateId of state-detail.error names a state of a graph.json written damaged on purpose; it cannot be found
+  in a parsed graph, so the params check accepts a stateId under a snapshot whose graph.json does not parse
+  and says so. (7) job-health compares heartbeatAt (else startedAt, queuedAt) with Date.now(); only
+  job.running is restamped. (8) The manifest loader validates page-state keys only against the set name an
+  entry names; the 15 route views use worst-case, the three non-route views use default.

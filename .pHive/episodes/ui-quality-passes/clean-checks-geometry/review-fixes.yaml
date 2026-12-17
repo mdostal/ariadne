@@ -1,0 +1,20 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-03T03:49:42Z"
+round: 1
+base: "feat/ui-quality-passes (cbb46d8, Decision 25)"
+artifacts:
+  - ui/e2e/mobile/geometry.spec.ts
+  - ui/e2e/mobile/inputs.ts
+  - scripts/ui-quality/browser-inputs.ts
+  - test/ui-quality-thresholds.test.ts
+  - .pHive/episodes/ui-quality-passes/clean-checks-geometry/review.yaml
+notes:
+  - "MINOR (EPS tolerance): tightened EPS in geometry.spec.ts probe() from 0.5 px to 1 / 64 px (one Blink layout unit). Added planted-markup unit tests verifying that 0.4 px under target_min_px (width and height, i.e. 43.6 px) and 0.4 px under target_gap_px (7.6 px) both fail."
+  - "MINOR (inline-link getClientRects): for inline anchors (isInlineLink), check 2 now measures every non-empty getClientRects() fragment instead of only the union getBoundingClientRect(), reporting the smallest failing fragment. Added planted-markup unit tests proving a multi-line wrapped inline link whose union box exceeds inlineMin fails when its line fragments are shorter, while one whose every fragment meets inlineMin holds."
+  - "Point 1 follow-up (sizesFor): exported sizesFor() in geometry.spec.ts and made it throw when a check-4 size has no sticky_max_fraction key in C9 instead of silently dropping it. Updated the plan unit test to read C9 check_sizes['check-4'] directly and assert the throw on an unmapped size."
+  - "Point 2 (flow-detail .ov-box): kept ui/e2e/known-failures/geometry/flow-detail.check-2.json unchanged with fix_story: mobile-flow-detail and added no C1 exception (Decision 25)."
+  - "Point 3 follow-up (route-only views): geometry.spec.ts now registers only kind === 'route' views, leaving viewer-graph, viewer-table and guide-card to the viewer-guide family. Added unit assertions that non-route views have 0 planned geometry runs and that a planted viewer-graph.check-2.json file under geometry/ is rejected as unplanned."
+  - "Nit (PRIMARY_FALLBACK): scripts/ui-quality/browser-inputs.ts now exports primary_fallback directly from manifest.ts PRIMARY_FALLBACK (typed on BrowserInputs in ui/e2e/mobile/inputs.ts and asserted in test/ui-quality-thresholds.test.ts), removing the fs.readFileSync regex hack in geometry.spec.ts. CHECK9_EXEMPT = '.ov-box' stays in geometry.spec.ts as a check-9-specific rule not carried by C1/C9 files."
+  - "Nit (INTERACTIVE selector): verified against ui/app/ before widening and intentionally kept unchanged — [tabindex]:not([tabindex='-1']) matches scrollable <div class='table-scroll|shot-scroll|items-scroll' role='region' tabIndex={0}> containers (not tap controls; would break gap, overlap and isInlineLink checks), and label[for] matches form text labels above <input>/<select> fields (not standalone controls; checkboxes/radios wrapped in <label> are already measured via targetOf())."
+  - "Pre-commit verification: npm run typecheck exit 0; npm --prefix ui run typecheck exit 0; ui-quality-thresholds + ui-quality-manifest + ui-quality-simman-public 97/97 pass (exit 0); sandbox geometry.spec.ts on look instance of build 8a8e906 (seed 88105fd5): exit 0, 226 passed, 0 skipped, 0 failed, 85 check runs under all 39 C8 files failed as expected (instance stopped). Post-commit build and sandbox verification run immediately after committing."

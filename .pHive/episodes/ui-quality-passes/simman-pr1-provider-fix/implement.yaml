@@ -1,0 +1,20 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T10:02:19Z"
+artifacts:
+  - "simman:cli/config.mjs"
+  - "simman:cli/doctor.mjs"
+  - "simman:engine/providers.mjs"
+  - "simman:docs/providers.md"
+  - "simman:simman.config.example.yaml"
+  - "simman:CHANGELOG.md"
+  - scenarios/ui-quality/smoke/simman-pr1-provider-fix.yaml
+simman:
+  branch: feat/provider-defaults
+  base_sha: c7d86435ec949136a93054720089c6fa9eb37c0f
+  head_sha: 967ddc6a5c8d14ecccfeaea9829c88fc3c76d13d
+notes:
+  - "engine/providers.mjs resolveProviderConfig now carries maxTokens, thinkingBudget, temperature and thinking (it dropped them, so the CLI's Gemini defaults never reached 'simman run'). engine/flow-runner.mjs is not changed."
+  - "postJson's HTTP error is '<provider> HTTP <status> (<reason>)' with the provider's short error code/type; the body is no longer in the message (orchestrator request: sanitised error reason). The judge on integration/judge keeps its own status-only error: engine/judge.mjs is not on main."
+  - "Hosted OpenAI sends max_completion_tokens (needed by reasoning models for reasoning_effort); local servers keep max_tokens."
+  - "package.json and package-lock.json unchanged; js-yaml stays 4.2.0 (see test marker)."

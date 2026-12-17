@@ -23,15 +23,16 @@
 // "Compare viewports" in the title row (ui-viewport-compare) opens /sets/<set>/compare for this state,
 // keeping scope and curves. It shows only when the switcher could place the state in its crawl set.
 //
-// Not here yet: Epic 2's accessibility and contrast layers.
+// Stored quality results add Findings and Model judgement layers when available.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
-  isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, loadGraph, NotFoundError, stateCoverage, type CurvesSelection, type LeafDef,
+  isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, loadGraph, loadRunQuality, NotFoundError, stateCoverage, type CurvesSelection, type LeafDef,
   type ScoredSubject, type SnapshotGraph,
 } from "@/lib/read";
 import { text } from "@/lib/format";
-import { controlCounts, controlsLayer } from "@/lib/overlay-layers";
+import { controlCounts, controlsLayer, findingsLayer, judgementLayer } from "@/lib/overlay-layers";
+import { judgedReason, judgementNotice, NOT_CHECKED, skippedReason } from "@/lib/quality";
 import { compareHref } from "@/lib/compare-url";
 import { loadSwitcher } from "@/lib/same-route";
 import { SCOPE_LABEL, viewQuery, type Scope } from "@/lib/score-words";
@@ -330,6 +331,11 @@ export default async function StateDetail({ params, searchParams }: {
   const curvesList = readCurves();
   const curves = curvesParam(first(sp.curves), curvesList);
   const scores = readScores(id, curves as CurvesSelection);
+  const { findings, judgement } = loadRunQuality(id);
+  const judged = judgement.status === "available" ? judgement.data.states.find((entry) => entry.state === stateId) : undefined;
+  const layers = [controlsLayer(s)];
+  if (findings.status === "available") layers.push(findingsLayer(findings.data.findings.filter((entry) => entry.state === stateId)));
+  if (judged) layers.unshift(judgementLayer(judged.tiles, shotW, vpH));
   return (
     <>
       <nav className="breadcrumb" aria-label="Breadcrumb">
@@ -369,12 +375,22 @@ export default async function StateDetail({ params, searchParams }: {
         foldY={vpH}
         foldX={vpW ?? undefined}
         alt={`${viewportLabel} screenshot of “${title || route}”`}
-        layers={[controlsLayer(s)]}
+        layers={layers}
         before={
-          <div className="viewport-switcher-slot" data-slot="viewport-switcher">
-            {switcher.kind === "ok" && <ViewportSwitcher current={switcher.current} entries={switcher.entries} query={viewQuery(scope, curves)} />}
-            {switcher.kind === "error" && <ViewportSwitcherError retryHref={`${statesHref}/${encodeURIComponent(stateId)}`} />}
-          </div>
+          <>
+            <div className="viewport-switcher-slot" data-slot="viewport-switcher">
+              {switcher.kind === "ok" && <ViewportSwitcher current={switcher.current} entries={switcher.entries} query={viewQuery(scope, curves)} />}
+              {switcher.kind === "error" && <ViewportSwitcherError retryHref={`${statesHref}/${encodeURIComponent(stateId)}`} />}
+            </div>
+            {findings.status !== "available" && <p className="notice">{findings.status === "missing" ? NOT_CHECKED : findings.message}</p>}
+            <section aria-label="Model judgement" className="state-judgement">
+              <h2 className="section-heading">Model judgement</h2>
+              <p>
+                {judged ? judgedReason(judged) : judgement.status === "available" ? `Not judged · ${skippedReason(judgement.data, stateId)}`
+                  : judgementNotice(judgement)}
+              </p>
+            </section>
+          </>
         }
         after={
           <>

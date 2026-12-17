@@ -1,0 +1,56 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T21:30:00Z"
+round: 1
+base: "rebased onto feat/ui-quality-passes (1b44969) before the fixes"
+artifacts:
+  - scripts/ui-quality/instance.ts
+  - scripts/ui-quality/capture.ts
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/simman-smoke.ts
+  - test/ui-quality-capture.test.ts
+  - test/ui-sandbox.test.ts
+fixes:
+  - finding: 1
+    severity: major
+    fix: "Run sessions live outside the capture root (<scratch>/capture-sessions/<build_sha>/sessions/<id>/). A skipped run's work folder (captures, report, step images) and logs, and a failed run's work folder, are deleted at once; every run work folder is deleted after the store and on any stop. The 0d0e706 root's sessions/capture-route-views-20261202T150116Z-a9c68955/run-133..136 (20 PNGs, 4 reports) and their cwd and log files were deleted; capture.json keeps the skip list."
+    tests:
+      - "[SEC MOD-9] a denied page: no file holding its scenario path anywhere under the root or the session folder (negative control: without the per-run delete the test fails)"
+      - "a run with a wrong-sized image, a stopped capture (foreign origin), a planted marker: no PNG in the root or the session folder"
+  - finding: 2
+    severity: major
+    fix: "scripts/ui-quality/instance.ts holds the one instance check (checkInstance: mode and its stub, data, markers, test_seed, the seed id at HEAD fail-closed, build_sha, the instance's seed-index.json byte for byte the committed one, content hash, root, base URL, liveness) and the one strict C5 reader (readCaptureIndex, checkCaptureIndex). capture.ts calls them; judge-session.ts checkState and checkIndex are thin wrappers (no seed-null exception); simman-smoke.ts checks with its run's mode. judge-session sends only kind-viewport images of --view and --page-state (judgedImages) and refuses when there is none. ui/e2e/sandbox-state.ts (CommonJS) keeps its twin of the rule; instance.ts's header points to it."
+    tests:
+      - "judge-session --state: act mode, no build, TEST-SEED, BUILD-OVERRIDE, a working-tree seed id are refused before the key"
+      - "judge-session judges only the viewport image of its view and page state; none is refused (no-images)"
+      - "a capture index is read strictly: missing keys, an unknown key, seed_id null (any session) or not at HEAD"
+      - "the one instance check: modes and stubs, the committed seed index, the stable hash; checkCaptureIndex"
+    test_changes: "test/ui-sandbox.test.ts stand-ins now meet the strict rules: the stand-in repository commits seed.id and seed-index.json, stand-in instances carry that seed id, a build SHA, the mode's stub and the seed index, and the stand-in capture index is C5 (one viewport image at home/loaded/desktop/light/0.png). The old seed-null test became the strict-reader test."
+  - finding: 3
+    severity: minor
+    fix: "The index records stable_content_sha256 (content_sha256 without the restamped job files: 95a024a0... on every instance of seed 88105fd5). A rerun must match it (or, for an index without it, the same content_sha256). The 5c08eca index was backfilled with stable_content_sha256 95a024a0..., goto_queries and page_text_check; its 424 image entries are unchanged."
+    tests: ["a rerun on another instance of the same seed adds images; other instance data is refused and changes nothing"]
+  - finding: 4
+    severity: minor
+    fix: "simman-smoke.ts pageDenyHits (used by capture.ts and the smoke run): scripts and HTML comments dropped, tags removed as '' and as ' ', value/placeholder/alt/title/aria-label/content/label and style attributes and <style> text read, numeric and named entities decoded, format and invisible characters removed; key shapes sk-ant-, sk-proj-, sk-, AIza, ghp_, github_pat_, npm_ and PEM headers. The index notes that text fetched after load is not checked (page_text_check)."
+    tests: ["every bypass of the review (comment split, span split, input value, &#47;, soft hyphen, zero-width space, CSS content, sk-ant-, AIza, sk-proj-) and the others listed; a clean page hits nothing"]
+  - finding: 5
+    severity: minor
+    fix: "capture.ts reportTextHits runs the same rule over each step's console, page errors and failed and blocked request text; a hit skips the page and stores nothing of it."
+    tests: ["a planted console line with /home/<user>/.config/gcloud, the host name and GEMINI_API_KEY=: skipped, nothing stored, the text never printed"]
+  - finding: 6
+    severity: nit
+    fix: "The index records goto_queries; a rerun refuses another set. Every generated scenario (listed images' too) is compared with its file under <root>/scenarios/ before anything is written or run."
+    tests: ["a changed goto query is noticed: a listed image's scenario file with other text, and an index with other goto_queries"]
+  - finding: 7
+    severity: nit
+    fix: "After the last run capture.ts calls checkInstance (no liveness) and requires the same content_sha256."
+    tests: ["a TEST-SEED marker planted during the run stores nothing"]
+  - finding: 8
+    severity: nit
+    fix: "none: the spec and step markers are expected workflow files"
+recheck_of_kept_images:
+  reports: "the 212 run reports of the 5c08eca root: 0 hits of the report rule"
+  pages: "the 53 goto paths on a fresh look instance of build 5c08eca: 0 hits of the new page rule"
+  result: "nothing kept would now be refused, so no new capture was made"
+  rerun: "capture.ts against the 5c08eca root from a new instance at the current pin b260b74: refused [index-mismatch] simman_sha (the root was captured at 59fb947), index unchanged; the instance passed the new shared check"

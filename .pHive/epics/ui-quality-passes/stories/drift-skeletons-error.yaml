@@ -1,0 +1,257 @@
+id: drift-skeletons-error
+epic: ui-quality-passes
+title: "A route-level error panel (error.tsx), static image placeholders, and a static skeleton only on views with a measured wait of over one second"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [mobile-app-graph, mobile-states-table, mobile-viewport-compare, mobile-flow-detail, perf-read-caches, perf-screenshot-route]
+metric:
+  applies: true
+  name: ui.routes_with_error_boundary
+  direction: up
+  unit: count
+  baseline: 0
+  # "All": the 14 route page files under ui/app at 7567073, each covered by the one root ui/app/error.tsx.
+  # The outline's second figure, known brief drifts open going from 3 to 0, is reached only once the owner
+  # signs the proposed brief edits; this story builds to those edits and does not sign them.
+  target: 14
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the route page files (find ui/app -name page.tsx) that lie under a directory holding an error.tsx (the root ui/app/error.tsx covers every one), and confirm with ui/e2e/errors.spec.ts that a render error on a route shows the designed panel."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Two of the four known drifts between the approved G1 brief and the built UI concern page states
+  (brief rule (g)): the brief asks for a `loading.tsx` skeleton on each route and for a route-level
+  error panel, and the UI has neither. The decision (design discussion 3.7, outline Part 8 owner
+  decision 5) is: the brief changes for skeletons, which become conditional on a measured wait, and
+  the code changes for the rest. `error.tsx` and image placeholders are code regardless of the
+  measurement.
+
+  This story builds three things, in the last wave of fix round 1, after the performance fixes and
+  the phone layouts have landed:
+    1. ui/app/error.tsx: a route-level error panel that follows rule (g): "Could not read
+       <artifact>", a designed cause and Retry. It never shows `error.message`.
+    2. Static image placeholders: a loading or missing screenshot holds its reserved box with a
+       flat, unmoving fill.
+    3. A static skeleton, in the page, only on the views whose measured wait is real. The wait is
+       measured here, on the round-1 build: the time from navigation start to the view's `primary`
+       content being ready, server plus client, so graph layout in the browser counts. A view has a
+       real wait when the minimum of ten warm loads is over one second. The skeleton is placed
+       below the id check, so an unknown id still returns 404. No `loading.tsx` is added.
+
+  Decisions that bind it: locked decision 9 ("nothing animates beyond the progress bar"; the
+  motion guard enforces it, so a skeleton has no shimmer and no pulse). Team default, Part 8: a
+  "real wait" is over one second as the minimum of ten warm loads on the round-1 build; the
+  minimum is used because the host is loaded. The proposed brief edit for conditional skeletons is
+  written by `mobile-addendum`; this story does not edit the brief.
+
+  This story is serial: it edits page files the view stories own, so it follows them. It keeps
+  every step of the bdd template; the measurement is the first part of its implement step, because
+  the list of views is an input to the rest.
+
+  DO: error.tsx, the wait measurement script and its record, Skeleton.tsx and skeleton.css, the
+  skeleton in each listed view's page file, the static fill on image frames, the new spec.
+  DO NOT: add any `loading.tsx`; add a skeleton to a view the measurement does not list; put
+  anything that can call `notFound()` inside a suspended part of a page; show `error.message`, a
+  digest, a stack or a path in the error panel; add a transition, an animation, a shimmer or a
+  pulse; change a view's loaded layout or its phone layout (the view stories own them); edit
+  ui/app/globals.css or a shared component other than the two named here (shell track); edit the
+  brief; assert a wall time in a test (the one-second rule decides the list, it is not a test).
+
+  Paths are relative to the repository root and were checked at commit 7567073.
+acceptance_criteria:
+  - "Given the round-1 build (after perf-read-caches, perf-screenshot-route and the view stories) served by a sandbox instance, when scripts/perf/wait-measure.mjs runs, then for each of the 15 route views it loads the view's `loaded` page state at its manifest seed ten times warm and records, per load, the time from navigation start to the view's `primary` content (C1) being ready, server plus client, so the App graph's layout in the browser counts. The script takes its base URL from the C6 state file and writes only under /pantheon/scratch."
+  - "Given those measurements, when the list is made, then a view has a real wait exactly when the minimum of its ten warm loads is over one second, and the story's report records for every view the ten figures, the minimum, the verdict, the load average, the build SHA, the seed id and the instance's mode and size."
+  - "Given the list, when the story is done, then only the listed views render a skeleton; a view not on the list has no skeleton markup. If the list is empty, no page file changes, Skeleton.tsx is not added, and the report says so with the measurements."
+  - "Given a route whose render throws, when the response is shown, then ui/app/error.tsx renders a panel that follows brief rule (g): the words 'Could not read' followed by a designed name for the artifact, a designed cause sentence, and a Retry control that requests the same URL again. The panel never shows `error.message`, a digest, a stack trace or a file path, and `@axe-core/playwright` reports zero violations on it in light and in dark."
+  - "Given a view that has a skeleton, when its page is requested with an unknown id and with a malformed id, then the response status is 404 and the 404 page is shown: the skeleton is in the page, below the id check and below every check that can call `notFound()`. ui/e2e/errors.spec.ts asserts this for each view that gets a skeleton."
+  - "Given a view that has a skeleton, when the skeleton is shown, then it is static (no animation, no transition, no gradient sweep; the motion guard test/ui-motion-guard.test.ts holds with no exception added) and it sits in a `role=\"status\"` region that holds visually hidden text 'Loading <view>…' naming the view."
+  - "Given the UI's images (`img[data-thumb]` in ScreenshotThumb, `img[data-shot]` in ScreenshotOverlay), when an image has not loaded yet, then its reserved box shows a static placeholder: a flat fill from an existing token, with no animation; and when the image is missing or broken, the existing 'No screenshot' text is shown as before."
+  - "Given the repository after the story, when `find ui/app -name loading.tsx` runs, then it prints nothing."
+  - "Given the finished story, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh npm run test:ui` run and the sandbox config runs each edited view's phone spec, then each exits 0; the source guards hold for error.tsx, Skeleton.tsx and skeleton.css with no exception added; the nonce CSP is unchanged and no `securitypolicyviolation` is raised by a page that streams a skeleton; `git status --porcelain` is unchanged by the test runs."
+steps:
+  - id: research
+    description: >-
+      Read brief rule (g) (.pHive/design/ariadne-ui-g1/brief.md:258-266) and the proposed edit mobile-addendum made
+      to it. Read how each route page checks its id before reading (for example ui/app/graph/[id]/page.tsx:125-127:
+      isSnapshotId, load, `notFound()`), ui/app/not-found.tsx, and the designed in-page error notices that already
+      exist (ui/app/graph/[id]/page.tsx:128-145, ui/app/snapshots/[id]/states/[stateId]/page.tsx:246-253). Read each
+      view's `primary`, `route`, `seed` and `page_states` in scenarios/ui-quality/views/<view>.yaml and the state
+      file format (C6). Read how AppGraph reports readiness (`data-layout="ready"` on `[data-graph-canvas]`). Find
+      a way to make one route's render throw from fixture data alone; every page catches its own read errors today,
+      so name the fixture state or say that none exists.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: the measurement and the one-second rule (as a recorded decision, not a timed test); skeleton only on listed views; the error panel's words and what it never shows; 404 for unknown and malformed ids on each skeleton view; the status region and its hidden text; static placeholders; no loading.tsx."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      First write scripts/perf/wait-measure.mjs and run it on the round-1 build; record the measurements and fix the
+      list of views before writing any skeleton. Then build ui/app/error.tsx (a client component, as Next requires;
+      artifact name and cause from a fixed map keyed by route, never from the error object). Build
+      ui/app/components/Skeleton.tsx and skeleton.css if the list is not empty, and in each listed view's page file
+      place the skeleton below every `notFound()` check: around the slow part of a server page, or as the
+      pre-ready state of a view that finishes in the browser. Add the static fill for the screenshot frame in
+      ScreenshotOverlay.css. No inline style; tokens from globals.css only; no transition or animation.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs in ui/e2e/errors.spec.ts: the error panel (words, nothing leaked, axe in light and dark); for each skeleton view, 404 on an unknown and a malformed id, and the status region with its hidden text found in the response's HTML or in the pre-ready DOM without sleeping; static placeholders; no CSP violation. Run the existing suite, the sandbox config's phone specs for the edited views, the motion guard and the source guards, all through scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check the list matches the recorded measurements and the one-second rule, no view off the list has a skeleton, nothing that can call notFound() is inside a suspended part, the error panel leaks nothing, there is no loading.tsx, nothing animates, each edited page's loaded and phone layouts are unchanged, and no file outside files_to_modify changed."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "One commit on feat/ui-quality-passes. The story report carries the measurement table and the list of views, and names any page whose owner story should know about the edit."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, plain CSS with tokens, nonce CSP (no style attributes)", test: "@playwright/test 1.64.1, @axe-core/playwright 4.14.0, node:test via tsx", run: "scripts/env.sh for every command; sandbox instances from scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: ui/app/layout.tsx, purpose: "the root layout that the root error.tsx sits beside; `main#main` wraps every page"}
+    - {path: ui/app/not-found.tsx, purpose: "the 404 page that an unknown id must still reach"}
+    - {path: "ui/app/graph/[id]/page.tsx", purpose: "example of the id check (:125-127) and of a designed in-page error notice (:128-145)"}
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "example of a designed notice with Retry (:246-253)"}
+    - {path: ui/app/components/AppGraph.tsx, purpose: "a view that finishes in the browser: `data-layout` goes from 'layout' to 'ready' on `[data-graph-canvas]`"}
+    - {path: ui/app/components/ScreenshotOverlay.css, purpose: "`.shot-frame` (:90) has no fill while its image loads; `.shot-missing` (:80) is the missing-image text"}
+    - {path: "ui/app/sets/[setId]/compare/compare.css", purpose: "reference: `.thumb-frame` (:40-47) already has a flat fill and a border behind a loading thumbnail; not edited"}
+    - {path: ui/app/globals.css, purpose: "tokens, `.panel`, `.notice`, `.btn`, `.sr-only`; read, not edited"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "rule (g) at :258-266: Loading and Error rows"}
+    - {path: "scenarios/ui-quality/views/<view>.yaml", purpose: "NEW in view-manifest (C1): `primary`, `route`, `seed`, `page_states` per view"}
+    - {path: test/ui-motion-guard.test.ts, purpose: "NEW in hive-wiring-and-guards: fails on any transition or animation other than the progress bar's"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "NEW in mobile-projects-harness: runs the phone specs of the edited views"}
+    - {path: scripts/perf/README.md, purpose: "NEW in perf-scripts-restore: where the perf scripts are listed; wait-measure.mjs sits beside them"}
+files_to_modify:
+  - {file: ui/app/error.tsx, change: "NEW: the route-level error panel per brief rule (g); never shows error.message"}
+  - {file: ui/app/components/Skeleton.tsx, change: "NEW, only if the list is not empty: a static skeleton inside a `role=\"status\"` region with hidden 'Loading <view>…' text"}
+  - {file: ui/app/components/skeleton.css, change: "NEW, only if the list is not empty: the skeleton's static blocks, from globals.css tokens; no transition, no animation"}
+  - {file: ui/e2e/errors.spec.ts, change: "NEW: the error panel; 404 stays 404 on each skeleton view; the status region; static placeholders; no CSP violation"}
+  - {file: scripts/perf/wait-measure.mjs, change: "NEW: ten warm loads per route view, navigation start to `primary` ready; prints every figure, the minimum and the load average"}
+  - {file: "ui/app/**/page.tsx", change: "MODIFY, only the page of each view the measurement lists (known only after the measurement; none if the list is empty): the skeleton, placed below every notFound() check; nothing else in the page changes"}
+  - {file: ui/app/components/ScreenshotOverlay.css, change: "one rule: a flat token fill on the screenshot frame while its image loads. Not on the outline's Files line (see design_decisions)"}
+contracts:
+  - id: C1
+    role: consumes
+    fields: >-
+      scenarios/ui-quality/views/<view>.yaml, one file per view: `id`, `kind` (route), `route` with its parameters,
+      `seed`, `page_states` (the `loaded` key resolves through the seed index to route parameters) and `primary`,
+      the selector of the view's primary content. "Ready" in this story means the `primary` element is present and
+      visible and, where the view finishes in the browser, its own ready marker is set.
+  - id: C6
+    role: consumes
+    fields: >-
+      The sandbox state file: `base_url` (the only source of the URL), `pid` (liveness: the pid is alive and a GET of
+      `base_url` returns 200), `mode`, `data`, `build_sha` and `seed_id`, which the report records beside the
+      measurements.
+code_examples:
+  - title: "The id check that a skeleton must sit below (404 before anything is shown)"
+    file: "ui/app/graph/[id]/page.tsx"
+    snippet: |
+      export default async function GraphPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }) {
+        const { id } = await params;
+        const sp = await searchParams;
+        if (!isSnapshotId(id)) notFound();
+        const loaded = load(id);
+        if (loaded === null) notFound();
+  - title: "The designed-error pattern the route-level panel follows"
+    file: "ui/app/graph/[id]/page.tsx"
+    snippet: |
+      <h1>Could not read this snapshot</h1>
+      <section className="panel" aria-label="Error">
+        <p className="job-message">Its graph file is from another schema version or is damaged, so its graph cannot be drawn. Nothing was changed.</p>
+        <div className="job-actions">
+          <a className="btn" href={`/graph/${enc(id)}`}>
+            Retry
+          </a>
+          <a className="btn" href="/">
+            Back to Crawl sets
+          </a>
+        </div>
+      </section>
+  - title: "The 404 page an unknown id must still reach"
+    file: ui/app/not-found.tsx
+    snippet: |
+      export default function NotFound() {
+        return (
+          <>
+            <h1>Not found</h1>
+            <p>
+              Nothing here: no page, job or snapshot with this id. <a href="/">Back to Crawl sets</a>
+            </p>
+          </>
+        );
+      }
+  - title: "A thumbnail frame already holds a static fill behind a loading image"
+    file: "ui/app/sets/[setId]/compare/compare.css"
+    snippet: |
+      .thumb-frame {
+        position: relative;
+        display: block;
+        width: fit-content;
+        overflow: hidden;
+        border: 1px solid var(--hair);
+        background: var(--paper);
+      }
+design_decisions:
+  - decision: "The real wait is measured in this story, on the round-1 build, as the time from navigation start to the view's `primary` content being ready, server plus client. A view has a real wait when the minimum of ten warm loads is over one second."
+    rationale: "Outline criteria 1 and 2 and the team default in Part 8. Measuring after the performance fixes avoids a skeleton for a wait that pagination, the read caches or the layout cache already removed. The minimum is used because the host is loaded, and load only adds time."
+  - decision: "The one-second rule decides which views get a skeleton and is recorded in the report. It is not asserted in any test."
+    rationale: "Locked decision 8: wall time is reported, never asserted. The tests assert what follows from the list: which views have a skeleton, the 404s and the status region."
+  - decision: "A skeleton is in the page, below every check that can call `notFound()`. No `loading.tsx` is added anywhere."
+    rationale: "Outline criteria 5 and 7. A route-level loading.tsx lets the server start the response before the page can decide on a 404, so an unknown id would answer 200. A boundary inside the page, after the id and existence checks, keeps the status code."
+  - decision: "A skeleton is static: flat blocks in the final layout, from existing tokens, with no shimmer, pulse or fade."
+    rationale: "Locked decision 9 and the motion guard. The brief's own wording is 'grey rows in the final layout'."
+  - decision: "ui/app/error.tsx names the artifact and the cause from a fixed map keyed by the route, and Retry requests the same URL again. It reads nothing from the error object."
+    rationale: "Brief rule (g): 'Could not read <artifact>', a designed cause, and Retry. Brief rule (f) and the UI's existing notices never show error.message, stderr or a stack; a route-level boundary cannot know more about the artifact than the route it is on."
+  - decision: "Image placeholders: a loading image's reserved box gets a flat token fill. The thumbnail frame already has one (compare.css:40-47); the screenshot frame gets one rule in ScreenshotOverlay.css. Missing images keep their existing text."
+    rationale: "Design discussion 3.7: error.tsx and image placeholders are code regardless of the measurement. The outline's acceptance list for this story has no placeholder criterion and its Files line does not name ScreenshotOverlay.css; polish-non-motion criterion 8 ('Image placeholders are static') checks the result. The owners of that stylesheet, mobile-state-detail and mobile-flow-detail, are upstream of this story."
+  - decision: "If no view has a real wait, the story still ships error.tsx, the placeholder rule, the spec and the measurement record, and adds no Skeleton component."
+    rationale: "Outline criterion 3: only views with a real wait get a skeleton. A cached graph layout and a paginated states table may leave none; an unused component would be dead code under the guards."
+cross_cutting: []
+# documentation: the brief's rule (g) is edited by mobile-addendum (marked "proposed"), not here, and the
+# outline's documentation table lists no other document for this story. crawl-safety: no crawler file is
+# touched. snapshot-schema-sync: no field changes.
+risks:
+  - {severity: high, description: "No fixture state reaches the error boundary, because every page catches its own read errors and shows an in-page notice.", mitigation: "The research step looks for an uncaught path using fixture files only. If none exists, the tester reports it and stops short of adding a code path that exists only to throw; the orchestrator then decides how the panel is exercised. The panel's static content is still covered by the source guards and typecheck."}
+  - {severity: medium, description: "A skeleton placed too high turns a 404 into a 200.", mitigation: "ui/e2e/errors.spec.ts requests each skeleton view with an unknown and a malformed id and asserts status 404; the reviewer checks that no notFound() call is inside a suspended part."}
+  - {severity: medium, description: "Streaming a skeleton adds inline scripts that the nonce CSP could refuse.", mitigation: "Next nonces its own streaming scripts from the request's CSP header; the spec listens for `securitypolicyviolation` on every skeleton view, as ui/e2e/graph.spec.ts does."}
+  - {severity: medium, description: "Host load makes a view cross one second on one run and not on another, so the list is unstable.", mitigation: "The rule uses the minimum of ten warm loads, the load average is recorded beside every figure, and a view within 10% of the line is named in the report as borderline."}
+  - {severity: medium, description: "Editing a page file undoes part of a view story's phone layout.", mitigation: "The story is serial and follows the view stories; each edited view's desktop spec and phone spec run in the test step and must hold with their known-failure files still gone."}
+  - {severity: low, description: "The measurement lists no view, and the brief drift on skeletons looks unaddressed.", mitigation: "That is a valid outcome of the conditional rule; the report carries the measurements, and the drift closes when the owner signs the proposed brief edit."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) The "real wait" is measured in this story, on the round-1 build, after the performance fixes. It is the
+      time from navigation start to the view's `primary` content being ready, server plus client, so graph layout
+      in the browser counts. (2) A view has a real wait when the minimum of ten warm loads is over one second. The
+      minimum is used because the host is loaded. (3) Only those views get a skeleton; the list and the
+      measurements are recorded.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) A route-level error panel follows brief rule (g): "Could not read `<artifact>`", a designed cause and
+      Retry. It never shows `error.message`. (5) A skeleton is static, in the page, and placed below the id check;
+      an unknown id still returns 404, asserted for each view that gets one. (6) Each skeleton sits in a
+      `role="status"` region with hidden "Loading `<view>`…" text. (7) No `loading.tsx` is added.
+  - path: .pHive/design/ariadne-ui-g1/brief.md
+    relevant_excerpt: |
+      | Loading | Pages are server-rendered from local files. Each route has a `loading.tsx` skeleton (grey rows in
+      the final layout) inside a `role="status"` region with hidden text "Loading `<view>`…". |
+      | Error | A route-level error panel: "Could not read `<artifact>`", a designed cause, and Retry. ... Unknown or
+      malformed ids go to the 404 page |
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | Loading skeletons | Brief, then code where it applies | Skeletons become conditional on a measured wait: an
+      in-page static skeleton below the id check, so 404s stay 404s. `error.tsx` and image placeholders are code
+      regardless |
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      | A "real wait" that earns a skeleton | Over one second from navigation start to primary content ready, as the
+      minimum of ten warm loads, on the round-1 build | Both reviewers | `drift-skeletons-error` |
+      | A 404 stays a 404 with skeletons | Browser spec | Playwright, `ui/e2e/errors.spec.ts` | 6 |

@@ -1,0 +1,21 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T17:49:11Z"
+simman_push: none (Ariadne only)
+fixes:
+  - id: 1
+    what: "The persona is read once and bounded"
+    change: "scripts/ui-quality/manifest.ts readYamlOnce (readYaml's one read, returning the bytes beside the document; noFollow opens with O_NOFOLLOW); simman-smoke.ts readRunPersona reads only through it, lints (lintRel), checks and returns exactly those bytes, which runSmoke writes as the run's private copy; the second and third reads (readFileSync, readYaml for the lint) are gone"
+    tests: "test/ui-sandbox.test.ts: a worker rewriting the file between a null and an outside storage_state while readRunPersona runs for 3 s (every successful read: storage state named exactly when the bytes handed on name it); a FIFO (not a regular file, no block), a link to /dev/zero and a link to a good persona (ELOOP), a 70 KiB file (over the 65536-byte cap)"
+    negative_control: "readRunPersona returning a second readFileSync of the file: the race test fails; restored"
+  - id: 2
+    what: "Device and size agreement"
+    change: "readRunPersona takes the sizes table (sizesOrRefuse: refused without one); size must be an id of the table (null, absent or unknown refused) and sizeIdIn(table, device) must equal it; sizeIdOf uses the shared sizeIdIn"
+    tests: "size phone with 390x844@100,touch, 100000x100000, 1440x900 and 390x844@2 refused; no size, size null and size wristwatch refused"
+  - id: 3
+    what: "Marker timestamps"
+    change: "research and behavior-spec 17:02:44Z, implement 17:11:16Z (SimMan commit 761d40d), test 17:24:00Z, integrate 17:28:00Z (smoke 17:25:13Z to 17:27:30Z), all 2026-12-02"
+commands:
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "127/127"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}

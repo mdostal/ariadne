@@ -256,7 +256,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
             }}
           />
           <p className="muted">
-            Jobs run when the worker runs: <code>ariadne queue run --watch</code>, started by hand on dragon. The UI never starts it.
+            Jobs run when the worker runs: <code>ariadne queue run --watch</code>, started by hand on this machine. The UI never starts it.
           </p>
         </section>
       </div>

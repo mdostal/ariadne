@@ -1,0 +1,13 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T05:13:28Z"
+artifacts: [test/ui-guard-exceptions.ts, test/ui-source-guards.test.ts, test/ui-motion-guard.test.ts, .pHive/cross-cutting-concerns.yaml, .pHive/project-profile.yaml, .pHive/epics/ui-quality-passes/specs/hive-wiring-and-guards.feature]
+notes: >-
+  Review of 755bed5 (NEEDS_FIXES). Colour exceptions are per line: 12 AppGraph.tsx fallbacks and 4
+  ScreenshotOverlay.css lines by exact text; in the four token stylesheets a literal is allowed only inside
+  a custom-property declaration. Colour pattern case-insensitive with hwb( and color( (no new hit). Inline
+  style matched over the whole text with spaces and a line break around "="; variables named style are not
+  props. Motion guard adds SVG animation, view transition and cytoscape animation rules and the other
+  spellings of transition, animation and scroll-behavior (no new hit, no new exception). Top-level folders
+  of ui/ pinned to app, e2e, lib, scripts. Concern ui-guard-coverage reworded; built libraries moved out of
+  the profile's planned list. No file under ui/ or src/ changed.

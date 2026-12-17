@@ -1,0 +1,18 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-08T01:20:31Z"
+artifacts:
+  - scripts/perf/budgets.json
+  - scripts/perf/cdp-profile.mjs
+  - scripts/perf/task-measure.mjs
+  - scripts/perf/ab.mjs
+  - docs/ui-quality/perf-baseline.md
+notes: >-
+  Checked /pantheon disk budget (41.68 GiB free >= 8.5 GiB gate) before generating 10x (200 states/member)
+  and synthetic-5000 (exact 5,000 states/member) from frozen fixture seed 88105fd5. Implemented
+  cdp-profile.mjs, task-measure.mjs, ab.mjs and C11 budgets.json (schema 1, 6 rows). Measured all C11
+  rows across 1x, 10x and synthetic-5000 plus phone 4x CPU ratios, task-level measure and 10-pair
+  interleaved A/B under /pantheon/scratch/ariadne/ui-quality/timing.lock (SEC MAJ-2 and SEC MIN-4
+  enforced). Recorded full baseline and methods in docs/ui-quality/perf-baseline.md, kept synthetic-5000
+  at /pantheon/scratch/ariadne/ui-quality/synthetic-5000, and removed temporary 10x scratch. No files
+  under src/, ui/, ui/e2e/perf/, restored perf scripts, or scripts/perf/README.md were modified.

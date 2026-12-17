@@ -1,0 +1,153 @@
+id: check-live-rules
+epic: ui-quality-passes
+title: "ariadne check uses the live facts when a run has them: overlap with clipping and the hit test, clipped text, text size, contrast, labelled and inline targets, landmark-less chrome"
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [check-stored-rules, quality-facts-collector]
+# Runs on feat/ui-quality-passes after it has taken dev (with quality-facts-collector) by a merge. Shares
+# src/quality/rules.ts and docs/quality.md with check-stored-rules (serial after it). Not parallel with
+# triage-and-judge if that story is still open on docs/quality.md; otherwise parallel with code-calibration's research.
+metric:
+  applies: true
+  name: quality.check.below_fold_judge_tiles_per_100_states
+  direction: down
+  unit: count
+  baseline: null
+  target: null
+  window: "story test step"
+  source:
+    kind: manual
+    ref: >-
+      On a sandbox self-crawl made with the collector, the below-fold tiles the triage would send to the judge per 100
+      states, with the stored flags (the baseline, check-stored-rules alone) and with the live flags (this story).
+      Record both and the overlap pairs before and after the clipping and hit-test rules. Report-only.
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Planner decision 32, ruling 2: code decides what code can decide. With quality-facts-collector's facts
+  (`quality-facts.json`, Q2, and the three filled State fields), `ariadne check` turns most of check-stored-rules'
+  `undecided` cases and noisy judge-confirms flags into decisions. A run without facts is checked exactly as before
+  (`facts: stored`); a run with them writes `facts: stored+live` in the same Q1 shape.
+
+  The live rules (exact definitions in the criteria), each written with the research's false-alarm lessons (section
+  2): clipped text (check 10, with designed truncation), overlap (check 9 with clipping and a hit test), element edge
+  overflow (cal-05's kind), target size with the inline-link and labelled-input exemptions, text size (check 3),
+  contrast from axe with its needs-review bucket, and the chrome share by the first h1 where no `main` landmark
+  exists. Every number is a named constant equal to C9 where the sandbox has the same rule.
+
+  DO: the facts reader, the live rules, their tests on fixture graphs with facts, docs/quality.md, the before-and-after
+  count on a self-crawl.
+  DO NOT: change the collector or the crawler; start a browser or open a network connection; change a stored rule's
+  result on a run without facts; turn a judge-confirms class into decisive where the research found designed cases
+  (fixed floating buttons, carousel arrows, badges); add a static focus-order rule (keyboard-static is cut).
+acceptance_criteria:
+  - >-
+    Given a run with quality-facts.json, when `ariadne check` runs, then findings.json says `facts: stored+live`, each
+    live rule below replaces its stored form, the rules that need no facts are unchanged, and the `undecided` counts for
+    facts the run now has drop to zero; given a run without it, the output is byte-identical to check-stored-rules'.
+  - >-
+    [clipped-text, decisive] Given a clipped element (axis x, y or both), then a `major` finding on a touch member
+    (viewport 720 px or less) or a desktop member, except: `ellipsis` with `hasTitle` on a desktop member is accepted (a
+    fine pointer can read the title; C9's check-10 rule); `line-clamp` is a `minor` finding `designed-truncation`, never
+    major; an element with `inScroller` (a carousel slide clipped by its scroller) is excluded with reason
+    `inner-scroller`.
+  - >-
+    [overlap, live] Given two controls whose visible boxes (clipped by every clipping ancestor) intersect by at least
+    20% of the smaller visible area and are not nested, then: when the hit test says neither is on top, or either has no
+    visible box (off-canvas drawer, closed menu, under a modal), the pair is excluded with the reason; when one of them
+    has `position` fixed or sticky over content, a `minor` judge-confirms flag `fixed-overlay` is written; otherwise a
+    judge-confirms flag `overlap` is written (designed overlays such as carousel arrows and badges on cards remain for
+    the judge). An overlap is never decisive.
+  - >-
+    [edge-overflow, live] Given a control whose visible box extends past the viewport's right edge by more than 1 px
+    while no ancestor is a scroll container (computed overflow-x auto or scroll), it is not off-canvas (visible box not
+    null) and not clipped by an ancestor, then a judge-confirms flag `edge-overflow` is written; inner scrollers and
+    off-canvas menus give nothing.
+  - >-
+    [target-size, live] Given a control under 24 px in either dimension, then it is a `major` finding unless it has
+    `display: inline` and `inTextBlock: true` (an inline link in a sentence, exempt under WCAG 2.5.8; on a touch member it
+    takes C9's 24 px inline-link minimum instead of 44), or it is a native checkbox or radio whose label takes the click
+    and the label's box is at least 24 px in both dimensions; on a touch member a standalone control under 44 px is a
+    `minor` finding. A fixture graph with the signed-in sample's classes (short text links, labelled checkboxes, the 3
+    icon buttons) reports only the 3 icon buttons.
+  - >-
+    [text-size, decisive, minor] Given a control or StyleSample font size under C9's 0.75 rem (12 px at the 16 px root),
+    then a finding; on a touch member a form control under 16 px (C9 `control_text_min_px_touch`) is a finding.
+  - >-
+    [contrast, from axe] Given `audits.contrast` and `audits.engines.axe`, then each `color-contrast` violation is a
+    `major` decisive finding with its box (disabled controls exempt, as WCAG says); axe's needs-review results (text over
+    an image or a gradient) are a judge-confirms flag `contrast-review` with their boxes, the honest grey zone.
+  - >-
+    [chrome, no main] Given a state with no `main` landmark and a `firstH1` box, then the h1's top over the viewport
+    height above 0.40 is a judge-confirms flag `chrome-no-main` with the figure; with no h1 either, the flag says so.
+  - >-
+    [SEC] Given the live rules, when they run, then they make no request and start no browser (the stubbed-network test
+    of check-stored-rules covers them), read no text content (the facts hold none), and every finding passes the same
+    scan for query text, cookie names and addresses.
+  - >-
+    Given src/quality/rules.ts, when its source is read, then every new threshold is a named constant documented in
+    docs/quality.md and pinned by a test to C9 where C9 has it (0.75 rem, 16 px, 24 px, 44 px, 0.40).
+  - >-
+    Given a sandbox self-crawl made with the collector on the integration branch after the merge of dev, when check
+    runs with and without the facts, then the test record gives the below-fold judge tiles per 100 states and the
+    overlap pairs both ways, by class of exclusion.
+  - >-
+    Given the finished story, when `scripts/env.sh node scripts/test-shard.mjs 1/3`, `2/3`, `3/3` and `npm run
+    typecheck` run, then all exit 0 and every live rule has a test for its hit and each stated exclusion.
+steps:
+  - id: research
+    description: >-
+      Read the Q2 file of quality-facts-collector on the merged integration branch, the stored rules, the research's
+      section 2, C9, and the C8 files of checks 2, 3, 9, 10 and 11 for the sandbox's own definitions.
+    agent: researcher
+  - id: behavior-spec
+    description: "Write .pHive/epics/ui-quality-passes/specs/check-live-rules.feature: each live rule's hit and exclusions, the fallback to stored rules, determinism."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "src/quality/facts.ts (the Q2 reader) and the live rules in src/quality/rules.ts; docs/quality.md."
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Unit tests on fixture graphs with facts (no browser); the before-and-after count on a sandbox self-crawl made with
+      the collector; shards and typecheck.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check each rule against its definition and the research's lessons, that no designed overlay became decisive, and that runs without facts are unchanged."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", tests: "node:test"}
+  key_files:
+    - {path: src/quality/rules.ts, purpose: "From check-stored-rules: the stored rules"}
+    - {path: src/crawl/quality-facts.ts, purpose: "From quality-facts-collector (via dev): the Q2 writer, read for its shape"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "C9 values the live rules equal"}
+    - {path: ui/e2e/mobile/geometry.spec.ts, purpose: "Checks 2, 3, 9, 10, 11 as the sandbox defines them"}
+files_to_modify:
+  - {file: src/quality/facts.ts, change: "NEW: read Q2, refuse an unknown schema"}
+  - {file: src/quality/rules.ts, change: "the live rules beside the stored ones"}
+  - {file: docs/quality.md, change: "the live rules, constants and exclusions"}
+  - {file: test/quality-live-rules.test.ts, change: "NEW: hit and exclusions per live rule"}
+contracts:
+  - {id: Q2, role: consumes, file: "<run>/quality-facts.json", fields: "as quality-facts-collector"}
+  - {id: Q1, role: "produces (same shape, facts: stored+live)", file: "<run>/findings.json", fields: "as check-stored-rules"}
+design_decisions:
+  - decision: "Overlap and edge overflow stay judge-confirms even with live facts."
+    rationale: "Research section 2: after clipping and the hit test, designed overlays (carousel arrows, badges, floating buttons) remain, and only a look tells them from a defect."
+  - decision: "Designed truncation (line-clamp) is minor, never major; ellipsis with a title passes at desktop."
+    rationale: "Check 10's rule as C9 writes it, and the research's note that check 10 counts vertical cuts, so a clamp would fail it without an exception."
+risks:
+  - {severity: medium, description: "Fixture graphs miss a real product's patterns.", mitigation: "e2e-public-sample reports new false alarms per rule; the rule's docs list them."}
+  - {severity: low, description: "axe's needs-review bucket is large on image-heavy pages and floods the judge.", mitigation: "contrast-review flags go through the triage rule (one extra state per new flag per group, not per box)."}
+references:
+  - path: /pantheon/scratch/ariadne/research/heuristics-first.md
+    relevant_excerpt: "Section 2: clipping plus the hit test should remove the drawer and scroller classes; the designed ones remain and go to the judge; inline text links and labelled native inputs are the target-size false alarms; designed truncation needs an exception at minor severity."

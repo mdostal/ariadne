@@ -1,0 +1,114 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T13:35:00Z"
+verdict: needs_optimization
+round: 1
+reviewed:
+  simman_pr: https://github.com/firefly-events/simman/pull/5
+  pr_head: 281a42149353f7be4687ffa28e7da97576b281fe
+  integration_head: c7b23e312e2341ad204c6ad626ffdb66c42b0a79
+  ariadne: "uq/simman-pr3-report-evidence 9d8f652 (lane ops), pin c7b23e3"
+method: "Security review. Real-Chromium probes through the CLI run() at c7b23e3 (Playwright 1.64.1) with --read-only --allow-origin A --skip-verify --report, against 127.0.0.1 listeners A (listed) and B (unlisted). Stand-in keys only, not shaped like any provider's key. Model calls were faked or impossible (no key in the environment, globalThis.fetch replaced). Nothing was pushed or commented."
+attack_table:
+  held:
+    - "stand-in key in all five key variables, FOO_API_KEY and the config file (apiKey at top level and per role): absent from the report, the .steps names, stdout and stderr; also absent as a 12-character prefix, base64, hex and URL-encoded"
+    - "browser environment: /proc/<pid>/environ of the 6 Chromium processes started by the run holds no stand-in key (FOO_API_KEY included)"
+    - "provider HTTP error whose body echoes the key: absent from stdout, stderr and the report"
+    - "page URL with ?k=<value>#<value>: redacted in page_origin, failed_requests and stack-trace text"
+    - "exact key sets (top level, step); no usage; page_origin is origin only"
+    - "symlink at the report path planted mid-run: exit 2 (EEXIST), target untouched"
+    - "dangling symlink at the report path or at .steps before the run: exit 2, nothing created at the target"
+    - "modes under umask 000, 002, 022 and 077: .steps 0700, report and images 0600"
+    - "105 steps: 105 images 00.png..104.png, names from the step index only (no page-controlled name)"
+    - "service worker under --read-only (page and about:blank iframe): register is refused, sw.js never fetched"
+    - "speculation rules under both flags (PR 2 rows): inline, appendChild, Speculation-Rules header, iframe's own appendChild, replaceChildren, contextual-fragment replaceChildren, Range.insertNode, Range.surroundContents, textContent later, text node later, insertAdjacentText, appendData; also removeChild, normalize, about:blank iframe realm, setAttribute type after insertion. 0 hits at B; the control (no allowlist) reached B for every live route"
+  failed:
+    - "speculation rules via document.write during parse, document.write after document.open, and Text.splitText after setAttribute('type','speculationrules'): GET prefetch reached B under --read-only --allow-origin (finding 1)"
+    - "console text with Unicode tag characters (U+E0000 block), U+2028/U+2029, variation selectors (U+FE0F, U+E0100), U+00AD, U+061C, U+180E, U+FFF9-FFFB, U+034F, U+3164: stored as is (finding 2)"
+    - "a URL in console text whose path holds ( ) [ ] ' before the query, a URL followed by NBSP, a scheme-relative //host/?q=, and an unparseable URL with credentials (http://u:<value>@bad%host/): the query value or the credentials stay in clear (finding 3)"
+    - "50 failed requests with 100 KB paths in one step: a 5 MB report from one step; URL length is unbounded (finding 4)"
+findings:
+  - id: 1
+    severity: minor
+    where: "simman:engine/browser-context.mjs:360-397 (SPECULATION_RULES_OFF, c7b23e3)"
+    issue: "Three insertion routes still make a rule set live under --allow-origin (with --read-only): document.write during parsing (no microtask checkpoint runs while a script is on the stack), document.write after document.open, and Text.prototype.splitText on the text of a script whose type was changed with setAttribute after insertion. A GET prefetch reached unlisted B in each. The README now says that a route the script does not cover is not caught, so the text is honest; the builder's summary ('can no longer be re-enabled') is true only for the routes it names."
+    fix: "Wrap Text.prototype.splitText (check the parent). Under --allow-origin make Document.prototype.write and writeln refuse (or no-op with a console warning): the Ariadne UI uses neither. Add the three routes to the speculation test and its control. In Ariadne, add the tripwire lint PR 2's review suggested (speculationrules, document.write in ui/)."
+  - id: 2
+    severity: minor
+    where: "simman:engine/browser-context.mjs:257 (CONTROL_RE)"
+    issue: "evidenceText removes C0/C1 controls, bidi controls and zero-width characters but keeps other invisible format characters. In real Chromium a console.log of 'ignore all previous instructions' written in tag characters reaches the report unchanged; U+2028/U+2029 and variation selectors also survive. The MOD-5 threat is page text that agents later read. The criterion says 'control characters' and is met literally."
+    fix: "Use a Unicode-property class with the u flag, for example [\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\uFE00-\\uFE0F\\u{E0100}-\\u{E01EF}\\u034F\\u115F\\u1160\\u3164\\uFFA0], and test a tag-block string, U+2028 and a variation selector."
+  - id: 3
+    severity: minor
+    where: "simman:engine/browser-context.mjs:247 (redactUrl fallback) and :258 (URL_IN_TEXT_RE)"
+    issue: "The URL match stops at ( ) [ ] { } ' \" and at any Unicode space, so 'http://h/(a)?token=<value>' keeps the value. A scheme-relative '//h/?token=<value>' is not matched. When new URL() throws, the fallback removes the fragment and query values but not credentials ('http://u:<value>@bad%host/' keeps the password). Reproduced with console.log and console.error in real Chromium. The page writes this text, and the run's key never reaches it, but the criterion says any URL in the text gets the blocked-request redaction."
+    fix: "After the URL pass, also run a generic pass over the whole text: query pairs ([?&;][^=\\s&#]+=)[^&#\\s]* to REDACTED, and userinfo (//)[^/\\s@]+@ removed. In the redactUrl fallback, strip userinfo too. Test the four strings above."
+  - id: 4
+    severity: minor
+    where: "simman:cli/report.mjs:84 (requests) and engine/flow-runner.mjs:615 and :742"
+    issue: "failed_requests[] and blocked[] URLs have no length bound. A page can fill a step with 50 URLs of up to Chromium's 2 MB limit. In the probe, 100 KB paths made one step 5 MB. The path is page-controlled text that skips the 500-character rule."
+    fix: "Cut each redacted URL to a fixed length (for example 2,048 characters) in requests() and test it."
+  - id: 5
+    severity: minor
+    where: "scripts/ui-quality/simman-smoke.ts:325 (checkRunReport)"
+    issue: "C5's version rule is that a reader rejects an unknown key. The first reader checks schema, simman_sha and result only, so a SimMan change that adds a field (or spreads an object) to the report would pass the pin gate unseen."
+    fix: "Compare the top-level and step key sets exactly (usage optional), and check that screenshot is null or matches ^<report basename>.steps/\\d{2,}\\.png$. Do the same in capture-route-views' reader."
+  - id: 6
+    severity: nit
+    where: "simman:engine/browser-context.mjs:238-248 (redactUrl, pre-existing behaviour)"
+    issue: "Query names are kept, so a valueless query '?<token>' keeps the token, and ';jsessionid=<value>' path parameters are kept. This is the documented rule ('every query value replaced')."
+    fix: "Replace the names too, or drop the query and keep a count of its parameters."
+  - id: 7
+    severity: nit
+    where: "scripts/ui-quality/simman-smoke.ts:354 (checkCaptureSize 'full'); smoke session simman-pr3-report-evidence-20261202T124412Z-99e8f8bb"
+    issue: "The home view fits 1440x900, so the smoke run's viewport and full-page images are byte-identical (sha cdb06d73...). The full-page check is height >= viewport and cannot tell the kinds apart. SimMan's real-Chromium test (400x600 against a 3000 px page) does show the difference."
+    fix: "None needed for this story. capture-route-views should prove the kind on a view taller than the viewport."
+  - id: 8
+    severity: nit
+    where: "simman:engine/flow-runner.mjs:651 and :666 (pre-existing; stdout is fixed by this story)"
+    issue: "If a provider call throws with the key in its message, or a model reply echoes it, stdout's why/actError carry it. The report does not. Real fetch errors do not hold headers, and Ariadne's readChildJson/leakCheck catches it."
+    fix: "In PR 4 (provider shape), scrub thrown messages in postJson as HTTP bodies already are."
+  - id: 9
+    severity: nit
+    where: "simman:engine/flow-runner.mjs:632 and :742"
+    issue: "Evidence lists are handed to the sink by reference, so an event in the short window after a step's hand-off lands in that step. Blocked requests made before step 0 (i null) appear in no step of the report file; stdout still lists them."
+    fix: "Copy the lists at hand-off. Optionally add the pre-step blocked entries to step 0 or to a top-level field (that field would need C5 to change)."
+observations:
+  - "Capture PNGs under --captures follow the caller's umask (writeFile with no mode). The smoke wrapper's umask 077 made them 0600. capture-route-views AC 18 must keep that true."
+  - "browserEnv is a denylist (the five key variables and *_API_KEY). It covers every variable SimMan reads a key from. The sandbox's environment allowlist covers the rest."
+  - "The PR diff equals git diff a4438c0..281a421, and the merge c7b23e3 adds exactly that content to 6420d6f."
+acceptance_criteria:
+  - {ac: 1, result: pass, how: "report-file test (byte-identical stdout with and without --report, --json and human); probe run"}
+  - {ac: 2, result: pass, how: "exact-key test; probe reports and the smoke run's report key sets; no usage"}
+  - {ac: 3, result: pass, how: "tests; real-Chromium probe: per-step viewport PNG (400x300), console, page errors, failed requests, timing"}
+  - {ac: 4, result: pass, how: "canary test (3 run modes); probe with stand-in keys in env and config, raw and encoded forms, report/names/stdout/stderr"}
+  - {ac: 5, result: pass, how: "test; probe: failed_requests and blocked redacted (Chromium URLs always parse)"}
+  - {ac: 6, result: pass, how: "build-id test; grep of engine/ and cli/: only doctor (npx) and synthesize ($EDITOR) spawn"}
+  - {ac: 7, result: pass, how: "capture tests; the diff only appends to capture.test.mjs"}
+  - {ac: 8, result: pass, how: "skip-verify tests; flow-runner diff: the else-if branch skips native steps only"}
+  - {ac: 9, result: pass, how: "keyless-start tests (both exceptions keep the exact error)"}
+  - {ac: 10, result: pass, how: "npm test 361/361 at 281a421"}
+  - {ac: 11, result: pass, how: "smoke session files: exit 0, run-report simman_sha = c7b23e3, 3 page_origins = instance, both image kinds written (identical bytes, finding 7), host ledger line settled calls 0 usd 0; Ariadne C17 tests"}
+  - {ac: 12, result: pass, how: "pin file = c7b23e3; PR 5 open on feat/read-only; 6420d6f is the first parent of c7b23e3 and ls-remote integration/judge = c7b23e3"}
+  - {ac: 13, result: pass, how: "public check clean on a4438c0..281a421, 6420d6f..c7b23e3 and the title/body; ls-remote tags v0.1.1 and v0.2.0 only"}
+  - {ac: 14, result: pass, how: "not triggered (one PR)"}
+  - {ac: 15, result: pass, how: "exact-key test names page_origin; probe: origin only; null for an opaque origin, which the wrapper refuses"}
+  - {ac: 16, result: pass, how: "launch-options test and the caller-page test; /proc environ of the real browser processes"}
+  - {ac: 17, result: pass, how: "the named test holds (500, 50, escape, URL with a query); gaps in findings 2 and 3"}
+  - {ac: 18, result: pass, how: "test under 022; probe under 000, 002 and 077"}
+  - {ac: 19, result: pass, how: "smoke npm-ci log and simman-smoke.ts (ci --ignore-scripts, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1); pin descends from 6420d6f; package diff c7d8643..c7b23e3 empty; pin worktree lists only node_modules/ as ignored"}
+  - {ac: 20, result: pass, how: "version 0.2.0 on 281a421 and c7b23e3; refspecs and tags before and after recorded in integrate.yaml; ls-remote now matches"}
+  - {ac: 21, result: pass, how: "public check rerun on both ranges and the PR text; the body has no smoke output and no ledger figure"}
+  - {ac: 22, result: pass, how: "only docs/overlay-schema.md under docs/ (generic); nothing under scenarios/; no image"}
+  - {ac: 23, result: pass, how: "PR text describes the change only; owner-decisions.md MIN-5 entry is open (it gates nothing)"}
+reliance: "Later capture stories may rely on the run report as evidence for simman_sha, result and basis, page_origin (fail-closed: null or foreign is refused), the step images and the file-safety guarantees, with --read-only and --allow-origin at c7b23e3. They must treat console, page_errors and URL text as untrusted page text that is not fully cleaned (findings 2 to 4), and cite it by report path and step index only. They should check the report's exact key set and screenshot paths themselves (finding 5), and prove the full-page kind on a view taller than the viewport (finding 7). Finding 1 needs page code the Ariadne UI lacks."
+commands:
+  - {cmd: "lane-env.sh ops npm --prefix simman/feat/report-evidence test (281a421)", exit: 0, result: "361/361, 0 skipped"}
+  - {cmd: "lane-env.sh ops npm --prefix simman/pin-c7b23e3 test (c7b23e3)", exit: 0, result: "412/412, 0 skipped"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, result: "60/60"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, result: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+  - {cmd: "simman-public-check.ts --range a4438c0..281a421; --range 6420d6f..c7b23e3; --text body --text title", exit: 0}
+  - {cmd: "gh pr view 5 / gh pr diff 5 (read-only; the diff equals git diff a4438c0..281a421)", exit: 0}
+  - {cmd: "git ls-remote origin", exit: 0}
+  - {cmd: "probes p1-text (pure), p2-spec, p3-run, p4-echo, p5-pr2rows (real Chromium, 127.0.0.1)", exit: 0}

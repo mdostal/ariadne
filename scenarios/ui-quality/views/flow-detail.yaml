@@ -1,0 +1,33 @@
+# Contract C1, one view of plan ui-quality-passes. Owner: view-manifest; from Step 6 this view's fix
+# story owns this file. Read only through scripts/ui-quality/manifest.ts. Personas are not listed here:
+# the rubric's applicability table (C2) alone says which persona sees which view. `primary` is the
+# main content of the loaded page state; where it does not match (an empty, error or not-found panel),
+# check 11 and capture use #main instead (scripts/ui-quality/manifest.ts, PRIMARY_FALLBACK).
+#
+# View: one flow at one member, its tiles and steps table (G1 view 10b).
+# Page states (brief rule (g)):
+# - loaded; partial (the path was found in a partial crawl: the partial-path notice); stale (the Stale
+#   scores badge); not-found (no path matched this flow at the shown member: the flow's own designed
+#   "not found" panel).
+# - Not measured shows only as a member tab's label inside another page state; a flow that no member
+#   has is the 404 page. No empty state, and no error panel: an unreadable member graph gives a notice
+#   and steps without thumbnails, not a panel.
+# Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
+# 7567073, so neither is a page state here.
+# Checks left out: 4 (the steps table has no sticky column). Check 6 applies: step thumbnails.
+# Tests: keyboard is gated by ui/e2e/keyboard/engine-ab.spec.ts (the engine A/B part of flow detail;
+# a11y-keyboard-specs maps flows to flows-table).
+schema: 1
+id: flow-detail
+kind: route
+source: ui/app/sets/[setId]/flows/[flowId]/page.tsx
+route: /sets/{setId}/flows/{flowId}
+seed: worst-case
+page_states: { loaded: flow-detail.loaded, partial: flow-detail.partial, stale: flow-detail.stale, not-found: flow-detail.not-found }
+primary: ".flow-steps"
+scroll_stops: [0, 0.5, 1]
+sizes: [desktop, phone, tablet, half-window]
+checks: [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]
+tests: [tree, modes, keyboard]
+exceptions: []
+budgets: []

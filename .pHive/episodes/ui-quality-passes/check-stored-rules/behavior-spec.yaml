@@ -1,0 +1,7 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-05T02:53:29Z"
+artifacts: [.pHive/epics/ui-quality-passes/specs/check-stored-rules.feature]
+notes:
+  - "One scenario per rule with its hit and its stated exclusion (the 980 px text document, off-canvas pairs, inner scrollers, labelled checkboxes and radios, short text links, no main landmark, landmarks not collected), the file shape, determinism, the character rule, the C9 and C12 pins and the SEC refusals."
+  - "missing-h1 is written as decidable only when no heading is stored: stored headings are h1/h2 texts without their level, so a state with headings is undecided (fact heading-level)."

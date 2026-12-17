@@ -1,0 +1,19 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T21:10:00Z"
+artifacts:
+  - "simman:engine/scenario.mjs (ACT_KEYS :45, compileStep :56-126, capture branch :94-111)"
+  - "simman:engine/bindings.mjs (KNOWN_ACT_VALUES :47, validateNativeStep :252-279)"
+  - "simman:engine/flow-runner.mjs (visionTap scroll :234-246, native :376-474 with capture :448-470, verify skip for capture :680-684 and verdict :709-713, context options :874-881)"
+  - "simman:engine/browser-context.mjs:6-20 (parseDevice), browserEnv :301"
+  - "simman:cli/run.mjs (flag table :85-106, value checks :117-122, key check :143-153)"
+  - "simman:engine/judge.mjs (judgeImages :658, promptContext :298, selectCriteria :328 reads scroll_stop and condition)"
+  - "simman:cli/judge.mjs readImage :66-96 (PR 5 review nit 10)"
+  - "simman:cli/report.mjs (C5 run-report keys: unchanged by a look)"
+  - "scripts/ui-quality/simman-smoke.ts (lintScenario :142, scenarioSteps :453, callsOfAct :475, step 3/4 :795-905: one run, capture steps only)"
+  - "scripts/ui-quality/ledger.ts usageProblem :400 (PR 5 review nit 9)"
+findings:
+  - "Line numbers in the story are PR 1 era; PR 5's branch has moved them (e.g. native at :376, context options at :874). Content as described."
+  - "The smoke runner runs the scenario once and knows only capture images: it needs --color-scheme (run once per scheme), look images <captures>/<name>/<k>.png, look in the lint, scenarioSteps and callsOfAct."
+  - "The seed's worst-case states table (/snapshots/worstcase-signed-out-desktop-20261201T000000Z/states) is long enough to scroll at 1440x900; home is not (PR 3 review nit 7)."
+  - "Ariadne's UI follows prefers-color-scheme (ui/app/globals.css), so the dark run differs from the light one."

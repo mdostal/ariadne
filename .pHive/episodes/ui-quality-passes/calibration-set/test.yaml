@@ -1,0 +1,64 @@
+step_id: test
+status: completed
+timestamp: "2026-12-03T17:45:00Z"
+artifacts:
+  - test/ui-quality-calibration.test.ts
+  - scenarios/ui-quality/calibration/set.yaml
+  - .pHive/episodes/ui-quality-passes/calibration-set/designer-confirm.yaml
+model_calls: none
+base: 08ad60f634bc3a1566a2c310c007f75234f8627f
+designer_evidence:
+  # Copied from scratch into this folder; the merged per-id record is designer-confirm.yaml.
+  - { file: designer-verdicts-round1.yaml, from: /pantheon/scratch/ariadne/uq/calibration-set/designer-verdicts.yaml, sha256: "bb724a2461429a8f9a0a49c970bd61b5fbb5a57ae9775eb8a858e91d8c0e0f3b", entries: 54 }
+  - { file: designer-verdicts-round2.yaml, from: /pantheon/scratch/ariadne/uq/calibration-set/designer-verdicts-round2.yaml, sha256: "42ee0c6866abd482dcd33fe739ece2d858f1fd99a1c2624f4b1bd28f181905d4", entries: 18 }
+counts: { entries: 55, seeded: 30, clean: 22, injection: 3, retired_ids: [cal-44, cal-53] }
+runs:
+  - command: "scripts/ui-sandbox.sh start --build 5c08ecadcd00be052c0ec42204166fd298a04c7d --mode look --port 3310"
+    exit: 0
+    note: "Instance 1 (i-3310), build 5c08eca: the build of the committed set and of the round-2 images the ui-designer read. Round 1's images were made on build 0d0e706, which differs from 5c08eca only in ui/app/progress/page.tsx (progress is not in the set), so those images are byte-identical on both builds (corrected after review finding 4). Between 5c08eca and 08ad60f nothing served under ui/ changed except ui/package.json's version field."
+  - command: "node --import tsx scripts/ui-quality/make-calibration.ts make --state /pantheon/scratch/ariadne/ui-sandbox/i-3310/state.json"
+    exit: 0
+    result: "55 images, every defect check held; every request to http://127.0.0.1:3310, none aborted; every document response carried the nonce style-src CSP; csp_bypassed false; content_sha256 equal before and after."
+  - command: "node --import tsx scripts/ui-quality/make-calibration.ts check"
+    exit: 0
+    result: "55 entries (30 seeded, 22 clean, 3 injection); 0 problems (designer record and images included)."
+  - command: "hash proof (scratch script): each confirmed verdict's sha256 == set.yaml sha256 == the new image == the image the designer read"
+    exit: 0
+    result: "36 round-1 entries still standing (11 clean, 25 seeded) and 16 round-2 entries (11 clean, 5 seeded): 0 mismatches; every seeded expect equals the designer's criterion and max_score. The 3 injection images are also byte-identical."
+  - command: "scripts/ui-sandbox.sh stop i-3310; scripts/ui-sandbox.sh start --build 5c08eca... --mode look --port 3310"
+    exit: 0
+    note: "Instance 2: a fresh copy of the same seed on the same port (the header prints the port)."
+  - command: "node --import tsx scripts/ui-quality/make-calibration.ts verify --state <instance 2 state.json> --root /pantheon/scratch/ariadne/uq/calibration-set/verify-root"
+    exit: 0
+    result: "55 of 55 image hashes equal set.yaml's; no mismatch, so the images are not committed (image root stays /pantheon/scratch/ariadne/ui-quality/calibration)."
+  - command: "node --import tsx --test test/ui-quality-calibration.test.ts"
+    exit: 0
+    result: "37 of 37 pass (refusals for perf and act mode, local-real data, a dead pid, REAL-DATA, TEST-SEED, BUILD-OVERRIDE, a wrong seed_id, a folder copied into runs/, a key in the environment, all before a page is opened)."
+  - { command: "npm run typecheck", exit: 0 }
+  - { command: "npm --prefix ui run typecheck", exit: 0 }
+  - { command: "scripts/env.sh node scripts/test-shard.mjs 1/3", exit: 0, result: "663 of 663 pass (holds test/ui-quality-calibration.test.ts)" }
+  - { command: "scripts/env.sh node scripts/test-shard.mjs 2/3", exit: 0, result: "564 of 564 pass" }
+  - { command: "scripts/env.sh node scripts/test-shard.mjs 3/3", exit: 0, result: "446 of 446 pass" }
+  - { command: "git status --porcelain -- ui/", exit: 0, result: "empty" }
+review_fixes:
+  # Appended 2026-12-03 after the review (needs_optimization, findings 1 to 5); the runs above are left as written.
+  - command: "lane-env.sh measure2 scripts/ui-sandbox.sh start --build 5c08ecadcd00be052c0ec42204166fd298a04c7d --mode look --port 3310"
+    exit: 0
+    note: "A fresh instance (i-3310, pid 337099, started 2026-12-03T19:20:30Z) of build 5c08eca from the frozen seed 88105fd5..., made after the review-fix code changes."
+  - command: "lane-env.sh measure2 node --import tsx scripts/ui-quality/make-calibration.ts verify --state <i-3310 state.json> --root <scratch>/neg-root --set <a copy of set.yaml with build_sha 0d0e706...>"
+    exit: 1
+    result: "refused [build-differs] before the browser was launched; no root was created (review finding 1, against a live instance)."
+  - command: "lane-env.sh measure2 node --import tsx scripts/ui-quality/make-calibration.ts verify --state /pantheon/scratch/ariadne/ui-sandbox/i-3310/state.json --root /pantheon/scratch/ariadne/uq/calibration-set/verify-root"
+    exit: 0
+    result: "55 of 55 image hashes equal set.yaml's; the build check passed (instance build_sha = set build_sha 5c08eca); csp_bypassed false; every document response carried the nonce style-src CSP; origins only http://127.0.0.1:3310, none aborted; content_sha256 equal before and after; the browser's .browser-<pid> folder under the root was removed at the end."
+    files:
+      - { file: verify.json, sha256: "cdd5fbb31a26028283d6d7cc9ca481072bf7de89cc3195ccca2c73c46875f0f6", note: "the verify result: equal 55, mismatches []" }
+      - { file: verify-run.json, sha256: "0a2b6d6911a1c1dec33d53cc4939335a36859101a401cbf810e3e3b68971bcd7", note: "that run's run.json: build_sha, seed_id, port, per-image sha256 and csp_header" }
+  - { command: "lane-env.sh measure2 scripts/ui-sandbox.sh stop /pantheon/scratch/ariadne/ui-sandbox/i-3310/state.json", exit: 0 }
+  - { command: "lane-env.sh measure2 node --import tsx --test test/ui-quality-calibration.test.ts test/ui-quality-manifest.test.ts", exit: 0, result: "102 of 102 pass (calibration 45, 8 new: review 1 x3, review 2 x2, review 3 x3; manifest 57)" }
+  - { command: "lane-env.sh measure2 node --import tsx scripts/ui-quality/make-calibration.ts check", exit: 0, result: "55 entries (30 seeded, 22 clean, 3 injection); 0 problems (designer record and images included)" }
+  - { command: "lane-env.sh measure2 npm run typecheck", exit: 0 }
+  - { command: "lane-env.sh measure2 npm --prefix ui run typecheck", exit: 0 }
+  - { command: "set.yaml from `schema: 1` to the end, sha256 before and after", exit: 0, result: "d21003a47fda0c45ccf9dbd1aea278d29d3cacfa941bb08bad87df0d2cb71408 both: only the header comment gained three lines (the --build line); no entry or hash changed" }
+  - { command: "git status --porcelain -- ui/", exit: 0, result: "empty" }
+  - { command: "unit shards 1/3, 2/3, 3/3", exit: null, result: "not rerun: the diff changes only make-calibration.ts, its test file, set.yaml's header comment and the markers under .pHive/episodes" }

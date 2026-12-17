@@ -1,0 +1,10 @@
+step_id: review
+status: passed
+timestamp: "2026-12-05T11:22:00Z"
+verdict: needs_optimization
+artifacts:
+  - /pantheon/scratch/ariadne/review/viewer-findings-review.md
+notes:
+  - "Reviewed b4f0931..b2d27f8. All acceptance criteria pass; no major finding. 3 minor, 4 nits."
+  - "Worth fixing before merge: the States filter changes the Partial crawl counts and notice; the reader's private-field pattern hides ordinary evidence such as a control named 'Password:'."
+  - "Re-ran the story's unit tests, both typechecks and quality-findings.spec.ts (7/7). Shards and the full UI suite were not re-run."

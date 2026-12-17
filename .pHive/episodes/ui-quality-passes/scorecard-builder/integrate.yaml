@@ -1,0 +1,9 @@
+step_id: integrate
+status: completed
+timestamp: "2026-12-02T12:23:49Z"
+artifacts:
+  - scripts/ui-quality/scorecard.ts
+  - scripts/ui-quality/findings.ts
+  - test/ui-quality-scorecard.test.ts
+  - test/fixtures/ui-quality/
+notes: "Committed on lane branch uq/scorecard-builder; the orchestrator merges into feat/ui-quality-passes after review."

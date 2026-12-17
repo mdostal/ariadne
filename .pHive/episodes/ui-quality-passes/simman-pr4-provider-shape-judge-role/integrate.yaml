@@ -1,0 +1,42 @@
+step_id: integrate
+status: completed
+timestamp: "2026-12-02T17:45:00Z"
+artifacts:
+  - scenarios/ui-quality/simman.pin
+  - docs/ui-quality/spend-ledger.jsonl
+  - scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml
+simman:
+  repository: firefly-events/simman
+  pr: https://github.com/firefly-events/simman/pull/6
+  pr_base: "feat/report-evidence 281a421 (PR 3, #5)"
+  pr_branch: feat/provider-return-shape
+  pr_head_sha: b46c245f54126413510b449c09a9a035d0111eed
+  integration_branch: integration/judge
+  previous_pin: c7b23e312e2341ad204c6ad626ffdb66c42b0a79
+  candidate_sha: 92a3e7c4f65465a0f700543d75a643a7658bb377
+  merge: "git merge --no-ff feat/provider-return-shape in the integration worktree; parents c7b23e3 and b46c245; no conflict"
+  npm_test_at_candidate: "exit 0, 441/441; judge canary passed (integration worktree, and again in the smoke run's step 1)"
+  package: "version 0.2.0 on b46c245 and 92a3e7c; git diff c7d8643..92a3e7c -- package.json package-lock.json is empty"
+  t3_link: "link_pull_request called with the PR URL"
+pushes:
+  - {refspec: "HEAD:refs/heads/feat/provider-return-shape", kind: "new branch, no force", resulting_sha: b46c245, guard_check: "simman-guard --check held", public_check: "--range 281a421..b46c245 --ref refs/heads/feat/provider-return-shape clean before the push; the hook's own check clean (c7d8643..b46c245)"}
+  - {refspec: "HEAD:refs/heads/integration/judge", kind: "fast-forward c7b23e3..92a3e7c (merge commit), no force", resulting_sha: 92a3e7c, guard_check: held, public_check: "--range c7b23e3..92a3e7c --ref refs/heads/integration/judge clean before the push; the hook's own check clean"}
+pr_text_check: "simman-public-check.ts --text <body file> --text <title file>: clean, exit 0, before gh pr create --body-file; the body holds no smoke output and no ledger figure"
+owner_decision_min5: "docs/ui-quality/owner-decisions.md 'Advisory for weaknesses in published SimMan (MIN-5)': state open, gates nothing; read before gh pr create"
+remote_tags_before: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+remote_tags_after: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+ls_remote_diff: "added refs/heads/feat/provider-return-shape (b46c245), refs/pull/6/head, refs/pull/6/merge; integration/judge c7b23e3 -> 92a3e7c; HEAD and main (c7d8643), every other branch and both tags unchanged"
+smoke:
+  command: "simman-smoke.ts --story simman-pr4-provider-shape-judge-role --mode look --scenario scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml --simman <detached worktree at 92a3e7c> --candidate 92a3e7c --device 1440x900 --out <scratch> --key-ref <the shared Gemini entry> --state <look instance of build d211bca> --expect-usage"
+  instance: "started with 'start --build d211bca --mode look' (no file under ui/ or src/ changed since d211bca), passed with --state, stopped after"
+  session: simman-pr4-provider-shape-judge-role-20261202T132931Z-c1de681a
+  exit: 0
+  steps: "1 npm ci --ignore-scripts + npm test 441/441 with the canary; 2 look instance 127.0.0.1:3312, data fixture, content hash checked; 5 reserved USD 2.40 (40 worst-case calls); 3 simman run exit 0 in 10.0 s, flags --base-url --device --captures --json --read-only --allow-origin --report --build-id --skip-verify; key held by the run child only, env checks 19 reads, no holder; 4 flowPassed 3/3, run report exact C5 keys with usage, simman_sha = candidate, read_only and skip_verify true, 3 steps each with page_origin = the instance origin and an image at run-report.json.steps/NN.png, models grounding/verify/synth/judge = gemini-2.5-flash, usage calls 2, input 2327, output 39 (--expect-usage held); viewport capture 1440x900, page text clean; 5 settled measured; 6 pin written"
+  browser_held_key: "no (the browser launch strips key variables since PR 3)"
+spend:
+  ledger_lines: "reserved 2.40 (40 calls, estimated), then settled 0.000796 (calls 2, input 2327, output 39, gemini-2.5-flash, estimated false), kind smoke"
+  story_usd_counted: 0.000796
+  ledger_sum_before: 0.904238
+  ledger_sum_after: 0.905034
+  committed_copy: "ledger.ts copy; byte-identical to the host ledger"
+metric: {name: simman.runs_reporting_token_usage, value: 1, target: 1}

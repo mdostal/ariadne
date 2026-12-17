@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "family": "sweep",
+  "view": "states-table",
+  "check": "check-1",
+  "sizes": [
+    "phone",
+    "tablet",
+    "half-window",
+    "reflow"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-states-table",
+  "recorded": "2026-12-02",
+  "note": "The states table widens the page (1126 to 1751px in loaded, partial and stale; 4px in empty and not-measured at reflow), with and without the column picker open."
+}

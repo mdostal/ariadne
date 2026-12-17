@@ -1,0 +1,295 @@
+id: sandbox-seed-freeze
+epic: ui-quality-passes
+title: A frozen, indexed and archived seed
+status: pending
+complexity: medium
+methodology: bdd
+step: 2
+depends_on: [sandbox-build-by-sha, seed-worst-case-fixture, view-manifest]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: sandbox.seed_states_per_member
+  direction: up
+  unit: count
+  baseline: 5
+  target: 6
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Read the number of states of each member (desktop, tablet, mobile) of the fixture-app crawl in the frozen seed (`states` length of each member's graph.json) and take the smallest. Today's fixtures hold 3 to 5 states per member (FIXTURE_MAX_STATES is 5 in ui/e2e/fixtures/make-runs.ts). The outline's target is 'the recorded number'; 6 is the lowest figure that is more than today's, and the recorded number is written in the story report"
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Adds the `seed` verb to scripts/ui-sandbox.sh and makes `start` serve from it. The seed is the one data set
+  every capture, sweep, judging session and performance script of the epic reads: a `home/` tree, a `runs/`
+  tree and `seed-index.json`. It is built once, frozen under an id, and archived, because a crawl stamps its
+  ids from the clock: regenerating would change every URL, and the baseline could then never be captured
+  again on "the same data". The story owns contract C16 (the seed index) and fills `seed_id` in contract C6.
+
+  What `seed` builds: the nine existing e2e generators, the worst-case generator of seed-worst-case-fixture,
+  and a crawl of the in-repo fixture app (test/fixtures/server.ts) at desktop, tablet and mobile at a larger,
+  recorded budget, measured. The existing fixtures hold 3 to 5 states per member and cannot show density.
+
+  Decisions that bind it:
+  - The seed crawl runs with ARIADNE_LOCK and ARIADNE_HOME inside the seed folder, as the performance audit
+    did, so it never holds the machine-wide crawl lock and never touches the real home.
+  - `seed_id` is a hash over the seed's file hashes. A second `seed` is a no-op. `start` verifies the seed
+    against its id and refuses one that does not match.
+  - An archive of the seed, with its hash, is kept outside the working scratch, under
+    /pantheon/shared/ariadne/ui-quality/seed-archive/, and a lost seed is restored from it with the same id.
+  - Clock rule. Page states that depend on the clock are marked in the index. `start` rewrites the heartbeat
+    of entries marked `restamped` in the instance's copy, and of no others; the seed itself never changes.
+  - `start` copies the seed into the instance's own `home/` and `runs/`; instances never share a folder with
+    the seed or with each other.
+
+  It is on the sandbox track, after sandbox-build-by-sha (both edit scripts/ui-sandbox.sh). Its tests go
+  in a new file, test/ui-sandbox-seed.test.ts. It does not edit test/ui-sandbox.test.ts, which
+  proof-grade-home owns in Step 1 (planner ruling: this story and proof-grade-home have no dependency path
+  between them, so they share no file).
+
+  DO: the `seed` verb; ui/e2e/fixtures/make-sandbox-seed.ts; seed-index.json; `seed_id`; verification and
+  restamping in `start`; the archive and its restore; the tests.
+  DO NOT: edit any existing generator, make-worst-case-set.ts, test/fixtures/server.ts or
+  ui/e2e/global-setup.ts; build the chart site or serve the guide (sandbox-viewer-guide); crawl anything but
+  the fixture app on 127.0.0.1; weaken any refusal of sandbox-start-fail-closed; delete the seed or its
+  archive (final-grade-scorecard does, after the owner signs); write outside /pantheon.
+acceptance_criteria:
+  - >-
+    Given no seed, when `scripts/env.sh scripts/ui-sandbox.sh seed` runs, then it runs the nine generators
+    (make-runs, make-table-set, make-compare-set, make-features-set, make-flows-set, make-graph-color-set,
+    make-overview-set, make-suggestions-set, make-tree-snapshot) and make-worst-case-set into the seed's
+    `runs/` and `home/`, then crawls the fixture app as one crawl set at desktop, tablet and mobile at the
+    budget written in ui/e2e/fixtures/make-sandbox-seed.ts and measures that set; the budget is printed and
+    recorded.
+  - >-
+    Given the seed crawl while it runs, when its environment is read, then ARIADNE_LOCK is a file inside the
+    seed folder and ARIADNE_HOME is the seed's `home/`; the machine-wide lock
+    (/pantheon/shared/ariadne/home/crawl.lock) is neither created nor held by it, and a canary folder handed in
+    as the caller's ARIADNE_HOME has the same listing before and after.
+  - >-
+    Given the finished seed, when it is listed, then it holds `home/`, `runs/` and `seed-index.json`; the index
+    has `schema: 1`, `seed_id` and `sets`; every page-state key the worst-case generator's summary provides is
+    under `sets.worst-case` with its `params` and `clock` value unchanged; the page states the other generators
+    and the fixture crawl provide are under a second set name; and every `params` value names an id that exists
+    in the seed. An entry whose view's route has no parameter (home.loaded, progress.loaded, not-found.loaded)
+    has empty `params`.
+  - "Given the seed, when `seed_id` is recomputed from the files (the SHA-256 of the sorted list of relative path and file SHA-256 for every file under `home/` and `runs/`, plus seed-index.json with its `seed_id` field blanked), then it equals the `seed_id` in seed-index.json; changing one byte of any file changes it."
+  - "Given an existing seed that verifies, when `seed` runs again, then it is a no-op: it exits 0, runs no generator and no crawl, and every file's hash and modification time is unchanged."
+  - "Given a seed in which one file was altered or removed after freezing, when `start` runs, then it recomputes the id, finds the mismatch, exits non-zero and serves nothing; given an intact seed, `start` writes that `seed_id` into state.json."
+  - >-
+    Given a frozen seed, when the archive folder is listed, then
+    /pantheon/shared/ariadne/ui-quality/seed-archive/ holds an archive of the seed and a file with the
+    archive's SHA-256, both named by the `seed_id`. Given the seed folder is then deleted, when the restore
+    runs, then the seed is back with the same `seed_id` and passes `start`'s verification; the test does this
+    with a small stand-in seed and an archive root under $TMPDIR.
+  - >-
+    Given a seed whose index marks one job entry `clock: restamped` and others `clock: static`, when an
+    instance is started, then in the instance's `home/` the restamped job's `heartbeatAt` is within a few
+    seconds of the start time, every static job file is byte-identical to the seed's, and no file inside the
+    seed folder has changed.
+  - "Given one seed, when two instances are started from it, then they listen on two different ports, each has its own copy under `<instance>/home` and `<instance>/runs`, both state files carry the same `seed_id`, and the same route returns the same body from both."
+  - "Given the first real seed, when the story report is read, then it records the crawl budget, the crawl's wall time with the load average, the number of states per member, and the size on disk of the seed and of its archive; a disk budget for the seed was written before the crawl started and the free space under /pantheon was checked against it."
+  - >-
+    [view-manifest keys] Given the finished seed, when `loadManifest({ seedIndexPath: <seed>/seed-index.json })`
+    of scripts/ui-quality/manifest.ts reports cross-references, then no page-state key is reported invalid: every
+    key the 18 view entries name is under the entry's `seed` set (`worst-case` for the 15 route views, `default`
+    for viewer-graph, viewer-table and guide-card). A test in test/ui-sandbox-seed.test.ts asserts it.
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, every earlier test in test/ui-sandbox.test.ts and test/ui-sandbox-build.test.ts still passes, this story's tests are in test/ui-sandbox-seed.test.ts, `git diff --stat` shows no change to test/ui-sandbox.test.ts, and nothing was written under /home, /root, /tmp or /var/tmp."
+  - >-
+    [SEC MAJ-2] Given the frozen seed, when the story is integrated, then its id is committed as the one line of
+    scenarios/ui-quality/seed.id, and `start` refuses a seed whose computed id differs from that file: a test
+    with a self-consistent stand-in seed whose id is not the committed one gets a non-zero exit and nothing
+    served.
+  - >-
+    [SEC MAJ-2] Given an instance started from the seed, when a fresh content hash of the untouched instance is
+    taken, then it equals state.json's `content_sha256`, which `start` computed after it copied the seed and
+    wrote the restamped entries; `start` still has no option that names a source folder for a fixture instance.
+  - >-
+    [SEC MIN-2] Given the instance after the seed is copied, when every `set.json` under `<instance>/runs` is
+    read, then no `runDir` or `configPath` string in it resolves outside the instance folder (test).
+steps:
+  - id: research
+    description: >-
+      Read scripts/ui-sandbox.sh as left by sandbox-build-by-sha, and test/ui-sandbox.test.ts and
+      test/ui-sandbox-build.test.ts for their helpers (neither is edited). Read the nine
+      generators' usage lines and arguments (make-compare-set, make-flows-set and make-worst-case-set take a
+      source snapshot id; make-flows-set and make-worst-case-set also take the home folder) to fix their
+      order after make-runs. Read ui/e2e/fixtures/make-runs.ts for how a crawl set of the fixture app is run
+      and measured in process (buildConfig, runCrawlSet, measureSet, startFixture), src/lock.ts (ARIADNE_LOCK),
+      src/paths.ts (ARIADNE_HOME, ARIADNE_RUNS), the worst-case generator's summary line, and
+      ui/lib/job-health.ts. Read the performance audit's fixture-crawl commands
+      (.pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md, lines 275 to 279).
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria: what seed runs; the crawl's own lock and home; the seed's three parts and the index entries; the id over file hashes; the no-op; start's verification and refusal; archive and restore with the same id; restamping only restamped entries and only in the instance; two instances from one seed; the recorded budget, duration and sizes."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write ui/e2e/fixtures/make-sandbox-seed.ts: run make-runs, then the other eight generators and the
+      worst-case generator in dependency order, then the larger crawl set of the fixture app at three
+      viewports and its measure; collect the page-state entries and print them. In scripts/ui-sandbox.sh add
+      `seed` (no-op when the seed verifies; restore when the seed is missing and an archive exists; otherwise
+      write the disk budget, check free space, run make-sandbox-seed.ts with ARIADNE_LOCK, ARIADNE_HOME and
+      ARIADNE_RUNS inside the seed folder, write seed-index.json, compute `seed_id`, make the seed read-only,
+      archive it with its hash) and extend `start` (verify the id, refuse a mismatch, copy the seed into the
+      instance, restamp the restamped job entries in the copy, write `seed_id` into state.json).
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Write test/ui-sandbox-seed.test.ts (new; `npm test` runs every test/**/*.test.ts) with a small stand-in
+      seed built by the test (a few files, an index with
+      one static and one restamped job entry): the id computation, the no-op, the tamper refusal, archive and
+      restore, restamping, two instances. No crawl runs inside `npm test`. Then build the real seed once by
+      hand through scripts/env.sh, start two look instances from it, compare a route's body across them, and
+      record budget, duration, states per member and sizes. Run `scripts/env.sh npm test`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that the crawl cannot take the machine-wide lock or reach the real home, that a second seed can never regenerate ids while a seed or an archive exists, that start never writes into the seed, that only restamped entries change in an instance, that the archive is outside the working scratch, and that every refusal of sandbox-start-fail-closed is intact."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes. Report the seed_id, the archive's path and the second set's name to the orchestrator; capture-route-views, sandbox-self-crawl, mobile-projects-harness and perf-baseline-budgets wait on this story."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "bash (the script), typescript via tsx (the seed generator and the test)", crawl: "the in-process crawl-set API (src/crawl/crawl-set.ts) against the fixture app on 127.0.0.1, playwright 1.64.1", storage: "graph.json, scores.json, set.json under runs/; job, queue and overlay JSON under home/"}
+  key_files:
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed, extended by sandbox-build-by-sha: this story adds `seed` and makes `start` verify, copy and restamp"}
+    - {path: test/ui-sandbox.test.ts, purpose: "NEW in sandbox-start-fail-closed and owned by proof-grade-home in Step 1: read for its helpers; every test in it must still pass; not edited"}
+    - {path: ui/e2e/fixtures/make-runs.ts, purpose: "generator 1 of 9, and the pattern for crawling and measuring the fixture app in process (maxStates 5 today)"}
+    - {path: ui/e2e/fixtures/make-table-set.ts, purpose: "generator; takes the runs folder"}
+    - {path: ui/e2e/fixtures/make-compare-set.ts, purpose: "generator; takes the runs folder and a source snapshot id"}
+    - {path: ui/e2e/fixtures/make-features-set.ts, purpose: "generator; takes the runs folder"}
+    - {path: ui/e2e/fixtures/make-flows-set.ts, purpose: "generator; takes the runs folder, the home folder and a source snapshot id"}
+    - {path: ui/e2e/fixtures/make-graph-color-set.ts, purpose: "generator; takes the runs folder"}
+    - {path: ui/e2e/fixtures/make-overview-set.ts, purpose: "generator; takes the runs folder"}
+    - {path: ui/e2e/fixtures/make-suggestions-set.ts, purpose: "generator; writes a set with suggestions and an empty one"}
+    - {path: ui/e2e/fixtures/make-tree-snapshot.ts, purpose: "generator; one snapshot for the metric tree"}
+    - {path: ui/e2e/fixtures/make-worst-case-set.ts, purpose: "NEW in seed-worst-case-fixture: prints the page-state summary copied into sets.worst-case"}
+    - {path: ui/e2e/fixtures/hostile.ts, purpose: "the hostile strings make-runs plants; they are part of the seed. Read only"}
+    - {path: test/fixtures/server.ts, purpose: "the fixture app (startFixture, on an ephemeral 127.0.0.1 port): the seed crawl's target. Read only"}
+    - {path: src/lock.ts, purpose: "the crawl lock path: ARIADNE_LOCK, else ARIADNE_HOME/crawl.lock"}
+    - {path: src/paths.ts, purpose: "ARIADNE_HOME and ARIADNE_RUNS resolution; private directory and atomic write helpers"}
+    - {path: ui/lib/job-health.ts, purpose: "the clock comparison that makes a frozen running job read 'not responding'"}
+    - {path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md, purpose: "line 277: the audit's fixture crawls ran with ARIADNE_RUNS and ARIADNE_LOCK in its own scratch"}
+files_to_modify:
+  - {file: scripts/ui-sandbox.sh, change: "exists from sandbox-start-fail-closed (new in this epic); add `seed` (generate, index, id, read-only, archive; no-op and restore); `start` verifies the seed id, copies the seed into the instance, restamps restamped entries, writes seed_id"}
+  - {file: ui/e2e/fixtures/make-sandbox-seed.ts, change: "NEW: runs the nine generators and the worst-case generator, the larger fixture-app crawl at three viewports and its measure; prints the page-state entries"}
+  - {file: test/ui-sandbox-seed.test.ts, change: "NEW: this story's own test file (test/ui-sandbox.test.ts is not edited): seed id, no-op, tamper refusal, archive restore with the same id, restamping, two instances from one seed"}
+  - file: "scenarios/ui-quality/seed.id"
+    change: "NEW: one line, the id of the frozen seed; `start`, capture.ts and the session runner compare a seed's or an instance's id with it ([SEC MAJ-2])"
+code_examples:
+  - title: "Crawling and measuring the fixture app in process, as the seed's larger crawl does with a bigger budget (ui/e2e/fixtures/make-runs.ts)"
+    file: ui/e2e/fixtures/make-runs.ts
+    snippet: |
+      const fx = await startFixture();
+      try {
+        const config = buildConfig({
+          target: "fixture",
+          startUrl: fx.url,
+          budget: { maxStates: FIXTURE_MAX_STATES, maxDepth: 4, timeLimitSec: 120, perRouteCap: 6, maxActionsPerState: 40, maxSelectOptions: 2 },
+          politeness: { actionDelayMs: 250, settleTimeoutMs: 1500, navigationTimeoutMs: 10000, maxLoadAvg: 0, loadWaitSec: 1 },
+          outDir: root,
+        });
+        const base = { config, mode: "bounded" as const, flowsFirst: false, resumeSetId: null, sessionLimitSec: null, totals: { states: null, timeSec: null }, log: () => {} };
+  - title: "How the suite runs a generator as a child with its own runs root (ui/e2e/global-setup.ts): seed does the same with the seed's folders"
+    file: ui/e2e/global-setup.ts
+    snippet: |
+      const r = spawnSync(process.execPath, ["--import", "tsx", "ui/e2e/fixtures/make-runs.ts", E2E_RUNS], {
+        cwd: REPO,
+        env: { ...process.env, ARIADNE_RUNS: E2E_RUNS },
+        encoding: "utf8",
+        timeout: 900_000,
+      });
+      if (r.status !== 0) {
+        throw new Error(`make-runs.ts failed (exit ${r.status ?? r.signal ?? r.error?.message}):\n${r.stderr}`);
+      }
+      const summary = r.stdout.trim().split("\n").pop() ?? "";
+      JSON.parse(summary); // fails the run on anything but make-runs' JSON line
+  - title: "ARIADNE_LOCK and ARIADNE_RUNS are passed through by scripts/env.sh only when they are under /pantheon"
+    file: scripts/env.sh
+    snippet: |
+      # Optional overrides (src/lock.ts, src/paths.ts): no default, but when set they obey the same rule.
+      _ae_lock=""
+      _ae_runs=""
+      if [ -n "${ARIADNE_LOCK:-}" ]; then _ae_lock="$(_ariadne_env_value ARIADNE_LOCK "")" || return 1; fi
+      if [ -n "${ARIADNE_RUNS:-}" ]; then _ae_runs="$(_ariadne_env_value ARIADNE_RUNS "")" || return 1; fi
+  - title: "The clock comparison behind the `clock` field (ui/lib/job-health.ts)"
+    file: ui/lib/job-health.ts
+    snippet: |
+      /** C9's crash window (CRASH_HEARTBEAT_SEC in src/jobs.ts, 120 s): no heartbeat for longer reads "not responding". */
+      export const NOT_RESPONDING_MS = 120_000;
+      /** How often a not-responding job is polled (and the page re-rendered for it). */
+      export const SLOW_POLL_MS = 10_000;
+design_decisions:
+  - decision: >-
+      Contract C16, the seed index, owned here. File `seed-index.json` at the root of the frozen seed:
+      `schema` (1); `seed_id` (string); `sets`, a map from a set name to a map from a page-state key to
+      `{ "params": { ... }, "clock": "static" | "restamped" }`. `params` holds the route parameters that key
+      needs: any of `snapshotId`, `setId`, `stateId`, `flowId`, `target`, and `id` for a job. A page-state key
+      is `<view id>.<state>` (for example `states-table.loaded`, `job.failed`, `job.running`). Readers: the
+      manifest loader, capture, the sweep and the performance scripts; without the index `{snapshotId}`,
+      `{setId}`, `{stateId}`, `{flowId}`, `{target}` and a job id cannot be resolved. A reader rejects an
+      unknown `schema` and an unknown key; a field added later is optional with a default; any other change
+      bumps `schema` and is made by this story's owner line.
+    rationale: "Outline section 2.1, C16 and the version rule. Ids in a crawled seed carry timestamps, so every consumer must look parameters up instead of writing them down."
+  - decision: "Two set names. `worst-case` holds exactly the entries of the worst-case generator's summary. `default` holds the page states the other nine generators and the larger fixture-app crawl provide, including `viewer-graph.loaded`, `viewer-table.loaded` and `guide-card.loaded` with the fixture crawl's desktop snapshot id."
+    rationale: "The outline names only `worst-case` (C1 and C16) and calls the crawl 'the default seed' in this story's metric; `default` is the name fixed here and used by view-manifest. Indexing the three non-route keys now means sandbox-viewer-guide adds no index entry, so the seed id does not change after the route views were captured."
+  - decision: "`seed_id` is the SHA-256 of the sorted lines `<relative path> <file SHA-256>` for every file under `home/` and `runs/`, followed by the SHA-256 of seed-index.json with its `seed_id` field set to the empty string. After the id is written the seed is made read-only."
+    rationale: "Outline criterion 4 ('a hash over the seed's file hashes'). The index carries the id, so it cannot hash itself whole; blanking one field keeps the index's entries inside the id."
+  - decision: "`seed` never regenerates over an existing seed or archive. Seed present and verified: no-op. Seed missing and an archive present: restore and verify. Neither: generate. Replacing a seed is a deliberate, separate act the story's usage text describes, and is not done in this epic after the first capture."
+    rationale: "Outline criteria 5 and 6 and risk 17: a crawl stamps ids from the clock, so a lost seed cannot be rebuilt any other way, and a silently regenerated seed would break 'same data' for the re-grade."
+  - decision: "The seed lives at /pantheon/scratch/ariadne/ui-sandbox/seed/ and its archive at /pantheon/shared/ariadne/ui-quality/seed-archive/<seed_id>.tar with <seed_id>.sha256 beside it. The tests use roots under $TMPDIR."
+    rationale: "Outline criterion 6: the archive is kept outside the working scratch, because scratch is what a clean-up removes."
+  - decision: "`start` copies the seed's `home/` and `runs/` into the instance and restamps only there: for each index entry marked `restamped`, the job file named by `params.id` gets `heartbeatAt` set to the start time. Capture and judging read only `clock: static` entries, so a restamped job is seen only by act runs and smoke runs."
+    rationale: "C16 clock rule and outline criterion 7. The seed must stay byte-identical for its id to hold, and a frozen running job would otherwise read 'not responding'."
+  - decision: "The seed crawl is run in process by make-sandbox-seed.ts with the crawl-set API, as make-runs.ts does, with a budget above 5 states per member that is written in that file and printed. The script sets ARIADNE_LOCK=<seed>/crawl.lock, ARIADNE_HOME=<seed>/home and ARIADNE_RUNS=<seed>/runs for it."
+    rationale: "Outline criteria 1, 2 and 9, and the audit's commands (ARIADNE_RUNS and ARIADNE_LOCK in its own scratch). The crawl of a 127.0.0.1 fixture must not queue behind, or block, a real crawl holding the machine-wide lock."
+  - decision: "[SEC MAJ-2] The frozen seed's id is committed as the one line of scenarios/ui-quality/seed.id. `start` refuses a seed whose computed id differs from that file, and every consumer compares state.json's `seed_id` with it. `content_sha256` is computed after the seed was copied and its restamped entries were written. The tests point the script at a stand-in seed.id through the same test root that points it at a stand-in seed."
+    rationale: "Audit finding MAJ-2: `start` verified a seed against the id inside the seed's own index, so any folder with a self-consistent index passed. An id committed in the repository is the one a seed has to match. The test hook is the planner's, so that the stand-in seeds of the existing criteria still start."
+  - decision: "[SEC MIN-2] After the copy, no `runDir` or `configPath` string in any `set.json` of the instance resolves outside the instance folder."
+    rationale: "Audit finding MIN-2: a seed file that names a path outside the instance would lead a reader out of it."
+cross_cutting:
+  - {concern: documentation, action: "Update the usage header of scripts/ui-sandbox.sh: `seed` (what it builds, the no-op, restore, where the seed and archive live) and what `start` now verifies and restamps. A header comment in make-sandbox-seed.ts lists the generators in order and the crawl budget."}
+  - {concern: crawl-safety, action: "The seed crawl uses the unchanged crawler through the crawl-set API against the fixture app on 127.0.0.1 only; no file named in the concern is edited. Risky controls stay mapped and unpressed and non-GET requests stay aborted by the existing layers; the story sets only budget and politeness values in its config, and keeps the crawl's lock and home inside the seed."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
+risks:
+  - {severity: medium, description: "Outline risk 17: the seed is lost and cannot be rebuilt.", mitigation: "The archive with its hash under /pantheon/shared/ariadne/ui-quality/seed-archive/; a restore test that ends with the same seed_id; `seed` restores instead of regenerating when an archive exists."}
+  - {severity: medium, description: "Outline risk 19: the seed crawl or the copies made per instance exceed the disk.", mitigation: "A disk budget is written and free space checked before the crawl; the seed's and archive's sizes are recorded; each instance holds one copy and is removed by stop's caller."}
+  - {severity: medium, description: "The larger crawl of the fixture app stays thin (the fixture app is small), so the metric barely moves.", mitigation: "Record the number reached; the worst-case fixture carries the density checks (outline assumption table)."}
+  - {severity: medium, description: "Host load makes the crawl slow or trips its load wait.", mitigation: "Politeness values are set for a local fixture as make-runs.ts does; the duration is recorded with the load average and is not asserted."}
+  - {severity: low, description: "Files in the seed hold absolute paths of the seed folder (set.json members' runDir, a job's lastRunDir), which are wrong inside an instance's copy.", mitigation: "The read library resolves members by id under the runs root and the UI shows only the last path segment of lastRunDir; criterion 9 compares a route's body across two instances, which would differ if a path leaked into a page."}
+  - {severity: low, description: "Verifying the seed id on every start is slow for a large seed.", mitigation: "Record the verification time; it is a hash of files on local disk and runs once per start."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) `seed` runs the nine generators and the worst-case generator, then crawls the fixture app at
+      desktop, tablet and mobile at a recorded budget and measures it. (2) The seed crawl uses a lock file and a home
+      inside the seed directory, as the audit did, so it never holds the machine-wide crawl lock or touches the real
+      home. (3) The seed holds `home/`, `runs/` and `seed-index.json`; every page state a generator provides has an index
+      entry, with its `clock` value.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) `seed_id` is a hash over the seed's file hashes. (5) A second `seed` is a no-op. `start` verifies the seed
+      against its id and refuses a seed that does not match. (6) An archive of the seed, with its hash, is kept outside
+      the working scratch, under `/pantheon/shared/ariadne/ui-quality/seed-archive/`, and a test restores a deleted seed
+      from it with the same `seed_id`. A crawl stamps ids from the clock, so a lost seed cannot be rebuilt any other way.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (7) `start` restamps the heartbeat of entries marked `restamped`, and of no others. (8) Two instances started from
+      one seed serve the same data on different ports. (9) The crawl budget, its duration and the seed's size on disk are
+      recorded.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      { "schema": 1, "seed_id": "…",
+        "sets": { "worst-case": {
+          "states-table.loaded": { "params": { "snapshotId": "…" }, "clock": "static" },
+          "job.failed":          { "params": { "id": "…" }, "clock": "static" },
+          "job.running":         { "params": { "id": "…" }, "clock": "restamped" } } } }

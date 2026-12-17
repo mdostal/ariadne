@@ -1,0 +1,27 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T19:40:00Z"
+artifacts:
+  - "simman:engine/__tests__/judge.test.mjs (62 tests, incl. 'judge canary: the key reaches no output')"
+  - "simman:engine/__tests__/judge-fakes.helpers.mjs, engine/__tests__/judge-child-fetch.helpers.mjs"
+  - "simman:cli/__tests__/judge.test.mjs (8)"
+  - "simman:engine/__tests__/providers.test.mjs (+6)"
+  - "simman:engine/__tests__/phone-auth-block.test.mjs (+2: retype routes and control, real Chromium)"
+  - test/ui-sandbox.test.ts (simman-pr5 block, 12 tests; stand-in simman judge speaks C4's command line)
+  - test/ui-quality-judge-loader.test.ts (new, 9 tests on the landed rubric and personas)
+install: "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 lane-env.sh ops npm --prefix <feat/judge-stored-image> ci --ignore-scripts: exit 0"
+negative_controls:
+  - "canary: a planted stderr write of the key (lower-cased) in cli/judge.mjs fails 'judge canary: the key reaches no output'; restored"
+  - "speculation: with the retype guards removed, the [SEC] retype test fails (a GET prefetch reached B); restored. The control test shows all 11 routes prefetch without the allowlist."
+commands:
+  - {cmd: "lane-env.sh ops npm --prefix <feat/judge-stored-image> test @2af1cf7", exit: 0, pass: "475/475 (397 at dc521f6)"}
+  - {cmd: "npm test in the smoke run's step 1 at the candidate 4264ce2 (pin worktree)", exit: 0, pass: "475/475, judge canary passed"}
+  - {cmd: "node --test engine/__tests__/judge.test.mjs", exit: 0, pass: "62/62"}
+  - {cmd: "node --test cli/__tests__/judge.test.mjs", exit: 0, pass: "8/8"}
+  - {cmd: "node --test engine/__tests__/providers.test.mjs", exit: 0, pass: "59/59"}
+  - {cmd: "node --test --test-name-pattern=retype engine/__tests__/phone-auth-block.test.mjs", exit: 0, pass: "2/2"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "88/88"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-judge-loader.test.ts (pin worktree 4264ce2)", exit: 0, pass: "9/9"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+  - {cmd: "lane-env.sh ops node .pHive/episodes/ui-quality-passes/rubric-core-two-personas/check-simman-loader.mjs <pin-4264ce2>", exit: 0, pass: "ALL CHECKS PASS"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}

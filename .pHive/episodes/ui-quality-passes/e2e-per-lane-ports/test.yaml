@@ -1,0 +1,16 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T05:05:00Z"
+artifacts: [test/ui-e2e-slots.test.ts]
+results:
+  slot_arithmetic: "node --import tsx --test test/ui-e2e-slots.test.ts: 17/17 pass (default = slot 1 as at 7567073; slots 1-3 ports, root, lock; nine distinct ports 3301-3309; 12 refused values name ARIADNE_E2E_SLOT)"
+  scripted_checks: "37/37 pass, run through the lane wrapper with a scratch TMPDIR and `playwright test --list` (which loads the config in the runner)"
+  own_root: "slot 2 load recreated only slot 2's root (home/jobs, empty runs, stub.log, server.log); planted slot 1 and slot 3 roots hashed identical before and after"
+  worker_load: "TEST_WORKER_INDEX set: no reset, no lock file, no port check (3304 held by a listener, load exit 0)"
+  taken_port: "a listener on 3307, 3308, 3309 in turn: exit 1 before anything, message names the port (e.g. 'e2e slot 3: port 3308 (FRAMER_PORT) already in use on 127.0.0.1'), slot 3 root untouched, lock released; a full `playwright test` with 3307 taken fails the same way, with no build and no test run"
+  lock: "dead holder pid taken over at once (no wait); a live src/lock.ts holder made a slot 3 start print 'held by pid N; waiting', leave the root alone, then take the lock after release (17 s); slot 2 did not wait on slot 3"
+  side_by_side: "slot 2 (lane-measure2) and slot 3 (lane-measure2b, same commit) full `npm --prefix ui run test:e2e` at the same time, under one hold of the wrapper's machine-wide lock: both exit 0, 275/275 each (16.1 m and 16.4 m of tests; 966 s and 984 s wall). Lock samples every minute named each runner's playwright pid; both lock files gone after"
+  default_slot: "lane-env.sh measure2 npm --prefix ui run test:e2e (wrapper's outer flock held, no slot set): exit 1, 269 passed, 1 failed, 5 did not run (13.7 m; 835 s wall). Failure: measure.spec.ts:106 axe 'document-title' on html right after the Done refresh, a load-time race (load average ~49); it passed in both slot 2 and slot 3 runs. measure.spec.ts alone in slot 1 afterwards: exit 0, 6/6. A second slot 1 start from lane-measure2b with the same TMPDIR, made mid-run, waited the whole run naming pid of the runner, then took the lock: exit 0"
+  unit_suite: "lane-env.sh measure2 npm test: 1119/1119 pass; posttest check-tmp-spill exit 1 on one empty /tmp/playwright-artifacts-jFCzc4 (22:58:05 local) that no code in this story creates; left in place (not created by this lane as far as can be shown)"
+  typecheck: "npm run typecheck exit 0; npm --prefix ui run typecheck exit 0"
+  wall_time_note: "docs/ui-quality/README.md (epic-base-and-timing) is not in this lane's base; the single-run figure is this lane's slot 1 run (835 s wall)"

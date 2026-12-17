@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "gesture-lazy",
+  "view": "state-detail",
+  "check": "check-5",
+  "sizes": [
+    "tablet"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-state-detail",
+  "recorded": "2026-12-03",
+  "note": "tablet: a touch drag that starts on the screenshot (.shot-scroll, 80vh, overflow auto) leaves the page still (visualViewport.pageTop unchanged, polled 5 s) on loaded, stale and not-measured: at tablet the screenshot region overflows vertically (scrollHeight 1121, clientHeight 817), so it takes the gesture. phone holds: the region does not overflow there (548/548), a drag on it moves the page (loaded 736 -> 875, stale and not-measured 435 -> 574), and the only vertical scroll owner on the first screen is the document. (Loaded overflows sideways at phone, 956 px wide behind the 390 px screen, and at tablet, 955 px behind 768; check 5 reads the visual viewport, decision 26, so that is not a check-5 cause.)"
+}

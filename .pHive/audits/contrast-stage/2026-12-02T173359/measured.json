@@ -1,0 +1,1733 @@
+{
+ "schema": 1,
+ "values": [
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 51
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 51
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 23
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 23
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "home",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "desktop",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "desktop",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "phone",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "phone",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "phone",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "phone",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "tablet",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "job",
+   "page_state": "not-responding",
+   "size": "tablet",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "desktop",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "desktop",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "phone",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "phone",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "phone",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "phone",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "tablet",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "empty",
+   "size": "tablet",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "desktop",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "desktop",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "phone",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "phone",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "phone",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "phone",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "tablet",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "error",
+   "size": "tablet",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "priorities",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "progress",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "desktop",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 5
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 5
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "phone",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "loaded",
+   "size": "tablet",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "desktop",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "desktop",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 2
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "phone",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "phone",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 2
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "phone",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "phone",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 2
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 2
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "tablet",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "not-measured",
+   "size": "tablet",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "desktop",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "desktop",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "desktop",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "desktop",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "phone",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 2
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "phone",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "phone",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "phone",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 2
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "phone",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "phone",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 2
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "tablet",
+   "condition": "dark",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast failing elements (measured; informs, does not gate)",
+   "value": 0
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "tablet",
+   "condition": "light",
+   "name": "contrast elements axe could not decide (measured; informs, does not gate)",
+   "value": 2
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "tablet",
+   "condition": "light",
+   "name": "lowest WCAG 2 ratio (measured; informs, does not gate)",
+   "value": "no failing element"
+  },
+  {
+   "view": "set",
+   "page_state": "stale",
+   "size": "tablet",
+   "condition": "light",
+   "name": "APCA Lc (measured; informs, does not gate)",
+   "value": "no failing element"
+  }
+ ]
+}

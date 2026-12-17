@@ -1,0 +1,27 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T06:33:07Z"
+artifacts:
+  - scripts/perf/make-synth-set.mjs
+  - scripts/perf/time-pages.sh
+  - scripts/perf/states-client.mjs
+  - scripts/perf/graph-view.mjs
+  - scripts/perf/bench-read.ts
+  - scripts/perf/bench-list.ts
+  - scripts/perf/axe-cost.mjs
+  - scripts/perf/reencode.mjs
+  - scripts/perf/bench-checkpoint.ts
+  - scripts/perf/bench-betweenness.ts
+  - scripts/perf/run-fixtures.mts
+  - scripts/perf/cpu-tree.sh
+  - scripts/perf/README.md
+notes: >-
+  Scripts extracted from audit.md's fenced blocks; path edits only (lane-ops imports to ../../src,
+  ../../test, the bare 'playwright' specifier and an import.meta.url path for axe-core) plus --states N
+  on make-synth-set.mjs. Flayr copy at /pantheon/scratch/ariadne/ui-quality/perf/runs (3 files per member,
+  no screens), measured, made read-only; synthetic x4, x10 and --states 1000 sets built and measured
+  beside it, then the whole runs folder made read-only. Served by one perf instance (i-3310) started with
+  start --mode perf --data local-real --source; all twelve scripts run through the lane wrapper, outputs in
+  /pantheon/scratch/ariadne/ui-quality/perf/out. Instance stopped and its folder (a copy of the data)
+  removed. The sandbox build exits 1 in ui's postbuild check-trace (pre-existing at 635c579, see README
+  "Build note"); the standalone output it produced was served.
