@@ -196,13 +196,28 @@ export const RELAY_CLOSE_GRACE_MS = 1_000;
 
 /**
  * The dispatcher class of Node's own undici (the one behind the global WebSocket), or null. Node does
- * not export it; its global dispatcher, an Agent, is reachable through undici's global symbol.
+ * not export it; its global dispatcher, an Agent, is reachable through undici's global symbol
+ * (`undici.globalDispatcher.2` in Node 26 / undici v7, where `.1` is a `Dispatcher1Wrapper`, or
+ * `undici.globalDispatcher.1` in Node 22–24).
  */
+export function resolveUndiciAgent(g: Record<symbol, unknown>): (new (o: unknown) => Dispatcher) | null {
+  for (const sym of [Symbol.for('undici.globalDispatcher.2'), Symbol.for('undici.globalDispatcher.1')]) {
+    const d = g[sym] as Record<string | symbol, unknown> | undefined;
+    if (!d || typeof d !== 'object') continue;
+    const C = d.constructor as (new (o: unknown) => Dispatcher) | undefined;
+    if (typeof C === 'function' && C.name === 'Agent') return C;
+    for (const k of [...Object.keys(d), ...Object.getOwnPropertySymbols(d)]) {
+      const inner = d[k] as { constructor?: unknown } | undefined;
+      const IC = inner?.constructor as (new (o: unknown) => Dispatcher) | undefined;
+      if (typeof IC === 'function' && IC.name === 'Agent') return IC;
+    }
+  }
+  return null;
+}
+
 function undiciAgent(): (new (o: unknown) => Dispatcher) | null {
   void globalThis.WebSocket; // loads undici, which sets its global dispatcher
-  const g = (globalThis as Record<symbol, unknown>)[Symbol.for('undici.globalDispatcher.1')] as { constructor?: unknown } | undefined;
-  const C = g?.constructor as (new (o: unknown) => Dispatcher) | undefined;
-  return typeof C === 'function' && C.name === 'Agent' ? C : null;
+  return resolveUndiciAgent(globalThis as Record<symbol, unknown>);
 }
 
 /** A pinned dispatcher and the means to end its connections for good. */
