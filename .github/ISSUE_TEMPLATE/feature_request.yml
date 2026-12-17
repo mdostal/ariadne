@@ -1,0 +1,20 @@
+name: Feature request
+description: Something Ariadne should map, measure, chart, guide or check.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to find out about an app, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety
+      description: Does it need the crawler to do anything it does not do today, such as typing, submitting or signing in?
