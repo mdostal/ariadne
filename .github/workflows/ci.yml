@@ -2,10 +2,11 @@ name: CI
 
 # Typecheck and the unit suite on a clean runner. There is no /pantheon here, so scripts/env.sh
 # puts every write under <repo>/.scratch/host (the host root; src/host-root.mjs). No secrets.
+# The final gate on a pull request, after the same checks ran locally (docs/contributing-tests.md);
+# not on every push, so one change never runs twice. Run it by hand with workflow_dispatch.
 on:
-  push:
-    branches: ['**']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
