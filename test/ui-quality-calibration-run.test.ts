@@ -20,6 +20,9 @@ import { choose, computeRow, isCaught, isFalseAlarm, main as tableMain, readSess
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
 import { InputError, readGradedSession, readJudgeSettings, REFERENCE_REL, SETTINGS_REL } from '../scripts/ui-quality/scorecard.ts';
 
+/** ARIADNE_HOST_ROOT for a child given a minimal environment, so it resolves the same root as this run. */
+const hostRootEnv = (): Record<string, string> => (process.env.ARIADNE_HOST_ROOT ? { ARIADNE_HOST_ROOT: process.env.ARIADNE_HOST_ROOT } : {});
+
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-calibration-run-'));
@@ -125,7 +128,7 @@ interface Run { status: number | null; stderr: string }
 function runner(args: string[], clock: { start: string; stepMs: number } | null = null): Promise<Run> & { child: ReturnType<typeof spawn> } {
   const cfg = join(BASE, 'cfg.json');
   writeFileSync(cfg, JSON.stringify({ repoRoot: R, ledgerHost: LEDGER, sandboxRoot: join(BASE, 'sandbox'), simmanRoot: SIMMAN, scratchRoot: SCRATCH, resolver: RESOLVER, childPath: `${dirname(process.execPath)}:/usr/bin:/bin`, clock }));
-  const child = spawn(process.execPath, ['--import', TSX, ENTRY, cfg, '--', ...args], { cwd: R, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '' }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn(process.execPath, ['--import', TSX, ENTRY, cfg, '--', ...args], { cwd: R, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', ...hostRootEnv() }, stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
   child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
   const p = new Promise<Run>((res) => child.on('close', (status, signal) => res({ status: status ?? (signal ? -1 : null), stderr }))) as Promise<Run> & { child: ReturnType<typeof spawn> };
