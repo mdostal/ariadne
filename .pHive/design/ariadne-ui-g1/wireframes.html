@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ariadne UI G1 wireframes (rendition 1)</title>
+<style>
+:root{
+  --paper:#eaecec;--raised:#f4f5f5;--ink:#1e2225;--soft:#454c51;--steel:#5a636c;--hair:#c7cdd0;
+  --brass:#a8783a;--brass-text:#7d5622;--verd:#3c665f;--verd-soft:#dbe6e3;
+  --ok:#2c6449;--ok-bg:#e3ede7;--warn:#7a5510;--warn-bg:#f1e6d2;--req:#2f5a8c;--req-bg:#dde6ef;
+  --neu:#565e65;--neu-bg:#e4e6e8;--crit:#9a342c;--crit-bg:#f2e0de;
+  --relative-q1:#7caae5;--relative-q2:#5c93d9;--relative-q3:#2f70bf;--relative-q4:#115096;--relative-q5:#013368;
+  --score-1:#e3905f;--score-2:#d47539;--score-3:#ae520a;--score-4:#813a02;--score-5:#552400;
+  --scale-ink-a:#1e2225;--scale-ink-b:#ffffff;
+  --mono:ui-monospace,"SF Mono","Cascadia Code","Roboto Mono",Consolas,monospace;
+  --display:"Futura","Century Gothic","Avenir Next",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#cfd3d4;color:var(--ink);font:13px/1.45 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+a{color:var(--brass-text)}
+.intro{width:2520px;margin:0 auto;padding:20px 24px 0}
+.intro h1{font:600 22px var(--display);text-transform:uppercase;letter-spacing:.03em;margin:0 0 4px}
+.toc{display:flex;flex-wrap:wrap;gap:6px 14px;font:12px var(--mono);margin-top:8px}
+.sheet{width:2520px;margin:0 auto;padding:20px 24px 40px;display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
+.frame{background:var(--paper);border:1px solid #838d95;min-width:0}
+.frame.wide{grid-column:1/-1}
+.frame>header{background:var(--ink);color:#fff;padding:6px 10px;font:600 12px var(--mono);display:flex;gap:14px;align-items:baseline}
+.frame>header .fid{margin-left:auto;border:1px solid #fff;padding:0 6px;white-space:nowrap}
+.frame>header .rt{font-weight:400;color:#c7cdd0}
+.band{grid-column:1/-1;font:600 15px var(--display);text-transform:uppercase;letter-spacing:.04em;border-bottom:2px solid var(--ink);padding-top:10px}
+.body{padding:12px;display:flex;flex-direction:column;gap:10px}
+.topbar{display:flex;gap:16px;align-items:center;background:var(--raised);border-bottom:1px solid var(--hair);padding:6px 12px}
+.brand{font:600 14px var(--display);text-transform:uppercase}
+.eyebrow,.k{font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--steel)}
+.tab{font:11px var(--mono);text-transform:uppercase;border:1px solid var(--hair);padding:3px 9px;background:var(--paper);color:var(--soft);white-space:nowrap}
+.tab.on{border-color:var(--brass);color:var(--brass-text);background:var(--raised);font-weight:700;box-shadow:inset 0 -2px 0 var(--brass)}
+.tab.off{opacity:.55;border-style:dashed}
+.crumb{font:12px var(--mono);color:var(--steel)}
+h2.pt{font:600 17px var(--display);text-transform:uppercase;letter-spacing:.02em;margin:0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.grow{flex:1;min-width:0}
+.box{border:1px solid var(--hair);background:var(--raised);padding:8px}
+.drawer{border:1px solid var(--verd);background:var(--verd-soft);padding:8px}
+.ph{border:1px dashed #838d95;background:repeating-linear-gradient(45deg,#e1e4e4,#e1e4e4 6px,#eceeee 6px,#eceeee 12px);display:flex;align-items:center;justify-content:center;color:var(--steel);font:11px var(--mono);text-align:center}
+.btn{font:11px var(--mono);text-transform:uppercase;letter-spacing:.03em;border:1px solid var(--brass);color:var(--brass-text);padding:3px 8px;background:transparent;display:inline-block;white-space:nowrap}
+.btn.solid{background:var(--brass-text);border-color:var(--brass-text);color:#fff}
+.btn.quiet{border-color:#838d95;color:var(--steel)}
+.btn.off{opacity:.55;border-style:dashed}
+.field{border:1px solid #838d95;background:#fff;padding:3px 6px;font:12px var(--mono);display:inline-block;min-width:60px}
+.pill{font:11px var(--mono);border-radius:999px;padding:1px 8px;display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.p-ok{color:var(--ok);background:var(--ok-bg)}.p-warn{color:var(--warn);background:var(--warn-bg)}
+.p-req{color:var(--req);background:var(--req-bg)}.p-neu{color:var(--neu);background:var(--neu-bg)}
+.p-crit{color:var(--crit);background:var(--crit-bg)}
+.tag{font:11px var(--mono);border:1px solid var(--hair);background:var(--paper);padding:0 5px;color:var(--soft);white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th{font:11px var(--mono);text-transform:uppercase;letter-spacing:.04em;color:var(--steel);text-align:left;border-bottom:1px solid #838d95;padding:4px 6px;vertical-align:bottom;white-space:nowrap}
+td{border-bottom:1px solid var(--hair);padding:4px 6px;vertical-align:top}
+th.grp{border-bottom:1px solid var(--hair);color:var(--ink);border-left:2px solid var(--raised)}
+td.num,th.num{text-align:right;font-family:var(--mono)}
+.mono{font-family:var(--mono)}
+.sm{font-size:11.5px}
+.note{font-size:11.5px;color:var(--soft);border-left:3px solid var(--brass);padding:2px 0 2px 8px}
+.q{display:inline-flex;justify-content:space-between;gap:8px;min-width:6.2em;padding:1px 6px;font:12px var(--mono)}
+.q small{font-size:10px}
+.q.lg1{min-width:0}
+.s{display:inline-flex;justify-content:center;min-width:4.4em;padding:1px 8px;border-radius:999px;font:600 12px var(--mono)}
+.s.lg1{min-width:0}
+.q1{background:var(--relative-q1);color:var(--scale-ink-a)}.q2{background:var(--relative-q2);color:var(--scale-ink-a)}
+.q3{background:var(--relative-q3);color:var(--scale-ink-b)}.q4{background:var(--relative-q4);color:var(--scale-ink-b)}.q5{background:var(--relative-q5);color:var(--scale-ink-b)}
+.s1{background:var(--score-1);color:var(--scale-ink-a)}.s2{background:var(--score-2);color:var(--scale-ink-a)}
+.s3{background:var(--score-3);color:var(--scale-ink-b)}.s4{background:var(--score-4);color:var(--scale-ink-b)}.s5{background:var(--score-5);color:var(--scale-ink-b)}
+.nov{display:inline-block;min-width:6.2em;padding:0 6px;border:1px dotted #5a636c;font:12px var(--mono);color:var(--steel)}
+.sw{width:78px;height:42px;display:flex;flex-direction:column;justify-content:center;align-items:center;font:10.5px var(--mono)}
+.dark{background:#1b1f22;color:#e7e9ea;padding:8px}
+.bar{height:10px;border:1px solid var(--ink);background:#fff;position:relative;width:260px}
+.bar>i{position:absolute;inset:0 auto 0 0;background:repeating-linear-gradient(90deg,var(--ink),var(--ink) 4px,#5a636c 4px,#5a636c 8px)}
+.shot{position:relative;background:repeating-linear-gradient(0deg,#f7f8f8,#f7f8f8 22px,#eef0f0 22px,#eef0f0 44px);border:1px solid #838d95}
+.ob{position:absolute;box-shadow:0 0 0 1px #fff,inset 0 0 0 1px #fff;font:10px var(--mono);color:var(--ink)}
+.ob b{position:absolute;left:-2px;top:-15px;background:var(--ink);color:#fff;padding:0 3px;font-weight:400}
+.o-link{border:2px solid var(--ink)}.o-action{border:2px dashed var(--ink)}.o-input{border:2px dotted var(--ink)}
+.o-risky{border:4px double var(--ink);background:repeating-linear-gradient(45deg,rgba(30,34,37,.28),rgba(30,34,37,.28) 2px,transparent 2px,transparent 7px)}
+.o-sel{outline:3px solid var(--brass);outline-offset:3px}
+.fold{position:absolute;left:0;right:0;border-top:2px dashed var(--ink);box-shadow:0 -1px 0 #fff,0 1px 0 #fff}
+.fold span{position:absolute;right:6px;top:-9px;background:var(--ink);color:#fff;font:10px var(--mono);padding:0 5px}
+.lg{display:inline-block;width:26px;height:14px;vertical-align:middle;margin-right:4px}
+.tile{border:1px solid var(--hair);background:var(--raised);padding:8px 10px;min-width:170px}
+.tile .v{font:600 22px var(--mono)}
+ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.seam{border:1px dashed var(--ink);background:repeating-linear-gradient(135deg,#e4e6e8,#e4e6e8 5px,#f4f5f5 5px,#f4f5f5 10px);padding:3px 8px;font:11px var(--mono);text-align:center}
+.node{position:absolute;border:2px solid var(--ink);border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;font:10px var(--mono)}
+.cmp{position:absolute;border:1px solid #838d95;background:rgba(244,245,245,.7);font:10px var(--mono);color:var(--steel);padding:2px 4px}
+.jobgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>Ariadne UI · Gate G1 wireframes · rendition 1</h1>
+  <div>Low-fidelity. Boxes, real labels and the pinned encodings. Visual language follows the Pantheon baseline (Portunus tokens). Hatched grey areas are placeholders for crawled pixels or a canvas. Brass-edged notes are designer annotations, not UI. Sample numbers are invented for layout.</div>
+  <nav class="toc" aria-label="Frames">
+    <a href="#palettes">Palettes</a><a href="#shell">Shell</a><a href="#job">Job progress</a><a href="#v5b">5 Measure action states</a><a href="#v1a">1 Crawl sets</a><a href="#v1b">1 Set page</a><a href="#v2">2 State detail</a><a href="#v3a">3 Switcher</a><a href="#v3b">3 Compare</a><a href="#v4">4 Metric tree</a><a href="#v5a">5 States table</a><a href="#v6">6 App overview</a><a href="#v7">7 Crawl progress</a><a href="#v8">8 Priorities</a><a href="#v9">9 Features</a><a href="#v10a">10 Flows table</a><a href="#v10b">10 Flow detail</a><a href="#v10c">10 Engine A/B</a><a href="#v11">11 Suggestions</a><a href="#v12a">12 Control boxes</a><a href="#v18a">18 App graph</a><a href="#e2">Epic 2 wireframes</a>
+  </nav>
+</div>
+
+<div class="sheet">
+
+<section class="frame wide" id="palettes">
+  <header><span>Cross-view rules (a), (c)</span><span class="rt">Two palettes, cell anatomy, labels</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row" style="align-items:flex-start;gap:28px">
+      <div class="col">
+        <div class="k">Relative palette · light · --relative-q1..q5</div>
+        <div class="row" style="gap:2px"><span class="sw" style="background:#7caae5;color:#1e2225"><b>Q1</b><span>#7caae5</span></span><span class="sw" style="background:#5c93d9;color:#1e2225"><b>Q2</b><span>#5c93d9</span></span><span class="sw" style="background:#2f70bf;color:#ffffff"><b>Q3</b><span>#2f70bf</span></span><span class="sw" style="background:#115096;color:#ffffff"><b>Q4</b><span>#115096</span></span><span class="sw" style="background:#013368;color:#ffffff"><b>Q5</b><span>#013368</span></span></div>
+        <div class="k">Score palette · light · --score-1..5</div>
+        <div class="row" style="gap:2px"><span class="sw" style="background:#e3905f;color:#1e2225"><b>0–0.2</b><span>#e3905f</span></span><span class="sw" style="background:#d47539;color:#1e2225"><b>0.2–0.4</b><span>#d47539</span></span><span class="sw" style="background:#ae520a;color:#ffffff"><b>0.4–0.6</b><span>#ae520a</span></span><span class="sw" style="background:#813a02;color:#ffffff"><b>0.6–0.8</b><span>#813a02</span></span><span class="sw" style="background:#552400;color:#ffffff"><b>0.8–1</b><span>#552400</span></span></div>
+      </div>
+      <div class="col dark">
+        <div class="k" style="color:#98a1a8">Relative palette · dark</div>
+        <div class="row" style="gap:2px"><span class="sw" style="background:#195090;color:#ffffff"><b>Q1</b><span>#195090</span></span><span class="sw" style="background:#2e69b2;color:#ffffff"><b>Q2</b><span>#2e69b2</span></span><span class="sw" style="background:#4f8bd6;color:#14171a"><b>Q3</b><span>#4f8bd6</span></span><span class="sw" style="background:#77abec;color:#14171a"><b>Q4</b><span>#77abec</span></span><span class="sw" style="background:#a5cafb;color:#14171a"><b>Q5</b><span>#a5cafb</span></span></div>
+        <div class="k" style="color:#98a1a8">Score palette · dark</div>
+        <div class="row" style="gap:2px"><span class="sw" style="background:#7c3e15;color:#ffffff"><b>0–0.2</b><span>#7c3e15</span></span><span class="sw" style="background:#a24e10;color:#ffffff"><b>0.2–0.4</b><span>#a24e10</span></span><span class="sw" style="background:#cb6d30;color:#14171a"><b>0.4–0.6</b><span>#cb6d30</span></span><span class="sw" style="background:#e88e59;color:#14171a"><b>0.6–0.8</b><span>#e88e59</span></span><span class="sw" style="background:#fdb48c;color:#14171a"><b>0.8–1</b><span>#fdb48c</span></span></div>
+      </div>
+      <div class="col" style="max-width:600px">
+        <div class="k">Legend as shown on every coloured view (ScoreScale)</div>
+        <div class="box col">
+          <div class="row"><b>relative (within-set quantile, not a score)</b> <span class="row" style="gap:2px"><span class="q lg1 q1"><small>Q1</small></span><span class="q lg1 q2"><small>Q2</small></span><span class="q lg1 q3"><small>Q3</small></span><span class="q lg1 q4"><small>Q4</small></span><span class="q lg1 q5"><small>Q5</small></span></span></div>
+          <div class="mono sm">Q1 lowest fifth of this set … Q5 highest fifth · per leaf · desktop class · above the fold</div>
+          <div class="row"><b>score (basic average)</b> calibrated 0–1 complexity <span class="row" style="gap:2px"><span class="s lg1 s1">.1</span><span class="s lg1 s2">.3</span><span class="s lg1 s3">.5</span><span class="s lg1 s4">.7</span><span class="s lg1 s5">.9</span></span></div>
+          <div class="mono sm">0.1 = simple anchor · 0.5 = typical anchor · curves: scoring-curves@N</div>
+          <div class="row"><span class="nov">no value</span> n/a, failed or not measured (dotted outline, no fill)</div>
+        </div>
+      </div>
+      <div class="col" style="max-width:640px">
+        <div class="k">Cell anatomy</div>
+        <table>
+          <tr><th>Case</th><th>Cell</th><th>Why it cannot be mistaken</th></tr>
+          <tr><td>Raw leaf, uncalibrated</td><td><span class="q q4"><small>Q4</small>42</span></td><td>Square chip, blue ramp, Q tag, raw value in the leaf's unit, header tag "relative"</td></tr>
+          <tr><td>Raw leaf, calibrated</td><td><span class="mono">42</span> <span class="s s3">0.58</span></td><td>Raw value as plain text plus a round pill, orange ramp, 0–1 number</td></tr>
+          <tr><td>Family / complexity, no curves</td><td><span class="tag">not yet calibrated</span></td><td>Text only, no fill</td></tr>
+          <tr><td>Family / complexity, scored</td><td><span class="s s2">0.31</span> <span class="tag">basic average</span> <span class="tag">3 of 4</span></td><td>Pill plus "basic average" and k of n</td></tr>
+          <tr><td>n/a · failed · not measured</td><td><span class="nov">n/a</span> <span class="nov">failed</span></td><td>Dotted outline, always sorted last</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="note">Hue is never the only cue: shape (square chip vs round pill), a text tag (Q1–Q5 vs a 0–1 number) and the column-header label differ too. Both ramps run light = low to dark = high in light mode, and dim = low to bright = high in dark mode.</div>
+  </div>
+</section>
+
+<section class="frame" id="shell">
+  <header><span>App shell</span><span class="rt">ui/app/layout.tsx · every route</span><span class="fid">fidelity: full</span></header>
+  <div class="topbar"><span class="col" style="gap:0"><span class="eyebrow">Pantheon</span><span class="brand">Ariadne</span></span>
+    <span class="row"><span class="tab on">Crawl sets</span><span class="tab">Progress · 1 running</span></span>
+    <span class="row" style="margin-left:auto"><span class="pill p-req">▶ 1 job running</span><span class="tag">loopback only · 127.0.0.1:3200</span></span></div>
+  <div class="body">
+    <div class="crumb">Crawl sets › flayr · signed-out · 20 Nov 2026 › desktop 1440×900 › States</div>
+    <div class="row"><h2 class="pt">Page title (h1)</h2><span class="pill p-warn">↻ Stale scores: graph changed</span><span style="margin-left:auto" class="btn">Page action</span></div>
+    <div class="row box"><span class="k">Context bar</span><span class="tab on">desktop 1440×900</span><span class="tab">tablet 768×1024</span><span class="tab">mobile 390×844</span>
+      <span class="k">Scope</span><span class="tab on">◉ Above the fold</span><span class="tab">○ Whole page</span>
+      <span class="k">Curves</span><span class="field">none (uncalibrated) ▾</span><span class="btn quiet">Columns ▾</span></div>
+    <div class="row" style="align-items:stretch"><div class="ph grow" style="height:120px">main (the h1 lives here, one per page)</div><div class="drawer" style="width:190px">optional right panel<br><span class="k">details / tree</span></div></div>
+    <div class="note">Skip link first in tab order. The topbar name is not the h1. Section tabs under the title change with scope: set (Members · Features · Flows · Suggestions · Priorities) or snapshot (States · App overview · Graph).</div>
+  </div>
+</section>
+
+<section class="frame" id="job">
+  <header><span>Job progress page</span><span class="rt">/jobs/[id] · JobProgress, Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="crumb">Progress › Job 20261120T101502Z-ab12</div>
+    <div class="row"><h2 class="pt">Crawl chunk · flayr signed-out</h2><span class="pill p-req">▶ Running</span></div>
+    <div class="box col">
+      <div class="row"><span class="k">Phase</span> full <span class="k">Member</span> tablet 768×1024 <span class="k">Cycle</span> 4</div>
+      <div class="row"><div class="bar"><i style="width:30%"></i></div><span class="mono">3 of 10</span><span class="btn">Cancel</span></div>
+      <div class="mono sm">frontier 48 · states 212 · complete 150 · partial 40 · unexplored 22 · last heartbeat 4 s ago</div>
+    </div>
+    <table><tr><th>Kind</th><th>Queued</th><th>Started</th><th>Finished</th><th>Last run</th></tr>
+      <tr><td>crawl-set-chunk</td><td class="mono">10:15:02</td><td class="mono">10:15:04</td><td>—</td><td><a href="#v5a">flayr-signed-out-tablet-…</a></td></tr></table>
+    <div class="note">Polls every second while queued or running, then stops. Unknown or malformed id: the 404 page. The API never returns error.message, so only the designed text in the next frame can appear.</div>
+  </div>
+</section>
+
+<section class="frame wide" id="v5b">
+  <header><span>Item 5 · Measure / re-measure action states · cross-view rule (f)</span><span class="rt">JobProgress inline variant · the same states serve enqueue, cancel, and Epic 2 derive / accept</span><span class="fid">fidelity: full</span></header>
+  <div class="body"><div class="jobgrid"><div class="box col"><span class="k">Idle</span><div class="row"><span class="pill p-neu">○ Not measured</span></div><div>Measure this snapshot to fill the table.</div><span class="btn  " style="align-self:flex-start">Measure</span></div>
+<div class="box col"><span class="k">Idle · stale</span><div class="row"><span class="pill p-warn">↻ Re-measure needed</span></div><div>Reason: graph changed. The crawl changed after these scores were written.</div><span class="btn  " style="align-self:flex-start">Re-measure</span></div>
+<div class="box col"><span class="k">Queued</span><div class="row"><span class="pill p-neu">… Queued</span></div><div>Waiting to start.</div><span class="btn  " style="align-self:flex-start">Cancel</span></div>
+<div class="box col"><span class="k">Running with progress</span><div class="row"><span class="pill p-req">▶ Running</span></div><div class="bar" style="width:100%"><i style="width:25%"></i></div><div>Phase: measure · 120 of 480 states · started 14 s ago.</div><span class="btn  " style="align-self:flex-start">Cancel</span></div>
+<div class="box col"><span class="k">Cancel requested</span><div class="row"><span class="pill p-warn">◌ Cancel requested</span></div><div class="bar" style="width:100%"><i style="width:40%"></i></div><div>Stopping after the current step.</div><span class="btn off " style="align-self:flex-start">Cancel requested (disabled)</span></div>
+<div class="box col"><span class="k">Cancelled</span><div class="row"><span class="pill p-neu">■ Cancelled</span></div><div>You cancelled this job. Nothing partial was saved.</div><span class="btn  " style="align-self:flex-start">Run again</span></div>
+<div class="box col"><span class="k">Done</span><div class="row"><span class="pill p-ok">✓ Done</span></div><div>Finished in 42 s. The table has been refreshed.</div><span class="btn  quiet off" style="align-self:flex-start">no action</span></div>
+<div class="box col"><span class="k">Failed · stale-graph</span><div class="row"><span class="pill p-crit">⚠ Snapshot changed during the run</span></div><div>The crawl wrote new states while this job was reading the snapshot. Nothing was saved. Run it again when the crawl chunk has finished.</div><span class="btn  " style="align-self:flex-start">Run again</span></div>
+<div class="box col"><span class="k">Failed · lock-held</span><div class="row"><span class="pill p-crit">⚠ Another crawl holds the lock</span></div><div>Only one crawl runs on this machine at a time, and one is running now. This job did not start.</div><span class="btn  " style="align-self:flex-start">See Crawl progress</span></div>
+<div class="box col"><span class="k">Failed · invalid-config</span><div class="row"><span class="pill p-crit">⚠ Config or snapshot failed validation</span></div><div>Ariadne could not use the config or snapshot files for this job. Nothing ran. The job log has the details.</div><span class="btn  " style="align-self:flex-start">Copy log path</span></div>
+<div class="box col"><span class="k">Failed · not-found</span><div class="row"><span class="pill p-crit">⚠ Not found</span></div><div>The snapshot, crawl set or item this job refers to no longer exists. It may have been deleted or renamed.</div><span class="btn  " style="align-self:flex-start">Back to Crawl sets</span></div>
+<div class="box col"><span class="k">Failed · running</span><div class="row"><span class="pill p-crit">⚠ Already running</span></div><div>A job for this is already queued or running, or the job limit is reached. No second job was started.</div><span class="btn  " style="align-self:flex-start">Open the running job</span></div>
+<div class="box col"><span class="k">Failed · crashed</span><div class="row"><span class="pill p-crit">⚠ Job stopped unexpectedly</span></div><div>The job's process ended before it finished. A crawl can resume from its last checkpoint; a measure can be run again.</div><span class="btn  " style="align-self:flex-start">Run again</span></div>
+<div class="box col"><span class="k">Failed · internal</span><div class="row"><span class="pill p-crit">⚠ Something went wrong in Ariadne</span></div><div>An unexpected error stopped the job. Nothing partial was saved. The job log has the details.</div><span class="btn  " style="align-self:flex-start">Copy log path</span></div></div>
+  <div class="note">Every state has an icon, a text label and a message. Colour only repeats what the icon and label say. State changes are announced once through a polite live region; progress ticks are not announced. Raw stderr and error.message never render.</div></div>
+</section>
+
+<section class="frame" id="v1a">
+  <header><span>Item 1 · Crawl sets list</span><span class="rt">/ · Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">Crawl sets</h2><span class="k">2 sets · newest first</span></div>
+    <div class="box col">
+      <div class="row"><b>flayr</b> · signed-out <span class="tag">mode full</span> <span class="mono">20 Nov 2026 09:12</span>
+        <span class="pill p-req">▶ Running</span><span class="pill p-warn">↻ Stale scores</span><a style="margin-left:auto" href="#v1b">Open set</a></div>
+      <table><tr><th>Viewport</th><th>Crawl</th><th class="num">States</th><th>Coverage</th><th class="num">Chunks</th><th>Scores</th><th></th></tr>
+        <tr><td>desktop <span class="mono">1440×900</span></td><td>complete</td><td class="num">283</td><td class="mono">● 212 ◐ 40 ○ 31</td><td class="num">5</td><td>Measured</td><td><a href="#v5a">States</a></td></tr>
+        <tr><td>tablet <span class="mono">768×1024 touch</span></td><td>interrupted</td><td class="num">190</td><td class="mono">● 150 ◐ 18 ○ 22</td><td class="num">4</td><td><span class="pill p-warn">↻ Stale: graph changed</span></td><td><a href="#v5a">States</a></td></tr>
+        <tr><td>mobile <span class="mono">390×844 touch</span></td><td>budget-exhausted</td><td class="num">204</td><td class="mono">● 160 ◐ 30 ○ 14</td><td class="num">4</td><td><span class="pill p-neu">○ Not measured</span></td><td><a href="#v5a">States</a></td></tr></table>
+      <div class="mono sm">Coverage key: ● complete · ◐ partial · ○ unexplored</div>
+    </div>
+    <div class="box col">
+      <div class="row"><b>fixture</b> · signed-out <span class="tag">mode bounded</span> <span class="mono">19 Nov 2026 16:40</span><span class="pill p-warn">◐ Unfinished crawl</span><a style="margin-left:auto" href="#v1b">Open set</a></div>
+      <table><tr><th>Viewport</th><th>Crawl</th><th class="num">States</th><th>Coverage</th><th class="num">Chunks</th><th>Scores</th><th></th></tr>
+        <tr><td>desktop <span class="mono">1440×900</span></td><td>complete</td><td class="num">14</td><td class="mono">● 14 ◐ 0 ○ 0</td><td class="num">0</td><td>Measured</td><td><a href="#v5a">States</a></td></tr>
+        <tr><td>mobile <span class="mono">390×844 touch</span></td><td>pending</td><td class="num">—</td><td>—</td><td class="num">—</td><td>—</td><td></td></tr></table>
+    </div>
+    <div class="box"><span class="k">Empty state</span> No crawl sets yet. Run <span class="mono">ariadne crawl --config configs/&lt;target&gt;.json --viewports desktop,tablet,mobile</span>, then reload.</div>
+    <div class="note">"Running" replaces "Unfinished crawl" while a job targets the set. No sorting, filters, scores or Measure button here.</div>
+  </div>
+</section>
+
+<section class="frame" id="v1b">
+  <header><span>Item 1 · Crawl set page</span><span class="rt">/sets/[setId] · Badges, JobProgress</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="crumb">Crawl sets › flayr · signed-out · 20 Nov 2026</div>
+    <div class="row"><h2 class="pt">flayr · signed-out</h2><span class="pill p-warn">↻ Stale scores</span><span style="margin-left:auto" class="btn solid">Re-measure set</span><span class="btn">Resume crawl</span></div>
+    <div class="row"><span class="tab on">Members</span><span class="tab">Features</span><span class="tab">Flows</span><span class="tab">Suggestions · 12 new</span><span class="tab">Priorities (flayr)</span></div>
+    <div class="row"><span class="tile"><span class="k">Mode</span><div>full · flows first</div></span><span class="tile"><span class="k">Config</span><div class="mono">configs/flayr-signed-out.json</div></span><span class="tile"><span class="k">Breakpoints</span><div class="mono">auto: 640 · 900 · 1200</div></span></div>
+    <table><tr><th>Viewport</th><th>Crawl</th><th class="num">States</th><th>Coverage</th><th>Scores</th><th>Open</th></tr>
+      <tr><td>desktop 1440×900</td><td>complete</td><td class="num">283</td><td class="mono">● 212 ◐ 40 ○ 31</td><td>Measured</td><td><a href="#v5a">States</a> · <a href="#v6">App overview</a> · <a href="#v18a">Graph</a></td></tr>
+      <tr><td>tablet 768×1024</td><td>interrupted</td><td class="num">190</td><td class="mono">● 150 ◐ 18 ○ 22</td><td><span class="pill p-warn">↻ Stale: graph changed</span></td><td><a href="#v5a">States</a> · <a href="#v6">App overview</a> · <a href="#v18a">Graph</a></td></tr></table>
+    <div class="note">Hub for everything set-scoped. "Re-measure set" arrives in 3a with inline JobProgress under the button; "Resume crawl" opens Crawl progress with this set preselected.</div>
+  </div>
+</section>
+
+<section class="frame wide" id="v2">
+  <header><span>Item 2 · State detail · with the item 3 switcher, item 4 tree panel and item 12 control-box layer in place</span><span class="rt">/snapshots/[id]/states/[stateId] · ScreenshotOverlay, ViewportSwitcher, MetricTree, ScoreScale, Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="crumb">Crawl sets › flayr · signed-out › desktop 1440×900 › States › /pricing</div>
+    <div class="row"><h2 class="pt">/pricing · "Plans and pricing"</h2><span class="pill p-ok">● complete</span><span class="tag mono">a3f09c1d22e47b10</span><span style="margin-left:auto" class="btn">Compare viewports</span></div>
+    <div class="row" style="align-items:flex-start;gap:14px;flex-wrap:nowrap">
+      <div class="col grow">
+        <div class="row box"><span class="k">Layers</span><span class="tab on">☑ C Controls (38)</span><span class="tab off">☐ A Accessibility (Epic 2)</span><span class="tab off">☐ K Contrast (Epic 2)</span>
+          <span class="k">Legend · controls</span>
+          <span><i class="lg o-link"></i>link</span><span><i class="lg o-action"></i>action</span><span><i class="lg o-input"></i>input</span><span><i class="lg o-risky"></i>risky, never pressed</span>
+          <span style="margin-left:auto" class="btn quiet">Fit width</span><span class="btn quiet">100 %</span><span class="btn quiet">Jump to fold</span></div>
+        <div class="shot" style="height:540px">
+          <div class="ob o-link" style="left:3%;top:4%;width:9%;height:5%"><b>C1</b></div>
+          <div class="ob o-link" style="left:60%;top:4%;width:8%;height:5%"><b>C2</b></div>
+          <div class="ob o-link" style="left:70%;top:4%;width:8%;height:5%"><b>C3</b></div>
+          <div class="ob o-action o-sel" style="left:84%;top:3.5%;width:12%;height:6%"><b>C4</b></div>
+          <div class="ob o-input" style="left:20%;top:26%;width:34%;height:7%"><b>C5</b></div>
+          <div class="ob o-action" style="left:56%;top:26%;width:12%;height:7%"><b>C6</b></div>
+          <div class="ob o-risky" style="left:20%;top:44%;width:16%;height:8%"><b>C7</b></div>
+          <div class="ob o-link" style="left:20%;top:78%;width:14%;height:5%"><b>C8</b></div>
+          <div class="ob o-action" style="left:40%;top:78%;width:14%;height:5%"><b>C9</b></div>
+          <div class="fold" style="top:62%"><span>fold · 900 px (viewport height)</span></div>
+          <div style="position:absolute;left:38%;top:13%;color:#5a636c;font:11px var(--mono)">full-page screenshot · 1440 × 1452 css px</div>
+          <div style="position:absolute;left:38%;top:68%;color:#5a636c;font:11px var(--mono)">below the fold</div>
+        </div>
+        <div class="box"><span class="k">No-screenshot state</span> "No screenshot for this state." The facts and the item list still render.</div>
+      </div>
+      <div class="col" style="width:560px;flex:none">
+        <div class="box col"><span class="k">Same route in other viewports</span>
+          <div class="row"><span class="tab on">desktop 1440×900 · this view</span><a href="#v3a">tablet 768×1024 →</a><span class="mono" style="color:var(--steel)">∅ no same-route state in mobile</span></div></div>
+        <div class="box col"><span class="k">Items in layer: Controls (38) · same order as the boxes</span>
+          <table><tr><th>#</th><th>Kind</th><th>Role and name</th><th>Where</th></tr>
+            <tr><td>C1</td><td>link</td><td>link "Home"</td><td>above fold</td></tr>
+            <tr style="background:var(--verd-soft)"><td>C4</td><td>action</td><td>button "Start free trial" <span class="tag">selected</span></td><td>above fold</td></tr>
+            <tr><td>C5</td><td>input</td><td>textbox "Work email"</td><td>above fold</td></tr>
+            <tr><td>C7</td><td>risky</td><td>button "Buy now" · form-submit</td><td>above fold</td></tr>
+            <tr><td>—</td><td>action</td><td>button "Close menu" <span class="tag">hidden</span></td><td>not drawn</td></tr></table></div>
+        <div class="box col"><span class="k">Facts</span>
+          <div class="mono sm">route /pricing · title "Plans and pricing" · discovery depth 2 · page height 1452 px<br>headings 6 · dialogs none · selected tabs "Monthly"<br>controls 38: link 21 · action 9 · input 5 · risky 3 · hidden 4<br>landmarks banner, navigation "Main", main, contentinfo · step markers none</div></div>
+        <div class="drawer col"><span class="row"><span class="k">Metric tree</span><span class="tab on">◉ Above the fold</span><span class="tab">○ Whole page</span></span>
+          <div><b>Complexity</b> <span class="tag">not yet calibrated</span> <span class="tag">basic average</span> <span class="tag">0 of 4 families</span></div>
+          <div>▾ <b>Items</b> <span class="tag">not yet calibrated</span></div>
+          <table><tr><th>Leaf</th><th class="num">Raw</th><th>Scope</th><th>Score</th></tr>
+            <tr><td>items.controls</td><td class="num">22 controls</td><td>fold</td><td><span class="tag">uncalibrated</span></td></tr>
+            <tr><td>items.requiredInputs</td><td class="num">2 inputs</td><td>fold</td><td><span class="tag">uncalibrated</span></td></tr></table>
+          <div>▸ <b>Groupings</b> <span class="tag">not yet calibrated</span></div>
+          <div>▸ <b>Levels</b> <span class="tag">not yet calibrated</span></div>
+          <div>▸ <b>Connectivity</b> <span class="tag">not yet calibrated</span></div></div>
+      </div>
+    </div>
+    <div class="note">Seven groups: title, switcher, screenshot, layers and legend, item list, facts, metric tree. Every box is a button; Tab moves in reading order (top, then left); Enter or Space selects a box and its list row together. Strokes are ink with a white halo, so one of the two always holds at least 3.9:1 against any screenshot pixel.</div>
+  </div>
+</section>
+
+<section class="frame" id="v3a">
+  <header><span>Item 3 · Viewport switcher</span><span class="rt">ViewportSwitcher · on State detail · cross-view rule (e)</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <table><tr><th>State</th><th>Rendering</th></tr>
+      <tr><td>Current</td><td><span class="tab on">desktop 1440×900 · this view</span> <span class="k">aria-current</span></td></tr>
+      <tr><td>Match</td><td><a href="#v2">tablet 768×1024 →</a> one link, opens that member's state</td></tr>
+      <tr><td>No match</td><td><span class="mono" style="color:var(--steel)">∅ no same-route state in mobile</span> plain text, no link</td></tr>
+      <tr><td>Several matches</td><td><span class="btn">tablet 768×1024 · 2 same-route states ▾</span>
+        <div class="box" style="margin-top:4px"><ul class="plain"><li><a href="#v2">"Plans and pricing" · tabs: Monthly · a3f09c1d</a></li><li><a href="#v2">"Plans and pricing" · dialog: Menu · 77be02aa</a></li></ul></div></td></tr>
+      <tr><td>Not crawled</td><td><span class="mono" style="color:var(--steel)">○ mobile: not crawled</span></td></tr>
+      <tr><td>No crawl set</td><td>The switcher is not rendered.</td></tr></table>
+    <div class="note">Heading reads "Same route in other viewports". Helper text: "Same route, not the same state: a route can render differently per viewport." The chooser is a disclosure button; arrow keys move through options, Escape closes it and returns focus.</div>
+  </div>
+</section>
+
+<section class="frame" id="v3b">
+  <header><span>Item 3 · Viewport compare</span><span class="rt">/sets/[setId]/compare?snapshot=&amp;state= · ViewportSwitcher, ColumnPicker, ScoreScale, Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">Same route · /pricing</h2><span class="k">Scope</span><span class="tab on">◉ Above the fold</span><span class="tab">○ Whole page</span><span class="btn quiet">Columns ▾ Overview</span></div>
+    <table>
+      <tr><th style="width:22%">Leaf</th><th class="grp">desktop 1440×900 <span class="tag">from here</span></th><th class="grp">tablet 768×1024</th><th class="grp">mobile 390×844</th></tr>
+      <tr><td></td><td><div class="ph" style="height:96px">thumbnail · "Plans and pricing"</div></td>
+        <td><span class="btn">2 same-route states ▾</span><div class="ph" style="height:70px;margin-top:4px">thumbnail · picked a3f09c1d</div></td>
+        <td><div class="box" style="height:96px">∅ no same-route state in mobile</div></td></tr>
+      <tr><td>items.controls <span class="tag">relative</span></td><td><span class="q q4"><small>Q4</small>22</span></td><td><span class="q q5"><small>Q5</small>19</span></td><td>—</td></tr>
+      <tr><td>items.inputs <span class="tag">relative</span></td><td><span class="q q2"><small>Q2</small>1</span></td><td><span class="q q2"><small>Q2</small>1</span></td><td>—</td></tr>
+      <tr><td>groupings.landmarks <span class="tag">relative</span></td><td><span class="q q3"><small>Q3</small>4</span></td><td><span class="q q1"><small>Q1</small>3</span></td><td>—</td></tr>
+      <tr><td>Complexity</td><td><span class="tag">not yet calibrated</span></td><td><span class="tag">not yet calibrated</span></td><td>—</td></tr></table>
+    <div class="box"><b>relative within each viewport</b> A quintile compares a state with the other states of its own viewport class. Do not read across columns as a difference.</div>
+    <div class="note">No deltas and no cross-viewport colour scale. A chooser pick is written to the URL (pick.&lt;snapshotId&gt;=&lt;stateId&gt;) so the view can be shared.</div>
+  </div>
+</section>
+
+<section class="frame" id="v4">
+  <header><span>Item 4 · Metric tree panel</span><span class="rt">MetricTree · right panel of State detail · shown with the test curves selected</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="drawer col">
+      <div class="row"><span class="k">Metric tree</span><span class="tab on">◉ Above the fold</span><span class="tab">○ Whole page</span><span class="k">Curves</span><span class="field">scoring-curves@0-test ▾</span></div>
+      <div><b>Complexity</b> <span class="s s2">0.34</span> <span class="tag">basic average</span> <span class="tag">2 of 4 families</span> <span class="mono sm">left out: Levels, Connectivity (not yet calibrated)</span></div>
+      <div>▾ <b>Items</b> <span class="s s3">0.41</span> <span class="tag">basic average</span> of 2 calibrated leaves</div>
+      <table><tr><th>Leaf</th><th class="num">Raw</th><th>Scope</th><th>Anchor</th><th>Score</th></tr>
+        <tr><td>items.controls</td><td class="num">22 controls</td><td>fold</td><td class="mono">log-normal · simple 8 · typical 25</td><td><span class="s s3">0.44</span></td></tr>
+        <tr><td>items.actions</td><td class="num">9 actions</td><td>fold</td><td class="mono">log-normal · simple 3 · typical 10</td><td><span class="s s2">0.38</span></td></tr>
+        <tr><td>items.inputs</td><td class="num">5 inputs</td><td>fold</td><td>no anchor in this version</td><td><span class="tag">uncalibrated</span> <span class="tag">excluded</span></td></tr>
+        <tr><td>items.openDialogs</td><td class="num">—</td><td>fold</td><td>—</td><td><span class="nov">n/a (not counted)</span></td></tr></table>
+      <div>▾ <b>Groupings</b> <span class="tag">failed leaf</span></div>
+      <table><tr><td>groupings.clusters</td><td class="num">—</td><td>fold</td><td colspan="2"><span class="nov">failed</span> "This leaf could not be measured. Re-measure; if it repeats, check the job log."</td></tr></table>
+      <div>▾ <b>Levels</b> <span class="tag">not yet calibrated</span></div>
+      <table><tr><td>levels.minSteps</td><td class="num">2 steps</td><td><span class="tag">whole</span></td><td>◐ partial coverage</td><td><span class="tag">uncalibrated</span></td></tr>
+        <tr><td>levels.discoveryDepth</td><td class="num">2 hops</td><td><span class="tag">whole</span></td><td>informational</td><td><span class="tag">not averaged</span></td></tr></table>
+    </div>
+    <div class="note">Family rows are buttons with aria-expanded. Families open by default when there are four or fewer. Scores always appear as numbers; the pill colour repeats the number.</div>
+  </div>
+</section>
+
+<section class="frame wide" id="v5a">
+  <header><span>Item 5 · States table</span><span class="rt">/snapshots/[id]/states · ColumnPicker, ScoreScale, Badges, JobProgress (via MeasureButton)</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="crumb">Crawl sets › flayr · signed-out › desktop 1440×900 › States</div>
+    <div class="row"><h2 class="pt">States · 283</h2><span class="pill p-warn">↻ Re-measure needed: graph changed</span><span class="btn solid">Re-measure</span><span class="row" style="margin-left:auto"><span class="tab on">States</span><span class="tab">App overview</span><span class="tab">Graph</span></span></div>
+    <div class="row box"><span class="tab on">desktop 1440×900</span><span class="tab">tablet 768×1024</span><span class="tab">mobile 390×844</span>
+      <span class="k">Scope</span><span class="tab on">◉ Above the fold</span><span class="tab">○ Whole page</span>
+      <span class="k">Curves</span><span class="field">none (uncalibrated) ▾</span><span class="btn">Columns ▾ Overview</span><span class="tab">☐ Group by route</span>
+      <span style="margin-left:auto"><b>relative (within-set quantile, not a score)</b></span><span class="row" style="gap:2px"><span class="q lg1 q1"><small>Q1</small></span><span class="q lg1 q2"><small>Q2</small></span><span class="q lg1 q3"><small>Q3</small></span><span class="q lg1 q4"><small>Q4</small></span><span class="q lg1 q5"><small>Q5</small></span></span></div>
+    <div class="row" style="align-items:flex-start;gap:12px;flex-wrap:nowrap">
+      <div class="grow">
+        <div class="box" style="margin-bottom:6px">◐ <b>Partial crawl.</b> 212 complete · 40 partial · 31 unexplored. Levels and Connectivity figures are provisional for partial and unexplored states.</div>
+        <table><tr><th class="grp" colspan="2">State</th><th class="grp" colspan="4">Items</th><th class="grp" colspan="2">Groupings</th><th class="grp" colspan="2">Scores</th><th></th></tr>
+<tr><th>Route · title</th><th>Coverage</th><th>controls ▼ <span class="tag">relative</span></th><th>actions <span class="tag">relative</span></th><th>inputs <span class="tag">relative</span></th><th>links <span class="tag">relative</span></th><th>clusters <span class="tag">relative</span></th><th>landmarks <span class="tag">relative</span></th><th>Items</th><th>Complexity</th><th></th></tr><tr><td><a href="#v2">/compose</a> · New post</td><td class="mono">● complete</td><td><span class="q q5"><small>Q5</small>61</span></td><td><span class="q q5"><small>Q5</small>14</span></td><td><span class="q q4"><small>Q4</small>6</span></td><td><span class="q q5"><small>Q5</small>33</span></td><td><span class="q q4"><small>Q4</small>7</span></td><td><span class="q q3"><small>Q3</small>5</span></td><td><span class="tag">not yet calibrated</span></td><td><span class="tag">not yet calibrated</span></td><td><a href="#v3b">Compare viewports</a></td></tr>
+<tr><td><a href="#v2">/settings/profile</a> · Profile</td><td class="mono">◐ partial</td><td><span class="q q4"><small>Q4</small>44</span></td><td><span class="q q4"><small>Q4</small>9</span></td><td><span class="q q5"><small>Q5</small>12</span></td><td><span class="q q3"><small>Q3</small>18</span></td><td><span class="q q3"><small>Q3</small>5</span></td><td><span class="q q4"><small>Q4</small>6</span></td><td><span class="tag">not yet calibrated</span></td><td><span class="tag">not yet calibrated</span></td><td><a href="#v3b">Compare viewports</a></td></tr>
+<tr><td><a href="#v2">/pricing</a> · Plans and pricing</td><td class="mono">● complete</td><td><span class="q q3"><small>Q3</small>22</span></td><td><span class="q q3"><small>Q3</small>6</span></td><td><span class="q q2"><small>Q2</small>1</span></td><td><span class="q q4"><small>Q4</small>21</span></td><td><span class="q q2"><small>Q2</small>3</span></td><td><span class="q q3"><small>Q3</small>4</span></td><td><span class="tag">not yet calibrated</span></td><td><span class="tag">not yet calibrated</span></td><td><a href="#v3b">Compare viewports</a></td></tr>
+<tr><td><a href="#v2">/login</a> · Log in</td><td class="mono">● complete</td><td><span class="q q1"><small>Q1</small>6</span></td><td><span class="q q1"><small>Q1</small>2</span></td><td><span class="q q2"><small>Q2</small>2</span></td><td><span class="q q1"><small>Q1</small>3</span></td><td><span class="q q1"><small>Q1</small>1</span></td><td><span class="q q1"><small>Q1</small>2</span></td><td><span class="tag">not yet calibrated</span></td><td><span class="tag">not yet calibrated</span></td><td><a href="#v3b">Compare viewports</a></td></tr>
+<tr><td><a href="#v2">/legal/terms</a> · Terms</td><td class="mono">○ unexplored</td><td><span class="q q2"><small>Q2</small>11</span></td><td><span class="q q1"><small>Q1</small>1</span></td><td><span class="q q1"><small>Q1</small>0</span></td><td><span class="q q4"><small>Q4</small>25</span></td><td><span class="q q1"><small>Q1</small>1</span></td><td><span class="q q2"><small>Q2</small>3</span></td><td><span class="tag">not yet calibrated</span></td><td><span class="tag">not yet calibrated</span></td><td><a href="#v3b">Compare viewports</a></td></tr><tr><td><a href="#v2">/compose</a> · dialog Media</td><td class="mono">● complete</td><td><span class="nov">failed</span></td><td><span class="q q2"><small>Q2</small>4</span></td><td><span class="nov">n/a</span></td><td><span class="q q1"><small>Q1</small>2</span></td><td><span class="nov">not measured</span></td><td><span class="q q1"><small>Q1</small>1</span></td><td><span class="tag">failed leaf</span></td><td><span class="tag">not yet calibrated</span></td><td><a href="#v3b">Compare viewports</a></td></tr></table>
+      </div>
+      <div class="box col" style="width:360px;flex:none"><span class="k">Columns (picker open)</span>
+        <div class="row"><span class="k">Presets</span><span class="tab on">Overview</span><span class="tab">Items</span><span class="tab">Structure</span><span class="tab off">Flows</span></div>
+        <div class="mono sm">Flows columns are per flow: open the Flows table.</div>
+        <div><b>State</b> <span class="tag">always shown</span></div>
+        <div>▾ <b>Items</b> 4 of 13 · ☑ controls ☑ actions ☑ inputs ☑ links ☐ navigation ☐ requiredInputs …</div>
+        <div>▾ <b>Groupings</b> 2 of 5 · ☑ clusters ☑ landmarks ☐ headingsPerSection …</div>
+        <div>▸ <b>Levels</b> 0 of 2</div><div>▸ <b>Connectivity</b> 0 of 4</div>
+        <div><b>Scores</b> ☑ families ☑ complexity</div>
+        <div class="mono sm">4 of 7 groups shown. At 7: "7 groups shown. Remove a group to add another."</div></div>
+    </div>
+    <div class="note">Sort by any column header (ascending, then descending; n/a, failed and not measured always last). The route is the row link to State detail. Value text is always present, so colour is never needed to read a cell.</div>
+  </div>
+</section>
+
+<section class="frame" id="v6">
+  <header><span>Item 6 · App overview</span><span class="rt">/snapshots/[id]/overview · ScoreScale, Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">App overview · flayr desktop</h2><span class="k">Curves</span><span class="field">none (uncalibrated) ▾</span></div>
+    <div class="box">◐ <b>Partial crawl.</b> 212 complete · 40 partial · 31 unexplored. Structure figures below are provisional.</div>
+    <div class="row" style="align-items:stretch">
+      <div class="tile"><span class="k">App complexity</span><div><span class="tag">not yet calibrated</span></div><div class="mono sm">basic average · 0 of 2 families<br>Levels: not yet calibrated<br>Connectivity: not yet calibrated</div></div>
+      <div class="tile"><span class="k">Compactness</span><div class="v">0.42</div><div class="mono sm">0–1 · ◐ partial · uncalibrated</div></div>
+      <div class="tile"><span class="k">Stratum</span><div class="v">0.18</div><div class="mono sm">0–1 · ◐ partial · uncalibrated</div></div>
+      <div class="tile"><span class="k">Share of states at levels >= 3</span><div class="v">37 %</div><div class="mono sm">◐ partial · uncalibrated</div></div>
+    </div>
+    <div class="row"><span class="k">Coverage · 283 states</span><span class="mono">● complete 212 · ◐ partial 40 · ○ unexplored 31</span></div>
+    <div class="row"><b>Completeness by feature</b><span class="tab">☐ Per viewport</span><span class="k">lowest first</span></div>
+    <table><tr><th>Feature</th><th class="num">Complete</th><th class="num">Partial</th><th class="num">Unexplored</th><th class="num">Ratio</th></tr>
+      <tr><td>Settings <span class="mono">/settings</span></td><td class="num">4</td><td class="num">6</td><td class="num">9</td><td class="num">21 %</td></tr>
+      <tr><td>Publish <span class="mono">/compose</span></td><td class="num">11</td><td class="num">3</td><td class="num">1</td><td class="num">73 %</td></tr>
+      <tr><td class="mono">/legal| <span class="tag">unnamed feature</span></td><td class="num">5</td><td class="num">0</td><td class="num">0</td><td class="num">100 %</td></tr></table>
+    <div class="box"><span class="k">Empty state</span> No feature inventory for this snapshot. The app figures above still render.</div>
+  </div>
+</section>
+
+<section class="frame" id="v7">
+  <header><span>Item 7 · Crawl progress and queue</span><span class="rt">/progress · JobProgress, Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">Crawl progress</h2></div>
+    <div class="box col"><span class="k">Running now</span>
+      <div class="row"><span class="pill p-req">▶ Running</span><b>flayr · signed-out</b><span class="mono">job …-ab12 · tablet 768×1024 · cycle 4 · phase full</span><span class="btn" style="margin-left:auto">Cancel</span></div>
+      <div class="row"><div class="bar"><i style="width:100%;opacity:.35"></i></div><span class="mono">212 states explored · frontier 48 · no fixed total</span></div></div>
+    <table><tr><th>Member</th><th class="num">Chunks completed</th><th>Coverage</th><th>Crawl</th></tr>
+      <tr><td>desktop 1440×900</td><td class="num">5</td><td class="mono">● 212 ◐ 40 ○ 31</td><td>interrupted</td></tr>
+      <tr><td>tablet 768×1024</td><td class="num">4</td><td class="mono">● 150 ◐ 18 ○ 22</td><td>running</td></tr>
+      <tr><td>mobile 390×844</td><td class="num">4</td><td class="mono">● 160 ◐ 30 ○ 14</td><td>interrupted</td></tr></table>
+    <div class="row" style="align-items:flex-start;flex-wrap:nowrap">
+      <div class="col grow"><span class="k">Queue · first in, first out</span>
+        <table><tr><th>#</th><th>Set</th><th>Repeat</th><th>Queued</th><th></th></tr>
+          <tr><td>1</td><td>fixture · signed-out</td><td>until empty · max 20</td><td class="mono">10:21</td><td><span class="btn quiet">Cancel</span></td></tr></table>
+        <span class="k">Recent</span>
+        <table><tr><td><span class="pill p-ok">✓ Done</span></td><td>flayr · mobile · cycle 3</td><td class="mono">09:58</td></tr>
+          <tr><td><span class="pill p-crit">⚠ Failed</span></td><td>fixture · desktop · <b>Another crawl holds the lock</b></td><td class="mono">09:40</td></tr></table></div>
+      <div class="box col" style="width:350px;flex:none"><span class="k">Start or resume</span>
+        <div>Set <span class="field">flayr · signed-out · 20 Nov ▾</span></div>
+        <div>◉ Resume this set &nbsp; ○ Start a new set from this set's config</div>
+        <div>Session limit <span class="field">900</span> seconds (60–14400)</div>
+        <div>Stop after <span class="field">20</span> chunks (1–100)</div>
+        <span class="btn solid" style="align-self:flex-start">Add to queue</span></div>
+    </div>
+    <div class="box"><span class="k">Idle state</span> Nothing is running and the queue is empty. <span class="k">Queued, nothing running</span> "Queued jobs wait for the worker. Start it with <span class="mono">ariadne queue run --watch</span>."</div>
+  </div>
+</section>
+
+<section class="frame" id="v8">
+  <header><span>Item 8 · Priorities editor</span><span class="rt">/targets/[target]/priorities · Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">Priorities · flayr</h2></div>
+    <div>Higher weight is explored sooner. Changes apply to a running crawl at its next checkpoint.</div>
+    <table><tr><th>Match</th><th>Pattern or feature</th><th class="num">Weight</th><th>Source</th><th>Set at</th><th></th></tr>
+      <tr><td>route</td><td class="mono">/compose*</td><td class="num">▲ +10</td><td>cli</td><td class="mono">19 Nov 16:02</td><td><span class="btn quiet">Edit weight</span> <span class="btn quiet">Remove</span></td></tr>
+      <tr><td>feature</td><td>Settings</td><td class="num">▲ +5</td><td>ui</td><td class="mono">20 Nov 09:30</td><td><span class="btn quiet">Edit weight</span> <span class="btn quiet">Remove</span></td></tr>
+      <tr><td>route</td><td class="mono">/help*</td><td class="num">▼ −20</td><td>ui</td><td class="mono">20 Nov 09:31</td><td>Remove this rule? <span class="btn">Remove</span> <span class="btn quiet">Keep</span></td></tr></table>
+    <div class="box col"><span class="k">Add a rule</span>
+      <div class="row">◉ Route pattern ○ Feature <span class="field" style="min-width:180px">/help*</span> Weight <span class="field">-20</span> <span class="btn solid">Add rule</span></div>
+      <div class="mono sm" style="color:var(--crit)">⚠ Weight must be a number between −1000 and 1000.</div></div>
+    <div class="box"><span class="k">Empty state</span> No priority rules for flayr yet. Baseline rules in <span class="mono">configs/flayr.priorities.json</span> are not shown here (see README).</div>
+    <div class="note">Sign is carried by text (+ / −) and the ▲ ▼ icon. No palette on this view. Saving disables the form and shows "Saving…"; a CLI error shows the designed message for its code under the form.</div>
+  </div>
+</section>
+
+<section class="frame" id="v9">
+  <header><span>Item 9 · Features table with flows-mode results</span><span class="rt">/sets/[setId]/features?member= · Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">Features · 9</h2><span class="tab on">desktop 1440×900</span><span class="tab">tablet 768×1024</span><span class="tab">mobile 390×844</span><span class="k" style="margin-left:auto">unassigned states: 12</span></div>
+    <table><tr><th>Feature</th><th>Route prefix</th><th>Nav label</th><th class="num">States ▾</th><th>Coverage</th><th class="num">Ratio</th><th>Flows</th></tr>
+      <tr><td>Publish</td><td class="mono">/compose</td><td>New post</td><td class="num">15</td><td class="mono">● 11 ◐ 3 ○ 1</td><td class="num">73 %</td><td><span class="pill p-ok">✓ Reached</span> <a href="#v2">publish-post</a></td></tr>
+      <tr><td>Settings</td><td class="mono">/settings</td><td>Settings</td><td class="num">19</td><td class="mono">● 4 ◐ 6 ○ 9</td><td class="num">21 %</td><td><span class="pill p-neu">… Pending</span> change-email</td></tr></table>
+    <b>Flows not tied to a feature</b>
+    <table><tr><td><span class="pill p-crit">✕ Not found</span> export-data</td><td>explored 64 states · fallback used</td></tr></table>
+    <div class="box"><span class="k">Empty states</span> "No feature inventory yet: run <span class="mono">ariadne features &lt;run-dir&gt;</span>." · "No walkthroughs: crawl with <span class="mono">--mode flows</span>." · "Re-derive needed: the feature file is from another version."</div>
+    <div class="note">Read-only. Sortable by States and Ratio (aria-sort). Every walkthrough appears exactly once.</div>
+  </div>
+</section>
+
+<section class="frame wide" id="v10a">
+  <header><span>Item 10 · Flows table · with the engine B column of item 10's A/B view</span><span class="rt">/sets/[setId]/flows · ColumnPicker, ScoreScale, Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">Flows · 6</h2><span class="k">Curves</span><span class="field">none (uncalibrated) ▾</span><span class="btn">Columns ▾ Flows</span><span class="tab">☐ Include auto flows (283)</span><span class="tab">☑ Group by kind</span>
+      <span style="margin-left:auto"><b>relative within each viewport</b> (not a score)</span><span class="row" style="gap:2px"><span class="q lg1 q1"><small>Q1</small></span><span class="q lg1 q2"><small>Q2</small></span><span class="q lg1 q3"><small>Q3</small></span><span class="q lg1 q4"><small>Q4</small></span><span class="q lg1 q5"><small>Q5</small></span></span></div>
+    <table>
+      <tr><th rowspan="2">Flow</th><th rowspan="2">Kind</th><th class="grp" colspan="4">desktop 1440×900</th><th class="grp" colspan="4">tablet 768×1024</th><th class="grp" colspan="4">mobile 390×844</th><th class="grp" rowspan="2">Scores<br>Path cost · Complexity</th></tr>
+      <tr><th>Status</th><th>Steps</th><th>A seconds <span class="tag">relative</span></th><th>B seconds <span class="tag">relative</span></th><th>Status</th><th>Steps</th><th>A seconds</th><th>B seconds</th><th>Status</th><th>Steps</th><th>A seconds</th><th>B seconds</th></tr>
+      <tr><td><a href="#v10b">Sign up and publish a first post</a><br><span class="mono">publish-post</span></td><td>config</td>
+        <td>✓ resolved</td><td><span class="q q4"><small>Q4</small>7</span></td><td><span class="q q5"><small>Q5</small>18.4</span></td><td><span class="q q5"><small>Q5</small>21.0</span></td>
+        <td>✓ resolved</td><td><span class="q q4"><small>Q4</small>8</span></td><td><span class="q q4"><small>Q4</small>19.9</span></td><td><span class="nov">engine B not measured</span></td>
+        <td>✓ resolved</td><td><span class="q q5"><small>Q5</small>9</span></td><td><span class="q q5"><small>Q5</small>24.1</span></td><td><span class="nov">engine B not measured</span></td><td><span class="tag">not yet calibrated</span></td></tr>
+      <tr><td><a href="#v10b">Invite then accept</a><br><span class="mono">invite-accept</span></td><td>joined</td>
+        <td>✓ resolved</td><td><span class="q q3"><small>Q3</small>5</span></td><td><span class="q q3"><small>Q3</small>11.2</span></td><td><span class="q q2"><small>Q2</small>10.1</span></td>
+        <td colspan="4">✕ not found</td><td colspan="4">✕ not found</td><td><span class="tag">not yet calibrated</span></td></tr>
+      <tr><td><a href="#v10b">Open billing</a><br><span class="mono">sugg-4be1a09c</span></td><td>accepted suggestion</td>
+        <td>✓ resolved</td><td><span class="q q1"><small>Q1</small>2</span></td><td><span class="q q1"><small>Q1</small>3.6</span></td><td><span class="q q1"><small>Q1</small>3.9</span></td>
+        <td>✓ resolved</td><td><span class="q q2"><small>Q2</small>3</span></td><td><span class="q q2"><small>Q2</small>5.0</span></td><td><span class="nov">engine B not measured</span></td>
+        <td>✓ resolved</td><td><span class="q q2"><small>Q2</small>3</span></td><td><span class="q q3"><small>Q3</small>6.2</span></td><td><span class="nov">engine B not measured</span></td><td><span class="tag">not yet calibrated</span></td></tr>
+    </table>
+    <div class="note">One column group per viewport member; the same columns repeat in each. Seconds are "relative/predicted", never real time: the legend line names the engine and preset. The B column exists only if stretch S1 lands. With more than five members, member tabs replace the side-by-side groups.</div>
+  </div>
+</section>
+
+<section class="frame" id="v10b">
+  <header><span>Item 10 · Flow detail · joined-flow seam</span><span class="rt">/sets/[setId]/flows/[flowId] · ScreenshotOverlay, Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">Invite then accept</h2><span class="tag">joined</span><span class="pill p-ok">✓ resolved</span><span class="mono">invite-accept</span></div>
+    <div class="row"><span class="tab on">desktop 1440×900</span><span class="tab">tablet · not found</span><span class="tab">mobile · not found</span></div>
+    <div class="row"><span class="tile"><span class="k">Total</span><div class="v">13.1</div><div class="mono sm">relative/predicted (A klm@1, desktop-mouse)</div></span>
+      <span class="tile"><span class="k">Steps · clicks · typing</span><div class="v">3 · 2 · 22</div><div class="mono sm">screens 3 · branches 9 · fewest hops 3</div></span></div>
+    <span class="k">Segment 1 · role admin</span>
+    <table><tr><th>#</th><th>From state</th><th>Action</th><th>Operators (relative seconds)</th><th class="num">Subtotal</th></tr>
+      <tr><td>1</td><td><div class="ph" style="width:110px;height:60px">/team</div></td><td>click button "Invite"</td><td class="mono">M 1.35 · P 1.10 · B 0.20</td><td class="num">2.65</td></tr>
+      <tr><td>2</td><td><div class="ph" style="width:110px;height:60px">dialog Invite</div></td><td>type textbox "Email" (22 keys)</td><td class="mono">M 1.35 · H 0.40 · K 6.16</td><td class="num">7.91</td></tr></table>
+    <div class="seam">⇄ role switch: declared seam, not crawled</div>
+    <span class="k">Segment 2 · role member</span>
+    <table><tr><td>3</td><td><div class="shot" style="width:110px;height:60px"><div class="ob o-risky" style="left:55%;top:50%;width:38%;height:36%"></div></div></td><td>click button "Accept invite"<br><b>Blocked: never pressed (form-submit)</b></td><td class="mono">M 1.35 · P 0.95 · B 0.20</td><td class="num">2.50</td></tr></table>
+    <div class="box"><span class="k">Not-found state</span> <span class="pill p-crit">✕ Not found</span> "No path matched this flow at tablet." No thumbnails and no timings.</div>
+  </div>
+</section>
+
+<section class="frame" id="v10c">
+  <header><span>Item 10 · Engine A/B columns (stretch S1)</span><span class="rt">Flow detail + Flows table · EngineAB, ColumnPicker, ScoreScale</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><span class="tile"><span class="k">Engine A</span><div class="v">18.4</div><div class="mono sm">relative/predicted (A klm@1, desktop-mouse)</div></span>
+      <span class="tile"><span class="k">Engine B</span><div class="v">21.0</div><div class="mono sm">relative/predicted (B cogulator@3f9c2ab, desktop-mouse)</div></span>
+      <span class="tile"><span class="k">Difference</span><div class="v">B − A = +2.6</div><div class="mono sm">B / A = 1.14 · same path, two engines</div></span></div>
+    <table><tr><th>#</th><th>Action</th><th>A operators</th><th class="num">A</th><th>B operators</th><th class="num">B</th></tr>
+      <tr><td>1</td><td>click link "Sign up"</td><td class="mono">M 1.35 · P 1.10 · B 0.20</td><td class="num">2.65</td><td class="mono">look 0.55 · think 1.20 · point 1.05 · click 0.32</td><td class="num">3.12</td></tr>
+      <tr><td>2</td><td>type textbox "Email"</td><td class="mono">M 1.35 · H 0.40 · K 5.04</td><td class="num">6.79</td><td>—</td><td class="num">—</td></tr></table>
+    <div class="box"><span class="k">B missing</span> "engine B not measured" in the B column. No error is shown.</div>
+    <div class="note">The difference is text only (sign and value). No colour scale for A against B.</div>
+  </div>
+</section>
+
+<section class="frame" id="v11">
+  <header><span>Item 11 · Suggestions panel</span><span class="rt">/sets/[setId]/suggestions · Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">Suggested flows</h2><span class="k">12 new · 3 accepted · 2 rejected</span></div>
+    <span class="k">New · ranked by score · feature: Publish (<a href="#v9">Features</a>)</span>
+    <div class="box col">
+      <div class="row"><b>Publish a post</b><span class="tag">score 8.2</span><span class="tag">desktop</span><span class="tag">tablet</span><span class="tag">mobile</span>
+        <span style="margin-left:auto">Priority <span class="field" style="min-width:36px">3</span> <span class="btn solid">Accept</span> <span class="btn quiet">Reject</span></span></div>
+      <div class="mono sm">from start state → to control button "Publish"</div>
+      <ul class="plain mono sm"><li>wizard · "Step 3 of 3" on /compose/review · <a href="#v2">state 51c0…</a></li><li>form-submit · button "Publish" · <a href="#v2">state 51c0…</a></li></ul></div>
+    <div class="box row"><b>Open billing</b><span class="tag">score 5.1</span><span class="tag">desktop</span><span class="mono" style="color:var(--crit)">⚠ Not found. This suggestion no longer exists. Reload the page.</span></div>
+    <span class="btn quiet" style="align-self:flex-start">Show all (12)</span>
+    <span class="k">Accepted</span>
+    <table><tr><td><span class="pill p-ok">✓ Accepted</span></td><td>Open billing</td><td class="mono"><a href="#v10b">sugg-4be1a09c</a></td><td>priority 3</td></tr></table>
+    <span class="k">▾ Rejected (2)</span>
+    <table><tr><td><span class="pill p-neu">✕ Rejected</span></td><td>Log out</td><td class="mono">verb · link "Log out"</td><td class="mono">20 Nov 09:44</td><td><span class="btn quiet">Accept instead</span></td></tr></table>
+    <div class="box"><span class="k">Empty state</span> No suggestions yet. The crawler writes them as it explores.</div>
+    <div class="note">Accept and Reject are synchronous CLI writes (no job). Rejected is a collapsed list by default; a rejected suggestion can still be accepted from there.</div>
+  </div>
+</section>
+
+<section class="frame" id="v12a">
+  <header><span>Item 12 · Control-box overlay layer · cross-view rule (d)</span><span class="rt">ScreenshotOverlay · layer "Controls"</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <table><tr><th>Kind</th><th>Outline</th><th>Fill</th><th>Drawn</th><th>List label</th></tr>
+      <tr><td>link</td><td><i class="lg o-link"></i>solid 2 px</td><td>none</td><td>yes</td><td class="mono">link: link "Home"</td></tr>
+      <tr><td>action</td><td><i class="lg o-action"></i>dashed 2 px</td><td>none</td><td>yes</td><td class="mono">action: button "Start free trial"</td></tr>
+      <tr><td>input</td><td><i class="lg o-input"></i>dotted 2 px</td><td>none</td><td>yes</td><td class="mono">input: textbox "Work email"</td></tr>
+      <tr><td>risky</td><td><i class="lg o-risky"></i>double 4 px</td><td>hatched 45°</td><td>yes</td><td class="mono">risky: button "Buy now"</td></tr>
+      <tr><td>hidden</td><td>—</td><td>—</td><td>no, listed only</td><td class="mono">action: button "Close menu" · hidden</td></tr></table>
+    <div class="row" style="gap:14px"><span class="k">States of a box</span><span class="ob o-action" style="position:static;width:60px;height:22px"></span> rest
+      <span class="ob o-action" style="position:static;width:60px;height:22px;outline:2px solid var(--brass);outline-offset:2px"></span> keyboard focus
+      <span class="ob o-action o-sel" style="position:static;width:60px;height:22px"></span> selected (list row gets aria-current)</div>
+    <div class="note">One ink for every kind: the outline style carries the kind. Strokes are ink with a 1 px white halo inside and out. Fold line: 2 px dashed ink line with a white halo and a text tag. Each layer has a letter (C, A, K) on its box tags, its own legend and its own list section.</div>
+  </div>
+</section>
+
+<section class="frame wide" id="v18a">
+  <header><span>Item 18 · App graph view with colour-by and filters (stretch S3)</span><span class="rt">/graph/[id] · ScoreScale, ColumnPicker (single-select), Badges</span><span class="fid">fidelity: full</span></header>
+  <div class="body">
+    <div class="row"><h2 class="pt">App graph · flayr desktop</h2><span class="mono">283 states, 1,104 edges · showing 71 of 283</span></div>
+    <div class="row box"><span class="k">Colour by</span><span class="field">items.controls ▾</span><span class="k">Scope</span><span class="tab on">◉ Above the fold</span><span class="tab">○ Whole page</span><span class="k">Curves</span><span class="field">none (uncalibrated) ▾</span>
+      <span class="k">Filters</span><span class="field">coverage: complete ▾</span><span class="field">route prefix: /compose</span><span class="field">band: top 25 % ▾</span>
+      <span class="tab on">☑ Show inferred edges</span><span class="tab">◉ 1 hop ○ 2 hops</span><span class="btn quiet">Fit</span></div>
+    <div class="row" style="align-items:stretch;gap:12px;flex-wrap:nowrap">
+      <div class="box col" style="width:360px;flex:none"><span class="k">States (71) · search</span><span class="field" style="min-width:280px">/compose</span>
+        <table><tr><th>Route · title</th><th class="num">controls</th></tr>
+          <tr style="background:var(--verd-soft)"><td>/compose · New post</td><td class="num"><span class="q q5"><small>Q5</small>61</span></td></tr>
+          <tr><td>/compose/review · Review</td><td class="num"><span class="q q4"><small>Q4</small>38</span></td></tr>
+          <tr><td>/compose · dialog Media</td><td class="num"><span class="nov">no value</span></td></tr></table></div>
+      <div class="shot grow" style="height:340px;background:#f4f5f5">
+        <div class="cmp" style="left:6%;top:8%;width:36%;height:78%">route /compose</div>
+        <div class="cmp" style="left:52%;top:8%;width:40%;height:44%">route /compose/review</div>
+        <svg style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><line x1="14%" y1="27%" x2="61%" y2="27%" stroke="#1e2225" stroke-width="2"/><line x1="14%" y1="28%" x2="27%" y2="58%" stroke="#1e2225" stroke-width="2"/><line x1="63%" y1="27%" x2="79%" y2="31%" stroke="#1e2225" stroke-width="2" stroke-dasharray="6 5"/></svg>
+        <div class="node q5" style="left:12%;top:22%;outline:3px solid var(--brass);outline-offset:3px">61</div>
+        <div class="node" style="left:26%;top:54%;background:#f4f5f5;border-style:dotted">—</div>
+        <div class="node q4" style="left:60%;top:22%;border-style:dashed">38</div>
+        <div class="node q2" style="left:78%;top:26%;border-radius:0;transform:rotate(45deg)"><span style="transform:rotate(-45deg)">12</span></div>
+        <div class="node q1" style="left:70%;top:68%;border-radius:8px;border-style:dashed;opacity:.5">4</div>
+      </div>
+      <div class="drawer col" style="width:360px;flex:none"><span class="k">Selected state</span><b>/compose · New post</b>
+        <div class="mono sm">depth 2 · ● complete<br>items.controls (fold): 61 controls · Q5 relative</div>
+        <span class="k">Blocked edges (not drawn)</span><div class="mono sm">form-submit · button "Publish"<br>robots · /compose/drafts?all=1</div>
+        <span class="btn" style="align-self:flex-start">Open state</span>
+        <span class="k">Legend</span>
+        <div class="mono sm">shape: ◆ start · octagon dead end · ● other<br>border: solid complete · dashed partial · dotted unexplored<br>edge: solid performed · dashed inferred (link seen, not clicked)<br>fill: relative Q1–Q5 · dotted outline, no fill = no value<br>dimmed + dashed ring = outside the neighbourhood</div></div>
+    </div>
+    <div class="note">The node list mirrors the canvas, so the view works without it: search, Enter selects, the details panel opens. Family and complexity appear in "Colour by" but stay disabled with "not yet calibrated" until a curves version is selected. Escape clears the selection.</div>
+  </div>
+</section>
+
+<div class="band" id="e2">Epic 2 views · wireframe fidelity only · re-reviewed at Epic 2's planning gate</div>
+
+<section class="frame" id="v12b">
+  <header><span>Item 12 · Accessibility overlay layer</span><span class="rt">ScreenshotOverlay layer "A"</span><span class="fid">fidelity: wireframe</span></header>
+  <div class="body"><div class="row" style="align-items:flex-start;flex-wrap:nowrap">
+    <div class="shot" style="width:300px;height:150px;flex:none"><div class="ob o-risky" style="left:8%;top:14%;width:30%;height:22%"><b>A1</b></div><div class="ob o-action" style="left:50%;top:50%;width:36%;height:26%"><b>A2</b></div></div>
+    <div class="col grow"><span class="k">Legend · impact</span><div>critical double + hatch · serious solid · moderate dashed · minor dotted</div>
+      <span class="k">Items</span><div class="mono sm">A1 critical · axe: button-name · 3 elements<br>A2 moderate · ibm: label_ref_valid · 1 element</div></div></div></div>
+</section>
+
+<section class="frame" id="v12c">
+  <header><span>Item 12 · Contrast overlay layer</span><span class="rt">ScreenshotOverlay layer "K"</span><span class="fid">fidelity: wireframe</span></header>
+  <div class="body"><div class="row" style="align-items:flex-start;flex-wrap:nowrap">
+    <div class="shot" style="width:300px;height:150px;flex:none"><div class="ob o-link" style="left:10%;top:20%;width:44%;height:16%"><b>K1</b></div><div class="ob o-input" style="left:10%;top:56%;width:60%;height:16%"><b>K2</b></div></div>
+    <div class="col grow"><span class="k">Legend</span><div>fails WCAG 2 solid · fails APCA only dotted</div>
+      <span class="k">Items</span><div class="mono sm">K1 #8a8f94 on #ffffff · 14 px 400 · WCAG 3.3:1 · APCA Lc 52<br>K2 #6b7580 on #f4f5f5 · 12 px 400 · WCAG 4.3:1 · APCA Lc 58</div></div></div></div>
+</section>
+
+<section class="frame" id="v13">
+  <header><span>Item 13 · Calibration-set inspector</span><span class="rt">proposed /calibration/sets</span><span class="fid">fidelity: wireframe</span></header>
+  <div class="body"><div class="row"><h2 class="pt">Calibration set</h2><span class="k">batch: 34 done · 3 failed · 2 robots-skipped</span></div>
+    <div class="row box"><span class="k">Filters</span><span class="field">status ▾</span><span class="field">category ▾</span><span class="field">exemplar: good ▾</span><span class="field">viewport ▾</span></div>
+    <table><tr><th>Site</th><th>Category</th><th>Tag</th><th>Status</th><th>Viewports</th><th>States</th><th>Audits</th></tr>
+      <tr><td>example-a.com</td><td>docs</td><td>exemplar: good</td><td>✓ done</td><td>3 of 3</td><td>6</td><td>axe · ibm</td></tr>
+      <tr><td>example-b.com</td><td>shop</td><td>exemplar: good</td><td>∅ robots-skipped</td><td>0 of 3</td><td>—</td><td>—</td></tr>
+      <tr><td>portunus (dev vault)</td><td>Pantheon</td><td>broad set</td><td>⚠ failed · Something went wrong in Ariadne</td><td>1 of 3</td><td>12</td><td>axe</td></tr></table></div>
+</section>
+
+<section class="frame" id="v14">
+  <header><span>Item 14 · Calibration review with derive and accept</span><span class="rt">proposed /calibration/review</span><span class="fid">fidelity: wireframe</span></header>
+  <div class="body"><div class="row"><h2 class="pt">Calibration review</h2><span class="k">current: none</span><span class="btn solid">Derive a new version</span></div>
+    <div class="row"><span class="tab on">1 Derive</span><span class="tab">2 Review anchors</span><span class="tab">3 Re-grade diff</span><span class="tab">4 Accept</span></div>
+    <table><tr><th>Leaf · viewport · scope</th><th>Simple</th><th>Typical</th><th>n</th><th>Sources</th><th>Flags</th></tr>
+      <tr><td>items.controls@state · desktop · fold</td><td>8 (exemplar median)</td><td>25 (broad median)</td><td>31 / 412</td><td>2 sets</td><td>—</td></tr>
+      <tr><td>levels.minSteps@state · desktop · whole</td><td>1</td><td>3</td><td>4 / 380</td><td>1 set</td><td>exemplar-thin</td></tr></table>
+    <div class="row" style="flex-wrap:nowrap"><div class="ph" style="width:240px;height:70px;flex:none">distribution per anchor</div>
+      <div class="col grow"><span class="k">Re-grade diff · candidate against current</span><div class="mono sm">flayr desktop: 212 states re-ranked · 14 move more than one band<br>/compose 0.61 → 0.72 · /pricing 0.44 → 0.39</div></div></div>
+    <div class="row"><span class="btn solid">Accept scoring-curves@1 as current</span><span class="k">long action: JobProgress (curves-derive, curves-accept)</span></div></div>
+</section>
+
+<section class="frame" id="v15">
+  <header><span>Item 15 · SEQ rating prompt</span><span class="rt">component on Flow detail, Features, State detail</span><span class="fid">fidelity: wireframe</span></header>
+  <div class="body"><div class="box col" style="max-width:560px"><b>Overall, how easy was this flow?</b><span class="k">Sign up and publish a first post · desktop</span>
+    <div class="row mono">very difficult ○1 ○2 ○3 ○4 ◉5 ○6 ○7 very easy</div>
+    <div>Comment (optional) <span class="field" style="min-width:300px;min-height:38px"></span></div>
+    <div>Your name <span class="field" style="min-width:140px">Mat</span> <span class="k">remembered in this browser</span></div>
+    <div class="row"><span class="btn solid">Save rating</span><span class="k">so far: mean 5.3 · n 4</span></div></div></div>
+</section>
+
+<section class="frame" id="v16">
+  <header><span>Item 16 · People's-ease columns</span><span class="rt">column group on the States, Flows and Features tables</span><span class="fid">fidelity: wireframe</span></header>
+  <div class="body"><table><tr><th>Flow</th><th class="grp">Path cost</th><th class="grp">Scores</th><th class="grp" colspan="2">People</th></tr>
+    <tr><th></th><th>A seconds</th><th>Complexity</th><th>Ease (SEQ mean)</th><th>n</th></tr>
+    <tr><td>publish-post</td><td>18.4</td><td>0.62 basic average</td><td>3.5 of 7</td><td>4</td></tr>
+    <tr><td>open-billing</td><td>3.6</td><td>0.21 basic average</td><td>not rated</td><td>0</td></tr></table>
+    <div class="note">"People" is one more information group and counts toward the limit of 7. No colour on ease in this pass.</div></div>
+</section>
+
+<section class="frame" id="v17">
+  <header><span>Item 17 · Ratings and comments list</span><span class="rt">proposed /ratings?target=</span><span class="fid">fidelity: wireframe</span></header>
+  <div class="body"><div class="row"><h2 class="pt">Ratings · flayr</h2><span class="field">subject: all ▾</span><span class="field">rater ▾</span></div>
+    <table><tr><th>Subject</th><th>SEQ</th><th>Comment</th><th>Rater</th><th>When</th><th>Attached by</th></tr>
+      <tr><td>flow publish-post</td><td>3</td><td>"Lost at the media step"</td><td>Mat</td><td>21 Nov</td><td>id</td></tr>
+      <tr><td>state /pricing</td><td>6</td><td>—</td><td>Ana</td><td>21 Nov</td><td>route + title (re-attached)</td></tr></table>
+    <b>Orphaned ratings (1)</b>
+    <table><tr><td>state /old-settings "Settings"</td><td>2</td><td>"Too many toggles"</td><td>Mat</td><td>12 Nov</td><td>no match in the latest snapshot</td></tr></table></div>
+</section>
+
+<section class="frame" id="v18b">
+  <header><span>Item 18 · Visual A/B (stretch S2b)</span><span class="rt">proposed tab on State detail</span><span class="fid">fidelity: wireframe</span></header>
+  <div class="body"><div class="row"><span class="k">Crop</span><span class="tab on">◉ Above the fold</span><span class="tab">○ Whole page</span></div>
+    <div class="row" style="align-items:flex-start;flex-wrap:nowrap"><div class="ph" style="width:200px;height:120px;flex:none">screenshot crop</div>
+    <table><tr><th>Visual leaf</th><th>A (AIM port)</th><th>B (visual-clutter)</th><th>B − A</th></tr>
+      <tr><td>feature congestion (m7)</td><td>4.12</td><td>4.40</td><td>+0.28</td></tr>
+      <tr><td>subband entropy (m8)</td><td>3.05</td><td>engine B not measured</td><td>—</td></tr>
+      <tr><td>colourfulness</td><td>41.7</td><td>—</td><td>—</td></tr></table></div>
+    <div class="note">Same pattern as engine A/B for path cost: same input, two implementations, difference as text. Visual stays "uncalibrated" until a later curves version.</div></div>
+</section>
+
+</div>
+</body>
+</html>

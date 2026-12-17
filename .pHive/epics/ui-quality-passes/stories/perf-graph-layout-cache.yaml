@@ -1,0 +1,216 @@
+id: perf-graph-layout-cache
+epic: ui-quality-passes
+title: "t-047: cache the App graph's layout positions in the browser by graphHash, so a second visit runs no layout"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [fix-round-1-intake]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui.app_graph.second_visit_layout_runs
+  direction: down
+  unit: count
+  baseline: 1
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/perf/graph-budget.spec.ts in the `perf` project of ui/playwright.sandbox.config.ts: open /graph/<id> twice in one browser context with an unchanged graph and read the `data-layout-runs` attribute of `[data-graph-canvas]` on the second visit."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Closes triage item t-047 ("Cache graph-view layout positions by graphHash; leave inferred edges
+  out of ELK", .pHive/triage/queue.yaml). Today ui/app/components/AppGraph.tsx runs the ELK layout
+  in a Web Worker on every page load (:449-455): about 17 ms per state, 2.74 s at 153 states and
+  about 11 s at 624 (audit row B7). Nothing keeps the positions, so the same graph is laid out again
+  on every visit.
+
+  This story keeps the laid-out positions in the browser, keyed by the graph's hash. On a second
+  visit with an unchanged hash the positions are read back, no worker starts and `data-layout-runs`
+  is 0. A changed hash runs the layout again. No write route is added. A new spec,
+  ui/e2e/perf/graph-budget.spec.ts, asserts the C11 row `graph-second-visit-layout-runs`. The story
+  also records what it did about the 4,000-edge cap (MAX_EDGES at AppGraph.tsx:69), which flayr's
+  desktop density reaches at about 380 states (audit row B8).
+
+  Audit rows this story must improve: B7 on a second visit (the count of layout runs is asserted;
+  script time on the first and second visit is reported). B8 is recorded, changed or not.
+
+  Decisions that bind it: locked decision 8 (counts asserted, timings reported). Outline Part 3b,
+  security: `perf-graph-layout-cache` adds no write route; the nonce CSP is unchanged. The layout
+  still never runs on the main thread.
+
+  DO: the browser cache (read before the worker starts, write after a layout), the cache key, the
+  `data-layout-runs` count staying truthful, the new budget spec, the updated ui/e2e/graph.spec.ts,
+  the record of the 4,000-edge cap.
+  DO NOT: add an API route, a server action or any server-side store for positions; change
+  ui/lib/security-headers.ts or the CSP; run ELK on the main thread; edit ui/app/graph/[id]/page.tsx,
+  GraphFilters.tsx, GraphColorControls.tsx, graph.css or ui/lib/graph-view.ts (mobile-app-graph owns
+  them and depends on this story); build the phone layout; add a transition or an animation; assert
+  a wall time.
+
+  Paths are relative to the repository root and were checked at commit 7567073.
+acceptance_criteria:
+  - "Given a graph that was laid out once in this browser, when its positions are stored, then they are stored in the browser only, under a key that contains the graph's hash; no new route exists under ui/app/api, no request with a method other than GET is sent by the graph page for it, and `git diff --stat` shows no file under ui/app/api."
+  - "Given a first visit to /graph/<id> in a fresh browser context, when the canvas reaches `data-layout=\"ready\"`, then `data-layout-runs` is 1, exactly as ui/e2e/graph.spec.ts asserts today."
+  - "Given a second visit to the same /graph/<id> in the same browser context with an unchanged graph hash, when the canvas reaches `data-layout=\"ready\"`, then `data-layout-runs` is 0, no worker named `elk-layout` was started on that visit, and `data-node-positions` equals the value read on the first visit. ui/e2e/perf/graph-budget.spec.ts asserts this against the C11 row `graph-second-visit-layout-runs` (comparator <=, value 0) read from scripts/perf/budgets.json."
+  - "Given stored positions for one hash, when the graph changes so that its hash changes (a state or an edge added or removed), then the next visit runs the layout again (`data-layout-runs` is 1) and stores the new positions under the new hash."
+  - "Given stored positions that cannot be used (the store is unavailable, the entry is malformed, or its number of positions differs from the number of nodes), when the page loads, then the layout runs as it does today and the page shows no error; a stored value is never rendered as markup."
+  - "Given the 4,000-edge cap (MAX_EDGES, AppGraph.tsx:69), when the story is done, then its report states what was done about it: either inferred edges are left out of the ELK input while still being drawn, with the new effective ceiling measured, or the cap is unchanged with the reason. The graph spec's 'too large' test still holds either way."
+  - "Given the graph page, when ui/e2e/graph.spec.ts runs, then the '[SEC MAJ-1] CSP' tests hold unchanged: the policy is ui-scaffold-guards' policy plus `worker-src 'self'` only, and load, layout, select, colour, filter and a cached second visit raise no `securitypolicyviolation`."
+  - "Given first and second visits on the round-1 build, when the test step runs, then script time for both visits and the load average are written to the story's report. They are reported; no test asserts a wall time."
+  - "Given scripts/perf/budgets.json (C11), when this story's budget spec runs, then every row for this story's view whose `value` or `reference` is not null is asserted, whatever its metric: counts and bytes in the outline's rows, and a CPU-time row too if perf-baseline-budgets recorded one with a value. A row whose value is null is reported, not asserted. CPU time is otherwise measured with `process.cpuUsage()` and reported beside its baseline. Wall time is reported, never asserted."
+  - "Given the finished story, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh npm run test:ui` run, then each exits 0 and the source guards and the motion guard hold with no exception added."
+steps:
+  - id: research
+    description: >-
+      Read ui/app/components/AppGraph.tsx: the caps at :68-71, layoutKey at :421-424, `layoutRuns` at :428, the layout
+      effect at :436-470 (the worker call at :449-455) and the canvas attributes at :773-790. Read
+      ui/lib/graph-layout.ts (elkGraph, layoutInWorker) and ui/lib/elk-layout.worker.ts. Read ui/e2e/graph.spec.ts:
+      every `data-layout-runs` assertion (:681, :704, :765, :838, :880, :997), the 'too large' test near :236 and the
+      CSP tests at :534-590 and :976. Read the C11 row `graph-second-visit-layout-runs` in scripts/perf/budgets.json
+      and audit rows B7 and B8. Confirm how AppGraph can know the graph's hash: it receives `snapshotId` and `model`
+      today and no hash.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: first visit runs one layout; second visit with the same hash runs none and gives the same positions; a changed hash runs layout again; an unusable store falls back to layout; no write route; the CSP tests; the record of the edge cap."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      In ui/lib/graph-layout.ts add the position cache: a read by key and a write by key in IndexedDB (audit
+      recommendation 3), each failing soft. In AppGraph.tsx compute the key before the worker call, use stored
+      positions when there are exactly as many as nodes, and increment `layoutRuns` only when the worker really runs,
+      so `data-layout-runs` stays truthful. Write positions after a successful layout. Decide the 4,000-edge cap and
+      record it; if inferred edges are left out of the ELK input, do it in the input built at AppGraph.tsx:452 or in
+      elkGraph, and keep drawing them. Write ui/e2e/perf/graph-budget.spec.ts.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs: extend ui/e2e/graph.spec.ts (second visit in the same context, changed hash, unusable store, CSP on a cached visit) and run ui/e2e/perf/graph-budget.spec.ts in the sandbox config's `perf` project. Record first-visit and second-visit script time with the load average. Run through scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check there is no new route and no non-GET request, the CSP file is untouched, the worker is still the only place ELK runs, `data-layout-runs` counts real worker runs only, a malformed entry cannot reach the DOM as markup, the edge-cap record exists, no file outside files_to_modify changed, and no test asserts a wall time."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "One commit on feat/ui-quality-passes that names t-047."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", browser: playwright 1.64.1, storage: "graph.json + node:sqlite", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, cytoscape 3.35.0, elkjs 0.12.1, @playwright/test 1.64.1 + @axe-core/playwright 4.14.0"}
+  key_files:
+    - {path: ui/app/components/AppGraph.tsx, purpose: "the client component: caps at :68-71, layoutKey at :421, the worker call at :449-455, `data-layout-runs` at :790"}
+    - {path: ui/lib/graph-layout.ts, purpose: "elkGraph and layoutInWorker (browser only); the cache read and write go here"}
+    - {path: ui/lib/elk-layout.worker.ts, purpose: "the worker entry (one import of elkjs's worker script); edited only if the worker has to change"}
+    - {path: ui/e2e/graph.spec.ts, purpose: "the view's spec: `data-layout-runs` assertions, the 'too large' test and the [SEC MAJ-1] CSP tests"}
+    - {path: ui/lib/security-headers.ts, purpose: "the nonce CSP with `worker-src 'self'`; must not change"}
+    - {path: "ui/app/graph/[id]/page.tsx", purpose: "renders <AppGraph snapshotId model ...> at :248; owned by mobile-app-graph; not edited here"}
+    - {path: scripts/perf/budgets.json, purpose: "NEW in perf-baseline-budgets (C11): the row `graph-second-visit-layout-runs`; read, not edited"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "NEW in mobile-projects-harness: its `perf` project runs ui/e2e/perf/"}
+    - {path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md, purpose: "rows B7 and B8 and recommendation 3"}
+files_to_modify:
+  - {file: ui/app/components/AppGraph.tsx, change: "read cached positions before the worker call; count a layout run only when the worker runs; write positions after a layout; the edge-cap decision"}
+  - {file: ui/lib/graph-layout.ts, change: "add the browser position cache (read and write by key, failing soft); optionally leave inferred edges out of the ELK input"}
+  - {file: ui/lib/elk-layout.worker.ts, change: "only if the worker entry has to change; otherwise untouched"}
+  - {file: ui/e2e/graph.spec.ts, change: "add second-visit, changed-hash, unusable-store and cached-visit CSP tests; keep every existing assertion"}
+  - {file: ui/e2e/perf/graph-budget.spec.ts, change: "NEW: asserts `graph-second-visit-layout-runs` from budgets.json"}
+contracts:
+  - id: C11
+    role: consumes
+    fields: >-
+      scripts/perf/budgets.json row `graph-second-visit-layout-runs`: metric layout_runs, view app-graph, comparator
+      "<=", value 0, seed "sandbox", at_states null, asserted_in ui/e2e/perf/graph-budget.spec.ts. The file carries
+      `schema: 1`; a reader rejects an unknown schema or key.
+  - id: C6
+    role: consumes
+    fields: >-
+      The budget spec takes its base URL only from the sandbox state file (`base_url`), after the liveness check
+      (`pid` alive and a GET of `base_url` returns 200).
+code_examples:
+  - title: "Where the layout runs today: one worker layout per mount"
+    file: ui/app/components/AppGraph.tsx
+    snippet: |
+      (async () => {
+        const [{ default: cytoscape }, { layoutInWorker }] = await Promise.all([import("cytoscape"), import("@/lib/graph-layout")]);
+        layoutRuns.current += 1;
+        const laid = await layoutInWorker(
+          { nodeRoute: nodes.map((n) => n.routeId), routes: routes.length, edges: edges.map((e) => [e.from, e.to] as const) },
+          { timeoutMs: LAYOUT_TIMEOUT_MS, signal: ac.signal },
+        );
+        if (ac.signal.aborted) return;
+  - title: "The structure the layout already depends on (the cache key hashes the same thing)"
+    file: ui/app/components/AppGraph.tsx
+    snippet: |
+      // The layout runs once per graph structure: a new props object with the same states and edges (after a
+      // colour, scope or curves change) keeps the canvas and its positions.
+      const layoutKey = useMemo(
+        () => `${nodes.map((n) => `${n.id}@${n.routeId}`).join(",")}|${routes.join("\u0000")}|${edges.map((e) => `${e.from}>${e.to}:${e.kind}`).join(",")}`,
+        [nodes, routes, edges],
+      );
+  - title: "The shape to store: LayoutResult.positions"
+    file: ui/lib/graph-layout.ts
+    snippet: |
+      export interface LayoutResult {
+        /** Centre of each state node, in model coordinates (index = node index). */
+        positions: { x: number; y: number }[];
+        /** Wall time of the worker layout, in ms. */
+        ms: number;
+      }
+  - title: "The attribute the budget reads, as an existing test reads it"
+    file: ui/e2e/graph.spec.ts
+    snippet: |
+      const workers: Worker[] = [];
+      page.on("worker", (w) => workers.push(w));
+      await openColor(page, "?curves=none&scope=page");
+      await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+      const before = await canvas(page).getAttribute("data-node-positions");
+design_decisions:
+  - decision: "Positions are stored in IndexedDB in the browser. No server-side store, no API route, no cookie."
+    rationale: "Outline criterion 1: cached in the browser, and no new write route. Audit recommendation 3 names IndexedDB as the browser option. The UI's guard and CSP stay as they are."
+  - decision: "The cache key is the hash of the graph as AppGraph receives it: a SHA-256 over the same structure `layoutKey` joins (state ids with their route index, the routes, the drawn edges with their kind). The story calls this the graph hash."
+    rationale: "The outline names the key `graphHash` and lists no file that carries the server's graph.json hash to the component: AppGraph takes `snapshotId` and `model`, and ui/app/graph/[id]/page.tsx belongs to mobile-app-graph. A hash of the layout's own input stays inside this story's files, changes exactly when the layout would change, and satisfies criteria 2 and 3. If review wants the server's `graphHash` instead, that needs a prop from the page, which is requested in the report and not edited here."
+  - decision: "`data-layout-runs` counts worker layouts only. A visit served from the cache reports 0; a first visit still reports 1."
+    rationale: "The C11 row is defined on this attribute, and six existing assertions in ui/e2e/graph.spec.ts expect 1 on a first visit in a fresh context."
+  - decision: "A stored entry is used only when it parses and has exactly one position per node; anything else falls back to the layout and is overwritten."
+    rationale: "Browser storage can be cleared, blocked or stale. The canvas must never be drawn from a partial set of positions."
+  - decision: "The 4,000-edge cap is decided inside this story and written down either way."
+    rationale: "Outline criterion 4 asks for a record, not for a particular change. t-047 and audit recommendation 3 suggest leaving inferred edges out of the ELK input while still drawing them."
+  - decision: "What is asserted is decided by C11: a budgets.json row with a value or a reference is asserted, a row whose value is null is reported. In the outline those rows are counts and bytes; CPU time is measured with `process.cpuUsage()` and reported beside its baseline unless the baseline story gave it a row with a value. Wall time is never asserted; it is reported, as an interleaved A/B ratio where one is taken."
+    rationale: "Locked decision 8 and outline Part 3 say counts and bytes are asserted and CPU and wall time are reported; the design discussion's done item 4 speaks of count, byte and CPU budgets. Letting the committed budget file decide keeps one rule for all four performance stories and never asserts a figure that host load can double."
+cross_cutting: []
+# documentation: the outline's documentation table lists no document for this story. crawl-safety: no
+# crawler file is touched. snapshot-schema-sync: nothing is written to graph.json or graph.sqlite.
+risks:
+  - {severity: medium, description: "The outline's key is `graphHash`, but no listed file gives the component the hash of graph.json.", mitigation: "The key is a hash of the layout's own input, computed in the browser (design decision 2). The research step confirms this before the behavior spec is written; a page prop is requested in the report if review prefers the server hash."}
+  - {severity: medium, description: "Existing tests that expect `data-layout-runs` to be 1 could see 0 if a context is reused.", mitigation: "Playwright gives each test a fresh context, so a first visit is always uncached; the new second-visit tests reuse one context on purpose. All six existing assertions are kept unchanged."}
+  - {severity: medium, description: "Reading or writing the store raises a CSP violation or needs a new directive.", mitigation: "IndexedDB needs no CSP directive. The [SEC MAJ-1] tests listen for `securitypolicyviolation` on first and cached visits; ui/lib/security-headers.ts is not in this story's files."}
+  - {severity: low, description: "Stale positions are drawn after the graph changed.", mitigation: "The key changes with the graph's structure, and an entry whose position count differs from the node count is ignored."}
+  - {severity: low, description: "mobile-app-graph edits AppGraph.tsx next and could undo the cache.", mitigation: "It depends on this story, and ui/e2e/perf/graph-budget.spec.ts keeps asserting the row."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) Positions are cached by `graphHash` in the browser; no new write route is added. (2) On a second visit with
+      an unchanged hash, `data-layout-runs` is 0. (3) A changed hash runs layout again. (4) What the story did about
+      the 4,000-edge cap is recorded. (5) The nonce CSP is unchanged and the graph spec's CSP test holds.
+  - path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    relevant_excerpt: |
+      | B7 | Graph view, layout / time to interactive | 2.74/3.24 s @153 (1,603 edges) · 7.72/8.44 s @488 (2,604) · 11.0/12.0 s @624 (3,764) |
+      | B8 | Graph view, edges per state at which the cap hits | flayr desktop 10.5 drawn/state → cap at ~380 states |
+      3. (Moderate.) Cache graph layout positions by `graphHash`, either server-side next to the run or in IndexedDB.
+      A second visit then takes the 0.4 to 0.9 s non-layout part instead of 3.2 to 12.1 s.
+  - path: .pHive/triage/queue.yaml
+    relevant_excerpt: |
+      id: t-047
+      title: Cache graph-view layout positions by graphHash; leave inferred edges out of ELK
+      description: 'Audit rec 3: ELK re-runs on every load, about 17 ms per state (13 s at 500, 26-31 s at 1,000); a
+        cached second visit would take 0.4-0.9 s. MAX_EDGES 4000 is hit at about 380 flayr desktop states.'
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Existing guards. The proxy guard on every write path, the nonce CSP, `frame-ancestors 'none'` and the loopback
+      host guard are unchanged. `perf-graph-layout-cache` adds no write route.
+      | Zero layout runs on a second visit | Budget assertion | Playwright, `data-layout-runs` | 6 |

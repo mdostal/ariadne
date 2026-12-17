@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-22T23:18:41Z"
+artifacts: [src/read/scores.ts, src/read/index.ts, "ui/app/snapshots/[id]/states/page.tsx"]

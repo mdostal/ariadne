@@ -1,0 +1,441 @@
+id: mobile-addendum
+epic: ui-quality-passes
+title: "Write the mobile addendum: six views at 390 and 768, cross-cutting rules and proposed brief edits, drawn against the stored captures"
+status: pending
+complexity: high
+methodology: bdd
+step: 5
+depends_on: [capture-route-views]
+parallel_allowed: true
+parallel_rationale: read-only
+metric:
+  applies: true
+  name: design.views_with_phone_and_tablet_design
+  direction: up
+  unit: count
+  baseline: 0
+  target: 6
+  window: "story review step"
+  source:
+    kind: manual
+    ref: "Count the view sections of .pHive/design/ariadne-ui-g1/mobile-addendum.md that hold a 390 layout and a 768 layout, each with region order, collapses, exceptions, page states and a named assertion per statement. The six are app-graph, state-detail, states-table, flows-table, viewport-compare and flow-detail."
+  verify_at: "story review step"
+  owner: reviewer
+description: |
+  A design step, not a code step. The ui-designer runs it through the Hive design skill (/hive:design) and
+  produces the mobile design of record, which does not exist today: the G1 brief gives two lines to small
+  screens (brief.md:281-282) and no layout per view. The addendum is drawn against the real 390 and 768
+  captures that capture-route-views stored, so every position in it has been seen on a screenshot of the
+  unfixed UI.
+
+  It produces four things:
+  1. .pHive/design/ariadne-ui-g1/mobile-addendum.md: cross-cutting rules, then the six views (App graph,
+     State detail, States table, Flows table, Viewport compare, Flow detail) at 390 and 768, the half-window
+     case, check values, the per-view `primary` selectors and a neutral ramp for the chart viewer.
+  2. .pHive/design/ariadne-ui-g1/mobile-addendum.html: a low-fidelity page of the same layouts, in the G1
+     format (ASCII in the .md, HTML beside it), rendered at 390 and 768.
+  3. Five edits to the founder-signed brief, each marked "proposed" in the brief, and an entry in
+     .pHive/design/index.yaml that records the addendum's sign-off as pending.
+  4. An independent review under .pHive/audits/design-review/<ts>/report.md.
+
+  The addendum answers every statement the two ui-designer reviews list as missing (the outline's table under
+  criterion 3 and comment 15 of the outline review). mobile-foundation, the six view stories and viewer-fixes
+  cite the addendum for those answers and must not invent them. Each statement carries a named assertion; the
+  phone spec of each view story (ui/e2e/mobile/<view>.spec.ts) and ui/e2e/mobile/shell.spec.ts assert them
+  by that name, and visual-qa-mobile checks the built layouts against the same statements.
+
+  This story carries the ui:major escalation raised by the ui-designer (placement pre-exec). Hive 2.16.0 logs
+  that trigger and skips it, so the plan carries the phase as this story. The stories behind it are
+  mobile-foundation, mobile-app-graph, mobile-state-detail, mobile-states-table, mobile-flows-table,
+  mobile-viewport-compare and mobile-flow-detail. They start once the architect's verdict and the independent
+  design review are in. The owner signs afterwards and can amend. If the addendum is not through review when
+  the other wave 1 stories finish, the pointer rule and the shared-rule move go ahead as a first half of
+  mobile-foundation.
+
+  LAYOUT CONDITIONS, written one way in the addendum and in every story that follows it:
+  - Phone layout applies at `(max-width: 720px)`, for any pointer.
+  - Tablet layout rules apply from 721px to 1100px, the existing second breakpoint.
+  - Target sizes apply at 720px and under, or with a coarse pointer.
+
+  HOUSE STYLE: stack and wrap, as Portunus does (/pantheon/code/portunus/ui/app/globals.css:650-655). No
+  bottom sheets and no off-canvas menus. "Nothing animates beyond the progress bar" stands: the addendum
+  specifies no transition and no animation. Hover, pressed and selected are instant state changes.
+
+  CONTRACTS:
+  - Consumes C5 (capture index, owner capture-route-views): `index.json` at the capture root
+    /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/, images at
+    `<view>/<page_state>/<size>/<condition>/<stop>.png`, and one `full.png` per capture, which is the image
+    this story reads. Sizes used: `phone` (390x844, scale 2, touch), `tablet` (768x1024, scale 2, touch) and
+    `half-window` (720x900, scale 1, mouse), ids from C15. `data` must be `fixture`.
+  - Produces the values mobile-foundation writes into C9 (scenarios/ui-quality/thresholds.yaml):
+    `target_min_px`, `target_gap_px`, `text_min_rem`, `control_text_min_px_touch`,
+    `sticky_max_fraction: {phone, tablet}`, `scroll_owners_max_phone`, `chrome_max_fraction_phone`,
+    `map_max_fraction_phone`. The addendum gives each under its C9 key name.
+  - Produces what the view stories write into their C1 files (scenarios/ui-quality/views/<view>.yaml): the
+    `primary` selector, which check 11 treats as the primary content, and the `exceptions` list, each entry
+    `{check, selector, rule, mirror}` with `rule: equivalent` (the target is exempt because an equivalent
+    control exists; `mirror` names the selector measured in its place at 44px). Links inside a sentence are
+    C9's global `inline-link` rule (24px) and are not listed per view.
+  - Produces the neutral five-step ramp viewer-fixes uses for the chart viewer's digest score.
+
+  STEPS: this story keeps research, test, review and integrate from the bdd template. behavior-spec and
+  implement do not apply and are replaced by one ui-design step that delegates to /hive:design; the named
+  assertions inside the addendum are the behaviour specification for the stories that follow. A
+  design-review step is added before review.
+
+  DO: the two addendum files; the five proposed brief edits; the index.yaml entry; the independent review
+  report; show the HTML page to the owner.
+  DO NOT: change any file under ui/, src/, test/ or scenarios/; write the C9 or C1 files (mobile-foundation
+  and the view stories do); remove or reword the two existing sign_off lines in index.yaml; apply a brief edit
+  without the word "proposed"; specify a transition, an animation, a bottom sheet or an off-canvas menu; count
+  the author's own verdict as the review; wait for the owner's signature before closing.
+acceptance_criteria:
+  - >-
+    Given the full-page captures of the six views at `phone` and `tablet` size under
+    /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/ (C5, `data: fixture`), when the addendum is
+    written, then each of its twelve layouts names the capture it was drawn against by view, page state and
+    size, and the capture index's `build_sha` and `seed_id` are recorded at the top of
+    .pHive/design/ariadne-ui-g1/mobile-addendum.md.
+  - >-
+    Given the addendum's cross-cutting section, when it is read, then it states: the three layout conditions
+    exactly as "phone layout at `(max-width: 720px)`, for any pointer", "tablet layout rules from 721px to
+    1100px" and "target sizes at 720px and under, or with a coarse pointer"; the pointer rule (layout keys on
+    width, target size keys on width or `pointer: coarse`); tabs; the breadcrumb; the table-to-card rule, with
+    the card and the sort select that mobile-foundation builds as shared classes; the one-scroll-owner rule;
+    the phone context bar; the look of the static edge hint on tables that scroll sideways; and the pressed
+    state for controls, which Portunus does not define (it has hover rules and no `:active` rule).
+  - >-
+    Given the phone context bar statement, when it is read, then it chooses one of two: a CSS-only wrap in a
+    fixed order built in mobile-foundation (the outline's default), or a "View options" disclosure with a
+    summary line that the three view stories adopt; and in either case it states that the legend stays outside
+    the bar and visible, as brief rule (a) requires.
+  - >-
+    Given each of the six views, when its section is read, then for 390 and for 768 it gives the order of
+    regions, what collapses, the exceptions, the page states of brief rule (g) the view has, and a named
+    assertion for each statement, in ASCII in the .md and as a low-fidelity layout in
+    .pHive/design/ariadne-ui-g1/mobile-addendum.html.
+  - >-
+    Given the App graph section, when it is read, then it states: the name and the values of the "List / Map"
+    URL parameter, with List as the default; what ends Explore mode, and the pressed state of "Explore map";
+    how a long list is bounded once it loses its 62vh inner scroll in the phone layout (default: the first 50
+    matches and "Show n more"); and where details appear when a row is selected (default: inline under the
+    row).
+  - >-
+    Given the State detail section, when it is read, then it states: the tablet layout (default: single
+    column, inner scroll regions kept, viewer available); whether the fold line shows in the cropped preview;
+    and it restates without change what the outline fixes: the viewer is a modal dialog with a 44px close
+    control, Escape closes it and focus returns to the opener; Fit width, 100% and Jump to fold live in the
+    viewer; activating a list row whose box is below the cropped preview opens the viewer on that box.
+  - >-
+    Given the States table section, when it is read, then it states: the prominent value on a card when no
+    sort is set; what a card shows in the "not measured" state and with "Group by route" on; where "Compare
+    viewports" sits; and it restates that sorting writes the `sort` parameter and resets the page, and that one
+    DOM serves the table and the cards.
+  - >-
+    Given the Flows table section, when it is read, then it states: the default member when one member shows
+    at a time, and how one member shows from one DOM when the URL names none, given that the server cannot
+    see the viewport width and the page already has a `member` URL parameter (flows/page.tsx:410); and how a
+    "not found" member, the kind tag, Scores and "B seconds" appear on a card.
+  - >-
+    Given the Viewport compare section, when it is read, then it states: the rule above three members
+    (default: a "showing 3 of 5" chooser in the URL, with no sideways region), with the name and values of its
+    URL parameter; what a short member header shows; how the switcher's chooser and its "no match" state fit
+    a column about 110px wide; and that at 768 three members are visible without scrolling the region.
+  - >-
+    Given the Flow detail section, when it is read, then it states: the aspect ratio of the step thumbnail's
+    crop; the placeholder when a screenshot is missing; and it restates that the crop is a static position of
+    the same image URL, with no new route parameter and no scroll region per step, and that a thumbnail links
+    to State detail.
+  - >-
+    Given the half-window case (720 wide with a mouse, C15 size `half-window`), when the addendum is read, then
+    it says which layout applies there (the phone layout, because layout keys on width), that target sizes
+    apply at that width, and which statements differ because the pointer is fine (hover exists; a `title`
+    attribute counts as a way to read clipped text).
+  - >-
+    Given checks 2, 4, 5, 9, 10 and 11, when the addendum's check table is read, then each has a value under
+    its C9 key name and an exception list, and each of the six views has a `primary` selector that exists in
+    the view's markup or is marked "added by the view story".
+  - >-
+    Given the chart viewer's digest score, when the addendum's ramp section is read, then it gives five
+    neutral steps for light and five for dark, in neither of brief rule (a)'s palettes (blue at OKLCH hue
+    255, orange at hue 50), with the contrast of the text on each step and of adjacent steps recorded as rule
+    (a)'s ramps were validated, and the label "digest score (uncalibrated)".
+  - >-
+    Given .pHive/design/ariadne-ui-g1/brief.md, when `git diff` is read, then exactly five edits are present
+    and each carries the word "proposed": conditional skeletons (rule (g), lines 258-266), "Other snapshots" on
+    home (view 1a, from line 366), the stale graph line (line 778 against line 767), the sentence that instant
+    state changes (hover, pressed, selected) are not animation (line 283), and the pointer rule (lines
+    281-282). No other line of the brief changes.
+  - >-
+    Given .pHive/design/index.yaml, when it is parsed, then the `ariadne-ui-g1` entry names the two addendum
+    files and its `sign_off` block records the addendum as `pending`, and the two existing lines
+    `sign_off.wireframes` and `sign_off.brief` are byte-identical to commit 7567073.
+  - >-
+    Given .pHive/design/ariadne-ui-g1/mobile-addendum.html opened in Chromium at 390x844 and at 768x1024,
+    when `document.documentElement.scrollWidth` is compared with `clientWidth`, then the difference is at most
+    1px at both sizes.
+  - >-
+    Given the finished addendum, when it is reviewed, then .pHive/audits/design-review/<ts>/report.md exists
+    from `/hive:design-review --artifact-target design --skip animations` run on the addendum, the
+    architect's verdict is recorded with it, and the author's own verdict is not counted as either.
+  - >-
+    Given the story's commit, when `git diff --stat <base>..HEAD -- ui/ src/ test/ scenarios/` is run, then
+    it prints nothing; and the HTML page has been shown to the owner, with the date recorded in the addendum.
+steps:
+  - id: research
+    description: >-
+      Read the full-page captures of the six views at `phone`, `tablet` and `half-window` size from the
+      capture root (index.json, C5), with the desktop captures beside them. Read brief.md (rules (a), (d),
+      (e), (g), (h), (i) and the six view sections), the per-view stylesheets (states-table.css, flows.css,
+      compare.css, graph.css, ScreenshotOverlay.css, metric-tree.css) and globals.css for the breakpoints and
+      inner scroll regions in use today, and Portunus's small-screen rule
+      (/pantheon/code/portunus/ui/app/globals.css:650-655). List every statement the two ui-designer reviews
+      mark as missing.
+    agent: researcher
+  - id: ui-design
+    description: >-
+      Run /hive:design with topic `ariadne-ui-g1` and write the addendum beside the G1 brief:
+      mobile-addendum.md (ASCII layouts) and mobile-addendum.html (low-fidelity page). Cover the
+      cross-cutting rules, the six views at 390 and 768, the half-window case, the check values under their C9
+      key names, the `primary` selector per view, the neutral ramp, and a named assertion per statement.
+      Write the five brief edits marked "proposed" and the index.yaml entry with sign-off pending.
+    agent: ui-designer
+    delegates_to: design
+    depends_on: [research]
+  - id: test
+    description: >-
+      Check the page and the document: open mobile-addendum.html in Chromium at 390x844 and 768x1024 and
+      assert no sideways scroll (1px tolerance); check that every statement listed in the acceptance criteria
+      is answered and has a named assertion; check that each name is unique; check that `git diff` of
+      brief.md holds exactly five edits, each marked "proposed", and that the two existing sign_off lines of
+      index.yaml are unchanged.
+    agent: tester
+    depends_on: [ui-design]
+  - id: design-review
+    description: >-
+      Run `/hive:design-review --artifact-target design --skip animations` on the addendum for an
+      independent accessibility critique. The report goes to .pHive/audits/design-review/<ts>/report.md.
+      The addendum's author does not run or answer this step.
+    agent: reviewer
+    delegates_to: design-review
+    depends_on: [test]
+  - id: review
+    description: >-
+      The architect reads the addendum against the outline: the three layout conditions as written, the
+      values under C9 key names, the exception rules (`inline-link` global, `equivalent` with a mirror),
+      one DOM for table and cards, no motion, no bottom sheet or off-canvas menu, and every statement of
+      criterion 3 answered. Record the verdict beside the design-review report. Findings go back to the
+      ui-designer until both are in.
+    agent: architect
+    depends_on: [design-review]
+  - id: integrate
+    description: >-
+      Commit the addendum, the page, the proposed brief edits, the index.yaml entry and the review report to
+      feat/ui-quality-passes. Show the HTML page to the owner and record the date. The owner's signature is
+      not awaited.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8", browser: "playwright 1.64.1, chromium only", design: "Hive design skill (/hive:design), G1 format: ASCII plus a low-fidelity HTML page"}
+  key_files:
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "The founder-signed G1 brief. Rule (g) at 258-266, small screens at 281-282, animation at 283, the graph lines 767 and 778, view 1a from 366. Five edits are proposed here"}
+    - {path: .pHive/design/index.yaml, purpose: "Design index. The sign_off block at line 17 gains the addendum, recorded as pending"}
+    - {path: .pHive/design/ariadne-ui-g1/wireframes.html, purpose: "The G1 low-fidelity HTML page: the format the addendum page follows"}
+    - {path: .pHive/design/ariadne-ui-g1/wireframe.txt, purpose: "The G1 ASCII wireframes: the format the addendum's layouts follow"}
+    - {path: ui/app/globals.css, purpose: "Breakpoint and target-size rules today: target sizes key on width only (281-284, 377-380)"}
+    - {path: ui/app/components/graph.css, purpose: "The two existing breakpoints, 1100px and 720px (84-90); the list's 62vh inner scroll (104); the canvas height (135)"}
+    - {path: ui/app/components/ScreenshotOverlay.css, purpose: "State detail's 80vh screenshot region (82-84) and 60vh items region (175)"}
+    - {path: "ui/app/snapshots/[id]/states/states-table.css", purpose: "The context bar, the sticky State column and the phone rules the States table has today"}
+    - {path: "ui/app/sets/[setId]/flows/flows.css", purpose: "Flows table and Flow detail: column widths, the step thumbnail's scroll region (46), the seam band"}
+    - {path: "ui/app/sets/[setId]/compare/compare.css", purpose: "Viewport compare: 13rem columns, sticky Leaf column, thumbnail sizes"}
+    - {path: ui/app/components/metric-tree.css, purpose: "Metric-tree leaf table (49), its 0.7rem header size (53)"}
+    - {path: /pantheon/code/portunus/ui/app/globals.css, purpose: "House style on small screens: stack and wrap (650-655). It has hover rules and no :active rule"}
+    - {path: src/viewer/shared.js, purpose: "The chart viewer's blue ramp for the digest score (line 14), which the neutral ramp replaces in viewer-fixes"}
+    - {path: docs/chart.md, purpose: "The digest score is 0 to 100 in fixed bins, chart.scoreBins (line 34)"}
+contracts:
+  - id: C5
+    role: consumes
+    file: "/pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/index.json (the capture index, from capture-route-views)"
+    fields: "schema (1); build_sha; seed_id; mode (look); data (fixture); sizes; images[] with path, sha256, kind, view, page_state, size, condition, scroll_stop. Path scheme <view>/<page_state>/<size>/<condition>/<stop>.png, plus one full.png per capture, which is the image this story reads. The addendum records build_sha and seed_id."
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: "phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch; half-window 720x900 scale 1 mouse; desktop 1440x900 scale 1 mouse. The addendum draws the six views at phone and tablet and states the half-window case."
+  - id: C9
+    role: produces the values; mobile-foundation writes the file
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: "A value under each key name: target_min_px, target_gap_px, text_min_rem, control_text_min_px_touch, sticky_max_fraction {phone, tablet}, scroll_owners_max_phone, chrome_max_fraction_phone, map_max_fraction_phone; and an exception list for each of checks 2, 4, 5, 9, 10 and 11. exception_rules stay inline-link (24px, global) and equivalent (measure the mirror, per view)."
+  - id: C1
+    role: produces the values; each view story writes its own file
+    file: "scenarios/ui-quality/views/<view>.yaml"
+    fields: "For each of the six views: primary (the selector check 11 treats as the primary content) and exceptions, each {check, selector, rule, mirror} with rule equivalent where an equivalent control exists and mirror the selector measured in its place."
+  - id: mobile-addendum
+    role: produces
+    file: .pHive/design/ariadne-ui-g1/mobile-addendum.md
+    fields: "Cross-cutting rules; per view at 390 and 768: order of regions, what collapses, exceptions, page states and a named assertion per statement; the half-window case; the pressed state; the neutral five-step ramp for the chart viewer's digest score. Consumed by mobile-foundation, the six view stories, viewer-fixes, polish-non-motion and visual-qa-mobile. sign_off: pending in .pHive/design/index.yaml until the owner signs."
+files_to_modify:
+  - {file: .pHive/design/ariadne-ui-g1/mobile-addendum.md, change: "NEW. Cross-cutting rules, six views at 390 and 768, half-window case, check values, primary selectors, neutral ramp, a named assertion per statement"}
+  - {file: .pHive/design/ariadne-ui-g1/mobile-addendum.html, change: "NEW. Low-fidelity page of the twelve layouts; no sideways scroll at 390 and 768"}
+  - {file: .pHive/design/ariadne-ui-g1/brief.md, change: "Five edits, each marked 'proposed': rule (g) loading row (conditional skeletons), view 1a ('Other snapshots'), line 778 (stale graph line), line 283 (instant state changes are not animation), lines 281-282 (the pointer rule)"}
+  - {file: .pHive/design/index.yaml, change: "Under the ariadne-ui-g1 entry: the two addendum paths, and in the sign_off block an entry for the addendum with the value pending (key name proposed: mobile_addendum). The two existing sign_off lines stay as they are"}
+  - {file: ".pHive/audits/design-review/<ts>/report.md", change: "NEW. Written by /hive:design-review --artifact-target design --skip animations; the architect's verdict is recorded with it"}
+code_examples:
+  - title: "Target sizes key on width only today; the pointer rule the addendum states replaces this condition"
+    file: ui/app/globals.css
+    snippet: |
+      @media (max-width: 720px) {
+        .btn, .tab { min-height: 2.75rem; min-width: 2.75rem; }
+        .topbar-right { margin-left: 0; }
+      }
+  - title: "The two existing breakpoints the layout conditions keep: 1100px and 720px"
+    file: ui/app/components/graph.css
+    snippet: |
+      .graph-columns {
+        display: grid;
+        grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr) minmax(16rem, 21rem);
+        gap: 0.8rem;
+        align-items: start;
+      }
+      @media (max-width: 1100px) {
+        .graph-columns { grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr); }
+        .graph-details { grid-column: 1 / -1; }
+      }
+      @media (max-width: 720px) {
+        .graph-columns { grid-template-columns: minmax(0, 1fr); }
+      }
+  - title: "The two lines the brief gives to small screens, and the animation rule that stands"
+    file: .pHive/design/ariadne-ui-g1/brief.md
+    snippet: |
+      - Click targets are at least 24 × 24 CSS px; 44 × 44 below 720 px wide.
+      - Below 720 px the layout stacks (as Portunus does) and the right panel moves under the main content.
+      - Nothing animates beyond the progress bar. `prefers-reduced-motion` stops that too.
+  - title: "The sign_off block that gains the addendum as pending; these two lines do not change"
+    file: .pHive/design/index.yaml
+    snippet: |
+      selected_rendition: 1
+      source: "plan-delegated"
+      created_at: "2026-11-21T00:00:00Z"
+      sign_off:
+        wireframes: "approved v1 (founder, 2026-11-21)"
+        brief: "signed off as written, including OS-following dark mode (founder, 2026-11-21)"
+  - title: "Portunus on small screens: stack and wrap, the house style the addendum follows"
+    file: /pantheon/code/portunus/ui/app/globals.css
+    snippet: |
+      @media (max-width: 720px) {
+        .layout { flex-direction: column; }
+        .ask-bar, .drawer { flex: 1 1 auto; width: 100%; }
+        .console { flex-direction: column; }
+        .console-rail { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--hair); }
+      }
+design_decisions:
+  - decision: >-
+      The addendum is drawn after the phone and tablet capture story, against the stored `full.png` captures,
+      not beside the instruments.
+    rationale: >-
+      Checks 2, 4, 5 and 11 take design decisions (the overlay exception, the chrome fraction), so the checks
+      cannot be final until the design is; and the phone layouts were unrendered positions until real 390
+      and 768 screenshots existed (ui-designer review, comment 7).
+  - decision: >-
+      The six view stories start on the architect's verdict plus the independent design review, while
+      index.yaml reads pending. The owner signs afterwards and can amend.
+    rationale: >-
+      Part 8, open decision 3: waiting for the signature would idle the widest step of the plan. The brief
+      is founder-signed, so the edits are written as "proposed" and nothing is presented as approved.
+  - decision: >-
+      Review is the architect's verdict plus `/hive:design-review --artifact-target design --skip
+      animations`. The author's verdict does not count.
+    rationale: >-
+      A verdict on a document by its own author is not a review (outline review, comment 17). Animations are
+      skipped because the rule is that nothing animates.
+  - decision: >-
+      Every statement has a named assertion, and the addendum gives check values under their C9 key names.
+    rationale: >-
+      The phone specs and shell.spec.ts assert the addendum by name, and mobile-foundation copies the values
+      into thresholds.yaml. Without names, "sort is a select" or "List is the default" would be tested
+      nowhere at 390 (outline review, comment 10).
+  - decision: >-
+      The phone context bar defaults to a CSS-only wrap in a fixed order; the addendum may choose a "View
+      options" disclosure instead. The legend stays outside and visible either way.
+    rationale: >-
+      The bar's markup sits in three page files mobile-foundation does not edit (states/page.tsx:462,
+      flows/page.tsx:526, compare/page.tsx:302). A disclosure needs markup, so the three view stories would
+      adopt it (Part 8, team default; risk 22).
+  - decision: >-
+      The chart viewer's digest score gets a neutral five-step ramp in neither of rule (a)'s palettes.
+    rationale: >-
+      It is the 0 to 100 digest score in fixed bins, neither a within-set rank nor a calibrated score.
+      Blue means "relative" and orange means "score" in Ariadne, so either would make a false claim. It
+      changes another team's encoding and is an owner decision (Part 8, decision 7).
+cross_cutting:
+  # documentation applies. crawl-safety and snapshot-schema-sync were evaluated and do not apply: no file
+  # under src/ changes and no snapshot field changes.
+  - concern: documentation
+    action: >-
+      brief.md gains five edits marked "proposed" (rule (g) loading row, view 1a, line 778, line 283, lines
+      281-282). index.yaml records the addendum with sign-off pending. The addendum and its HTML page are new
+      design documents beside the brief. No README or docs/ file changes here.
+risks:
+  - severity: medium
+    description: >-
+      A phone layout needs markup or a component the addendum did not foresee, such as the full-screen
+      viewer or the "Explore map" switch, and a view story doubles in size (outline risk 9).
+    mitigation: >-
+      The addendum answers the named list of statements per view, each with an assertion. A view story that
+      grows is split by region, not stretched; the second half becomes a round-1 placeholder or a round-2
+      item.
+  - severity: medium
+    description: >-
+      The owner amends the addendum after the six view stories have built from it.
+    mitigation: >-
+      The edits are "proposed" and index.yaml says pending, so the state is visible. An amendment becomes a
+      finding for fix-round-2-intake through visual-qa-mobile, not a silent rework.
+  - severity: low
+    description: >-
+      The CSS-only context bar cannot meet the layout the addendum wants (outline risk 22).
+    mitigation: >-
+      The addendum may choose the disclosure; mobile-states-table, mobile-flows-table and
+      mobile-viewport-compare then adopt it in their own page files.
+  - severity: low
+    description: >-
+      The addendum is not through review when the other wave 1 stories finish.
+    mitigation: >-
+      The pointer rule and the move of shared rules go ahead as a first half of mobile-foundation; neither
+      depends on a per-view layout.
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Layout conditions are written one way in every story. Phone layout applies at (max-width: 720px), for
+      any pointer. Tablet layout rules apply from 721px to 1100px, the existing second breakpoint. Target
+      sizes apply at 720px and under, or with a coarse pointer.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      7. The brief edits, marked "proposed" in the brief: conditional skeletons, "Other snapshots" on home,
+      the stale graph line, the sentence that instant state changes are not animation, and the pointer rule.
+      index.yaml records the addendum as sign_off: pending until the owner signs.
+      9. Review: the architect's verdict, plus /hive:design-review --artifact-target design --skip animations.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      5. A value and an exception list for each of checks 2, 4, 5, 9, 10 and 11, and the primary selector
+      per view.
+      6. A neutral five-step ramp for the viewer's digest score, in neither of rule (a)'s palettes,
+      validated for contrast as rule (a)'s ramps were.
+  - path: /pantheon/scratch/ariadne/plan-ui-quality/reviews/ui-designer-review.md
+    relevant_excerpt: |
+      House style on small screens is stack and wrap (portunus/ui/app/globals.css:650-655): no bottom
+      sheets, no off-canvas menus.
+      App graph: List first. A "List / Map" switch in the URL, List default; details stack under the list.
+      Map is capped at about 60% of the screen height, with pan and zoom off until "Explore map" is pressed.
+  - path: /pantheon/scratch/ariadne/plan-ui-quality/reviews/ui-designer-outline-review.md
+    relevant_excerpt: |
+      15. Statements a builder would otherwise guess.
+      mobile-app-graph: The URL parameter's name and values. What ends Explore mode, and its pressed state.
+      mobile-flows-table: The default member. How a "not found" member, the kind tag, Scores and
+      "B seconds" appear on a card.
+      mobile-flow-detail: The crop's aspect ratio, and the placeholder when a screenshot is missing.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      The mobile addendum. The ui-designer writes it after the phone and tablet capture story, against real
+      screenshots: cross-cutting rules (breakpoints, the pointer rule, the context bar on a phone, tabs,
+      breadcrumb, table-to-card, one scroll owner), the six views at 390 and 768, the half-window case, and
+      the brief edits so the owner signs once. Format as G1: ASCII plus a low-fidelity HTML page.

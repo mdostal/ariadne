@@ -1,0 +1,23 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T15:30:00Z"
+artifacts:
+  - ui/playwright.sandbox.config.ts
+  - ui/e2e/sandbox-state.ts
+  - ui/e2e/mobile/inputs.ts
+  - ui/e2e/mobile/known-failures.ts
+  - ui/e2e/mobile/sweep.spec.ts
+  - ui/e2e/mobile/sweep-reporter.ts
+  - ui/e2e/known-failures/sweep/ (11 files)
+  - ui/playwright.config.ts
+  - ui/e2e/helpers.ts
+  - test/known-failures.ts
+  - scripts/ui-quality/thresholds.ts
+  - scripts/ui-quality/browser-inputs.ts
+  - scenarios/ui-quality/thresholds.yaml
+notes:
+  - "The C8 mechanism now has one implementation, ui/e2e/mobile/known-failures.ts (node built-ins only, no import.meta); test/known-failures.ts re-exports it, so the node:test consumers (chart-site-quality, guide-client-quality, scorecard) are unchanged. KnownFailures takes an isFailure predicate: AssertionError by default, CheckFailure in the browser specs."
+  - "scripts/ui-quality/manifest.ts cannot be imported from ui/ (Playwright compiles to CommonJS; import.meta fails), so the browser specs run scripts/ui-quality/browser-inputs.ts in a child process; manifest.ts stays the only reader of C1 and C15, and the strict C9 reader (scripts/ui-quality/thresholds.ts) uses its readYaml."
+  - "Sandbox instance i-3311 (look, fixture, build d211bca, seed 88105fd5) served every run. viewer_url and guide_host_url are null on it, so the 22 viewer-graph, viewer-table and guide-card tests skip as 'not served' (listed by the reporter); sandbox-viewer-guide fills those URLs."
+  - "Sweep at landing: 29 failing tests in 11 (view, check) pairs, one C8 file each: check-1 on app-graph, features, flows-table, home, priorities, progress, set, state-detail, states-table, viewport-compare; check-7 (axe target-size, wcag22aa) on state-detail at phone in both schemes. No check-8 failure. No view was changed."
+  - "PLAYWRIGHT_NO_COPY_PROMPT=1 is set by the sandbox config so a failed test's error-context.md carries no page snapshot (perf may serve local-real data; SEC MIN-4)."

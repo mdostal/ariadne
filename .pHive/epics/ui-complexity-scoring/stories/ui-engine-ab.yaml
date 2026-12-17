@@ -1,0 +1,120 @@
+id: ui-engine-ab
+epic: ui-complexity-scoring
+title: Engine A/B in Flow detail and an engine B column in the Flows table
+status: complete
+complexity: low
+methodology: bdd
+step: S1
+core: false
+depends_on: [cogulator-engine-b-spike, ui-flows]
+metric:
+  applies: true
+  name: ui.axe_violations.engine_ab
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/engine-ab.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans"
+  verify_at: test
+  owner: tester
+description: |
+  Objective: show engine A and engine B timings of the same flow path side by side in Flow detail,
+  and offer engine B seconds as an optional Flows table column.
+  Consumes C2 FlowRecord.timings (engine id -> C5 PathTiming) through C11 loadScores; both timings come
+  from the identical FlowPath, so the view compares implementations, not paths (grill H5).
+  Flow detail: two totals, each labelled "relative/predicted (<engine> <version>, <preset name>)",
+  a difference row (B minus A, and B / A), and the per-step operator breakdown as two columns aligned
+  by step. When timings.B is absent the B column reads "engine B not measured".
+  Flows table: a "B seconds (relative)" column in the ColumnPicker's Path cost group and "Flows" preset,
+  coloured with the existing "relative" quantile palette like other raw cells.
+  Runs only if cogulator-engine-b-spike records GO; on NO-GO that story marks this one deferred.
+  DO: extend ui/app/sets/[setId]/flows/[flowId]/page.tsx and flows/page.tsx, add EngineAB component, e2e.
+  DO NOT: compute timings in the UI, add palettes, change C2/C5/C11, or show either engine's seconds as real time.
+acceptance_criteria:
+  - "Given e2e fixture scores with timings A and B for the wizard flow, when Flow detail loads on the production standalone build, then both totals show with labels 'relative/predicted (A klm@1, <preset>)' and 'relative/predicted (B cogulator@<sha7>, <preset>)', plus B - A and B / A rounded to 0.1 and 0.01."
+  - "Given the same page, when the operator breakdown renders, then each step row shows A's and B's operators for that step side by side, and per-step subtotals sum to each engine's total."
+  - "Given scores without timings.B (older measure or NO-GO), when Flow detail and the Flows table load, then the B column reads 'engine B not measured' and no error is shown."
+  - "Given the Flows table, when the user adds 'B seconds (relative)' from the ColumnPicker, then the column shows B's seconds with the relative-palette quantile colouring and legend 'relative'."
+  - "Given Flow detail and the Flows table with the B column, when the Playwright e2e runs the axe scan, then there are zero violations, and the A/B difference is conveyed by text (sign and value), not colour alone."
+  - "Given the change, when `. scripts/env.sh && npm run typecheck` and `cd ui && npm run build && npx playwright test e2e/flows.spec.ts e2e/engine-ab.spec.ts` (under scripts/env.sh) run, then all pass and `git status` shows no tracked file changed by the e2e run."
+steps:
+  - {id: research, description: "Read ui-flows' pages and OperatorBreakdown component, the ColumnPicker presets, the decision entry from cogulator-engine-b-spike (engine B version format, operator mapping notes), and the e2e fixture scores", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: dual totals and labels, aligned operators, missing B, table column, axe", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for G1 view 10 (Flow detail operator breakdown) and follow its table pattern for the A/B columns; do not start implement until the .pHive/design/index.yaml entry exists", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "Add ui/app/components/EngineAB.tsx, wire it into Flow detail, add the B column to the Flows table and ColumnPicker preset, add timings.B to e2e fixture scores", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Derive ui/e2e/engine-ab.spec.ts from the behavior specs; run via scripts/env.sh on the production standalone build", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check labels on every seconds figure, B absent handling, palette reuse, axe results", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: "ui/app/sets/[setId]/flows/[flowId]/page.tsx", purpose: "Flow detail (ui-flows)"}
+    - {path: "ui/app/sets/[setId]/flows/page.tsx", purpose: "Flows table (ui-flows)"}
+    - {path: ui/app/components/OperatorBreakdown.tsx, purpose: "single-engine breakdown to extend or wrap; label format lives here"}
+    - {path: ui/app/components/ColumnPicker.tsx, purpose: "Path cost group and 'Flows' preset"}
+    - {path: docs/decisions.md, purpose: "cogulator spike decision entry (engine B version and operator mapping)"}
+files_to_modify:
+  - {file: ui/app/components/EngineAB.tsx, change: "CREATE: dual totals, difference row, step-aligned operator columns, 'engine B not measured' state"}
+  - {file: "ui/app/sets/[setId]/flows/[flowId]/page.tsx", change: "Render EngineAB when the flow has a path"}
+  - {file: "ui/app/sets/[setId]/flows/page.tsx", change: "Optional 'B seconds (relative)' column"}
+  - {file: ui/app/components/ColumnPicker.tsx, change: "Add the B column to the Path cost group and the 'Flows' preset"}
+  - {file: ui/e2e/engine-ab.spec.ts, change: "CREATE: dual timings, missing B, column, axe"}
+code_examples:
+  - title: C5 PathTiming each column renders (outline type sketch)
+    file: src/measure/engines/types.ts
+    snippet: |
+      export interface Operator { op: 'K' | 'P' | 'B' | 'H' | 'M' | 'TAP' | 'SCROLL' | 'CHOICE' | 'R';
+        seconds: number; step: number; note: string | null }
+      export interface PathTiming { seconds: number; operators: Operator[]; engine: string; version: string }
+design_decisions:
+  - {decision: "Label format reused from ui-flows: `<n.n> relative/predicted (<engine> <version>, <preset name>)`, preset name from scores.json measureConfig.presetFor[viewportClass].", rationale: "R18; one label rule across the UI."}
+  - {decision: "Operators align by Operator.step; a step with no B operators shows an em dash in the B column.", rationale: "Both engines time the same PathStep indices."}
+  - {decision: "Difference is text only (signed value and ratio); no colour scale.", rationale: "A/B delta is not a leaf; colour is never the only cue."}
+cross_cutting:
+  - {concern: documentation, action: "docs/flows.md 'Reading flows in the UI' gains an A/B paragraph (same path, two engines, relative seconds); README.md UI section mentions the A/B view."}
+risks:
+  - {severity: low, description: "Spike is NO-GO and this story is unnecessary.", mitigation: "The spike adds a deferred block to this story; nothing depends on it."}
+  - {severity: low, description: "Readers compare A and B as real seconds (R18).", mitigation: "Both labelled relative/predicted with engine and version."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase S1: It times the same FlowPath behind C5, and Flow detail shows A and B side by side. If Cogulator
+      can't run headless under tsx, the deliverable is a spike report in docs/decisions.md and the UI story is dropped.
+      C2 FlowRecord: timings: Record<string, PathTiming>;     // engine id -> timing (A always; B when S1 lands)
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      G1 brief - Pre-calibration colour: within-set quantile per leaf, labelled "relative", palette visibly
+      distinct from the calibrated-score palette; colourblind-safe with a legend.
+      Part 3: Every UI page axe-clean; colourblind-safe legend present | e2e | Playwright + axe | 1d-4b
+
+# ---- proposed by cogulator-engine-b-spike (2026-11-23), for the planner to confirm ----
+# The spike is a GO (docs/decisions.md D12): this story is NOT deferred. What it decided that this
+# story builds on:
+spike_outcome:
+  proposed_by: cogulator-engine-b-spike
+  decision: "GO, docs/decisions.md D12"
+  facts:
+    - "FlowRecord.timings.B exists for every resolved flow measured from now on: engine 'B', version 'cogulator@e1fd3ff' (cogulator@ + 7 characters of the pinned commit). Read the version from the timing; never hard-code it in the UI."
+    - "The label is the one format for every engine: 'relative/predicted (B cogulator@e1fd3ff, mouse@1)', i.e. relative/predicted (<engine> <version>, <preset name>). The UI gets it through src/read like everything else it reads (src/read does not export a label helper today; ui-flows owns that surface). Do not import src/measure/engines/klm.ts into ui/ directly."
+    - "Operator.note is never null for engine B: it starts with the Cogulator operator's name, then '; ' and a detail when there is one ('Look', 'Click; blocked', 'Type; 5 characters', 'Swipe; scroll 1 of 2 viewports', 'Look; choice n/a'). Engine A marks a blocked press with note 'blocked'; engine B with a note ending '; blocked'."
+    - "B's operators differ in number from A's within a step (A: M, CHOICE, P, B, B; B: Look, Think, Point, Cognitive_processor, Click), and B emits one K (or TAP) for a whole typed value where A emits one K per character. Align by Operator.step only, as this story already says; do not pair operators row by row."
+    - "B uses C5 ops only. Look and Cognitive_processor are op 'M'; show the note so the reader can tell them from A's M."
+    - "timings.B can be absent on a resolved flow: scores.json written before engine B, or engine B failed for that flow (a choice time above 99.999 s). AC 3's 'engine B not measured' covers both."
+    - "path.seconds is still engine A's. 'B seconds (relative)' is timings.B.seconds, not a leaf, so it has no curve and no score."
+    - "Engine B is a pure table sum (amended in execution review: Cogulator is not a dependency). It is a check on A's constants, not an independent model: it uses A's scroll counts and choice times and has no pointing geometry."
+    - "A flow can lack timings.B for a recorded reason: scores.json timingErrors[flowId].B (optional, additive to C2). Showing that reason next to 'engine B not measured' is optional."
+  proposed_ac_changes:
+    - "AC 1: read '<sha7>' as whatever timings.B.version holds (today 'cogulator@e1fd3ff'); the e2e fixture scores should carry a real timings.B produced by `ariadne measure`, not a hand-written one."
+    - "AC 2: 'side by side' means per step, with each engine's operators listed in its own column and the note shown; per-step subtotals stay as written."
+    - "New (proposed): the A/B view says in text that B has no pointing geometry and shares A's choice time (D12, 'What the comparison does and does not show'), so a reader does not take B - A as a measurement."
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."

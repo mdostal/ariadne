@@ -1,0 +1,161 @@
+id: leaves-levels-connectivity
+epic: ui-complexity-scoring
+title: Levels and Connectivity leaves (state and app) on a traversable graphology graph, with coverage
+status: complete
+complexity: high
+methodology: bdd
+step: 3b
+core: true
+depends_on: [excluded-route-edges, metric-tree-rollup, coverage-flags]
+metric:
+  applies: false
+  justification: "Levels and Connectivity values are checked against hand-computed graphs and the Botafogo formulas to 1e-9; they are raw measurements of the crawled app, so the story has no target value of its own."
+description: |
+  Fills the structural families of the Epic 1 leaf registry (contract C2), all with scope 'whole' (Decision D5).
+  Levels: levels.minSteps@state, levels.discoveryDepth@state (informational) and levels.shareAtLevelK@app.
+  Connectivity: connectivity.outDegree, inDegree, deadEnd and betweenness @state; connectivity.compactness and
+  connectivity.stratum @app.
+  src/measure/graph.ts (new) builds a graphology MultiDirectedGraph over traversable edges only. An edge is
+  traversable when `to != null` and its note is null, 'inferred-from-href' or 'new-tab'; `activated: true` is
+  not required, because a user can click an inferred link (planner decision A). robots, excluded and risky
+  blocked edges (to: null) and `budget:*` / `left-app` edges are never traversable. Betweenness comes from
+  graphology-metrics; compactness and stratum are Botafogo et al. (1992), checked on hand-computed graphs.
+  Every structural LeafValue carries coverage from src/measure/coverage.ts (coverage-flags). A dead end counts
+  only on complete states, so partial crawls never pass for structure (R8, grill H1). App leaves go in the
+  scores.json app block, which the App overview (ui-app-overview) reads.
+  DO: graph.ts, levels.ts, connectivity.ts, registry entries, package.json deps, test/leaves-structure.test.ts, docs.
+  DO NOT: edit src/crawler.ts or collect.js; compute path cost or flows (4a); change coverage rules; add C1/C2 fields.
+acceptance_criteria:
+  - "Given a hand-built graph start->a->b, start->b, b->c plus a blocked robots edge a->null and a risky edge c->null, when minSteps is computed, then start 0, a 1, b 1, c 2; when start->b is recorded only as an inferred-from-href edge (activated: false), b is still 1; a state with no traversable path from the start is status 'n/a'; discoveryDepth equals State.depth and is registered informational: true."
+  - "Given the same graph, when outDegree and inDegree are computed, then they count distinct neighbour states over traversable edges (performed and inferred-from-href alike; self-loops and parallel edges counted once), and blocked edges (robots, excluded, risky) and `budget:*` / `left-app` edges never count."
+  - "Given a complete state with no traversable out-edge and no robots/excluded blocked edge, when deadEnd is computed, then it is 1; a complete state whose only exits are robots or excluded blocked edges, or to: null `budget:*` edges (budget:max-states, budget:per-route), is 0 (explained) [amended in review round 1, planner decision: a budget edge reached a new state the budget kept out of the graph]; a complete state whose only out-edge is inferred-from-href is 0 (it has a traversable exit); risky-blocked and `left-app` edges are ignored by the dead-end count; a partial or unexplored state (a depth-capped state is partial) is status 'n/a' with its coverage set, never 1."
+  - "Given the partial-crawl fixture (bounded crawl of fixture-app-v2 stopped by a small maxStates, into a TMPDIR run dir) measured, when scores.json is read, then no unexplored or partial state has deadEnd 1; in a second bounded crawl with budget.maxDepth 1 no depth-capped state (depthCapped true, coverage 'partial') has deadEnd 1; and every structural LeafValue has coverage equal to the coverage.ts value (state coverage for outDegree/deadEnd; graphCoverage for minSteps, inDegree, betweenness and app leaves)."
+  - "Given a 4-node directed chain, a 4-node complete digraph and a graph of 4 isolated nodes, when compactness and stratum are computed, then compactness is 1 on the complete graph and 0 on the isolated graph, stratum is 1 on the chain and 0 on the complete graph, and a hand-computed 5-node mixed graph matches values recorded in the test to 1e-9."
+  - "Given a hand-built 5-node graph, when betweenness is computed, then values equal graphology-metrics betweennessCentrality(simpleGraph, {normalized: true}) and a hand calculation for the bridge node."
+  - "Given levelsK = 3 in the resolved measure config, when shareAtLevelK is computed, then it equals (# reachable states with minSteps >= 3) / (# reachable states), a ratio in [0, 1]."
+  - "Given the fixture's excluded route linked from a page with no other exits, when measured, then that page's deadEnd is 0 and the excluded edge is not counted in its outDegree."
+  - "Given the fixture crawls used by the test, when their request logs are inspected, then risky controls were never pressed and every mutating request was aborted."
+  - "Given the change, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh node --import tsx --test test/leaves-structure.test.ts` run, then all exit 0, an older scores.json reads stale 'leaves-added', and the host-rule guard test still passes."
+steps:
+  - id: research
+    description: >-
+      Pin exact versions of graphology, graphology-metrics and graphology-shortest-path (latest stable, MIT) and confirm
+      the betweennessCentrality signature. Read Botafogo, Rivlin & Shneiderman, 'Structural analysis of hypertexts'
+      (ACM TOIS 10(2), 1992) for compactness (converted distance, K = n) and stratum (status/contrastatus, linear
+      normalisation); record formulas with page references and hand-compute the 5-node test graph. Read coverage.ts,
+      registry.ts, the excluded-route-edges edge shapes and the inferred-from-href edges in src/crawler.ts (:625).
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: each leaf on hand graphs, blocked edges, dead-end rule with coverage, partial-crawl fixture, Botafogo invariants, betweenness, shareAtLevelK, excluded-route page."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Add the graphology deps to package.json/package-lock.json; write src/measure/graph.ts (traversable MultiDirectedGraph +
+      simple view), src/measure/leaves/levels.ts and connectivity.ts, register 9 LeafDefs (registryVersion + 1), wire
+      them into src/measure/index.ts (state leaves under 'whole'; app leaves in the app block), and document them.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs into test/leaves-structure.test.ts; run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check traversability (inferred-from-href traversable; blocked, budget and left-app never), dead ends only on complete states, Botafogo formulas against the cited paper, coverage on every structural leaf, deps pinned exactly, no crawler edits."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, graph: "graphology + graphology-metrics + graphology-shortest-path (MIT)"}
+  key_files:
+    - {path: src/measure/coverage.ts, purpose: "stateCoverage / graphCoverage from coverage-flags"}
+    - {path: src/measure/leaves/registry.ts, purpose: "LeafDef entries + registryVersion"}
+    - {path: src/measure/index.ts, purpose: "per-state and app leaf wiring"}
+    - {path: src/model.ts, purpose: "Edge {from, to, activated, risk, note}; State.depth"}
+    - {path: src/crawler.ts, purpose: "read-only: inferred-from-href edges (:625) and blocked risky edges (:592-599)"}
+    - {path: package.json, purpose: "add graphology deps with exact versions"}
+files_to_modify:
+  - {file: src/measure/graph.ts, change: "new: isTraversable(edge); buildTraversableGraph(graph) -> MultiDirectedGraph; simpleView() -> DirectedGraph without self-loops/parallels; startState()"}
+  - {file: src/measure/leaves/levels.ts, change: "new: minSteps, discoveryDepth, shareAtLevelK"}
+  - {file: src/measure/leaves/connectivity.ts, change: "new: outDegree, inDegree, deadEnd, betweenness, compactness, stratum"}
+  - {file: src/measure/leaves/registry.ts, change: "9 LeafDefs; registryVersion + 1"}
+  - {file: src/measure/index.ts, change: "wire structural leaves (scope 'whole'), app block"}
+  - {file: package.json, change: "graphology, graphology-metrics, graphology-shortest-path (exact versions) + lockfile"}
+  - {file: test/leaves-structure.test.ts, change: "new: hand graphs + partial-crawl fixture + crawl-safety assertions"}
+  - {file: docs/measure.md, change: "Levels and Connectivity catalogue; Botafogo formulas; traversability rule"}
+code_examples:
+  - title: "Edge fields that decide traversability (src/model.ts)"
+    file: src/model.ts
+    snippet: |
+      export interface Edge {
+        from: string;
+        /** Target state id, or null for a blocked edge (control mapped, never activated) or an exit. */
+        to: string | null;
+        action: ActionRef;
+        label: string;
+        /** True when the action was really performed. */
+        activated: boolean;
+        risk: RiskKind | null;
+  - title: "Inferred edges are real links with activated: false (src/crawler.ts:623-626)"
+    file: src/crawler.ts
+    snippet: |
+      if (known) {
+        if (known !== st.id) {
+          this.addEdge({ from: st.id, to: known, action, label, activated: false, risk: null, targetUrl: action.value, note: 'inferred-from-href' });
+        }
+        continue;
+      }
+design_decisions:
+  - decision: "Traversable edge = to !== null && (note === null || note === 'inferred-from-href' || note === 'new-tab'). `activated: true` is not required. Blocked edges (to: null with a risk set, including robots and excluded) and `budget:*` / `left-app` edges are never traversable. graph.ts exports this rule as one helper, isTraversable(edge), which flows-resolve, path-selection-leaves and the graph view reuse."
+    rationale: "Planner decision A: an inferred-from-href edge is a link to a known state that a user can click. The crawler records such links as activated: false; excluding them would undercount degree and invent dead ends on every nav page. This supersedes the outline's literal 'activated and to != null'."
+  - decision: "Start state = the state with parent === null and depth 0 (the snapshot start). minSteps = BFS hops over the traversable graph; unreachable -> status 'n/a'."
+    rationale: "Levels = fewest steps from the start (design §3 Slice 2); discoveryDepth stays the stored State.depth (grill V1)."
+  - decision: "Leaf units/curves: minSteps hops log-normal; discoveryDepth hops informational; outDegree/inDegree count log-normal; deadEnd boolean 0/1 linear-clamped bounds [0,1]; betweenness ratio linear-clamped [0,1] (normalized); compactness ratio linear-clamped [0,1]; stratum ratio linear-clamped [0,1]; shareAtLevelK ratio linear-clamped [0,1]. All scope ['whole']."
+    rationale: "Decision D5 (whole scope); bounded ratios use the clamped linear curve (C3). Compactness is descending (higher = simpler), which the linear curve can express."
+  - decision: "Compactness: Cp = (Max - sum(Cij)) / (Max - Min), converted distance with unreachable = K = n, Max = (n^2 - n) * K, Min = n^2 - n; n <= 1 -> 'n/a'. Stratum: LAP / LAP_linear with prestige = status - contrastatus from the distance matrix (unreachable = 0), LAP_linear = n^3/4 (n even) or (n^3 - n)/4 (n odd). If the paper differs, follow the paper and record it in docs/measure.md."
+    rationale: "Outline: compactness and stratum are Botafogo, checked against hand-computed graphs."
+  - decision: "deadEnd: complete && traversable out-degree 0 && no robots/excluded blocked edge and no `budget:*` edge from the state -> 1; complete otherwise -> 0; partial/unexplored -> 'n/a'. Robots, excluded and `budget:*` (to: null) edges are explained exits (amended in review round 1: a budget edge reached a new state the budget kept out of the graph, so budget-exhausted crawls must not show false dead ends); they stay non-traversable. Risky blocked edges (e.g. the wizard's Publish) and `left-app` edges are ignored: they are not exits and do not explain a dead end. An inferred-from-href edge is a traversable exit."
+    rationale: "Outline 3b: dead ends counted only on complete states, excluded and robots exits not counted as unexplained dead ends (vertical 3b)."
+  - decision: "Coverage: outDegree and deadEnd carry the state's stateCoverage; minSteps, discoveryDepth, inDegree, betweenness and every app leaf carry graphCoverage(all states)."
+    rationale: "Leaves depending on the whole graph are only as complete as the crawl."
+cross_cutting:
+  - {concern: documentation, action: "docs/measure.md Levels + Connectivity catalogue with formulas, units and coverage; docs/decisions.md D7 note on traversability (to != null and note null, 'inferred-from-href' or 'new-tab'; activated not required) and dead-end rule; docs/graph-schema.md: State.depth documented as discovery depth vs levels.minSteps (grill V1). README: none (no new subcommand)."}
+  - {concern: crawl-safety, action: "No crawler/collector edits. The partial-crawl and excluded-route fixture runs in the test assert risky controls stay activated: false and no mutating request reached the server."}
+  - {concern: snapshot-schema-sync, action: "Fills existing C2 leaf and app slots only; no change to src/model.ts, SQL_SCHEMA, scores types or docs/graph-schema.md shapes; scores.sqlite leaf_values (level 'app' included) round-trip covered."}
+risks:
+  - {severity: medium, description: "R8 / grill H1: a depth-capped state has only blocked edges and would look like a dead end.", mitigation: "Resolved by planner decision B: State.depthCapped (schema-v2-contract) makes it 'partial' under the one coverage rule (unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped), and deadEnd is 'n/a' on partial states. The test includes a depth-capped state and asserts deadEnd is never 1 for it."}
+  - {severity: low, description: "The traversable rule (inferred-from-href edges included) differs from the outline's literal 'activated and to != null'.", mitigation: "Confirmed by planner decision A; one exported helper in graph.ts is the only definition, and docs/measure.md plus D7 record it."}
+  - {severity: low, description: "Betweenness cost on flayr-sized graphs (~500 nodes).", mitigation: "O(VE), milliseconds at that size (outline Part 7); performance:audit post-exec."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Levels: levels.minSteps@state, levels.discoveryDepth@state (informational), levels.shareAtLevelK@app
+      Connectivity: connectivity.outDegree@state, connectivity.inDegree@state, connectivity.deadEnd@state,
+      connectivity.betweenness@state, connectivity.compactness@app, connectivity.stratum@app
+      export type LeafScope = 'fold' | 'page' | 'whole';           // 'whole' = graph, flow and app leaves
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      src/measure/graph.ts (new) builds a graphology MultiDirectedGraph over traversable edges only (activated and to != null).
+      robots and excluded edges are never traversable.
+      [Planner decision A supersedes the parenthesis above: traversable = to != null and note null, 'inferred-from-href'
+      or 'new-tab'. activated is not required.]
+      Betweenness comes from graphology-metrics. Compactness and stratum are Botafogo, checked against hand-computed graphs.
+      A dead end is counted only on complete states, with excluded and robots exits not counted.
+      Validation: hand-built graphs; a partial-crawl fixture flags unexplored states and doesn't count them as dead ends (grill H1).
+      [Planner decision B: coverage is unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped);
+      complete = explored && actionsCapped == 0 && !depthCapped. A depth-capped state is partial, so never a dead end.]
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface LeafValue {               // value: raw, in the leaf's unit; null unless status 'ok'
+        value: number | null; status: 'ok' | 'n/a' | 'failed';
+        coverage: Coverage | null; error: string | null;          // coverage: structural leaves only
+      }
+      app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
+carryover_notes:
+  - "coverage-flags review: a small maxStates never leaves states unexplored (crawler.ts ~1439-1449 only stops adding new states; queued states are all explored). To get unexplored states in a test, stop the crawl with the injectable clock (time limit), as test/coverage.test.ts AC4 does."
+  - "t-034: states whose reach() failed are marked explored: true with no edges, so they look like complete dead ends; exclude or flag them until t-034 lands. t-035: budget-skipped successors (to: null, budget:* note) do not lower coverage."
+  - "graphCoverage([]) is 'unexplored'."

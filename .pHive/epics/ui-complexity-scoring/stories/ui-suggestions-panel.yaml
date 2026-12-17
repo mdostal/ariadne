@@ -1,0 +1,135 @@
+id: ui-suggestions-panel
+epic: ui-complexity-scoring
+title: Suggestions panel - ranked, deduped across viewports, Accept / Reject / Priority through the CLI, rejected list
+status: complete
+complexity: medium
+methodology: bdd
+step: 4b
+core: true
+depends_on: [flows-accept-cli, ui-features-view]
+metric:
+  applies: true
+  name: ui.axe_violations.suggestions
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/suggestions.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans (empty, list, accepted, rejected and error states)"
+  verify_at: test
+  owner: tester
+description: |
+  Objective: show a crawl set's flow suggestions, ranked and deduped across its viewports, and let the
+  user accept, reject or prioritise them, with every write going through the `ariadne flows` CLI.
+  Consumes C11 loadSuggestions(setId) (suggestion + status + viewports) and C6 Suggestion fields
+  (name, evidence capped at 5, featureId for grouping, score). Writes through one API route that runs
+  the host guard, validates the body, and spawns `ariadne flows accept|reject ... --json` with an
+  argument array (no shell), returning the C11 CliEnvelope. The overlay write is fast, so no job is
+  registered. The UI never writes tracked files, never writes suggestions.json, and never exposes
+  `flows export` or `flows rename`.
+  Layout: new suggestions ranked by score (top 25, then 'Show all (N)'), grouped by feature with a link
+  to the Features view; accepted suggestions show their sugg- flow id and link to Flow detail; a separate
+  collapsible 'Rejected' list. Status uses text and icon badges, not colour alone.
+  DO: ui/app/sets/[setId]/suggestions/page.tsx, ui/app/api/flows/route.ts, a SuggestionList component, e2e, stub CLI cases.
+  DO NOT: add CLI behaviour, compute ranking anywhere but the read side, add colour scales, or change C6/C11 shapes.
+acceptance_criteria:
+  - "Given the e2e fixture set with suggestions in three members, when /sets/<setId>/suggestions loads on the production standalone build, then each suggestion appears once, ranked by score, with viewport badges, its rule evidence (at most 5) and its feature group linking to the Features view."
+  - "[SEC MOD-2] Given a new suggestion, when the user clicks Accept with priority 3, then the stub CLI log shows argv exactly ['flows','accept','--set=<setId>','--priority=3','--json','--','<id>'] (the pinned argv uses `--name=value` tokens and `--` before positionals), the row moves to Accepted showing 'sugg-' + id.slice(0, 8), and the page refreshes from the read lib."
+  - "[SEC MOD-2] Given a suggestion, when the user clicks Reject, then the stub CLI receives exactly ['flows','reject','--set=<setId>','--json','--','<id>'] and the suggestion appears in the 'Rejected' list; a negative priority on Accept is sent as the single token '--priority=-3'."
+  - "Given the stub CLI returns {ok: false, error: {code: 'not-found'}}, when Accept is clicked, then the designed error state for 'not-found' is shown (no raw stderr) and the list is unchanged."
+  - "Given a POST to /api/flows with a cross-origin Origin, a non-JSON content type, a non-loopback Host, an id not matching /^[0-9a-f]{16}$/, a priority outside [-100, 100], or action 'export' or 'rename', when sent with raw node:http, then the response is 403 (guard) or 400 (validation) and the stub CLI log has no new line."
+  - "Given the full e2e run, when it finishes, then `git status --porcelain` lists no tracked file changes and no suggestions.json in the e2e runs root changed."
+  - "Given the suggestions page in every designed state (empty, list, accepted, rejected, error), when the Playwright e2e runs the axe scan, then there are zero violations and Accept/Reject/Priority are reachable and operable by keyboard."
+  - "Given the change, when `. scripts/env.sh && npm test && npm run typecheck` and `cd ui && npm run build && npx playwright test e2e/suggestions.spec.ts` (under scripts/env.sh) run, then all pass."
+  - "[SEC MOD-1] Given the hostile synthetic state (ui-read-lib-bridge's make-runs.ts), whose payloads this story also plants in one suggestion name in the e2e data, when this view renders it on the production build, then `window.__xss` is undefined, no dialog event fired, and the payload is visible as literal text; a crawled URL is a link only when its protocol is http: or https: (otherwise plain text) and carries `rel=\"noopener noreferrer\"`."
+steps:
+  - {id: research, description: "Read ui/lib/ariadne.ts, ui/lib/host-guard.ts, ui/proxy.ts and an existing write route (ui/app/api/priorities/route.ts from ui-priorities-editor), the Features view (ui-features-view), ui/e2e stub CLI and api-guard patterns, and src/read loadSuggestions", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: ranked deduped list, accept/reject argv, error state, guard and validation rejections, git status clean, axe and keyboard", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for G1 view 11 (Suggestions panel, including rejected suggestions); do not start implement until the .pHive/design/index.yaml entry exists", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "Build the page, SuggestionList component and POST /api/flows route (guard, schema validation, argv spawn via ui/lib/ariadne.ts); add e2e fixture suggestions.json files and stub CLI responses", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Derive ui/e2e/suggestions.spec.ts from the behavior specs (raw node:http for guard cases, as portunus/ui/e2e/api-guard.spec.ts does); run via scripts/env.sh on the production standalone build", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Security review of the write path (R15): guard on every method, validation before spawn, argv array, length-bounded fields, export/rename not reachable; axe results", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: ui/lib/ariadne.ts, purpose: "spawn the CLI with an argument array (modelled on portunus/ui/lib/portunus.ts)"}
+    - {path: ui/lib/host-guard.ts, purpose: "same-origin JSON + loopback Host guard for writes"}
+    - {path: ui/app/api/priorities/route.ts, purpose: "reference write route (ui-priorities-editor): guard -> validate -> spawn -> envelope"}
+    - {path: "ui/app/sets/[setId]/features/page.tsx", purpose: "Features view (ui-features-view) linked from feature groups"}
+    - {path: src/read/artifacts.ts, purpose: "loadSuggestions(setId) (flows-accept-cli)"}
+    - {path: /pantheon/code/portunus/ui/e2e/api-guard.spec.ts, purpose: "raw node:http guard test pattern"}
+files_to_modify:
+  - {file: "ui/app/sets/[setId]/suggestions/page.tsx", change: "CREATE: server page reading loadSuggestions; new / accepted / rejected sections"}
+  - {file: ui/app/components/SuggestionList.tsx, change: "CREATE: client list with Accept, Reject, priority input, show-all toggle, error states"}
+  - {file: ui/app/api/flows/route.ts, change: "CREATE: POST {action: 'accept'|'reject', setId, id, priority?}; guard, validate, spawn, return CliEnvelope. SEC MOD-2: calls runAriadne(['flows','accept'|'reject'], {set, priority}, [id]); never builds argv by hand"}
+  - {file: ui/e2e/fixtures/bin/ariadne, change: "ADD canned envelopes for flows accept/reject (ok and not-found) and argv logging. SEC MOD-2: parses `--name=value` tokens and `--` as the real CLI does. SEC MOD-1: the e2e data gains one suggestion whose name holds the hostile payloads"}
+  - {file: ui/e2e/suggestions.spec.ts, change: "CREATE: list, accept, reject, error, guard/validation, git status, axe, keyboard. SEC MOD-1: the hostile-state case, using ui/e2e/fixtures/hostile.ts and expectNoXss(page)"}
+  - {file: ui/lib/ariadne.ts, change: "SEC MOD-2: append exactly the pairs ['flows','accept'] and ['flows','reject'] to ALLOWED_COMMANDS; `flows export`, `flows rename` and `flows list` stay rejected"}
+code_examples:
+  - title: Raw node:http guard test pattern to copy
+    file: /pantheon/code/portunus/ui/e2e/api-guard.spec.ts
+    snippet: |
+      function post(headers: Record<string, string>, body = INJECT_BODY): Promise<{ status: number; body: string }> {
+        return new Promise((resolve, reject) => {
+          const req = http.request(
+            { host: "127.0.0.1", port: PORT, path: "/api/inject", method: "POST", headers },
+            (res) => {
+              let data = "";
+              res.on("data", (c) => (data += c));
+              res.on("end", () => resolve({ status: res.statusCode ?? 0, body: data }));
+            },
+  - title: Loopback host check (portunus host-guard)
+    file: /pantheon/code/portunus/ui/lib/host-guard.ts
+    snippet: |
+      const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+      export function writeHostAllowed(host: string): boolean {
+        return !!process.env.PORTUNUS_UI_HOST || LOOPBACK_HOSTNAMES.has(hostnameOf(host));
+      }
+design_decisions:
+  - {decision: "API body schema: action in {accept, reject} only; setId must equal an id from listCrawlSets(); id /^[0-9a-f]{16}$/; priority null or an integer in [-100, 100]; anything else is 400 before any spawn.", rationale: "Validate in the UI and again in the CLI (R15); export and rename stay person-only."}
+  - {decision: "Synchronous spawn returning the envelope; no jobs registry entry.", rationale: "An overlay write is a sub-second CLI call; the jobs registry is for long-running work."}
+  - {decision: "Ranking and the display cap are read-side: order by score desc, then firstSeenAt, then id; show 25 new suggestions and a 'Show all (N)' toggle.", rationale: "Entries are never deleted (C6); flood control happens at read time (R12)."}
+  - {decision: "No colour scale on this page; status badges combine an icon and a text label; score is shown as a number.", rationale: "Nothing here is a leaf value, so neither the relative nor the score palette applies; colour is never the only cue."}
+  - {decision: "[SEC MOD-2] Accept and Reject use runAriadne's argv convention (`--set=<setId>`, `--priority=<n>`, `--json`, `--`, id) and add only the (flows, accept) and (flows, reject) pairs to the allowlist. `flows export` and `flows rename` are refused three times: by the route schema, by the allowlist, and by the CLI itself when ARIADNE_CALLER=ui (flows-accept-cli).", rationale: "Verdict MOD-2: the allowlist checked only the first argument, so the person-only verbs shared an entry with accept and reject."}
+  - {decision: "[AMENDED in execution review (planner decision)] AC5 status codes: a guard refusal is 403, except a non-JSON Content-Type, which the shared proxy answers 415 (SEC MOD-3, ui/proxy.ts, unchanged by this story); a body over the route's 4096-byte cap is 413 (field body); a validation refusal is 400 naming the field. In every case the stub CLI log has no new line.", rationale: "The AC's '403 (guard) or 400 (validation)' predates the shared proxy's 415 and the body cap's 413; the no-spawn guarantee is unchanged."}
+  - {decision: "[AMENDED in execution review (planner decision); deviation from the G1 brief rule (f)] Quick-write error wording: a failed accept or reject shows a write-specific title and message (ui/lib/suggestions.ts WRITE_ERROR_TEXT), not the job texts of rule (f). not-found is item 11's 'Not found. This suggestion no longer exists. Reload the page.'; invalid-config keeps rule (f)'s title with 'Ariadne refused this change. Nothing was saved. Reload the page and try again.'; lock-held is 'Overlay busy' ('Another change to this target's overlay was being saved at the same moment. Nothing was saved. Try again.'); running keeps rule (f)'s title with 'Another change is in progress. Nothing was saved. Try again.'; stale-graph, cancelled, crashed and internal show rule (f)'s internal title with 'An unexpected error stopped this change. Nothing was saved.'", rationale: "Rule (f)'s messages speak of jobs, job logs and crawl locks; an overlay write registers no job and its lock is the overlay lock, so those texts would mislead. Never the CLI's message or stderr."}
+cross_cutting:
+  - {concern: documentation, action: "README.md UI section: Suggestions panel (accept/reject/priority go through `ariadne flows`; export stays a CLI step run by a person); docs/flows.md 'Accept loop' gains a UI paragraph."}
+  - {concern: security, action: "Verdict MOD-1 and MOD-2: hostile suggestion name renders as literal text (no script runs); pinned argv in `--name=value` form with `--` before the id; allowlist gains only `flows accept` and `flows reject`."}
+risks:
+  - {severity: high, description: "UI write path injection via ids or priority (R15).", mitigation: "Guard, strict schema, argv array without shell, CLI re-validates; e2e covers each rejection."}
+  - {severity: medium, description: "Suggestion flood makes the panel unusable (R12).", mitigation: "Top 25 by score with show-all; grouped by feature."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C11: loadSuggestions(setId: string): (Suggestion & { status: 'new' | 'accepted' | 'rejected'; viewports: string[] })[];
+      export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
+        error?: { code: JobErrorCode; message: string } }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C6: export interface Suggestion { id: string; routePrefix: string;
+        name: string; from: StateMatcher; to: StateMatcher;
+        evidence: { rule: SuggestRule; stateId: string; detail: string }[];   // capped at 5
+        featureId: FeatureId | null;             // display and grouping only; never part of the id
+        score: number; firstSeenAt: string; snapshotId: string; }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      R15 mitigation: Every write goes fetch -> API route -> host-guard (same origin, JSON content type,
+      loopback Host) -> schema validation -> spawn('ariadne', [...args]) with no shell. Free text is one
+      argument, length-bounded, with control characters rejected. The CLI validates again.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 4b figure: Suggestions panel: ranked suggestions deduped across viewports, evidence,
+      Accept / Reject / Priority actions, rejected list.
+      Validation: e2e (axe-clean): accept/reject via the stub CLI; rejected list; cross-origin POST -> 403.
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."

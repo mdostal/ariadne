@@ -1,0 +1,123 @@
+{
+  "target": "flayr",
+  "pin": {
+    "name": "flayr",
+    "path": "/",
+    "hostPattern": "^social-engine-[a-z0-9-]+-firefly-events\\.vercel\\.app$"
+  },
+  "role": {
+    "name": "signed-out"
+  },
+  "budget": {
+    "maxStates": 150,
+    "maxDepth": 5,
+    "timeLimitSec": 1800,
+    "perRouteCap": 6,
+    "maxActionsPerState": 60,
+    "maxSelectOptions": 2
+  },
+  "politeness": {
+    "actionDelayMs": 1000,
+    "settleTimeoutMs": 5000,
+    "navigationTimeoutMs": 30000,
+    "maxLoadAvg": 30,
+    "loadWaitSec": 60
+  },
+  "safety": {
+    "allowedOrigins": [],
+    "blockMutatingRequests": true,
+    "actionPatterns": [
+      "\\bpost\\b",
+      "subscribe",
+      "upgrade",
+      "start (free )?trial",
+      "discard",
+      "archive",
+      "invite",
+      "\\bsend\\b",
+      "submit",
+      "confirm",
+      "schedule",
+      "share",
+      "boost",
+      "report",
+      "save",
+      "create",
+      "add to cart",
+      "\\bbook\\b",
+      "reserve",
+      "apply",
+      "\\bjoin\\b",
+      "\\bfollow\\b",
+      "\\blike\\b",
+      "\\bvote\\b",
+      "claim",
+      "redeem",
+      "enable organi[sz]ations?"
+    ],
+    "mutatingAllowPatterns": [],
+    "clerkDevHandshake": {
+      "keyPaths": [
+        "/sign-in"
+      ]
+    },
+    "respectRobots": true
+  },
+  "typing": [],
+  "excludeRoutes": [
+    "^/api/",
+    "^/sign-out"
+  ],
+  "screenshots": {
+    "enabled": true,
+    "maskSelectors": []
+  },
+  "outDir": "runs",
+  "measure": {
+    "flows": [
+      {
+        "name": "see pricing",
+        "description": "Home to the pricing page.",
+        "goal": {
+          "route": "^/pricing$"
+        }
+      },
+      {
+        "name": "start sign-up from pricing",
+        "description": "Home to pricing, then the sign-up call to action (mapped, never pressed).",
+        "goal": {
+          "route": "^/pricing$"
+        },
+        "finalAction": "get started|sign up|start free|try"
+      },
+      {
+        "name": "learn Post Studio",
+        "description": "Home to the Post Studio help article.",
+        "goal": {
+          "route": "^/help/features/post-studio$"
+        }
+      }
+    ]
+  },
+  "contrast": {
+    "themes": [
+      {
+        "name": "light",
+        "localStorage": {
+          "theme": "twilight"
+        },
+        "colorScheme": "light",
+        "expectHtmlClass": "twilight"
+      },
+      {
+        "name": "dark",
+        "localStorage": {
+          "theme": "flare"
+        },
+        "colorScheme": "dark",
+        "expectHtmlClass": "flare"
+      }
+    ],
+    "maxStates": 120
+  }
+}

@@ -1,0 +1,6 @@
+Refine this logo mark. Keep its identity (a square labyrinth tile with rounded outer corners, ink #1e2225 walls, a rose-madder #932c66 thread, the "Ariadne" wordmark to the right) but rebuild the inside as a true, clean, solvable labyrinth:
+- Walls are solid, uniform, heavy strokes on an orthogonal grid, like a real maze puzzle; no stray zig-zag lightning shapes, no broken fragments.
+- Add more corridors and walls so it is unmistakably a labyrinth; it may be a little busier but must stay orderly.
+- Break one gap in the outer wall at the bottom-left as the entrance and one at the bottom-right as the exit, so it reads as a maze to be solved.
+- The solution path through the maze, drawn as the rose-madder thread, clearly traces a capital letter A: up the left leg to a pointed apex, down the right leg to the exit, with the crossbar as a short side corridor that ends in a small solid rose-madder dot (a found piece of knowledge).
+- The thread sits in the corridors and never crosses a wall. Flat vector, two colours plus the off-white background, no gradients, no text other than the wordmark.

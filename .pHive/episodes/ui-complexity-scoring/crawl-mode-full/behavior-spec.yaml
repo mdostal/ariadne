@@ -1,0 +1,4 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-11-23T17:14:24Z"
+artifacts: [.pHive/epics/ui-complexity-scoring/specs/crawl-mode-full.feature]

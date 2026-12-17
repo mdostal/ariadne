@@ -1,0 +1,71 @@
+# home: home.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
+# Route /; page state home.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
+# Required (story a11y-tree-snapshots, criterion 2): the skip link to #main; the banner with the brand
+# link and the navigation named "Primary"; main with every named landmark, the one level-1 heading,
+# every data table with its caption (0), and the view's controls by role and accessible name (every
+# button, link and form field outside the data-table bodies; every button and form field inside them;
+# the links of every table row on a small table, of the first linked row on a large one). A partial
+# match: the page may hold more. tree.spec.ts adds five counts: main#main as the skip-link target,
+# exactly one level-1 heading, no table beyond those listed, the Breadcrumb navigation exactly as
+# listed, and no link, button or form field without a name. The loopback tag (it prints the instance's
+# port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs Inbox, Sets and
+# Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. Needs you holds the
+# seed's stale running job (its heartbeat fixed in the past) and its failed chunk. The seed's Measure
+# job is restamped as running when the instance starts and joins Needs you, first, once its heartbeat is
+# over 2 minutes old; the docked sheet shows the first row, so its name is either and only its two
+# controls are required. A group's count is a pattern.
+- link "Skip to content":
+  - /url: "#main"
+- banner:
+  - link "Ariadne"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - link /^Inbox( \d+ need attention)?$/
+      - listitem:
+        - link /^Sets( \d+ sets?)?$/
+      - listitem:
+        - link /^Jobs( .+)?$/
+  - button "Go to…"
+- main "Needs attention":
+  - heading "Needs attention" [level=1]
+  - region /^Needs you \d+$/:
+    - list:
+      - listitem:
+        - link "Crawl chunk · worstcase · queue · desktop Not responding · 2026-12-01 00:20 UTC"
+        - 'link "Open job : Crawl chunk · worstcase · queue · desktop"'
+        - button "Cancel the stalled job Crawl chunk · worstcase · queue · desktop"
+      - listitem:
+        - link "Crawl chunk · worstcase · queue · desktop Something went wrong in Ariadne · 2026-12-01 00:13 UTC"
+        - 'link "Open job : Crawl chunk · worstcase · queue · desktop"'
+  - region /^Crawls to finish \d+$/:
+    - list:
+      - listitem:
+        - link "fixture · signed-out Unfinished crawl · 2026-12-02 09:29 UTC"
+      - listitem:
+        - link "worstcase · queue Running · 2026-12-01 00:02 UTC"
+  - region /^Scores to refresh \d+$/:
+    - list:
+      - listitem:
+        - 'link "fixture · signed-out Stale: graph changed · 2026-12-02 09:26 UTC"'
+      - listitem:
+        - 'link "worstcase · stale Stale: graph changed · 2026-12-01 00:08 UTC"'
+  - region /^Not measured \d+$/:
+    - list:
+      - listitem:
+        - link "fixture · signed-out Not measured · 2026-12-02 09:29 UTC"
+      - listitem:
+        - link "worstcase · unmeasured Not measured · 2026-12-01 00:07 UTC"
+      - listitem:
+        - link "worstcase · mixed 1 of 2 not measured · 2026-12-01 00:06 UTC"
+  - region /^To review \d+$/:
+    - list:
+      - listitem:
+        - link "Suggested flows · seedapp · signed-out 1 new · 2026-12-02 09:30 UTC"
+      - listitem:
+        - link "Suggested flows · fixture · signed-out 1 new · 2026-12-02 09:29 UTC"
+      - listitem:
+        - link "Suggested flows · fixture · signed-out 1 new · 2026-12-02 09:26 UTC"
+  - region /^(Crawl chunk · worstcase · queue · desktop|Measure)$/:
+    - 'link /^Open job : /'
+    - button /^Cancel the stalled job /

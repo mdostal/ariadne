@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "ceiling_usd": 100,
+  "max_cost_per_call_usd": 0.06
+}

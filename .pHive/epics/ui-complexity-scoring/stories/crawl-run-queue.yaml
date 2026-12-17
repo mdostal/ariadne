@@ -1,0 +1,201 @@
+id: crawl-run-queue
+epic: ui-complexity-scoring
+title: Jobs registry and run queue with a single lock owner and round-robin member chunks (C9)
+status: complete
+complexity: high
+methodology: bdd
+step: 2a
+core: true
+depends_on: [viewport-presets-crawl-sets, crawl-mode-full]
+metric:
+  applies: false
+  justification: "The jobs registry and run queue are a behavioural contract (C9) verified by pass/fail tests on rotation, single lock ownership and cancel; the chunk counts and the checkpoint ratio they make possible are measured by flayr-signed-out-full-chunks."
+description: |
+  Implement contract C9. `src/jobs.ts` is the jobs registry: mutable JobStatus files under
+  ARIADNE_HOME/jobs/, written atomically, with a heartbeat, a cancel sentinel and crash detection.
+  `src/jobs.ts` and `jobs list|cancel` are first created by ui-scaffold-guards (1d): extend them if
+  they exist, and add the writer side here. `LockHandle` and `acquireLockHandle()` live in
+  `src/lock.ts`, owned by viewport-presets-crawl-sets: import them, never redeclare them.
+  `src/crawl/queue.ts` is the run queue: immutable QueueJob files under ARIADNE_HOME/queue/ and ONE
+  hand-started worker, `ariadne queue run [--watch]`, guarded by queue/worker.lock.
+  Each cycle, the worker acquires the crawl lock ONCE as a LockHandle and passes it to
+  `runCrawlSet({ lockHeld })`, which never calls acquireLock again (R22: acquireLock is not
+  re-entrant). A `crawl-set-chunk` cycle advances exactly one crawl-set member by one
+  --session-limit session, rotating desktop -> tablet -> mobile across cycles and skipping members
+  whose frontier is empty.
+  The QueueJob file never changes. A repeating job is re-enqueued as a new status cycle (cycle + 1,
+  state 'queued', new queuedAt), which sends it to the FIFO tail for round-robin fairness under the
+  same job id. Completed chunks are read only from each member's CheckpointV2.chunk.completed.
+  CLI: `queue add|list|rm|run [--watch]` and `jobs list|cancel`, each with --json (C11 envelope).
+  Only crawls take the lock; measure and every other command never do (D4 amended, Decision 7).
+  Contracts: implements C9; consumes C10 (CrawlSetManifest), C8 (chunk.completed, frontier) and C11 (CliEnvelope).
+acceptance_criteria:
+  - "Given `ariadne queue add --config configs/fixture.json --viewports desktop,tablet,mobile --mode full --session-limit 5 --repeat until-empty --json`, when it runs, then it prints {ok: true, jobId} and writes ARIADNE_HOME/queue/<id>.json (QueueJob, jobVersion 1, args = the validated crawl argv, setId of a newly initialised pending crawl set) and ARIADNE_HOME/jobs/<id>.json (state 'queued', cycle 0)."
+  - "Given a QueueJob file, when any number of worker cycles run, then its bytes (sha256) are unchanged, while JobStatus.cycle increases by 1 per re-queue and queuedAt moves forward."
+  - "Given one repeating job on a 3-viewport fixture set, when the worker runs 3 cycles, then JobStatus.member is desktop, tablet, mobile in that order under the same job id, and each member's checkpoint chunk.completed is 1."
+  - "Given two queued jobs A (queued first) and B, when the worker runs with --watch, then the cycles alternate A, B, A, B (ordered by queuedAt, ties by id) until each is done."
+  - "Given a worker cycle, when it runs, then the worker's injectable acquire function is called exactly once per cycle, runCrawlSet receives lockHeld, the cycle completes without LockError (proving no re-acquire), and the crawl lock file is absent after the cycle."
+  - "Given a running `queue run`, when a second `queue run --json` starts, then it exits non-zero with {ok: false, error: {code: 'lock-held'}}. And while a worker cycle holds the crawl lock, a manual `ariadne crawl` exits with 'lock-held' and does not corrupt the running member, while `ariadne measure <run-dir>` of an earlier snapshot completes successfully (only crawls take the lock)."
+  - "Given a running job, when `ariadne jobs cancel <id>` writes jobs/<id>.cancel, then within one heartbeat interval the worker calls requestStop on the current crawler, the member stays resumable, JobStatus.state becomes 'cancelled' with error.code 'cancelled', and chunk.completed is unchanged. Cancelling a queued job sets 'cancelled' without running it."
+  - "Given a JobStatus with state 'running', a dead pid and heartbeatAt older than 120 s, when `ariadne jobs list` or a worker start reads it, then it is rewritten as state 'failed' with error.code 'crashed'."
+  - "Given a repeating job whose members all reach status 'complete' (frontier empty), or whose cycle count reaches repeat.maxChunks, when the cycle finishes, then the job becomes 'done' and is not re-queued. JobStatus.checkpointSec equals the member's stats.checkpointSec delta for that cycle."
+  - "Given the queued fixture chunks, when they run, then the fixture's risky controls stay activated:false edges never pressed, the request log shows only GETs, and every file written lives under ARIADNE_HOME, which scripts/env.sh puts under /pantheon. test/host-rule.test.ts still finds the sandbox HOME empty, and `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` pass."
+  - "[SEC MOD-5] Given a QueueJob file edited after enqueue so that its args contain an unknown option, a different --config path, or fail the QueueJob schema, when the worker picks it, then the job becomes 'failed' with 'invalid-config' and no browser launches (the worker re-parses args with the same validator as `ariadne crawl`); given a queue file not owned by the current uid or writable by group or others, when the worker picks it, then the result is the same; and every queue, jobs and lock file is created 0600."
+  - "[SEC MOD-7] Given `queue add --source=ui` without --max-chunks, when it runs, then it exits 2 with 'invalid-config'; given free space on the runs-root filesystem below `queue.minFreeBytes` (default 10 GiB) before a cycle, or at a check every 50 new states during one, when the worker sees it, then it stops the crawler resumably, marks the job 'failed' with code 'internal' and message 'disk floor', and does not re-queue it."
+  - "[SEC MIN-2] Given two processes racing to take over the same stale lock file (50 iterations), when both try, then exactly one acquires each time; given a 'running' status whose heartbeat is older than 10 minutes, when `ariadne jobs list` or a worker start reads it, then it is marked 'failed'/'crashed' even when its pid is alive."
+steps:
+  - id: research
+    agent: researcher
+    description: "Read src/lock.ts (acquireLock :26-54, defaultLockPath after host-rule-env), src/crawl/crawl-set.ts (runCrawlSet and its lockHeld branch from viewport-presets-crawl-sets), src/paths.ts (ARIADNE_HOME), and src/cli/ dispatch. src/jobs.ts (C9 types), `jobs list|cancel` (cancel sentinel, crashed marking) and src/read/queue.ts (loadJob/listJobs) are first created by ui-scaffold-guards (1d): read them, extend them if they exist instead of duplicating, and record what exists. Read LockHandle and acquireLockHandle() in src/lock.ts (viewport-presets-crawl-sets), which this story imports and never redeclares. Use runCrawlSet's injected deps seam (viewport-presets-crawl-sets) to count acquire calls."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: enqueue, immutability, rotation, round-robin, single lock owner, second worker, manual crawl vs worker, measure alongside, cancel, crash detection, done rules, safety/host rule."
+  - id: implement
+    agent: developer
+    depends_on: [behavior-spec]
+    description: |
+      Extend src/jobs.ts if it exists (ui-scaffold-guards creates it first with the C9 types JobKind,
+      JobStatus, JobErrorCode): add the writer side (writeStatus via writeFileAtomic; heartbeat; cancel
+      sentinel; markCrashed; listJobs) without redeclaring or changing the types. Create
+      src/crawl/queue.ts (QueueJob, WorkerContext, JobHandler registry with the crawl-set-chunk
+      handler, pickNext, runWorker). Import LockHandle and acquireLockHandle() from src/lock.ts
+      (owned by viewport-presets-crawl-sets); do not redeclare LockHandle anywhere. Add initCrawlSet()
+      and an onCrawler(c) callback to src/crawl/crawl-set.ts. Add src/cli/queue.ts, and extend the
+      `jobs list|cancel` commands if they exist (ui-scaffold-guards). Update the docs.
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into test/queue.test.ts and test/jobs.test.ts, using the fixture with tiny --session-limit values and a temp ARIADNE_HOME under TMPDIR (/pantheon). Run via scripts/env.sh: `scripts/env.sh node --import tsx --test --test-concurrency=1 test/queue.test.ts test/jobs.test.ts test/lock.test.ts`, then `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Verify R22: exactly one acquire per cycle, never inside runCrawlSet when lockHeld is given, and never a spawned `ariadne crawl`. Check QueueJob immutability, that no own chunk counter exists anywhere, that src/crawler.ts and collect.js are untouched, the crawl-safety and host-rule checks pass, and D4/README docs are written."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/lock.ts, purpose: "acquireLock (:26-54): wx open + live-pid check, NOT re-entrant; LockHandle + acquireLockHandle() live here, owned by viewport-presets-crawl-sets; import both, never redeclare"}
+    - {path: src/jobs.ts, purpose: "C9 types and the `jobs list|cancel` helpers first created by ui-scaffold-guards (1d); extend if it exists"}
+    - {path: src/crawl/crawl-set.ts, purpose: "runCrawlSet(opts & { lockHeld? }); skips acquiring when lockHeld is given (viewport-presets-crawl-sets)"}
+    - {path: src/paths.ts, purpose: "ARIADNE_HOME and runs-root resolution (host-rule-env)"}
+    - {path: src/store.ts, purpose: "writeFileAtomic (:9) for every status write"}
+    - {path: src/crawler.ts, purpose: "READ ONLY here: Crawler.requestStop() (:218) is the in-process stop the worker calls"}
+    - {path: src/cli.ts, purpose: "dispatcher; the crawl CLI took the lock at :45 on main (moved into the set runner by 1c)"}
+files_to_modify:
+  - {file: src/jobs.ts, change: "Extend if it exists (first created by ui-scaffold-guards with the C9 types JobKind, JobErrorCode, JobStatus verbatim; keep them unchanged). Add the writer side: readStatus, writeStatus (atomic), startHeartbeat(id, 30s), cancelRequested(id) via jobs/<id>.cancel, markCrashedIfStale(status, 120s), listJobs({active}), reusing any of these that 1d already wrote. Only if the file is absent on the branch, create it with the C9 block verbatim. SEC MOD-5/MIN-2: status, cancel and log files are created 0600 through writePrivateAtomic; markCrashedIfStale also marks a 'running' status whose heartbeatAt is older than 10 minutes, whatever its pid"}
+  - {file: src/crawl/queue.ts, change: "NEW. QueueJob, WorkerContext, JobHandler (C9 verbatim); LockHandle and acquireLockHandle() imported from src/lock.ts (never redeclared here); addJob, listQueue, removeJob, pickNext (oldest queuedAt, then id), nextMember (rotation, skipping complete members), runWorker({watch, acquire}); the crawl-set-chunk handler. SEC MOD-5: before running a job the worker checks that the QueueJob file is owned by the current uid and not group- or world-writable, validates it against the QueueJob schema, re-parses args with the validator `ariadne crawl` uses and requires the config path to equal the one recorded at enqueue; any failure marks the job 'failed' / 'invalid-config' before a browser launches; queue and worker.lock files are 0600. SEC MOD-7: free-space check (fs.statfs on the runs root) against queue.minFreeBytes before each cycle and after every 50 new states of the running member (polled through the onCrawler handle, no crawler edit); below the floor: requestStop(), job 'failed' / 'internal' / 'disk floor', no re-queue"}
+  - {file: src/crawl/crawl-set.ts, change: "initCrawlSet(opts) writes a 'pending' set.json and returns its id; runCrawlSet accepts onCrawler?: (c: Crawler) => void so the worker can requestStop()"}
+  - {file: src/cli/queue.ts, change: "NEW. queue add (validates crawl argv, --repeat until-empty|once, --max-chunks), list, rm (refuses running jobs: 'running'), run [--watch]; --json envelopes. SEC MOD-7: `queue add` takes --source cli|ui (default cli); with --source=ui a missing --max-chunks exits 2 with 'invalid-config'; the parser is strict (an unknown option exits 2)"}
+  - {file: src/cli/jobs.ts, change: "Extend if it exists (`jobs list|cancel` are first created by ui-scaffold-guards, in src/cli/jobs.ts or src/cli.ts). jobs list [--active] (marks crashed), jobs cancel <id>; --json envelopes; keep 1d's behaviour and tests passing"}
+  - {file: src/cli.ts, change: "Dispatch queue and jobs"}
+  - {file: test/queue.test.ts, change: "NEW. Enqueue, immutability, rotation, round-robin, single acquire, second worker, manual crawl lock-held, measure alongside, done rules, safety. SEC MOD-5/MOD-7: tampered QueueJob (unknown option, other --config, schema failure), wrong owner or group/world-writable file, 0600 modes, --source=ui without --max-chunks, disk floor before and during a cycle (injectable free-space probe)"}
+  - {file: test/jobs.test.ts, change: "NEW. Status atomic writes, heartbeat, cancel sentinel, crash marking (test/jobs-cli.test.ts from ui-scaffold-guards must still pass). SEC MIN-2: 50-iteration stale-lock takeover race between two processes; a running status with a 10-minute-old heartbeat and a live pid is marked crashed"}
+  - {file: docs/decisions.md, change: "D4 amended: only crawls lock; the run queue; one worker; one lock owner (LockHandle); round-robin cycles"}
+  - {file: docs/graph-schema.md, change: "Queue and jobs formats (QueueJob, JobStatus, sentinel, worker.lock) under ARIADNE_HOME"}
+  - {file: README.md, change: "queue add|list|rm|run --watch and jobs list|cancel, with the dragon start command under scripts/env.sh"}
+  - {file: src/config.ts, change: "SEC MOD-7: CrawlConfig.queue.minFreeBytes (positive integer, default 10737418240 = 10 GiB; 0 or null fail validation), read by the worker from the job's config"}
+  - {file: src/lock.ts, change: "SEC MIN-2: stale-lock takeover becomes atomic (rename the stale file to a unique name, verify the renamed file is the stale one, then create the new lock with O_EXCL), so two processes can never both acquire; acquireLock, LockHandle and acquireLockHandle keep their signatures"}
+code_examples:
+  - title: acquireLock is not re-entrant (throws on its own live pid)
+    file: src/lock.ts
+    snippet: |
+      const fd = openSync(path, 'wx');
+      writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), info }));
+      ...
+      if (holder.pid && alive(holder.pid)) {
+        throw new LockError(`Another crawl is running (pid ${holder.pid}${holder.info ? `, ${holder.info}` : ''}); lock ${path}`);
+      }
+  - title: The in-process stop the worker uses for cancel
+    file: src/crawler.ts
+    snippet: |
+      /** Stop at the next safe point (SIGINT/SIGTERM). The checkpoint stays resumable. */
+      private stopRequested = false;
+      requestStop(): void {
+        this.stopRequested = true;
+      }
+design_decisions:
+  - decision: "`queue add` for a crawl-set-chunk always resolves a setId before writing the QueueJob. --set <setId> resumes an existing set; otherwise initCrawlSet() creates a 'pending' set.json now. QueueJob.setId is therefore never null for crawl-set-chunk."
+    rationale: "QueueJob is immutable, so a set created during the first cycle could never be written back into it."
+  - decision: "nextMember = the member after JobStatus.member in CrawlSetManifest.viewports order (wrapping), skipping members whose status is 'complete'. The first cycle takes viewports[0]."
+    rationale: "C9 rotation desktop -> tablet -> mobile; a finished member must not burn cycles."
+  - decision: "After a cycle: if repeat.until is 'frontier-empty', some member is not 'complete', and (repeat.maxChunks is null or cycle + 1 < maxChunks), then set cycle + 1, state 'queued', queuedAt = now. Otherwise state 'done'. 'once' jobs run one cycle. maxChunks bounds status cycles; it is not a chunk counter."
+    rationale: "Round-robin by moving to the tail. Completed chunks are only read from CheckpointV2.chunk.completed (one counter)."
+  - decision: "The worker releases the crawl lock at the end of every cycle and re-acquires for the next."
+    rationale: "Manual crawls and Epic 2 batch jobs interleave between cycles. The lock is never held while the worker sleeps."
+  - decision: "Heartbeat every 30 s during a cycle. A status is stale when its pid is dead AND heartbeatAt is older than 120 s, or, whatever the pid, when heartbeatAt is older than 10 minutes (pid reuse, SEC MIN-2). Any reader that writes (worker start, `jobs list`) rewrites it to 'failed' / 'crashed'."
+    rationale: "Part 3b: the UI must never poll a ghost forever."
+  - decision: "Cancel: `jobs cancel` always writes jobs/<id>.cancel. A queued job is set 'cancelled' directly. A running job's worker polls the sentinel on the heartbeat timer and calls requestStop() on the Crawler it received via onCrawler. Worker SIGTERM stops the current crawler resumably, puts the job back to 'queued' with the same cycle, and exits 0."
+    rationale: "The owner honours cancel (C9) without editing src/crawler.ts, which crawl-mode-flows may be editing."
+  - decision: "One worker at a time: queue/worker.lock is taken with acquireLock(path) on that separate path. A second worker gets LockError, mapped to JobErrorCode 'lock-held'."
+    rationale: "R14. Reuses the stale-pid takeover logic."
+  - decision: "The worker never spawns `ariadne crawl`; it calls runCrawlSet in-process. Handlers are registered by kind ('crawl-set-chunk' now; Epic 2 registers 'exemplar-batch')."
+    rationale: "Decision 7 (affirmed) and R22."
+  - decision: "Ownership: LockHandle and acquireLockHandle() live in src/lock.ts and are owned by viewport-presets-crawl-sets; this story imports them and declares no LockHandle of its own. src/jobs.ts and `jobs list|cancel` are first created by ui-scaffold-guards; this story extends them if they exist and owns the writer side (status writes, heartbeat, crash marking, the worker)."
+    rationale: "One declaration per contract shape (C9) and one first creator per file, so 1d and 2a never produce two copies."
+  - decision: "DO: jobs registry writer side, queue, worker, single lock owner via the imported LockHandle, CLI, docs. DO NOT: redeclare LockHandle or the C9 job types, edit src/crawler.ts or src/browser/collect.js, register a measure job (ui-measure-action), add read-lib loadQueue/loadProgress (ui-crawl-progress), add a scheduled/timer start (Epic 2), or add job priorities."
+    rationale: "Scope boundary. crawler.ts belongs to the serialized chain."
+  - decision: "[SEC MOD-5] The worker treats queue files as untrusted input. QueueJob.args is validated at enqueue AND again when the job is picked, with the one argv validator `ariadne crawl` exports; a file that is not owned by the current uid, is group- or world-writable, fails the schema or names another config never runs."
+    rationale: "Verdict MOD-5: args were validated when written and executed later in-process with no re-validation or ownership check."
+  - decision: "[SEC MOD-7] Resource ceilings are enforced by the worker, not by the caller's good manners: UI-created jobs must carry a finite --max-chunks (`--source=ui` without it is refused), and the worker keeps a free-space floor (queue.minFreeBytes, default 10 GiB) checked before each cycle and every 50 new states. A disk-floor stop is resumable for the member and final for the job. JobErrorCode gains no new member: the stop is code 'internal' with message 'disk floor' (C9 stays as pinned; the message is visible in `ariadne jobs list` and the job log, while the UI shows the designed 'internal' state)."
+    rationale: "Verdict MOD-7 and recommended change 7: /pantheon has 46 G free and this host has filled a disk with agent output before. A dedicated error code would be a C9 change, which is left to Epic 2's planning (see security_carryover in the ariadne-calibration epic)."
+  - decision: "[SEC E2 secrets] Settled now for Epic 2 (G2/G3): a storageState path or its contents never appears in QueueJob.args, JobStatus, the set.json this story's initCrawlSet writes, or any job log. A job names its crawl config by path only; the config's role.storageState is resolved inside the crawler from ARIADNE_HOME/secrets/, and configHash keeps excluding it."
+    rationale: "Verdict, 'For Epic 2': queue and job files are read by the UI and survive in ARIADNE_HOME, so they must stay free of secrets before signed-in chunks are enqueued."
+cross_cutting:
+  - {concern: crawl-safety, action: "The worker runs the same runCrawlSet path as a manual crawl, so every D3/D4 guard applies. Load limits (maxLoadAvg) and politeness hold per cycle. A queued fixture chunk must show risky controls as activated:false edges never pressed and only GETs in the request log. Only crawls take the lock: test that measure runs during a cycle."}
+  - {concern: documentation, action: "Amend D4 in docs/decisions.md (only crawls lock, run queue, one worker, LockHandle single owner, round-robin cycles). Document the QueueJob/JobStatus/sentinel/worker.lock formats in docs/graph-schema.md and every queue/jobs subcommand in README.md, including the dragon start command `scripts/env.sh ariadne queue run --watch`."}
+  - {concern: security, action: "Verdict MOD-5, MOD-7 and MIN-2: queue, jobs and lock files 0600; the worker re-validates and ownership-checks every QueueJob before it runs; `--source=ui` requires --max-chunks; free-space floor before and during cycles; atomic stale-lock takeover; heartbeat-age crash marking."}
+risks:
+  - {severity: high, description: "R22: a second acquireLock inside the worker throws LockError on its own pid.", mitigation: "LockHandle passed via lockHeld; a counting acquire in tests; a successful cycle proves no re-acquire."}
+  - {severity: medium, description: "R14: two workers at once.", mitigation: "worker.lock with a pid check; a test with two `queue run` invocations."}
+  - {severity: low, description: "1d and 2a both touch src/jobs.ts and `jobs list|cancel`.", mitigation: "Ownership is pinned: ui-scaffold-guards creates them first; this story extends them if they exist and owns only the writer side. The research step records what exists."}
+  - {severity: medium, description: "[SEC MIN-2] The 10-minute heartbeat rule marks a live job crashed if its owner stops heartbeating (a blocked event loop, or a job kind that never started the timer).", mitigation: "Every job owner (this worker and ui-measure-action's measure worker) heartbeats on a 30 s timer for the whole run; the threshold is 20 missed beats; test with a live pid."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface QueueJob {                // ARIADNE_HOME/queue/<id>.json, IMMUTABLE once written
+        jobVersion: 1; id: string;               // `${UTC stamp}-${rand4}`
+        kind: 'crawl-set-chunk' | 'exemplar-batch';   // only lock-taking work is queued
+        target: string; setId: string | null; createdAt: string; createdBy: 'cli' | 'ui';
+        args: string[];                          // validated `crawl` argv (no shell)
+        repeat: { until: 'frontier-empty' | 'once'; maxChunks: number | null };
+      }
+      export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
+        | 'running' | 'cancelled' | 'crashed' | 'internal';
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTABLE, rewritten atomically
+        id: string; kind: JobKind; state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; cycle: number;
+        queuedAt: string; startedAt: string | null; finishedAt: string | null;
+        pid: number | null; heartbeatAt: string | null; cancelRequested: boolean; member: string | null;
+        lastRunDir: string | null; exitCode: number | null; error: { code: JobErrorCode; message: string } | null;
+        progress: { phase: string; done: number; total: number | null;
+                    frontier?: number; states?: number; coverage?: CoverageCounts } | null;
+        checkpointSec: number | null;            // last chunk's checkpoint time (R3)
+      }
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface LockHandle { readonly path: string; release(): void }   // proof the caller holds the lock
+      [Declared once in src/lock.ts by viewport-presets-crawl-sets; this story imports it.]
+      export interface WorkerContext { lock: LockHandle; home: string; runsRoot: string;
+        log(m: string): void; shouldStop(): boolean; updateStatus(p: Partial<JobStatus>): void; }
+      export interface JobHandler { kind: QueueJob['kind']; run(job: QueueJob, ctx: WorkerContext): Promise<JobStatus> }
+      export function runCrawlSet(opts: CrawlSetOptions & { lockHeld?: LockHandle }): Promise<CrawlSetManifest>;
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Single lock owner. acquireLock is not re-entrant. The worker acquires once per cycle and passes the
+      LockHandle to runCrawlSet({ lockHeld }). One worker at a time (queue/worker.lock). The worker never spawns
+      `ariadne crawl`. A chunk is one crawl-set member's session, rotating desktop -> tablet -> mobile across cycles.
+      Re-enqueue is a new status cycle: the QueueJob file never changes; cycle + 1, state 'queued', new queuedAt
+      (tail of the FIFO, ordered by queuedAt).
+
+carryover_notes:
+  - "crawl-mode-full review: only the mode is stored with the checkpoint; a resume without --total-states / --chunk-states drops back to hardMaxStates. The run queue must store each job's caps (mode, totalStates, chunkStates, session limit) and pass them on every chunk."
+  - "Fold triage t-031 in here: multi-day queued crawls span deploys. Record appVersion per chunk and warn (or refuse, per config) when it changes between chunks of one member; show it in the job status."
+  - "ui-crawl-sets-list reads chunksCompleted of a finished member from the first 64 bytes of checkpoint.json and only when `checkpointVersion` is the FIRST key. The CheckpointV2 writer must emit checkpointVersion first; add a test that pins the key order."
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "LockHandle/acquireLockHandle live in src/lock.ts (viewport-presets-crawl-sets): import, don't redeclare. src/jobs.ts and `jobs list|cancel` already exist (ui-scaffold-guards): extend."

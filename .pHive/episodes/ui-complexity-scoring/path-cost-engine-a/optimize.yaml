@@ -1,0 +1,5 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-23T16:19:31Z"
+artifacts: [docs/flows.md, test/engine-a.test.ts]
+notes: "orchestrator applied the two minor re-review items (Hinckley citation wording, preset.ts purity text check)"

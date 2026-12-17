@@ -2,7 +2,7 @@
 // The HTTP server (guide-server.ts), the MCP server (guide-mcp.ts) and the page client
 // (guide-client/guide.js) all speak the RouteAnswer shape below. docs/guide.md documents it.
 import type { CrawlConfig, GuideConfig, GuideGoal, SignatureConfig, StateMatch } from './config.ts';
-import { stateMatches } from './measure.ts';
+import { stateMatches } from './digest.ts';
 import type { Box, Control, Edge, Graph, RiskKind, SelectorStrategy, State, Viewport } from './model.ts';
 import { normalizeRoute } from './signature.ts';
 

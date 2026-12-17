@@ -1,0 +1,19 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-04T00:00:00Z"
+artifacts:
+  - scripts/ui-quality/ledger.ts
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/flayr-tiles.ts
+  - scripts/ui-quality/flayr-judge.ts
+  - docs/ui-quality/calibration.md
+notes: >-
+  ledger.ts judgeReservationUsd (images x 1.5 x cost_per_image_usd x asks / settings.asks) is the one rule; reserve()
+  takes it through `perImage` and keeps calls x max for everything else (smoke, proof, model listing). A reserved
+  estimated line may lie in (0, calls x max]; settled estimated lines keep calls x max exactly. settleSplit's bound is
+  the worst case of the calls a reservation names (for old-rule lines that is their usd, as before). ONE_RUN_STORIES =
+  ['flayr-full']; flayr-judge-once reserves and settles nothing (one-run-superseded). judge-session.ts: walk, set, view
+  and tile mode reserve by the rule (set mode reads judge-settings.yaml at HEAD for its cost); a self-stop
+  (reservation-reached, exit 4) before an invocation when metered spend plus one image at the measured rate would pass
+  the reservation; the old label refused in every mode. flayr-tiles.ts gateFigures and flayr-judge.ts project use the
+  rule; flayr-judge.ts STORY = FLAYR_STORY.

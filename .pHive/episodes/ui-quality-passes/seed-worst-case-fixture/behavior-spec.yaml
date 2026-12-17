@@ -1,0 +1,9 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T06:23:00Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/seed-worst-case-fixture.feature
+notes: >-
+  Gherkin from the acceptance criteria: layout stress, one scenario row per page-state key (56), the root-wide
+  empty states named as not provided, the two keys no stored file can reach at this commit, determinism, the
+  home tree, the suite unchanged.

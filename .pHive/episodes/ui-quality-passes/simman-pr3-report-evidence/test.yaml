@@ -1,0 +1,22 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T15:05:00Z"
+artifacts:
+  - "simman:cli/__tests__/report-file.test.mjs (new, 24 tests)"
+  - "simman:engine/__tests__/capture.test.mjs (+6 tests; existing 10 unchanged)"
+  - "simman:engine/__tests__/phone-auth-block.test.mjs (+3 tests; two slow tests given idleTimeoutMs / a hover timeout)"
+  - "simman:engine/__tests__/phone-auth-block.helpers.mjs (browserHarness: trackUrl, onAction)"
+  - "test/ui-sandbox.test.ts (+8 tests in 'simman-pr3-report-evidence: the smoke run'; stand-in simman pr3 mode)"
+commands:
+  - {cmd: "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 lane-env.sh ops npm --prefix <feat/report-evidence> ci --ignore-scripts", exit: 0}
+  - {cmd: "node --test cli/__tests__/report-file.test.mjs", exit: 0, pass: "24/24 (one real-Chromium run, not skipped)"}
+  - {cmd: "node --test engine/__tests__/capture.test.mjs", exit: 0, pass: "16/16"}
+  - {cmd: "lane-env.sh ops npm --prefix <feat/report-evidence> test @281a421", exit: 0, pass: "361/361 (328 at a4438c0), 56 s (185 s before the idle fix)"}
+  - {cmd: "lane-env.sh ops npm --prefix <integration-judge> test @c7b23e3", exit: 0, pass: "412/412 (379 at 6420d6f), judge canary passed"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "60/60"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+negative_controls:
+  - "The PR 2 speculation-rules script swapped back in: the new routes test fails, all 6 routes reach B; the control test (no allowlist) shows all 6 routes prefetch."
+  - "The canary test asserts every launch carries an env without the key names, so the PR 2 launch (no env) fails it by construction."
+rehearsal: "Before any push: PR branch simman run against a look instance of build d211bca with no key variable, --read-only --allow-origin --skip-verify --report --build-id: exit 0, report schema 1, 3 steps with page_origin the instance origin, 3 step images, modes 0600/0700, viewport image 1440x900."

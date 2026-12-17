@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-23T15:00:30Z"
+artifacts: [src/read/sets.ts, ui/e2e/viewport-switcher.spec.ts, README.md]

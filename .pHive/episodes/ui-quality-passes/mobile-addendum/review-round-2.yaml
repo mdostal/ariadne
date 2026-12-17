@@ -1,0 +1,17 @@
+step_id: review
+round: 2
+status: failed
+timestamp: "2026-12-05T02:41:17Z"
+verdict: NEEDS_FIXES
+notes: >-
+  Round 2 (narrow: round-1 findings and the fixes). All 13 round-1 findings closed; the ::details-content
+  blocker verified in Chromium 156.0.8078.4 (guard taken: controls inline in a wide frame; guard not taken:
+  summary at every width, keyboard open/close reaches every control; unguarded copy reproduces the blocker).
+  22 re-measured positions on 10 captures within 1px. Ruling conditions a and b met as written; c partly.
+  New: (1, major) the Flow detail tile grid "at most 240px" measures 415px with today's tile CSS, so
+  flow-detail.phone.first-data-on-first-screen fails on the fixture (about 847px); (2, minor) the budget's
+  h1 line is 30px, not 24 (body line-height 1.5): App graph 342px fails the interim 0.40 and Flow detail
+  fails 0.45 at three title lines; (3, minor) the folded breadcrumb hides the set's name on Flows table and
+  Flow detail, and Flow detail's Flows link carries curves while the tab does not; 4-6 nits. No change
+  under ui/ src/ test/ scenarios/; brief.md and index.yaml untouched; typecheck 0.
+  Full review: /pantheon/scratch/ariadne/review/mobile-addendum-review-2.md.

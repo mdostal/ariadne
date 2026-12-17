@@ -1,0 +1,137 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T16:48:13Z"
+verdict: needs_optimization
+reviewer: security review (Hive reviewer, plan ui-quality-passes)
+reviewed:
+  simman_pr: https://github.com/firefly-events/simman/pull/8
+  pr_head: 84639adab3f31e64f7cc74ee8981f9c10984983e
+  pr_base: "feat/judge-stored-image 69f79193cf3033dffe7bc80091accd7d72d5c89b"
+  integration_head: "896d03faf218ed65cc9559503a83cc466d9f0056 (--no-ff, parents f732861 and 84639ad; tree == 84639ad)"
+  ariadne: "uq/simman-pr6-look-step 984e9c3 (lane ops), pin 896d03f"
+method: >-
+  Security review. Stand-in keys only; the judge's provider faked in process (judgeDeps.ask) or at fetch by a
+  preload in the SimMan child, so nothing left the host; 127.0.0.1 fixture pages only; no model call; nothing pushed
+  or commented. Probes (deleted after the review): p1 (48 cases, in process: look names and stops, links, existing
+  files, modes under umask 000, mid-look swaps, 11 judge behaviours through runFlow, judge-report links), p3 (real
+  Chromium through lane-env: /proc environ of every browser process sampled every 50 ms during a judging look,
+  pages that fake the scroll range, resize, scroll forever, are 30,000,000 px tall or stop requestAnimationFrame;
+  image sizes per device for capture and look), p5 (readImage swaps at 84639ad with 69f7919 as control), p6/p7
+  (YAML merge and __proto__ keys against SimMan and the Ariadne lint; usageProblem with firstCalls).
+summary: >-
+  The look act does what the story says. Names and stops are checked twice (load and run) and nothing outside the
+  captures folder can be named: ../, absolute paths, NUL, newline, upper case, dots and 65 characters are all refused
+  before any write. A folder or file link present before the step is refused, an existing image is never
+  overwritten, files are 0600 and a new folder 0700 under umask 000. No judge behaviour changes a step's pass,
+  flowPassed or the exit code: scores of 1, garbage, throws of an Error, a string, null or an object with a
+  throwing getter, undefined, a 1 MB reply, a 401 echoing the key and a missing config all leave the outcome equal
+  to the storing run, with no key in stdout or any file, and every judge report holds exactly C4's keys, the stored
+  image's hash, scroll_stop = index and the condition. In real Chromium no browser process held the stand-in key
+  while the look judged (6 processes sampled), a storing look ran with no key, and pages cannot change the image
+  size. The readImage fix holds (0 outside reads in 216 against 3 in 5460 at 69f7919). Public content is clean.
+  One minor finding: the PR 5 read race comes back on the write side; a folder swapped for a link during a look
+  sends the remaining images out of the captures folder. The rest are nits.
+calibration_and_later_stories: "The pin 896d03f may be used for look captures (no key, storing looks only, as the lint enforces). Fix finding 1 before any capture run writes into a folder another process can write to."
+attack_table:
+  held:
+    - "names (p1): '../x', '../../etc', '/abs', 'a\\0b', 'a\\nb', 'A', '', 'a/b', '.', '..', 65 characters, '-a', 'a b', 'ä': refused by lookArgsProblem in the runner (and compileLook at load), nothing created. Page content never reaches the path: the folder is the scenario name, the file the stop index."
+    - "stops (p1): NaN, Infinity, -0.0001, 1.0001, '0.5', [], 21 stops, an object with valueOf, null: refused; -0 accepted as the top; an unknown look arg refused"
+    - "links and files (p1): <name> a link to a folder, <name> a dangling link (target not created), <k>.png a link to a file (not written), <k>.png a dangling link (target not created), an existing <k>.png (not overwritten; the step fails, earlier images stay), a link planted at the next image path mid-look (not followed); <k>.judge.json a planted link: not followed, that stop records 'judge failed', the step still passes"
+    - "modes (p1): files 0600, new folder 0700 under umask 000"
+    - "judge never gates (p1 through runFlow, 11 behaviours; p3 through simman run with scores of 1): outcome (flowPassed, stepsPassed, each step's pass, passBasis, acted, actError) identical to the storing run; exit 0"
+    - "key (p1, p3): the stand-in key reaches no stdout, stderr, look entry or judge report in any behaviour, including a reply whose model_version is the key and a 401 echoing it; /proc/<pid>/environ of all 6 browser processes, sampled every 50 ms during a judging look, never held it; a storing look ran with no key variable at all (exit 0)"
+    - "C4 (p1, p3): exact REPORT_KEYS, images[0] = {subject, <name>/<k>.png, sha256 of the stored file}, context {scroll_stop: k, condition}, mode 0600"
+    - "viewport (p3): resizeTo, resizeBy, requestFullscreen, a meta viewport and resizeTo on every scroll: every image 1280x800; a look's images are the same size as capture viewport:true on 4 devices (see observation 2)"
+    - "bounds (p3): an infinite-scroll page (content added on every scroll and every 100 ms) with 20 stops ends in 143.7 s (settle's 7 s cap per stop); a 30,000,000 px page ends in 5.2 s with viewport images"
+    - "readImage (p5, 4 s each, head vs control 69f7919): folder flipped to a link out: head 0 of 216 reads outside (36,595 refused), control 3 of 5,460; the image flipped to a link out: 0 at both (O_NOFOLLOW); the suite's race test passes at both SHAs"
+    - "lint (p7): a look with rubric only, rubric and persona null, a quoted escaped key, and rubric/persona brought in by a YAML merge key (<<: *j, which SimMan's js-yaml resolves into a judging look) are all refused (look-judge); a __proto__ map is not a judging look in SimMan (js-yaml keeps it an own key)"
+    - "--color-scheme: Dark, ' dark', '', 'dark\\n', 'light;rm' exit 2 naming the flag before the scenario is read"
+    - "public: gh pr diff 8 == git diff 69f7919..84639ad byte for byte; one added file (engine/__tests__/look.test.mjs, generic); no image; public check clean on 69f7919..84639ad, f732861..896d03f, the PR title, body and commit message, and both ref names; no Ariadne, /pantheon, seed or view text in the diff or body; body holds the npm test count only"
+    - "remote: ls-remote equals the builder's after-push snapshot; tags v0.1.1 1da9d33 and v0.2.0 c15b52f only; main and HEAD c7d8643; integration/judge 896d03f descends from f732861; version 0.2.0 on 84639ad and 896d03f; git diff c7d8643..896d03f -- package.json package-lock.json empty; pre-push hook installed (--check from simman-guard)"
+  failed:
+    - "p1: the look's folder renamed and replaced by a link to another folder while stop 1 settles: 1.png and 2.png are created in the other folder and the step passes (finding 1)"
+    - "p3: /fake (Document.scrollingElement getter) and /fake2 (Element.scrollHeight getter = 0): three identical images, step passes (observation 1; Ariadne's checkLookImages refuses identical images)"
+    - "p3: /hang (requestAnimationFrame replaced by a no-op): the look never ends; killed at 60 s (nit 3; settle predates this PR and capture has the same hang)"
+    - "p7: usageProblem({calls 20, firstCalls 1, input_tokens 200, output_tokens 1}) returns null; before the change the floor was 4,000 input tokens (nit 2)"
+    - "p5: an ancestor of --image-root flipped to a link to a look-alike tree: 629 of 1,232 reads return the other tree's file at the head (869 at the control). The root's own path is what moved, so the boundary is not crossed, but the root is resolved again for every image (observation 3)"
+findings:
+  - id: 1
+    severity: minor
+    where: "simman:engine/flow-runner.mjs:535-547 (mkdir and lstat of <captures>/<name> once, then writeNew per stop with O_NOFOLLOW on the last component only)"
+    issue: >-
+      The folder check runs once before the first stop, and each write opens <dir>/<k>.png by path. O_NOFOLLOW
+      covers only the file name, so a folder replaced by a link between the check and a later stop (each stop
+      settles for 1.2 to 7 s, so the window is seconds) sends the remaining images, and any <k>.judge.json, into
+      the link's target, and the step passes. O_EXCL means nothing is overwritten and the content is a screenshot.
+      An existing folder is also accepted whatever its owner or mode (p1: a 0777 folder is reused). This needs
+      write access to the captures folder. It is the PR 5 round-2 nit 10 race again, on the write side, and it
+      contradicts the docs and the PR body ('a symbolic link is never followed').
+    fix: >-
+      After mkdir, lstat the folder: it must be a directory owned by this user with no group or other write bit
+      (or chmod it 0700), and keep its dev and ino. For each write, after opening the file, read
+      /proc/self/fd/<fd> (as readImage now does) and require <realpath of the folder>/<k>.png, and lstat the folder
+      again for the same dev and ino. On a mismatch, unlink what was created and fail the step. Add the p1 swap
+      (rename the folder and plant a link while a stop settles) to look.test.mjs.
+  - id: 2
+    severity: nit
+    where: "scripts/ui-quality/ledger.ts:412 (usageProblem first) with judge-session.ts:1150 and simman-smoke.ts:1029 (firstCalls: u.calls)"
+    issue: >-
+      firstCalls is the report's own usage.calls, checked only against 1 <= first <= calls. A report claiming 1 call
+      and 19 retries with 200 input tokens passes the floor (p7), where the old floor needed 4,000. The figure
+      comes from the pinned SimMan, so this is a weaker plausibility check, not a bypass. The report itself shows
+      a lower bound: each ask with a valid reply had a first attempt.
+    fix: "In judge-session (and the smoke's judge step), require u.calls >= the number of asks with any non-null score in cells, and u.calls <= --asks; otherwise usageProblem keeps the worst case. Add a test with calls 1, retries 19 and 5 valid asks."
+  - id: 3
+    severity: nit
+    where: "simman:engine/flow-runner.mjs:153 (settle) called from look at :543 (predates this PR; capture uses the same settle)"
+    issue: "settle runs in the page's world and depends on the page's requestAnimationFrame and performance.now. A page that replaces either never lets it return, and the look hangs until the caller kills it (p3, 60 s). Ariadne's runChild bounds it at 900 s."
+    fix: "Optional: race settle's evaluate against a timer (e.g. 10 s) in Node, so a hostile page costs a bounded wait per stop."
+  - id: 4
+    severity: nit
+    where: "simman:engine/flow-runner.mjs:496-502 (scrollToStop returns { top, scrollHeight, clientHeight }; look discards it)"
+    issue: "The look records no scroll position, so a page whose scroll range is faked (p3 /fake, /fake2) or a nested scroll owner gives identical images with nothing in the step to show why. Ariadne's checkLookImages catches the identical images; another caller would not."
+    fix: "Optional: keep each stop's { top, scrollHeight, clientHeight } in the step's look entry, and note when two stops' images are identical."
+observations:
+  - "1. The scroll range is read in the page's main world, so a page can make its stops misleading. The page controls its own pixels anyway, and the grade advises only."
+  - "2. On a touch device at DPR 2 or 3, a page without a meta viewport gives 1170x2531 (780x1687) images instead of 1170x2532. capture viewport:true gives the same, so the look matches C5's 'same kind'. Ariadne's checkCaptureSize would refuse such an image for a phone device; Ariadne's UI sets a meta viewport (1170x2532 with one)."
+  - "3. readImage resolves --image-root again for every image (cli/judge.mjs:77). Resolving it once per run would let the /proc path check catch an ancestor swap during the run. A hard link to an outside file placed in the root is read; no path boundary sees it."
+  - "4. judge.mjs tokens() accepts 1e308, so three such replies sum to Infinity and the C4 file shows output_tokens null (p1). This predates the PR (PR 5 code); judge-session's checkJudgeReport refuses it, so the worst case stands."
+  - "5. --color-scheme given twice keeps the last value (parseArgs). Ariadne passes it once per run."
+earlier_findings_rechecked:
+  - "branch-proto-judge / MOD-2 (browser inherits the key): held in a judging look (p3 /proc sampling)"
+  - "PR 3 nit 8 (key in stdout why/actError): judge errors in look entries are the JudgeError's first line or 'judge failed', redacted; no key in 11 behaviours"
+  - "PR 3 finding 4 (unbounded page text): the look adds no page text to the report"
+  - "PR 3 nit 7 (viewport vs full indistinguishable): look images are exact viewport size, pairwise different in the smoke (6 distinct hashes, each 1440x900)"
+  - "PR 4 finding 1, PR 5 finding 1 (settle only after the checks): unchanged; judging looks cannot reach the smoke (lint), so its calls-0 path stands"
+  - "PR 5 nit 9: done (firstCalls); see nit 2 for its lower bound"
+  - "PR 5 nit 10 (readImage race): fixed and verified (p5); the same race comes back on the look's writes (finding 1)"
+acceptance_criteria:
+  - {ac: 1, result: pass, how: "look.test.mjs formula tests; p3 real Chromium three distinct viewport images per look; files 0.png, 1.png, 2.png"}
+  - {ac: 2, result: pass, how: "p1/p3: one <k>.judge.json per stop with a rubric and a persona; storing look with a judge config present made no call; p3 storing run with no key variable exit 0"}
+  - {ac: 3, result: pass, how: "p1 11 judge behaviours through runFlow, p3 simman run with scores of 1: outcome and exit code equal to the storing run"}
+  - {ac: 4, result: pass, how: "no setViewportSize in look (fake page throws on it); p3 resize attempts keep every image at the device size; size check after the step"}
+  - {ac: 5, result: pass, how: "look.test.mjs context-option tests; p3 dark scheme reaches the context (smoke light and dark images differ); 5 bad values exit 2 naming the flag; no flag sets nothing (unit test)"}
+  - {ac: 6, result: pass, how: "lane-env npm test 512/512 at 84639ad and at 896d03f, judge canary passed"}
+  - {ac: 7, result: pass, how: "smoke session simman-pr6-look-step-20261202T162343Z-c1c1df2d: both runs exit 0, no key, look_images light 3 dark 3, six 1440x900 images with distinct hashes; host ledger settled line calls 0, committed copy byte-identical, host file 0600"}
+  - {ac: 8, result: pass, how: "pin 896d03f in 984e9c3; PR 8 OPEN, base feat/judge-stored-image; integration/judge f732861 -> 896d03f fast-forward (merge commit), descends"}
+  - {ac: 9, result: pass, how: "public check clean on both ranges, text and refs; grep of the diff and body; ls-remote tags v0.1.1 and v0.2.0 only"}
+  - {ac: "10 SEC MOD-3", result: pass, how: "simman-smoke.ts:760 npm ci --ignore-scripts with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 (session npm-ci.log); descendant of f732861; reachable from origin/integration/judge; package diff c7d8643..896d03f empty"}
+  - {ac: "11 SEC MOD-7", result: pass, how: "version 0.2.0 on 84639ad and 896d03f; push log names HEAD -> integration/judge after the public check; hook installed; tags unchanged across the three snapshots and now"}
+  - {ac: "12 SEC MOD-8", result: pass, how: "public check re-run clean on the exact ranges and the PR text; body holds no smoke output or ledger figure"}
+  - {ac: "13 SEC MOD-8", result: pass, how: "only engine/__tests__/look.test.mjs added (generic fake page and provider); no file under scenarios/ or docs/ added; no image"}
+  - {ac: "14 SEC MIN-5", result: pass, how: "the body describes the --image-root change as a fix of unreleased simman judge; owner-decisions MIN-5 entry state open"}
+commands:
+  - {cmd: "lane-env.sh ops npm --prefix simman/feat/look-step test (84639ad)", exit: 0, result: "512/512, judge canary passed"}
+  - {cmd: "lane-env.sh ops npm --prefix simman/pin-896d03f test (896d03f)", exit: 0, result: "512/512, judge canary passed"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts (whole block)", exit: 0, result: "112/112"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, result: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+  - {cmd: "gh pr view 8 / gh pr diff 8 --repo firefly-events/simman (read-only)", exit: 0}
+  - {cmd: "simman-guard simman-public-check.ts --range 69f7919..84639ad / f732861..896d03f; --text body title messages; --ref x2", exit: 0}
+  - {cmd: "simman-guard simman-pre-push.sh --check /pantheon/code/simman", exit: 0}
+  - {cmd: "git ls-remote origin (read-only)", exit: 0}
+  - {cmd: "probe p1-files-judge.mjs (in process)", exit: 0, result: "47 held, 1 failed (finding 1)"}
+  - {cmd: "probe p3-browser.mjs (lane-env, real Chromium)", exit: 0, result: "8 held, 4 flagged (observations 1 and 2, nit 3)"}
+  - {cmd: "probe p3b (sizes per device, capture vs look)", exit: 0}
+  - {cmd: "probe p5-readimage.mjs (head vs 69f7919)", exit: 0}
+  - {cmd: "probe p6/p7 (YAML keys, lint, usageProblem)", exit: 0}

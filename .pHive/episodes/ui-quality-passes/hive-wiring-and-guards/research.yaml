@@ -1,0 +1,16 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T02:56:24Z"
+artifacts: []
+notes: >-
+  At 3cd84ec: git ls-files ui/app ui/lib = 102 (46 tsx, 41 ts, 15 css). `\bstyle=\{` meets only
+  ScreenshotOverlay.tsx:187, :200, :319 (the data-style={…} props in FlowSteps.tsx:154 and
+  ScreenshotOverlay.tsx:181, :260 are not style props). The full COLOUR_LITERAL meets five files:
+  ui/app/globals.css (86 lines), ui/app/components/AppGraph.tsx (12), ui/app/components/graph.css (6),
+  ui/app/components/ScreenshotOverlay.css (6), ui/app/sets/[setId]/flows/flows.css (1). Every
+  var(--relative*|--score*) under ui/app and ui/lib is one of the ten tokens; no palette token is declared
+  outside globals.css. Motion patterns under ui/ (outside node_modules, .next, test-results,
+  playwright-report): only globals.css:301-303 (.job-bar .sweep, @keyframes job-sweep, the reduced-motion
+  override); useTransition/startTransition in AppGraph.tsx:47,299,329, PrioritiesEditor.tsx:15,103,126 and
+  SuggestionList.tsx:14,57 (React, not motion). No scroll-behavior, behavior: "smooth" or .animate(.
+  The old lists covered 17 of 102 (TABLE_SOURCES 12, NEW_SOURCES 4, AppGraph.tsx).

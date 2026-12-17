@@ -1,0 +1,12 @@
+step_id: review
+status: failed
+timestamp: "2026-12-02T05:14:44Z"
+verdict: NEEDS_FIXES
+notes:
+  - "major: reduced-motion check observes only the core cy.animate method; a viewer that switches to cy.animation(...).play() still animates (cy.animated() true) yet the check holds and tells the fixer to delete viewer-graph.viewer.reduced-motion.json (probed in a copy)."
+  - "major: check 2 selector (test/chart-site-quality.test.ts:235-236) omits a[href]; the details panel's route link measures 65x17 at phone and is never measured."
+  - "minor: the stale-file test skips under --test-name-pattern (probed: exit 0 with a stale viewer-graph.check-9.json), and a viewer-guide file for a view outside viewer-graph/viewer-table/guide-card (probed: home.check-2.json) is never judged by either file."
+  - "minor: KnownFailures.run counts any thrown error as the expected failure; axe analyze() runs inside fn, so an axe crash is masked by viewer-graph.viewer.axe.json."
+  - "minor: guide.stop-focus holds only through Chromium's default focus ring on a host page with no outline reset."
+  - "nit: no request blocking enforces 'no request leaves the host'; probe logging saw only file:// and 127.0.0.1 requests."
+  - "Ran alone: chart-site-quality 18/18, guide-client-quality 8/8, chart-site 2/2, guide-client 5/5, typecheck exit 0. Nothing under src/ or the four read-only test files changed."

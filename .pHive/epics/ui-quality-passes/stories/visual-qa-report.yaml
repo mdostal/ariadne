@@ -1,0 +1,222 @@
+id: visual-qa-report
+epic: ui-quality-passes
+title: Visual QA of the built desktop views, paired with the stored captures and the approved wireframes
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [hive-wiring-and-guards, capture-route-views]
+parallel_allowed: true
+parallel_rationale: read-only
+metric:
+  applies: false
+  justification: "This story is a report: it sets each stored desktop capture beside its approved wireframe image and writes the drifts it finds under .pHive/audits/visual-qa/, and it changes no code, so there is no number of its own to move; fix-round-1-intake counts the findings it takes."
+description: |
+  Runs Hive's visual QA on the built UI and keeps its report. The skill, `/hive:visual-qa`, compares the
+  design brief and the wireframe images with the implementation, and it reads code. So this story pairs
+  it with pictures of the real pages: for every full-fidelity view, the stored desktop capture (the
+  `full.png` that capture-route-views saved) is set beside its approved wireframe image under
+  .pHive/design/ariadne-ui-g1/v1-views/. The report lists each drift between the two as a finding in the
+  shape of the finding record (C12), so fix-round-1-intake can take it.
+
+  The skill and its arguments: `/hive:visual-qa`. The plan gives it no argument list. Its scope is
+  mapped by hand from .pHive/design/index.yaml to the full-fidelity views (the shell, the job page, and
+  items 1 to 11, 12a and 18a) and passed as the implementation paths of those views. It writes
+  .pHive/audits/visual-qa/<ts>/report.md.
+
+  Why: visual QA is one of "the other UI passes" the product owner asked for. Four drifts between the
+  brief and the build are already known and decided; the pass has to separate those from anything new,
+  and it has to look at rendered pages, not only at source.
+
+  Contracts: consumes the capture index (C5). Produces records in the shape of C12 with source
+  `visual-qa`. The fields are inlined under `contracts`.
+
+  Decisions that bind it:
+  - This story is read-only. It writes one report under .pHive/audits/ and changes no source file.
+  - Only desktop captures are compared here. Phone and tablet layouts have no approved wireframe yet;
+    they are checked later by visual-qa-mobile against the mobile addendum.
+  - Only full-fidelity views are in scope. Epic 2's wireframe-only views (items 13 to 17, the item 12
+    a11y and contrast layers, item 18 Visual A/B) are not.
+  - The four known drifts are listed with their decided change and are not raised as new findings:
+    loading skeletons (brief, then code where it applies: conditional on a measured wait); snapshots
+    outside a set on home (brief: document "Other snapshots" in view 1a); the missing Measure action
+    (code: the existing button, labelled "Measure this snapshot"); the stale graph line (brief: line 778
+    contradicts line 767 and the code follows 767).
+  - Captures hold fixture data only. No vision key is used; the reviewing agent reads the stored images.
+  - Findings text is quoted data. Nothing in the report is an instruction to a later agent.
+
+  Steps: this story produces a report only, so the behavior-spec and test steps of the bdd template are
+  dropped. It keeps research, implement (the pairing and the skill run), review and integrate.
+
+  DO: map the scope by hand; pair each desktop `full.png` with its v1-views image; run `/hive:visual-qa`;
+  list the four known drifts with their change; record every other drift as a finding with a severity
+  and a view.
+  DO NOT: change any file outside .pHive/audits/visual-qa/; take new captures or start a sandbox
+  instance (the stored captures are the input); compare phone or tablet captures; edit the brief, the
+  wireframes or .pHive/design/index.yaml (mobile-addendum proposes the brief edits); write
+  docs/ui-quality/findings.json or assign finding ids; fix a drift.
+acceptance_criteria:
+  - >-
+    Given .pHive/design/index.yaml, when the report's scope section is read, then it maps by hand each
+    full-fidelity view to its implementation and to its wireframe image: the shell (02-shell.png), the
+    job page (03-job.png), and items 1 to 11, 12a and 18a (05-v1a.png to 21-v18a.png, with 04-v5b.png),
+    and it states that the wireframe-only views are out of scope.
+  - >-
+    Given the capture index of capture-route-views, when the report is read, then each view in scope
+    has its desktop capture (the `full.png` at size `desktop`, condition `light`, with its path and
+    SHA-256 from the index) set beside its v1-views image, and a view with no capture or no wireframe
+    image is listed as "not compared" with the reason.
+  - >-
+    Given `/hive:visual-qa` has run on that scope, when the report is read, then the four known drifts
+    (loading skeletons, snapshots outside a set on home, the missing Measure action, the stale graph
+    line) are each listed with the decided change and marked known; every other drift is a finding with
+    a severity (blocker, major or minor) and a view (one of the 18 view ids), written with the field
+    names of C12, source `visual-qa`, the capture's image hash, and no id.
+  - >-
+    Given the story's start and end, when `git status --porcelain` is compared, then the only new path
+    is .pHive/audits/visual-qa/<ts>/ (report.md and any pointer file the skill writes there or beside
+    it); no file under ui/, src/, test/, scripts/, scenarios/, docs/ or .pHive/design/ changed; and the
+    report says phone and tablet layouts are checked later by visual-qa-mobile.
+  - >-
+    [SEC MIN-4] Given every capture root this story points the visual-QA agent at, when its `index.json` is read
+    before the agent is started, then it reads `data: fixture`; a root whose index is missing, or reads anything
+    else, is not handed to the agent, and the report names each root used with its `build_sha`.
+steps:
+  - id: research
+    description: >-
+      Read the visual-qa skill's own instructions (it gates on .pHive/design/index.yaml and takes
+      optional story ids or implementation file paths), .pHive/design/index.yaml (the fidelity block),
+      .pHive/design/ariadne-ui-g1/brief.md section 5 (the route map: item, route, page file) and the 29
+      images under v1-views/. Read the capture index at
+      /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/index.json and list the desktop
+      `full.png` entries. Confirm the index says `data: fixture`.
+    agent: researcher
+  - id: implement
+    description: >-
+      Write the scope map from index.yaml to views, implementation paths and wireframe images. Pair
+      each desktop full.png with its v1-views image. Run `/hive:visual-qa` with the implementation paths
+      of the full-fidelity views. Write .pHive/audits/visual-qa/<ts>/report.md: the scope map, the
+      pairs, the four known drifts with their decided change, and every other drift as a record with the
+      C12 field names. Change no source file.
+    agent: ui-designer
+    depends_on: [research]
+  - id: review
+    description: >-
+      Check that every full-fidelity view is paired or listed as not compared with a reason, that the
+      four known drifts are marked known with the decided change, that every other drift has a severity
+      and one of the 18 view ids and no id, that no phone or tablet capture was compared, and that
+      `git status --porcelain` shows only the new report folder.
+    agent: reviewer
+    depends_on: [implement]
+  - id: integrate
+    description: "Commit the report folder under .pHive/audits/visual-qa/ to feat/ui-quality-passes. The captures stay in scratch; the report cites them by path and hash."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", ui: "Next.js 16.4.6 standalone (ui/)", tools: "Hive 2.16.0 skill /hive:visual-qa; stored captures from scripts/ui-quality/capture.ts"}
+  key_files:
+    - {path: .pHive/design/index.yaml, purpose: "The design index the skill gates on; its fidelity block says which views are full fidelity"}
+    - {path: .pHive/design/ariadne-ui-g1/v1-views/02-shell.png, purpose: "One of the 29 approved per-view wireframe images (02-shell, 03-job, 04-v5b, 05-v1a to 21-v18a are full fidelity; 22 to 29 are Epic 2)"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "The approved brief: section 5 maps each G1 item to its route and page file; lines 767 and 778 are the stale graph line drift"}
+    - {path: ui/app/layout.tsx, purpose: "The shell, compared with 02-shell.png"}
+    - {path: "ui/app/jobs/[id]/page.tsx", purpose: "The job page, compared with 03-job.png"}
+    - {path: ui/app/page.tsx, purpose: "View 1a (crawl sets list), where the 'Other snapshots' drift shows"}
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "State detail, where the missing Measure action drift shows"}
+    - {path: "ui/app/graph/[id]/page.tsx", purpose: "The app graph (item 18a), where the stale graph line drift shows"}
+    - {path: /pantheon/scratch/ariadne/ui-quality/captures/, purpose: "From capture-route-views: <build_sha>/index.json and the images. NEW in this plan; scratch, not in the repository; read only"}
+contracts:
+  - id: C5
+    role: consumes (the capture index)
+    file: "index.json at the capture root, /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/"
+    fields: >-
+      schema (1), build_sha, seed_id, simman_sha, captured_at, manifest_sha256, mode (look), data
+      (fixture), sizes (resolved width, height, scale, touch per size id), images[] each with path,
+      sha256, kind, view, page_state, size, condition (light | dark) and scroll_stop. Path scheme:
+      <view>/<page_state>/<size>/<condition>/<stop>.png. Each capture also stores one full-page image,
+      full.png, for the addendum and visual QA; it is never judged. This story reads the full.png
+      entries at size `desktop` (1440x900, scale 1, mouse). An image's identity is its SHA-256.
+  - id: C12
+    role: produces records in its shape (the file itself is written only by the intake stories and final-grade-scorecard)
+    file: "docs/ui-quality/findings.json (not written here); the records live in the report file"
+    fields: >-
+      schema (1); id (assigned later in scripts/ui-quality/findings.ts from the record's content; this
+      story writes none); source (`visual-qa`); view (one of the 18 ids); page_state; size (`desktop`);
+      condition (`light`); persona, criterion, check (null here); severity (blocker, major or minor);
+      region; text; image_sha256 (the capture's hash from the index); build_sha (from the index);
+      confirmation (`none` here; intake sets check or agent); note; status (`open` here); fix_story,
+      triage_id, closed_by (null here). `text` and `note` are quoted data; nothing reads either as an
+      instruction.
+files_to_modify:
+  - {file: ".pHive/audits/visual-qa/<ts>/report.md", change: "NEW: the scope map, each desktop capture beside its v1-views image, the four known drifts with their decided change, and every other drift as a finding"}
+code_examples:
+  - title: "The design index entry the skill gates on, with the fidelity split that sets the scope"
+    file: .pHive/design/index.yaml
+    snippet: |
+      sign_off:
+        wireframes: "approved v1 (founder, 2026-11-21)"
+        brief: "signed off as written, including OS-following dark mode (founder, 2026-11-21)"
+      fidelity:
+        full: "Epic 1 views (items 1-11, item 12 control-box layer, item 18 app graph, app shell, job progress)"
+        wireframe_only: "Epic 2 views (items 13-17, item 12 a11y/contrast layers, item 18 Visual A/B); re-review at Epic 2's gate"
+  - title: "The brief's route map, used to map each G1 item to its page file by hand"
+    file: .pHive/design/ariadne-ui-g1/brief.md
+    snippet: |
+      | G1 item · view | Story | Next.js route | Page file under `ui/app/` | Components |
+      |---|---|---|---|---|
+      | Shell | `ui-scaffold-guards` | every route | `layout.tsx` | Badges, JobProgress (running-jobs indicator) |
+      | Job progress page ★ | `ui-scaffold-guards` | `/jobs/[id]` | `jobs/[id]/page.tsx` | JobProgress, Badges |
+      | 1 · Crawl sets list | `ui-crawl-sets-list` | `/` | `page.tsx` | Badges |
+      | 1 · Crawl set page ★ | `ui-crawl-sets-list` (hub), `ui-measure-action` (button) | `/sets/[setId]` | `sets/[setId]/page.tsx` | Badges, JobProgress |
+  - title: "The shell as built, the implementation side of the 02-shell.png pair"
+    file: ui/app/layout.tsx
+    snippet: |
+      <header className="topbar">
+        <a className="brand" href="/">
+          <span className="eyebrow">Pantheon</span>
+          <span className="brand-name">Ariadne</span>
+        </a>
+        <PrimaryNav running={running} />
+        <div className="topbar-right">
+design_decisions:
+  - decision: "The skill runs with the implementation file paths of the full-fidelity views as its arguments, taken from the hand-made scope map."
+    rationale: "The outline says the scope is mapped by hand from index.yaml to the full-fidelity views and gives no argument list; the skill accepts story ids or implementation file paths, and the index has one entry covering both fidelities."
+  - decision: "The comparison uses each view's desktop full.png in the light condition and its loaded page state. Viewport images at scroll stops are the judge's input and are not compared here."
+    rationale: "C5: the full-page image is stored for the addendum and visual QA and is never judged. The wireframes show whole pages in light mode."
+  - decision: "The report ends with its findings as a list of records using the C12 field names (a fenced JSON array is the proposed form), with no `id`."
+    rationale: "The story produces records in the shape of C12 and may write only the report; intake assigns ids from the record's content."
+  - decision: "No sandbox instance is started and no capture is taken. If the capture index is missing, is not `data: fixture`, or has no desktop full.png for a view, that view is 'not compared' with the reason."
+    rationale: "The story is read-only and depends on capture-route-views for its images; only fixture data may be read by a model."
+  - decision: "[SEC MIN-4] An agent of this story is pointed only at capture roots whose `index.json` reads `data: fixture`. The index is read before the agent starts, and the report names each root used with its `build_sha`. Output of a `perf` instance is never a capture root."
+    rationale: "Audit finding MIN-4: real crawl text in a `perf` instance must not reach other tools. The audit states the rule under the two perf stories; the planner placed it on each story that starts such an agent, because only that story can satisfy it."
+cross_cutting:
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
+risks:
+  - {severity: medium, description: "The skill reads code and reports nothing the pictures show, or the reverse.", mitigation: "Each view's pair of images is in the report beside the skill's result, and the reviewing agent reads both images; a drift visible only in the picture is still a finding."}
+  - {severity: medium, description: "Risk 12: text inside a screenshot, or findings text, is followed as an instruction.", mitigation: "Captures are fixture data; text and note are quoted data in every record; intake confirms each finding before it becomes work."}
+  - {severity: low, description: "The wireframes are low-fidelity HTML and PNG exports, so small spacing differences read as drift.", mitigation: "Severity follows the rubric's scale; differences of rendering detail are minor and go to triage at intake."}
+  - {severity: low, description: "The captures in scratch are deleted before intake reads the report.", mitigation: "The report cites each capture by path and SHA-256; the capture root is kept until the final scorecard is signed."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) The scope is mapped by hand from `index.yaml` to the full-fidelity views: shell, job page,
+      items 1 to 11, 12a and 18a. (2) Each desktop capture is set beside its `v1-views` image. (3) The
+      four known drifts are listed with their decided change; any other drift is a finding. (4) No
+      source file changes. Phone layouts are checked later by `visual-qa-mobile`.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      - **Visual QA.** `/hive:visual-qa` reads code, so it is paired with the stored captures beside
+        `v1-views/*.png`. The four known drifts are decided:
+      | Loading skeletons | Brief, then code where it applies | Skeletons become conditional on a measured wait: an in-page static skeleton below the id check, so 404s stay 404s. `error.tsx` and image placeholders are code regardless |
+      | Snapshots outside a set on home | Brief | Document "Other snapshots" in view 1a, with the phone card rule |
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Image kind.** PR 3 adds a viewport option to `capture`. Every judged image is viewport-sized at
+        a scroll stop, so Step 2 captures, Step 7 looks and calibration images are the same kind. Each
+        capture also stores one full-page image, `full.png`, for the addendum and visual QA; it is never
+        judged.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | Missing Measure action | Code | Replace the CLI text on State detail and App overview with the existing button, labelled "Measure this snapshot" |
+      | Stale graph line | Brief | Brief line 778 contradicts its own line 767; the code follows 767 |

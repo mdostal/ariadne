@@ -1,0 +1,203 @@
+id: drift-measure-action
+epic: ui-quality-passes
+title: "Show the Measure action, labelled \"Measure this snapshot\", in place of CLI text on State detail and App overview"
+status: pending
+complexity: low
+methodology: bdd
+step: 6
+depends_on: [fix-round-1-intake]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui.brief_drifts_open
+  direction: down
+  unit: count
+  baseline: 4
+  target: 3
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the known drifts between the G1 brief and the built UI that are still open (design discussion 3.7: loading skeletons, snapshots outside a set on home, missing Measure action, stale graph line). This story closes 'missing Measure action' when ui/e2e/app-overview.spec.ts and ui/e2e/metric-tree.spec.ts find the Measure action and no `ariadne measure` text in the not-measured notice of both pages."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  One of the four known drifts between the approved G1 brief and the built UI is a missing Measure
+  action. A snapshot that was never measured shows, on State detail
+  (ui/app/snapshots/[id]/states/[stateId]/page.tsx:236-240) and on App overview
+  (ui/app/snapshots/[id]/overview/page.tsx:682-686), the text "Not measured yet. Run
+  `ariadne measure <set or run-dir>`, then reload." The States table already has the action: the
+  shared MeasureButton (ui/app/components/MeasureButton.tsx), which posts to /api/measure and shows
+  the job inline with JobProgress.
+
+  This story changes the code, not the brief (outline Part 8, decision 5: "The code changes for the
+  Measure action"). In the not-measured state of both pages the CLI sentence is replaced by the
+  existing MeasureButton, labelled "Measure this snapshot". The write goes through the existing
+  POST /api/measure and the proxy guard; job states appear inline as brief rule (f) says.
+
+  Decisions that bind it: MeasureButton.tsx is reused and gains one optional `label` prop (planner
+  ruling; the outline's Part 4 listed the file as unchanged). When `label` is omitted the button's
+  text is built as today, so the default stays "Measure" and every other use reads as it does now.
+  State detail and App overview pass `label="Measure this snapshot"`. No new route, no server
+  action, no new component. `mobile-state-detail` depends on this story and edits the same State
+  detail page next.
+
+  DO: the two not-measured notices, the optional `label` prop on MeasureButton.tsx, and the two specs
+  that assert the notices' text.
+  DO NOT: change anything in MeasureButton.tsx but the `label` prop (its default text, its POST, its job
+  handling and its markup stay); edit MeasureButton.css, JobProgress.tsx, ui/lib/use-job.ts,
+  ui/app/api/measure/route.ts or ui/proxy.ts; change the other empty-state sentences on App overview
+  that name a CLI command (features, per-viewport, set scores: brief rule (g) keeps a command in an
+  empty state); change the States table or the crawl set page; touch layout, the screenshot or the
+  metric tree on State detail (mobile-state-detail); edit ui/app/globals.css; add a transition or an
+  animation.
+
+  Paths are relative to the repository root and were checked at commit 7567073.
+acceptance_criteria:
+  - "Given a snapshot with no scores.json, when its State detail page and its App overview page render, then the `[data-not-measured]` notice of each still starts 'Not measured yet.', no longer contains the text `ariadne measure`, and holds the existing MeasureButton (`[data-measure-button]`), whose visible text and accessible name are 'Measure this snapshot'."
+  - "Given every other use of MeasureButton (the States table and the crawl set page), when those pages render after this story, then each button still reads 'Measure' or 'Re-measure' on the States table and 'Measure set' or 'Re-measure set' on the crawl set page, because `label` is optional and nothing else passes it: ui/e2e/measure.spec.ts and ui/e2e/states-table.spec.ts pass without an edit, and `git grep -n 'label=\"Measure' -- ui/app` lists only the State detail and App overview pages."
+  - "Given that notice on either page, when the button is pressed, then the browser sends one same-origin POST to /api/measure with `Content-Type: application/json` and the body `{\"id\": \"<snapshot id>\"}`, the response is `{ok: true, jobId}`, and no other write request is sent; `git diff --stat` shows no change under ui/app/api and none to ui/proxy.ts, so the write still passes the proxy guard's Origin, Sec-Fetch-Site and Content-Type checks."
+  - "Given a started measure job, when it is queued, running, done or failed, then its state appears inline under the button through JobProgress with the labels and messages of brief rule (f) (Queued, Running with progress, Done, and the designed title and message of the error code), an 'Open job page' link is shown, and no `error.message`, stderr or stack trace is shown. On 'done' the page refreshes and the not-measured notice is gone."
+  - "Given an active measure job for the snapshot when the page is rendered, when either page loads, then the button is focusable and `aria-disabled=\"true\"` and the job's progress is shown, as on the States table."
+  - "Given both pages in the not-measured state, with the button idle and with a job running, when `@axe-core/playwright` scans them in light and in dark, then there are zero violations."
+  - "Given the unknown-id and malformed-id cases of both routes, when they are requested, then they still return 404; the hostile-fixture test on the xss-fixture snapshot's overview (not measured) still finds `[data-not-measured]` visible and runs no script."
+  - "Given the finished story, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh npm run test:ui` run, then each exits 0, the source guards and the motion guard hold with no exception added, and `git status --porcelain` is unchanged by the test runs."
+steps:
+  - id: research
+    description: >-
+      Read the two notices (states/[stateId]/page.tsx:236-240, overview/page.tsx:682-686) and how the States table
+      already renders the action (ui/app/snapshots/[id]/states/page.tsx:436, with activeMeasureJobFor from
+      @/lib/measure). Read MeasureButton.tsx: the label at :94 ('Measure' for kind 'snapshot' when not measured), the POST at
+      :101-105, the button at :125-130, MeasureProgress above it. Read the assertions that will change: ui/e2e/app-overview.spec.ts
+      :363-368 and ui/e2e/metric-tree.spec.ts:379-387. Read ui/e2e/measure.spec.ts for how a spec presses Measure
+      without changing what other specs read (a standalone copy of a snapshot, a stub plan, clean-up in afterAll).
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: the notice's words and the button's name on both pages; every other MeasureButton still reading 'Measure', 'Re-measure', 'Measure set' or 'Re-measure set'; the POST and its body; inline job states per rule (f); an active job at render; axe in light and dark; 404s and the hostile fixture unchanged."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      In MeasureButton.tsx add `label?: string` to MeasureButtonProps and use it in place of the built text
+      when it is given (`label ?? ...` at :94); change nothing else in the file. On both pages replace the
+      notice's CLI sentence with a block in the pattern of the existing error notice (a `div.notice` with
+      `role="note"` holding a `p` and an action): 'Not measured yet.', then <MeasureButton id={id}
+      kind="snapshot" measured={false} label="Measure this snapshot" initialJob={activeMeasureJobFor(id)} />.
+      Keep the `data-not-measured` attribute. Import MeasureButton and activeMeasureJobFor as the States table
+      does. No inline style; classes from globals.css only.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs: update ui/e2e/app-overview.spec.ts (the not-measured test at :363 and a new press-and-follow test on a standalone unmeasured copy, as measure.spec.ts does) and the State detail not-measured test at ui/e2e/metric-tree.spec.ts:379-387; axe in light and dark for idle and running. Run ui/e2e/measure.spec.ts and ui/e2e/states-table.spec.ts unedited: they hold the other uses of the button to their present text. Run through scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check the diff of MeasureButton.tsx is the optional `label` prop only, no page but State detail and App overview passes `label`, the API route is untouched, the notice still carries `data-not-measured` and 'Not measured yet.', the other CLI sentences on App overview are unchanged, pressing Measure in a spec does not change a fixture other specs read, no file outside files_to_modify changed."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "One commit on feat/ui-quality-passes."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", browser: playwright 1.64.1, storage: "graph.json + node:sqlite", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, @playwright/test 1.64.1 + @axe-core/playwright 4.14.0"}
+  key_files:
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "State detail; the not-measured notice with CLI text at :236-240"}
+    - {path: "ui/app/snapshots/[id]/overview/page.tsx", purpose: "App overview; the not-measured notice with CLI text at :682-686 (`measureTarget` at :606)"}
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "reference: how the States table renders MeasureButton with activeMeasureJobFor (:436)"}
+    - {path: ui/app/components/MeasureButton.tsx, purpose: "reused; gains the optional `label` prop: props at :77-85, text built at :94, POST /api/measure at :101-105, button at :125-130"}
+    - {path: ui/app/api/measure/route.ts, purpose: "the write route: body {id} only, listed id, no active job; not edited"}
+    - {path: ui/proxy.ts, purpose: "the guard on every write: Origin, Sec-Fetch-Site, Content-Type; not edited"}
+    - {path: ui/e2e/app-overview.spec.ts, purpose: "asserts the CLI text today at :363-368; gains the action tests"}
+    - {path: ui/e2e/metric-tree.spec.ts, purpose: "asserts State detail's CLI text today at :386-387"}
+    - {path: ui/e2e/measure.spec.ts, purpose: "reference: pressing Measure against the stub CLI on a standalone snapshot copy"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "rule (f) Long actions at :225; rule (g) page states at :258"}
+files_to_modify:
+  - {file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", change: "not-measured notice: CLI sentence replaced by MeasureButton with label 'Measure this snapshot'"}
+  - {file: "ui/app/snapshots/[id]/overview/page.tsx", change: "the same change in the notice at :682-686; the other CLI sentences stay"}
+  - {file: ui/app/components/MeasureButton.tsx, change: "add the optional `label` prop to MeasureButtonProps: when given it is the button's text; when omitted the text is built as today, so the default stays 'Measure'. Nothing else in the file changes"}
+  - {file: ui/e2e/app-overview.spec.ts, change: "update the not-measured test (:363-368); add press, inline job states and axe on a standalone unmeasured copy"}
+  - {file: ui/e2e/metric-tree.spec.ts, change: "update the two assertions at :386-387 that expect 'Run ariadne measure' and the set id on State detail. Not on the outline's Files line (see design_decisions)"}
+contracts: []
+# The outline lists no shared contract for this story.
+code_examples:
+  - title: "What is replaced on State detail"
+    file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx"
+    snippet: |
+      {scores.kind === "not-measured" && (
+        <p className="notice" role="note" data-not-measured>
+          Not measured yet. Run <code>ariadne measure {setId ?? "<run-dir>"}</code>, then reload.
+        </p>
+      )}
+  - title: "How the States table already renders the action"
+    file: "ui/app/snapshots/[id]/states/page.tsx"
+    snippet: |
+      <div className="title-row">
+        <h1>States · {rows.length}</h1>
+        {stale && <StaleBadge reason={stale} remeasure />}
+        {/* ui-measure-action: Measure / Re-measure and its inline JobProgress (view 5b). */}
+        <MeasureButton id={id} kind="snapshot" measured={scores.kind !== "not-measured"} initialJob={activeMeasureJobFor(id)} />
+      </div>
+  - title: "The notice-with-an-action pattern already on State detail"
+    file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx"
+    snippet: |
+      {(scores.kind === "unavailable" || scores.kind === "refused") && (
+        <div className="notice" role="note" data-scores-error>
+          <p className="job-message">Could not read the scores of this snapshot. The file is damaged or could not be opened safely; nothing was changed.</p>
+          <a className="btn" href={here}>
+            Retry
+          </a>
+        </div>
+      )}
+  - title: "Where the shared component builds the button's text today; the optional `label` prop replaces it when given"
+    file: ui/app/components/MeasureButton.tsx
+    snippet: |
+      export function MeasureButton({ id, kind, measured, initialJob }: MeasureButtonProps) {
+        ...
+        const busy = posting || (jobId !== null && active);
+        const label = `${measured ? "Re-measure" : "Measure"}${kind === "set" ? " set" : ""}`;
+design_decisions:
+  - decision: "MeasureButton gains one optional `label` prop. When it is given it is the button's text; when it is omitted the text is built as today ('Measure' or 'Re-measure', plus ' set' for a crawl set), so the default stays 'Measure'. State detail and App overview pass \"Measure this snapshot\"."
+    rationale: "Planner ruling. The outline asks for the existing MeasureButton, labelled \"Measure this snapshot\", and the component had no label prop (its text is built at :94). An optional prop whose absence keeps the present text changes no other use: the States table and the crawl set page pass nothing and keep their labels and their specs. Brief rule (f) names the idle button 'Measure'; the longer label is used only in the two not-measured notices, where the button stands without the States table's heading beside it."
+  - decision: "The button measures the snapshot: `kind=\"snapshot\"`, `id` is the snapshot id, on both pages, also when the snapshot is a member of a crawl set."
+    rationale: "The label says 'this snapshot', and POST /api/measure accepts a listed snapshot id. The States table already uses the same call."
+  - decision: "The notice keeps `data-not-measured` and the words 'Not measured yet.'."
+    rationale: "Other specs find the not-measured state by that attribute (ui/e2e/app-overview.spec.ts:435, the hostile fixture); only the CLI sentence is the drift."
+  - decision: "ui/e2e/metric-tree.spec.ts is edited at :386-387, though the outline's Files line lists only ui/e2e/app-overview.spec.ts."
+    rationale: "That test asserts State detail's notice contains 'Not measured yet. Run ariadne measure' and the set id, so it fails as soon as the CLI text is removed. Its next owner, mobile-state-detail, depends on this story, so the edit does not collide."
+  - decision: "The other sentences on App overview that name `ariadne features` or `ariadne measure <set>` stay."
+    rationale: "The drift is the missing Measure action in the not-measured state. Brief rule (g) keeps a CLI command in an empty state, and those sentences are about the feature inventory and set scores."
+cross_cutting: []
+# documentation: the outline's documentation table lists no document for this story; the brief is not
+# edited (the code changes to match it). crawl-safety: no crawler file is touched; a measure reads a
+# snapshot and never drives a browser. snapshot-schema-sync: no field changes.
+risks:
+  - {severity: low, description: "The new `label` prop changes the text of another use of MeasureButton.", mitigation: "The prop is optional and only the two not-measured notices pass it; criterion 2 holds every other use to its present text, and ui/e2e/measure.spec.ts and ui/e2e/states-table.spec.ts run unedited."}
+  - {severity: medium, description: "Pressing Measure in a spec runs the stub's measure on a shared unmeasured fixture (set B), and later specs that expect 'not measured' fail.", mitigation: "The press test uses a standalone unmeasured copy and removes it and its jobs in afterAll, as ui/e2e/measure.spec.ts does."}
+  - {severity: low, description: "A `div` in place of the `p[role=note]` changes the notice's markup for another spec.", mitigation: "`data-not-measured` and the opening words are kept; the full UI suite runs in the test step."}
+  - {severity: low, description: "mobile-state-detail rewrites the State detail page next and drops the action.", mitigation: "It depends on this story, and the State detail assertion in ui/e2e/metric-tree.spec.ts keeps checking the action."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) The "not measured" state of both pages shows the existing `MeasureButton`, labelled "Measure this
+      snapshot". (2) The write goes through `POST /api/measure` and the proxy guard. (3) Job states appear inline as
+      brief rule (f) says. (4) Axe is clean in light and dark.
+      Metric: known brief drifts open, 4 to 3.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | Drift | Change | How |
+      | Missing Measure action | Code | Replace the CLI text on State detail and App overview with the existing
+      button, labelled "Measure this snapshot" |
+  - path: .pHive/design/ariadne-ui-g1/brief.md
+    relevant_excerpt: |
+      ### (f) Long actions
+      One hook (`useJob`) and one component (`JobProgress`) render them everywhere, in two sizes: inline under the
+      button that started the job, and full on `/jobs/[id]`.
+      | Idle | no job | button only: "Measure", or "Re-measure" when scores exist | the stale reason, if any | start |
+      The UI shows only these texts. It never shows `error.message`, stderr or a stack trace.
+  - path: ui/proxy.ts
+    relevant_excerpt: |
+      //   3. writes (not GET/HEAD): Origin missing or not  -> 403 (the app's own fetch() always sends it)
+      //      this origin, or Sec-Fetch-Site present and not same-origin
+      //   4. writes: Content-Type not application/json     -> 415 (also every Server Action POST; SEC MOD-3)

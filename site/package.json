@@ -1,0 +1,19 @@
+{
+  "name": "ariadne-site",
+  "version": "0.3.0",
+  "private": true,
+  "description": "The Ariadne website: landing page, docs and the self-redesign story, built to static HTML for GitHub Pages.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node serve.mjs"
+  },
+  "dependencies": {
+    "highlight.js": "11.13.0",
+    "marked": "18.4.2"
+  }
+}

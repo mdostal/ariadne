@@ -1,0 +1,38 @@
+/* Crawl progress (G1 item 7, ui-crawl-progress). Layout only: every colour is an existing token. */
+.running-card { display: flex; flex-direction: column; gap: 0.6rem; }
+.running-facts .fact-tile { min-width: 7rem; }
+.progress-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem); gap: 0.9rem; align-items: start; }
+.progress-lists { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.enqueue-panel { display: flex; flex-direction: column; gap: 0.6rem; }
+.enqueue-form { display: flex; flex-direction: column; gap: 0.7rem; }
+.enqueue-field { display: flex; flex-direction: column; gap: 0.25rem; }
+.enqueue-field select,
+.enqueue-field input {
+  font: inherit;
+  min-height: 1.75rem;
+  max-width: 100%;
+  background: var(--paper-raised);
+  color: var(--ink);
+  border: 1px solid var(--steel);
+  padding: 0.15rem 0.4rem;
+}
+.enqueue-field input { width: 8rem; font-family: var(--font-mono); }
+.enqueue-field input[aria-invalid="true"] { border-color: var(--crit-text); }
+.enqueue-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.enqueue-choice legend { padding: 0; margin-bottom: 0.25rem; }
+.enqueue-choice label { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 1.5rem; }
+.enqueue-choice input { width: 1rem; height: 1rem; margin: 0; }
+.field-error { margin: 0; color: var(--crit-text); font-size: 0.85rem; }
+.enqueue-result { display: flex; flex-direction: column; gap: 0.4rem; }
+.enqueue-job-link { margin: 0; font-size: 0.85rem; }
+
+@media (max-width: 720px) {
+  .progress-columns { grid-template-columns: minmax(0, 1fr); }
+  .enqueue-choice label { min-height: 2.75rem; }
+  .enqueue-field select, .enqueue-field input { min-height: 2.75rem; }
+}
+
+/* Pass 2: buttons in the queue and Recent share one width in em, so rows keep their shape at any zoom. */
+[data-section="queue"] .btn, [data-section="recent"] .btn, .job-btn { min-width: 6.5em; }
+[data-state="not-responding"] p { margin: 0 0 var(--space-2); }
+[data-state="not-responding"] p:last-child { margin: 0; }

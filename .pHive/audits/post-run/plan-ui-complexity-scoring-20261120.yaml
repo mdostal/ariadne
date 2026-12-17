@@ -1,0 +1,10 @@
+run_id: plan-ui-complexity-scoring-20261120
+skill: plan
+timestamp: "2026-11-21T00:00:00Z"
+gate_lift_fired: false
+methodology: bdd
+methodology_source: hive-config
+story_specs_produced: 53
+nonsensical_defaults: []
+warnings_emitted: 0
+notes: "Epic split at the H/V gate; ariadne-calibration has an epic stub only (its own /plan run pending)."

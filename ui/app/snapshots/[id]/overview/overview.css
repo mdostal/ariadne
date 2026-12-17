@@ -1,0 +1,64 @@
+/* The App overview (G1 brief, item 6; ui-app-overview): context bar, the stat tiles, the coverage line
+   and the completeness-by-feature table. Layout only: score pills come from components/score-scale.css
+   and every colour from the globals.css tokens. No colour value is defined here. */
+
+.overview-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; }
+.overview-bar .scale-legend { margin-left: auto; max-width: 34rem; }
+.overview-members ul { display: flex; gap: 0.4rem; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.overview-members .tab[aria-current="page"] { color: var(--tab-active); border-color: var(--thread); font-weight: 600; }
+.overview-members .tab-off { border-style: dashed; color: var(--steel-text); }
+
+.overview-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: 0; }
+.overview-field { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 1.5rem; font-size: 0.9rem; }
+.overview-field-label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.overview-field select {
+  min-height: 1.75rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--field-border);
+  background: var(--paper-raised);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+.overview-field input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; }
+
+.overview-section { display: flex; flex-direction: column; gap: 0.6rem; }
+.overview-tiles { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.6rem; margin: 0; }
+.overview-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 12rem;
+  max-width: 20rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--paper-raised);
+  border: 1px solid var(--hair);
+}
+.overview-tile dt { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--steel-text); }
+.overview-tile dd { margin: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.tile-value { font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; font-family: var(--font-mono); font-size: 0.8rem; color: var(--ink-soft); }
+.tile-families { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.2rem; font-family: var(--font-mono); font-size: 0.8rem; }
+.tile-families li { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+
+.coverage-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; font-family: var(--font-mono); font-size: 0.85rem; }
+.coverage-line .overview-field-label { margin-right: 0.2rem; }
+.coverage-line-item { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+
+.completeness-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.completeness-head h2 { margin: 0; }
+.completeness-table caption { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); }
+.completeness-table th[scope="colgroup"] { text-align: left; border-bottom: 1px solid var(--hair); }
+.completeness-table th[scope="row"] { overflow-wrap: anywhere; max-width: 24rem; }
+.feature-route { margin-left: 0.4rem; }
+
+@media (max-width: 720px) {
+  .overview-bar .scale-legend { margin-left: 0; }
+  .overview-field { min-height: 2.75rem; }
+  .overview-tile { max-width: none; flex: 1 1 100%; }
+}

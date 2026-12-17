@@ -2,7 +2,7 @@
 // desktop and phone sizes, and drive search, filters, the panel and the exports.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser } from 'playwright';
@@ -16,25 +16,28 @@ let site: string;
 before(async () => {
   browser = await chromium.launch();
   const root = mkdtempSync(join(tmpdir(), 'ariadne-chart-'));
-  // a real JPEG for the "settings" screenshot
+  // a real PNG for the "settings" screenshot, stored as the crawler stores one (screens/<id>.png, D8)
   const p = await browser.newPage({ viewport: { width: 320, height: 200 } });
   await p.setContent('<h1>Settings</h1>');
-  const jpg = await p.screenshot({ type: 'jpeg' });
+  const png = await p.screenshot({ type: 'png' });
   await p.close();
   const runs: string[] = [];
   for (const [name, w, h] of [['desktop', 1280, 800], ['phone', 390, 844]] as const) {
     const g = demoGraph(`demo-${name}`, { name, width: w, height: h });
-    g.states.find((s) => s.id === 'settings')!.screenshot = 'screenshots/settings.jpg';
+    g.states.find((s) => s.id === 'settings')!.screenshot = { path: 'screens/settings.png', kind: 'full-page', format: 'png', width: 320, height: 200, scrollX: 0, scrollY: 0 };
+    // A path that leaves screens/ is never copied into the site.
+    g.states.find((s) => s.id === 'home')!.screenshot = { path: '../graph.json', kind: 'full-page', format: 'png', width: 320, height: 200, scrollX: 0, scrollY: 0 };
     const dir = join(root, `run-${name}`);
-    mkdirSync(join(dir, 'screenshots'), { recursive: true });
+    mkdirSync(join(dir, 'screens'), { recursive: true });
     writeFileSync(join(dir, 'graph.json'), JSON.stringify(g));
-    writeFileSync(join(dir, 'screenshots/settings.jpg'), jpg);
+    writeFileSync(join(dir, 'screens/settings.png'), png);
     runs.push(dir);
   }
   site = join(root, 'site');
   const { files } = await buildSite({ runs, outDir: site, config: CHART_DEFAULTS, ariadneVersion: 'test' });
   assert.ok(files.includes('index.html') && files.includes('data.js') && files.includes('vendor/cytoscape.min.js'));
-  assert.ok(existsSync(join(site, 'shots/demo-desktop/settings.jpg')));
+  assert.ok(existsSync(join(site, 'shots/demo-desktop/settings.png')));
+  assert.deepEqual(readdirSync(join(site, 'shots/demo-desktop')), ['settings.png']);
   assert.match(readFileSync(join(site, 'svg/demo-phone.svg'), 'utf8'), /^<svg/);
 });
 

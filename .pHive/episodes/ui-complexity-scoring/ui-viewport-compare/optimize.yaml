@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-23T20:02:34Z"
+artifacts: [ui/e2e/viewport-compare.spec.ts, ui/e2e/fixtures/compare-set.ts, ui/e2e/fixtures/make-compare-set.ts, ui/app/components/ScreenshotThumb.tsx, ui/app/sets/[setId]/compare/compare.css, ui/app/sets/[setId]/compare/page.tsx, docs/decisions.md]

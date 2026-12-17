@@ -1,0 +1,15 @@
+step_id: review
+round: 3
+status: passed
+timestamp: "2026-12-05T03:28:00Z"
+verdict: needs_optimization
+reviewer: orchestrator (narrow re-check of the four round-2 points on b1291ba; no browser run of my own)
+notes: >-
+  The four round-2 points are answered in the design files only. Checked by reading the diff 36e1c02..b1291ba:
+  the Flow detail phone tile layout is stated and its bound is the builder's measurement (299px, bound 310);
+  the first-data sums add up from the stated parts (States 502, Flows 497, Compare 634, Flow detail 730); the
+  budget table now carries both h1 line heights and a column for the 0.40 limit that stands; the set's name is
+  in the View options summary; the Flows tab keeping curves is a named, proposed assertion; the owner's
+  sign-off list has seven points. Not re-measured by me: the builder's browser measurements. The safety net is
+  that every bound is a named assertion that mobile-foundation and the view stories implement as tests, so a
+  wrong figure fails there. The owner's sign-off (index.yaml sign_off.mobile_addendum) is still pending.

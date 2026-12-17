@@ -1,0 +1,23 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T06:06:23Z"
+verdict: needs_optimization
+reviewed_commit: 5a9c26e
+previous_review: "10ff4b7 NEEDS_FIXES (stop scope, act real CLI, build override, root chmod, stub link, PATH, cp refusal); all seven re-probed and fixed"
+checks:
+  - "lane-env.sh ops node --import tsx --test test/ui-sandbox.test.ts: exit 0, 37/37 pass"
+  - "lane-env.sh ops npm run typecheck: exit 0"
+probes:
+  - "stop on a planted non-instance folder (with and without UIQ_SANDBOX_ROOT at its parent): refused not-an-instance; a setsid sleep naming its home stayed alive"
+  - "stop on the strings /pantheon/shared/ariadne, .../state.json, a .. path into /pantheon/shared, and UIQ_SANDBOX_ROOT=/pantheon/shared/ariadne: all refused before any lookup of processes"
+  - "a sleep with forged ARIADNE_HOME and UIQ_SANDBOX_INSTANCE outside the recorded group: reported, not signalled, stop exit 1, state.json kept; state.json as a link: refused"
+  - "a forged process joining a live instance's group: setpgid EPERM (other session), so only the server's own children can be in the group"
+  - "e2e stub with UIQ_SANDBOX_INSTANCE: plan missing or 'done' -> job failed 'the real CLI never runs in a sandbox instance'; 'done-simulated' -> done; worker pgid equals the leader's; nothing left running"
+  - "UIQ_SANDBOX_BUILD with the default root: build-override-needs-root; with an own root: runs and build_dir is recorded; server PATH=/usr/bin:/bin"
+  - "existing root 0755: root-not-private, mode left 755"
+  - "stub path in the repo copy a link to bin/ariadne.js: bin-not-mode-stub; caller ARIADNE_BIN a link to the right stub: refused"
+findings:
+  - "MINOR (process) ui/e2e/fixtures/bin/ariadne: edited although the story's DO NOT list forbids it; AC10 still describes detached workers and AC14 three files. Amend the story (or record the deviation in the report) before integrate; the file is shared with the browser suite."
+  - "NIT scripts/ui-sandbox.sh no-node-on-path check: requires node >= 22, package.json engines says >= 22.5."
+  - "NIT ui/e2e/fixtures/bin/ariadne: a UIQ_SANDBOX_INSTANCE exported in a developer shell reaches the browser suite's web server (Playwright merges process.env) and makes 'done' measure jobs fail; fails safe, but worth one line in the stub header or an unset in playwright.config.ts later."
+  - "NIT: the earlier review marker was committed in 5a9c26e; the brief keeps markers uncommitted."

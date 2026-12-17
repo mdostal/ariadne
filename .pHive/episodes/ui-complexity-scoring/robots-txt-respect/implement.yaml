@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-22T03:28:17Z"
+artifacts: [src/crawl/robots.ts, src/crawler.ts, src/config.ts, src/cli.ts, test/fixtures/pages/v2-policy.ts]

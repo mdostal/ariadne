@@ -1,0 +1,4 @@
+step_id: test
+status: completed
+timestamp: "2026-11-23T20:45:17Z"
+artifacts: [ui/e2e/graph.spec.ts, test/ui-graph-view.test.ts, docs/runs/2026-11-23-flayr-graph-view.md]

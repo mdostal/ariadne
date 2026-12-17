@@ -1,0 +1,302 @@
+id: polish-non-motion
+epic: ui-quality-passes
+title: "The non-motion polish list: hover inside (hover: hover), the addendum's pressed state, tabular numerals, per-page titles, scroll margins and one shared SnapshotTabs"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [a11y-motion-forced-colors, drift-skeletons-error]
+metric:
+  applies: true
+  name: ui.polish_list_items_done
+  direction: up
+  unit: count
+  baseline: 0
+  # The six items: hover and pressed states; right-aligned tabular numbers; per-page titles; scroll margins
+  # under sticky headers; static image placeholders; one shared snapshot-tabs component. The seventh item of
+  # the designer's list, the static edge hint on tables that scroll sideways, is built by mobile-foundation.
+  target: 6
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the six items whose named assertions hold in ui/e2e/mobile/polish.spec.ts (run in the `desktop`, `phone` and `tablet` projects of ui/playwright.sandbox.config.ts) with test/ui-motion-guard.test.ts passing."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  The last story of the shell track in fix round 1. "Nothing animates beyond the progress bar"
+  stands (locked decision 9) and a source guard enforces it, so polish here is the non-motion list
+  the ui-designer wrote: instant state changes and static refinements. There is no transition and
+  no animation anywhere in this story.
+
+  What it builds, at commit 7567073 plus the round-1 stories before it:
+    1. Hover states for rows, links and cards, copied from Portunus's pattern, inside
+       `@media (hover: hover)` so a touch screen does not keep a stuck hover. ui/app/globals.css has
+       no `:hover` rule today.
+    2. The pressed state, as the mobile addendum defines it. Portunus has hover rules and no
+       `:active` rule, so there is nothing to copy.
+    3. Both states on the phone components the round built: the cards, the List / Map switch and
+       the full-screen screenshot viewer's buttons.
+    4. Numbers right-aligned and tabular wherever a number is a value in a table or a card.
+    5. A title of its own for every page. Today every title is static per route except the job
+       page ("States · Ariadne" for every snapshot), and the 404 has only the root title.
+    6. `scroll-margin` so that a jump or a keyboard move does not land under a sticky header.
+    7. Static image placeholders, checked: the placeholders drift-skeletons-error built never move.
+    8. One shared ui/app/components/SnapshotTabs.tsx in place of the three inline copies of the
+       snapshot tabs (States, App overview, Graph).
+
+  Decisions that bind it: locked decision 9 and the motion guard (test/ui-motion-guard.test.ts
+  fails on any `transition`, any `animation` other than `.job-bar .sweep`, `scroll-behavior:
+  smooth`, `behavior: "smooth"` and `.animate(`). The brief gains the sentence that instant state
+  changes (hover, pressed, selected) are not animation; that edit is written by mobile-addendum as
+  "proposed", not here. This story is serial: it is the shell's last writer and it edits every
+  page file.
+
+  DO: the hover and pressed rules in globals.css, the tabular and scroll-margin rules,
+  SnapshotTabs.tsx and its three call sites, a title for every page and the 404, the assertions.
+  DO NOT: add a transition, an animation, a fade or smooth scrolling of any kind; define a pressed
+  state other than the addendum's; put a hover rule outside `@media (hover: hover)`; change a
+  view's layout, its phone layout, its cards' content or its sort and filter behaviour; change what
+  any tab link opens; add a second read of graph.json or scores.json for a title; add the edge
+  hint (mobile-foundation built it); edit src/, the chart viewer or the guide client; edit the
+  brief.
+
+  Paths are relative to the repository root and were checked at commit 7567073. Line numbers in the
+  three page files are from that commit; the view stories that run before this one will have moved
+  them.
+acceptance_criteria:
+  - "Given a device whose primary input can hover (`(hover: hover)`, the `desktop` and `half-window` projects), when the pointer is over a table row that links somewhere, a link, a breadcrumb link or a card, then its computed style differs from its resting style in the way Portunus's pattern does (a row takes the soft verdigris fill, a card takes the verdigris border, a link changes colour), and the change is instant."
+  - "Given a touch device (`(hover: none)`, the `phone` and `tablet` projects), when a row, link or card has been tapped, then no hover style stays on it: every `:hover` rule in ui/app (walked by a source test or the spec) sits inside an `@media (hover: hover)` block."
+  - "Given any control with a pressed state (buttons, tabs, cards that act as links, the List / Map switch, the full-screen screenshot viewer's buttons), when it is pressed (`:active`) with a mouse or by touch, then its computed style is the pressed state the mobile addendum defines, on desktop and in the phone and tablet layouts alike."
+  - "Given the phone components built in this round (the shared cards, the List / Map switch, the full-screen viewer's buttons), when the hover and pressed assertions run in the `phone`, `tablet` and `desktop` projects, then each component has the pressed state, and has the hover state only where the device can hover."
+  - "Given the finished story, when test/ui-motion-guard.test.ts runs, then it holds with no exception added: no `transition`, no `animation` other than `.job-bar .sweep`, no `scroll-behavior: smooth`, no `behavior: \"smooth\"` and no `.animate(` anywhere under ui/."
+  - "Given a table or a card on any route view, when a numeric value is rendered (raw leaf values, counts, scores, seconds, coverage counts), then its computed `font-variant-numeric` includes `tabular-nums`, and in a table its cell is right-aligned."
+  - "Given the 15 route views, when each is opened on the seed, then `document.title` is that page's own: it names the view and, on a route with an id, the thing shown (the set, the snapshot, the state, the flow, the target or the job), so two snapshots' States pages have different titles; the 404 reads 'Not found · Ariadne'; every title ends in '· Ariadne'; a hostile title in the fixture appears as text and runs no script. The spec asserts each title."
+  - "Given a view with a sticky header (the States table, the compare view's member headers, any sticky bar the round added), when an in-page jump, the skip link or keyboard focus scrolls a target into view, then the target's top edge is at or below the sticky header's bottom edge: the target has a `scroll-margin` at least as tall as the header."
+  - "Given every image placeholder in ui/ (the loading fill behind `img[data-thumb]` and `img[data-shot]`, and any skeleton's image block), when its computed style is read, then `animation-name` is `none` and `transition-duration` is `0s`: image placeholders are static."
+  - "Given the States table, App overview and App graph pages, when their source is read, then each renders the one ui/app/components/SnapshotTabs.tsx and none defines its own snapshot-tabs markup; in the rendered pages the three tabs, the `aria-current=\"page\"` tab and every tab's `href` are the same as before this story."
+  - "Given every route view with the pointer hovering a row and with a control pressed, when `@axe-core/playwright` scans in light and in dark, then there are zero violations: a hover or pressed colour never drops text below WCAG AA."
+  - "Given the finished story, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck`, `scripts/env.sh npm run test:ui` and the sandbox config (all projects) run, then each exits 0, the source guards hold for SnapshotTabs.tsx with no exception added, the performance budget specs in ui/e2e/perf/ still hold, and `git status --porcelain` is unchanged by the test runs."
+steps:
+  - id: research
+    description: >-
+      Read /pantheon/code/portunus/ui/app/globals.css for the hover pattern (rows at :235 and :537, cards at :437
+      and :468, breadcrumb at :422, clickable chips at :550) and confirm it has no `:active` rule. Read the pressed
+      state in the mobile addendum's cross-cutting section. Read ui/app/globals.css: the tokens (:4-58), `a` (:125),
+      `.tab` (:192-210), `.panel` (:231), `.btn` (:261-279), `.facts .num` (:340), and confirm there is no `:hover`
+      rule. List the phone components the round added (shared card and sort classes from mobile-foundation, the
+      List / Map switch from mobile-app-graph, the full-screen viewer from mobile-state-detail). Read the three
+      snapshot-tabs copies and note how their links differ, and ui/app/components/SetTabs.tsx as the pattern. Read
+      every page's `metadata` and the job page's generateMetadata (ui/app/jobs/[id]/page.tsx:29-34). List the sticky
+      headers and the in-page jump targets.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: hover present with a hovering pointer and absent on touch; the pressed state per the addendum on old and new components; the motion guard; tabular numerals and right alignment; a title per page and for the 404; scroll margins under each sticky header; static placeholders; one SnapshotTabs with unchanged links; axe in light and dark while hovering and pressing."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      In ui/app/globals.css add the hover rules inside one `@media (hover: hover)` block, using Ariadne's tokens and
+      its text-safe variants for any text colour, and the pressed (`:active`) rules exactly as the mobile addendum
+      (.pHive/design/ariadne-ui-g1/mobile-addendum.md, cross-cutting rules, "pressed state for controls") defines
+      them, covering the round's phone components. Add the shared tabular-numerals rule and the `scroll-margin`
+      rule. Build ui/app/components/SnapshotTabs.tsx on the pattern of SetTabs.tsx and replace the three inline
+      copies, keeping each page's links as they are. Give every page a title of its own: a generateMetadata on the
+      pattern of the job page for routes with an id, built from what the page already reads; a title for the 404.
+      No transition, no animation, no inline style.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs in ui/e2e/mobile/polish.spec.ts, which the sandbox config runs in every size project and which skips what a project does not need: hover and titles and scroll margins in `desktop`, no stuck hover and the pressed state in `phone` and `tablet`, tabular numerals and static placeholders everywhere, axe in light and dark. Run the existing suite (the three pages' specs must hold with their tab assertions unchanged), the perf budget specs, the motion guard and the source guards, all through scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check every hover rule is inside `@media (hover: hover)`, the pressed state is the addendum's and nothing else, nothing animates, text keeps AA contrast in hover and pressed states in both schemes, titles add no heavy read and echo nothing from the query string, the three pages render one SnapshotTabs with unchanged links, no layout changed, and the perf budgets still hold."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "One commit on feat/ui-quality-passes, the last of the shell track in round 1. After it, the wave's full run of both Playwright configs and `npm test` on the branch tip must hold before the re-grade."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, plain CSS with tokens, nonce CSP (no style attributes)", test: "@playwright/test 1.64.1, @axe-core/playwright 4.14.0, node:test via tsx", run: "scripts/env.sh for every command; sandbox instances from scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: ui/app/globals.css, purpose: "the shell stylesheet: tokens (:4-58), `a` (:125), `.tab` (:192-210), `.btn` (:261-279), `.facts .num` (:340); no `:hover` rule today"}
+    - {path: /pantheon/code/portunus/ui/app/globals.css, purpose: "reference: the hover pattern to copy (:235, :422, :437, :468, :537, :550); it has no `:active` rule"}
+    - {path: .pHive/design/ariadne-ui-g1/mobile-addendum.md, purpose: "NEW in mobile-addendum: the pressed state for controls, in its cross-cutting rules"}
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "inline snapshot tabs at :438 (the App overview link carries `curves`); static title at :48"}
+    - {path: "ui/app/snapshots/[id]/overview/page.tsx", purpose: "a local SnapshotTabs function at :503-525 (links carry the view's query); static title at :41"}
+    - {path: "ui/app/graph/[id]/page.tsx", purpose: "a local SnapshotTabs function at :98-120 (links carry nothing); static title at :41"}
+    - {path: ui/app/components/SetTabs.tsx, purpose: "the pattern for a shared tabs component: `here` marks the current tab with aria-current"}
+    - {path: "ui/app/jobs/[id]/page.tsx", purpose: "the pattern for a per-page title: generateMetadata at :29-34, with 'Not found · Ariadne' for a missing job"}
+    - {path: ui/app/not-found.tsx, purpose: "the 404 page; has no title of its own today"}
+    - {path: "ui/app/snapshots/[id]/states/states-table.css", purpose: "a sticky rule at :56; read for the scroll margin, not edited"}
+    - {path: "ui/app/sets/[setId]/compare/compare.css", purpose: "a sticky rule at :18; read for the scroll margin, not edited"}
+    - {path: test/ui-motion-guard.test.ts, purpose: "NEW in hive-wiring-and-guards: the animation rule as a source guard; must hold"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "NEW in mobile-projects-harness: every size project matches ui/e2e/mobile/"}
+files_to_modify:
+  - {file: ui/app/globals.css, change: "hover rules inside `@media (hover: hover)`; the addendum's pressed state; the shared tabular-numerals rule; the scroll-margin rule. No transition, no animation"}
+  - {file: ui/app/components/SnapshotTabs.tsx, change: "NEW: the one snapshot-tabs component (States, App overview, Graph) for the three pages"}
+  - {file: "ui/app/snapshots/[id]/states/page.tsx", change: "use SnapshotTabs in place of the inline tabs (:438 at 7567073); per-page title"}
+  - {file: "ui/app/snapshots/[id]/overview/page.tsx", change: "use the shared SnapshotTabs in place of the local function (:503 at 7567073); per-page title"}
+  - {file: "ui/app/graph/[id]/page.tsx", change: "use the shared SnapshotTabs in place of the local function (:98 at 7567073); per-page title"}
+  - {file: "ui/app/page.tsx", change: "title only: 'Crawl sets · Ariadne' already names the one home page; changed only if the assertion needs it"}
+  - {file: "ui/app/progress/page.tsx", change: "title only: 'Crawl progress · Ariadne' already names the one progress page; changed only if the assertion needs it"}
+  - {file: "ui/app/jobs/[id]/page.tsx", change: "title only: already per page through generateMetadata (the pattern); kept"}
+  - {file: "ui/app/sets/[setId]/page.tsx", change: "the page's own title through generateMetadata; nothing else"}
+  - {file: "ui/app/sets/[setId]/compare/page.tsx", change: "the page's own title through generateMetadata; nothing else"}
+  - {file: "ui/app/sets/[setId]/features/page.tsx", change: "the page's own title through generateMetadata; nothing else"}
+  - {file: "ui/app/sets/[setId]/flows/page.tsx", change: "the page's own title through generateMetadata; nothing else"}
+  - {file: "ui/app/sets/[setId]/flows/[flowId]/page.tsx", change: "the page's own title through generateMetadata; nothing else"}
+  - {file: "ui/app/sets/[setId]/suggestions/page.tsx", change: "the page's own title through generateMetadata; nothing else"}
+  - {file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", change: "the page's own title through generateMetadata; nothing else"}
+  - {file: "ui/app/targets/[target]/priorities/page.tsx", change: "the page's own title through generateMetadata; nothing else"}
+  - {file: ui/app/not-found.tsx, change: "the 404's own title, 'Not found · Ariadne'"}
+  - {file: ui/e2e/mobile/polish.spec.ts, change: "NEW: the named assertions for the six items. Not on the outline's Files line (see design_decisions)"}
+contracts:
+  - id: mobile-addendum
+    role: consumes
+    fields: >-
+      The pressed state for controls, from the addendum's cross-cutting rules (Portunus does not define one: it has
+      hover rules and no `:active` rule). The addendum is `sign_off: pending` in .pHive/design/index.yaml until the
+      owner signs; the owner can amend it afterwards.
+  - id: C1
+    role: consumes
+    fields: >-
+      scenarios/ui-quality/views/<view>.yaml for the 15 route views: `id`, `route`, `seed`, `page_states` and `sizes`,
+      which the polish spec walks to open each view for its title, numerals and axe assertions.
+  - id: C6
+    role: consumes
+    fields: >-
+      The sandbox state file: `base_url`, the only source of the URL, read by the sandbox config after the liveness
+      check (`pid` alive and a GET of `base_url` returns 200).
+  - id: C15
+    role: consumes
+    fields: >-
+      desktop 1440x900 mouse and half-window 720x900 mouse (a hovering pointer); phone 390x844 touch and tablet
+      768x1024 touch (no hover).
+code_examples:
+  - title: "Portunus's hover rules, the pattern to copy"
+    file: /pantheon/code/portunus/ui/app/globals.css
+    snippet: |
+      .console-table-row:hover { background: var(--verdigris-soft); }
+      ...
+      .breadcrumb-crumb:not(:disabled):hover { color: var(--brass); }
+      ...
+      .scope-card:hover { border-color: var(--verdigris); }
+      ...
+      .chip-clickable:not(:disabled):hover { border-color: var(--brass); color: var(--brass); }
+  - title: "The tokens those rules use exist in Ariadne, with text-safe variants for text"
+    file: ui/app/globals.css
+    snippet: |
+      --brass: #a8783a;
+      --verdigris: #4c7a72;
+      --verdigris-soft: #dbe6e3;
+      ...
+      /* 3.2 text-safe variants (light) */
+      --steel-text: #5a636c;
+      --brass-text: #7d5622;
+      --verdigris-text: #3c665f;
+  - title: "The tabular rule that exists for one class today"
+    file: ui/app/globals.css
+    snippet: |
+      .facts .num { text-align: right; font-variant-numeric: tabular-nums; }
+  - title: "One of the three copies that SnapshotTabs replaces"
+    file: "ui/app/graph/[id]/page.tsx"
+    snippet: |
+      function SnapshotTabs({ id }: { id: string }) {
+        return (
+          <nav className="section-tabs" aria-label="Snapshot sections">
+            <ul>
+              <li>
+                <a className="tab" href={`/snapshots/${enc(id)}/states`}>
+                  States
+                </a>
+              </li>
+              <li>
+                <a className="tab" href={`/snapshots/${enc(id)}/overview`}>
+                  App overview
+                </a>
+              </li>
+  - title: "The shared-tabs pattern to follow"
+    file: ui/app/components/SetTabs.tsx
+    snippet: |
+      export function SetTabs({ setId, target, here }: { setId: string; target: string; here: "members" | "features" | "flows" | "suggestions" }) {
+        const base = `/sets/${encodeURIComponent(setId)}`;
+        return (
+          <nav className="section-tabs" aria-label="Set sections">
+            <ul>
+              <li>
+                <a className="tab" href={base} aria-current={here === "members" ? "page" : undefined}>
+                  Members
+                </a>
+              </li>
+  - title: "The per-page title pattern: the job page"
+    file: "ui/app/jobs/[id]/page.tsx"
+    snippet: |
+      export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+        const { id } = await params;
+        const loaded = load(id);
+        if (loaded.kind === "job") return { title: `${jobLabel(loaded.job)} · Job ${loaded.job.id} · Ariadne` };
+        return { title: loaded.kind === "unreadable" ? "Could not read job · Ariadne" : "Not found · Ariadne" };
+      }
+design_decisions:
+  - decision: "Every hover rule sits inside `@media (hover: hover)`. Hover copies Portunus's pattern: a soft verdigris fill on a row, a verdigris border on a card, a colour change on a link or crumb."
+    rationale: "Outline criterion 1. On a touch screen the last tapped element keeps `:hover` until something else is touched; the media condition removes that stuck state. Portunus is the Pantheon reference UI."
+  - decision: "Where a hover or pressed rule sets a text colour, it uses Ariadne's text-safe variant of the token (for example brass-text for brass)."
+    rationale: "ui/app/globals.css section 3.2 defines the text-safe variants because Portunus's raw brass and steel do not meet WCAG AA as text on paper; outline criterion 10 asks for axe-clean pages in light and dark."
+  - decision: "The pressed state is the one the mobile addendum defines, applied with `:active`, on every pointer type. It is not inside the hover media block."
+    rationale: "Outline criterion 2: Portunus has no `:active` rule to copy. A press happens on touch as well as with a mouse, so it cannot depend on hover."
+  - decision: "No transition and no animation. Hover, pressed and selected are instant state changes."
+    rationale: "Locked decision 9 and the motion guard. The brief's proposed sentence says instant state changes are not animation."
+  - decision: "Per-page titles follow the job page: routes with an id use generateMetadata to name the view and the thing shown, with 'Not found · Ariadne' and a 'Could not read …' title for the failure cases. A title is built from validated ids and from what the page already reads cheaply; it never adds a second full read of graph.json or scores.json, and never echoes the query string."
+    rationale: "The planning research found that page titles are static except the job page, and the designer's list asks for per-page titles; the outline says every page.tsx is edited for its title and that titles are asserted, without giving their text. The job page is the existing pattern. The read limit protects the round's performance budgets."
+  - decision: "SnapshotTabs takes the snapshot id, which tab is current, and what each link must carry, so that every tab's href stays exactly what its page renders today (the States page passes `curves` to App overview; App overview passes its view's query; the graph page passes nothing)."
+    rationale: "Outline criterion 9 asks for one component, not for a change in where tabs lead. Existing specs assert that links keep scope and curves."
+  - decision: "The scroll margin is one rule in globals.css on jump targets and focus targets inside regions with a sticky header, at least as tall as that header."
+    rationale: "Outline criterion 7. The sticky rules live in per-view stylesheets this story does not own; a shell rule on the targets fixes the landing position without touching them."
+  - decision: "Image placeholders are checked here, not built here: the story asserts that every placeholder is static, and fixes one only if it moves."
+    rationale: "Outline criterion 8 ('Image placeholders are static'). drift-skeletons-error, which runs just before, adds the loading fill and the skeleton; the thumbnail frame already had a flat fill."
+  - decision: "The assertions live in a new ui/e2e/mobile/polish.spec.ts, though the outline's Files line names no spec."
+    rationale: "Outline criteria 6 and 10 ask for assertions, and hover and pressed need both a hovering and a touch project. The sandbox config's size projects match ui/e2e/mobile/, so a spec there runs at every size with no config edit."
+cross_cutting: []
+# documentation: the outline's documentation table lists no document for this story; the brief's sentence
+# on instant state changes is a proposed edit written by mobile-addendum. crawl-safety: no crawler file is
+# touched. snapshot-schema-sync: no field changes.
+risks:
+  - {severity: medium, description: "A title read adds server work per request and breaks a performance budget (bytes hashed, graph parses).", mitigation: "Titles use only what the page already reads; the perf budget specs in ui/e2e/perf/ run in the test step and must hold."}
+  - {severity: medium, description: "A hover or pressed colour drops text under AA in one scheme.", mitigation: "Text-safe token variants for text; axe runs in light and dark while a row is hovered and a control is pressed."}
+  - {severity: medium, description: "Replacing three tab copies changes a link (a lost `curves` or scope) and a view opens in another state.", mitigation: "Acceptance criterion 10 compares every tab href with the markup before the story; the three pages' existing specs run unchanged."}
+  - {severity: medium, description: "The story edits every page file after the view stories, and could disturb a phone layout.", mitigation: "It is serial and last on the shell track; page edits are limited to the title and the tabs; every view's desktop and phone spec runs in the test step."}
+  - {severity: low, description: "The addendum's pressed state is amended by the owner after this story lands.", mitigation: "The pressed rules are in one block of globals.css; an amendment is a one-place change picked up by fix round 2's intake."}
+  - {severity: low, description: "Next does not let not-found.tsx set its own title in this version.", mitigation: "If so, the story records it, the 404 keeps the root title, and the title assertion for the 404 is written against what Next allows."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) Rows, links and cards have hover states copied from Portunus, inside `@media (hover: hover)`, so a touch
+      screen does not keep a stuck hover. (2) The pressed state is the one the addendum defines; Portunus has no
+      `:active` rule to copy. (3) Both cover the new phone components: cards, the List / Map switch and the
+      viewer's buttons. (4) The motion guard holds. (5) Numbers are right-aligned and tabular.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (6) Every page has its own title, asserted. (7) Jumps clear sticky headers through `scroll-margin`. (8) Image
+      placeholders are static. (9) One `SnapshotTabs` component serves the three pages. (10) Axe is clean in light
+      and dark.
+      Metric: items of the polish list done, 0 to 6. The seventh, the edge hint, is in `mobile-foundation`.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      Polish. "Nothing animates beyond the progress bar" stands. The brief gains one sentence: instant state changes
+      (hover, pressed, selected) are not animation. The polish list is non-motion: hover and pressed states copied
+      from Portunus, static edge hints on tables that scroll sideways, right-aligned tabular numbers, per-page
+      titles, `scroll-margin` under sticky headers, static image placeholders, and one shared snapshot-tabs
+      component in place of three.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      hive-wiring-and-guards (6) The motion guard walks `ui/` and fails on any `transition`, any `animation` other
+      than `.job-bar .sweep` (`ui/app/globals.css:301`), `scroll-behavior: smooth`, `behavior: "smooth"` and
+      `.animate(`. A planted example of each is caught.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Rules for this phase: one writer at a time for the shell (`mobile-foundation`, then
+      `a11y-motion-forced-colors`, then `polish-non-motion`). ... After each wave merges, one full browser-suite run
+      (both configs) and one `npm test` run on the branch tip must hold before the next wave is dispatched.

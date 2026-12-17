@@ -1,0 +1,21 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T06:25:00Z"
+artifacts: []
+notes: >-
+  Read audit.md rows B1 to B22 (lines 166-191), the reproduction commands (234-288) and the twelve script
+  sources (294-704); scripts/ui-sandbox.sh (header, start --mode perf --data local-real --source) and
+  scripts/env.sh. Hard-coded paths in the audit text: the lane-ops src imports (bench-checkpoint,
+  bench-betweenness, bench-read, bench-list, run-fixtures), the lane-ops playwright import (states-client,
+  graph-view, axe-cost, reencode) and the lane-ops ui/node_modules axe-core path (axe-cost). The scratch
+  root /pantheon/scratch/ariadne/perf-audit appears only in the commands, never in a script: every script
+  already takes its output and input paths as arguments. The lane-ui2 build appears only in the commands.
+  All imported symbols still exist at 635c579 (createReadApi, writePrivateAtomic, betweenness,
+  buildTraversableGraph, simpleView, betweennessInterval, startExemplarSite, startFixture). The flayr set is
+  on disk at lane-measure with 153, 156 and 122 states and 1,603, 941 and 651 traversable edges
+  (1,603 / 153 = 10.48 per state, row B8). The audit copied set.json plus graph.json, checkpoint.json and
+  robots.json per member and rewrote set.json's runDir to the copy. Finding: `scripts/ui-sandbox.sh build`
+  at 635c579 fails in ui's postbuild check-trace ("ui/e2e is in the standalone output"): Turbopack traces
+  ui/e2e/known-failures/viewer-guide/*.json (added by viewer-guide-checks) into every page's .nft.json.
+  next build itself succeeded and copy-standalone-assets ran before the check, so server.js and its static
+  assets are complete; the extra JSON files do not change what the server serves.

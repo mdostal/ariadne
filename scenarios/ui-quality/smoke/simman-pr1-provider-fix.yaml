@@ -1,0 +1,13 @@
+# The smoke run of story simman-pr1-provider-fix (contract C17): the proof scenario's steps, run by
+# scripts/ui-quality/simman-smoke.ts once per provider that docs/ui-quality/proof.md records as working.
+# Native acts only (SEC MOD-2: until simman-pr3-report-evidence the browser of a keyed run holds the key, so
+# the page is only loaded and captured): a goto with a relative path, and a capture. The base URL comes from
+# the instance's state.json through `--base-url`, never from this file.
+id: smoke-pr1-provider-fix
+steps:
+  - action: Open the home view
+    expected: The Ariadne UI home view is shown
+    do: { goto: "/" }
+  - action: Store the home view as an image
+    expected: An image of the home view is stored
+    do: { capture: home }

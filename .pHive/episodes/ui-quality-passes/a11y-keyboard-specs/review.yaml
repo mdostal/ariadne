@@ -1,0 +1,126 @@
+step_id: review
+status: failed
+timestamp: "2026-12-03T21:35:00Z"
+verdict: NEEDS_FIXES
+reviewed: "git diff 9f8efd1..b2ed511 (ea08d56 implementation, b2ed511 test marker), lane ui4, branch uq/a11y-keyboard-specs"
+summary: >-
+  The specs, the walk helper and the C8 wiring work: the full suite passed 310 of 310 at b2ed511, the
+  keyboard specs alone passed 35 of 35 three times with the same result, both typechecks exit 0, and I
+  reproduced three of the six recorded failures (set Cancel, States-table sort, Flow-detail member tab)
+  in a browser. One C8 file names a fix story that is not allowed to make the fix. That would stall
+  intake and Step 6, so the verdict is NEEDS_FIXES. The fix is a one-line data change plus a corrected note.
+findings:
+  - id: 1
+    severity: major
+    where: ui/e2e/known-failures/keyboard/set.keyboard.focus-after-action.json:10
+    issue: >-
+      fix_story is drift-measure-action. That story's DO NOT list forbids editing JobProgress.tsx and
+      changing the crawl set page, and its scope (vertical-plan.md:434, :461) is the Measure button on
+      State detail and App overview. The defect (Cancel unmounts and focus falls to body; audit finding
+      4) is in JobProgress.tsx. No Step 6 story owns that file or the set page.
+    scenario: >-
+      fix-round-1-intake attaches the file to drift-measure-action. drift-measure-action cannot fix it
+      without breaking its own DO NOT, so the file stays and the set view's gate never clears.
+    fix: Set fix_story to intake (as the story's decision allows when no story owns the view), so intake routes it to a fix-r1 placeholder with audit finding 4.
+  - id: 2
+    severity: minor
+    where: ui/e2e/known-failures/keyboard/app-overview.keyboard.focus-after-action.json:12
+    issue: >-
+      The note says no Step 6 story owns the App overview page, but drift-measure-action owns
+      snapshots/[id]/overview/page.tsx (vertical-plan.md:461). intake is still a fair fix_story, since
+      the per-viewport form is outside that story's scope.
+    scenario: Intake reads the note, takes it as true and makes a placeholder that touches overview/page.tsx without ordering it after drift-measure-action.
+    fix: Correct the note to say the page file belongs to drift-measure-action and the fix is out of its scope, so a placeholder must follow it.
+  - id: 3
+    severity: minor
+    where: ui/e2e/keyboard/measure.spec.ts:166-185
+    issue: >-
+      The set focus-after-action run asserts two actions: Measure set keeps focus (holds today) and
+      Cancel moves focus to Run again (fails today). While the C8 file exists, the whole test is read as
+      the expected failure, so a regression in the Measure-set half goes unseen. The States table already
+      avoids this with a plain test for Re-measure.
+    scenario: A change makes Measure set drop focus. The run still fails as the file expects, and the suite stays green.
+    fix: Assert the Measure-set focus in a plain test, as on the States table, and keep only Cancel to Run again in the C8 run.
+  - id: 4
+    severity: minor
+    where: ui/e2e/keyboard/keyboard.ts:505-520
+    issue: >-
+      keyboard.focus-visible checks only that outline-style is not none and the width is above 0, which
+      is AC2's exact wording. In a probe it held for a transparent outline, an outline the same colour
+      as the background, an outline clipped by overflow:hidden, a 0.1px outline, and focus on an
+      off-screen link. In the real app, on the States and Flows tables, the right side of the ring on the
+      last-column controls is clipped by div.table-scroll (3 controls on each page); the other three
+      sides still show.
+    scenario: A later change sets the ring colour to a token that matches the background, or clips it, and keyboard.focus-visible still holds, so the a11y stories that read these results see a pass.
+    fix: >-
+      Optional, since the criterion is met as written: also require a non-transparent outline colour with
+      at least 3:1 contrast against the background behind it, and no clipping by ancestors. At least
+      record the limit in keyboard.ts so the a11y stories do not over-read a pass.
+  - id: 5
+    severity: minor
+    where: ui/e2e/keyboard/keyboard.ts:365
+    issue: >-
+      When the controls differ between two loads, activation returns "activation not measured" as a
+      problem, so fail() throws a CheckFailure. That contradicts the file's own rule (line 23: an error
+      that is not a measured failure fails whatever the files say).
+    scenario: A future keyboard.tab-order C8 file exists and a hydration race changes the control list, so the run is read as the expected failure although nothing was measured.
+    fix: Throw a plain Error for that case.
+  - id: 6
+    severity: minor
+    where: ui/e2e/keyboard/states-table.spec.ts, flows.spec.ts, viewport-compare.spec.ts, app-overview.spec.ts (focus-after-action)
+    issue: >-
+      Each view asserts one action. The other sorts, page changes and writes on a view have no stated
+      focus target: the Curves/scope Apply (a GET page change) on States, Flows, Compare and Overview,
+      and the ColumnPicker Apply/Close, which the UI audit records as dropping focus to body (finding 3,
+      a WCAG 2.4.3 blocker). The C8 rule of one file per view and check is part of the cause. Nothing is
+      double-counted. States-table focus-after-action is the sort only, and the walk checks run twice
+      (set A and set B; two States tables) under one file key, which agree today.
+    scenario: mobile-states-table fixes the sort, deletes states-table.keyboard.focus-after-action.json, and the view reads as clean while ColumnPicker still loses focus.
+    fix: >-
+      Name the untested actions in a comment in each spec (or in the C8 note) so intake and the fix
+      stories do not read the deleted file as all focus-after-action fixed. Leave ColumnPicker to the
+      audit's intake record.
+  - id: 7
+    severity: nit
+    where: ui/e2e/keyboard/crawl-sets.spec.ts:69
+    issue: home keyboard.focus-after-action holds with no action to measure. That is in tension with the spirit of decisions 26 and 27 (a run that measured nothing never counts as holding), though decision 27 only covers check-N runs.
+    fix: Consider a nothing-measured skip with its reason, or say in the test title that it is a structural guard.
+  - id: 8
+    severity: nit
+    where: ui/e2e/keyboard/keyboard.ts:439-445
+    issue: Activation checks that a click event reached the control, not that the app responds. In a probe, a button that acts only on pointerdown held. The app has no onPointerDown or onMouseDown handlers today.
+    fix: None needed now; a comment would help.
+  - id: 9
+    severity: nit
+    where: .pHive/episodes/ui-quality-passes/a11y-keyboard-specs/test.yaml:4-5
+    issue: The marker records commit 2b08763 on base 08ad60f. The branch is ea08d56 on 9f8efd1.
+    fix: Say in the marker or the integrate commit that the full run was redone at b2ed511 by this review (310 of 310).
+rebase_judgement: >-
+  The checks after the rebase were enough, and this review's run at b2ed511 closes the gap.
+  08ad60f..9f8efd1 changed only ui/e2e/mobile/ (excluded from ui/playwright.config.ts), gesture-lazy C8
+  files (another family), calibration scripts and their unit test, thresholds.yaml and its test, and
+  planner docs. It touched no ui/app, ui/lib, config, env, helpers, global-setup, known-failures.ts or
+  keyboard file, and no unit test reads ui/e2e/keyboard or the live keyboard folder (the scorecard tests
+  use fixtures). The full browser suite at b2ed511 passed 310 of 310, and both typechecks exit 0. I did
+  not rerun the three unit shards: this diff adds nothing a unit test reaches.
+acceptance_criteria:
+  - {n: 1, result: pass, how: "Read the seven expected lists and the walk; tab-order held in 3 keyboard-only runs and the full run; probes: Tab swallowed, a trap and a div button that only takes a click all fail it"}
+  - {n: 2, result: pass, how: "Matches the wording (style not none, width above 0; brass 2px in globals.css:127); see finding 4 for invisible outlines that also pass"}
+  - {n: 3, result: pass, how: "Probes with a sentinel wrap, focus held on the last control, a two-control cycle, async refocus after leaving and a page with no controls all fail no-trap; it holds on all nine real pages"}
+  - {n: 4, result: pass, how: "Every focus target is named in its test title. Reproduced in a browser: set Cancel, States-table sort and Flow-detail member tab all leave focus on document.body; see findings 3 and 6 for coverage"}
+  - {n: 5, result: pass, how: "--list: 310 tests in 27 files, 35 under keyboard/, all [chromium] (Desktop Chrome 1280x720; each test also checks the viewport). git diff 9f8efd1..b2ed511 on the 7 sibling specs, ui/app, ui/lib, config, env, helpers, global-setup, mobile/, src, test, scripts: empty"}
+  - {n: 6, result: fail, how: "Six files with schema, family, view, check, sizes, scheme and recorded all valid; the C8 rule both ways probed with a temporary root (held with a file rejects; failure with no file rejects; a timeout is never absorbed). Fails on one point: set's fix_story names a story that cannot fix it (finding 1)"}
+  - {n: 7, result: pass, how: "test:e2e 310/310 exit 0; both typechecks exit 0; npm test taken from the builder's shards (451/539/646) and the post-rebase targeted tests (97/97), judged enough above; git status clean; runs root after the full run holds only the global-setup sets and xss snapshot"}
+flakiness: "keyboard/ alone 3 times: 35 passed each time (5.2m, 5.2m, 5.3m). A flip in either direction fails the run under the C8 rule, so the results agree across all 4 runs."
+commands:
+  - {cmd: "lane-env.sh ui4 npm --prefix ui run test:e2e", exit: 0, result: "310 passed (11.3m)", load_at_start: "12.79"}
+  - {cmd: "lane-env.sh ui4 npm --prefix ui run test:e2e -- keyboard/ (run 1)", exit: 0, result: "35 passed", load_at_start: "19.75"}
+  - {cmd: "lane-env.sh ui4 npm --prefix ui run test:e2e -- keyboard/ (run 2)", exit: 0, result: "35 passed", load_at_start: "12.79"}
+  - {cmd: "lane-env.sh ui4 npm --prefix ui run test:e2e -- keyboard/ (run 3)", exit: 0, result: "35 passed", load_at_start: "19.36"}
+  - {cmd: "lane-env.sh ui4 npm --prefix ui run test:e2e -- --list", exit: 0, result: "310 tests in 27 files; 35 keyboard, all chromium", load_at_start: "16.05"}
+  - {cmd: "lane-env.sh ui4 npm --prefix ui run test:e2e -- --config <probe>/repro.config.ts (reuses the build)", exit: 0, result: "4 probes: 3 reproductions and the outline clip audit", load_at_start: "15.01"}
+  - {cmd: "playwright test --config <probe>/vac.config.ts (standalone chromium, no server)", exit: 0, result: "14 vacuity probes", load_at_start: "15.51"}
+  - {cmd: "node --import tsx <probe>/c8.mts <temp root>", exit: 0, result: "C8 rule both ways"}
+  - {cmd: "lane-env.sh ui4 npm run typecheck", exit: 0, load_at_start: "14.30"}
+  - {cmd: "lane-env.sh ui4 npm --prefix ui run typecheck", exit: 0}
+probes: "Kept in /pantheon/scratch/ariadne/uq/review/a11y-keyboard-specs/ during the review and deleted afterwards."

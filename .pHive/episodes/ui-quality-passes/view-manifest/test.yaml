@@ -1,0 +1,12 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T05:07:01Z"
+artifacts:
+  - test/ui-quality-manifest.test.ts
+notes:
+  - "scripts/env.sh node --import tsx --test test/ui-quality-manifest.test.ts: exit 0, 49 tests, 49 pass, 0 fail."
+  - "scripts/env.sh npm run typecheck: exit 0."
+  - "scripts/env.sh npm ci --ignore-scripts from the lock file: exit 0. npm audit: exit 0, found 0 vulnerabilities (js-yaml 4.3.2, argparse 2.0.1, @types/js-yaml 4.0.9)."
+  - "scripts/env.sh npm test (2026-12-02T03:05:12Z to 05:03:12Z, 7079.9 s): exit 1; 1175 tests, 1174 pass, 1 fail, 0 cancelled, 0 skipped. The failure is test/crawler.test.ts:913, 'flow-suggester AC3' (the mobile crawl did not reach the 'Create campaign' dialog). This story changes no crawler code. Rerun alone (--test-name-pattern) at 1-minute load 31 to 47: exit 0, 1 pass, in 205.4 s. The failure depends on host load."
+  - "posttest checks run by hand, because the failing run skipped them: check-sandbox-home exit 0 (empty), check-tmp-spill check exit 0."
+  - "metric ui_quality.views_with_manifest_entry: 18 (baseline 0, target 18)."

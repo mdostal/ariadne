@@ -1,0 +1,191 @@
+id: e2e-per-lane-ports
+epic: ui-quality-passes
+title: The browser suite takes its ports and root from a slot number
+status: pending
+complexity: medium
+methodology: bdd
+step: 1
+depends_on: [epic-base-and-timing]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: e2e.full_suite_runs_possible_at_once
+  direction: up
+  unit: count
+  baseline: 1
+  target: 3
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the slot numbers for which the three ports (3301 + 3(k-1) to 3303 + 3(k-1)) and the root are distinct and under 3310: k = 1, 2, 3. Proved by the unit check of the slot arithmetic and by two full runs of `scripts/env.sh npm --prefix ui run test:e2e` in slots 1 and 2, side by side in two worktrees, both exiting 0"
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Today the browser suite cannot run twice on the host: ui/e2e/env.ts fixes ports 3301 to 3303 and the root
+  `$TMPDIR/ariadne-ui-e2e`, and ui/playwright.config.ts deletes that root when it loads. Fix round 1 runs
+  many lanes side by side, each of which must run the full suite before it merges. This story makes one slot
+  number set the three ports and the root, gives each slot a lock, and fails a run early when a port is taken.
+  It is not part of the proof; it rides in Step 1 because every later lane needs it.
+
+  It fixes the suite's half of the port rule in contract C6: the suite's slots take 3301 to 3309, three ports
+  per slot; sandbox instances take 3310 to 3399; port 3200 is never used.
+
+  Decisions that bind it:
+  - With nothing set the slot is 1 and everything is as today (ports 3301 to 3303, root
+    `$TMPDIR/ariadne-ui-e2e`), so no existing command or document changes meaning.
+  - Slot k takes ports 3301 + 3(k-1) to 3303 + 3(k-1). The highest slot stays under 3310, so k is 1, 2 or 3.
+    The number of slots in use on the host is the one epic-base-and-timing recorded.
+  - The specs keep importing their ports and paths from ui/e2e/env.ts; none of them is edited.
+
+  DO: ui/e2e/env.ts (slot to ports and root), ui/playwright.config.ts (own root only, the slot lock, the
+  port check), ui/e2e/global-setup.ts (root from the slot).
+  DO NOT: edit any spec (ui/e2e/scores-curves.spec.ts and ui/e2e/headers.spec.ts pick up their ports through
+  the import); change scripts/check-test-env.mjs; add projects, workers or axe tags (mobile-projects-harness);
+  touch the sandbox script or its port range; change what the suite tests.
+acceptance_criteria:
+  - "Given no slot variable in the environment, when the suite's configuration is loaded, then the slot is 1: E2E_PORT, FRAMER_PORT and NO_REPO_CURVES_PORT are 3301, 3302 and 3303 and E2E_ROOT is `$TMPDIR/ariadne-ui-e2e`, exactly as at 7567073."
+  - "Given the slot variable set to k (1, 2 or 3), when the configuration is loaded, then the three ports are 3301 + 3(k-1), 3302 + 3(k-1) and 3303 + 3(k-1), BASE_URL uses the first, and E2E_ROOT (with E2E_HOME, E2E_RUNS, RUNS_SUMMARY, STUB_LOG and SERVER_LOG under it) is a root of that slot only. A value that is not 1, 2 or 3 fails the load with a message naming the variable, so no slot's ports reach 3310."
+  - "Given a run in slot 2 while slot 1's root holds files, when ui/playwright.config.ts loads in the runner, then it deletes and recreates only slot 2's root, and slot 1's root is byte-identical afterwards; ui/e2e/global-setup.ts wipes only the `runs` folder of its own slot."
+  - "Given two worktrees of the branch, when `ARIADNE_E2E_SLOT=1 scripts/env.sh npm --prefix ui run test:e2e` runs in one and the same command with slot 2 runs in the other at the same time, then both exit 0, including ui/e2e/scores-curves.spec.ts (its second server on NO_REPO_CURVES_PORT) and ui/e2e/headers.spec.ts (its framing origin on FRAMER_PORT)."
+  - "Given a process already listening on any one of the slot's three ports, when a run starts in that slot, then it fails before the first test with a message that names the port (triage t-014), and it does not test the leftover server."
+  - "Given a run in slot k, when it starts, then it takes the lock for slot k under /pantheon/scratch/ariadne/ui-quality/slots/ and holds it until the run ends; a second run started in the same slot waits for the lock instead of deleting the first run's root, and proceeds when the first ends. A lock whose holder is no longer alive does not block."
+  - "Given the finished story, when `scripts/env.sh npm --prefix ui run test:e2e` (slot 1), `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then all exit 0, the pretest and posttest host-rule checks hold, and `git status --porcelain` shows only the three harness files."
+steps:
+  - id: research
+    description: >-
+      Read ui/e2e/env.ts, ui/playwright.config.ts and ui/e2e/global-setup.ts; find every import of a port or
+      path from ui/e2e/env.ts in ui/e2e/*.spec.ts (guards, headers, progress, measure, suggestions and
+      scores-curves use the ports) to confirm none hard-codes 3301 to 3303; read triage t-014 in
+      .pHive/triage/queue.yaml; read the slot count and rule in docs/ui-quality/README.md; note that Playwright
+      loads the config in the runner and again in each worker (TEST_WORKER_INDEX), and that the web server
+      starts on E2E_PORT before or after global setup.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria: the default slot equals today's values; slot arithmetic and the refused values; own root only; two slots side by side; a taken port named before the first test, for each of the three ports; the slot lock held, waited for, and taken over from a dead holder."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      In ui/e2e/env.ts read the slot from `ARIADNE_E2E_SLOT` (default 1; only 1, 2 or 3) and derive the three
+      ports and E2E_ROOT from it (slot 1 keeps `ariadne-ui-e2e`; slot k uses `ariadne-ui-e2e-<k>`). In
+      ui/playwright.config.ts, in the runner branch that resets the root today, first take the slot's lock
+      under /pantheon/scratch/ariadne/ui-quality/slots/ (waiting if it is held), then check that the slot's
+      three ports are free and fail naming any that is not, then reset the slot's own root; release the lock
+      when the run ends. ui/e2e/global-setup.ts keeps wiping E2E_RUNS, now the slot's.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the checks from the specs: the slot arithmetic for k = 1, 2, 3 and a refused value (a small
+      node:test or a Playwright-free script importing ui/e2e/env.ts with the variable set); a listener planted
+      on each of the three ports in turn; a planted file in another slot's root; two full runs in slots 1 and
+      2 in two worktrees at the same time; two starts in one slot to show the wait. Record the wall time of
+      the side-by-side runs beside the single-run figure from docs/ui-quality/README.md, in the story report (reported, not
+      asserted).
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that the default is byte-for-byte today's behaviour, that no spec was edited, that the config can delete only its own slot's root, that no slot can reach port 3310, that the lock cannot deadlock on a dead holder, and that the port check runs before the web server starts."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (CommonJS under ui/)", browser: "@playwright/test 1.64.1, one project, one worker", ui: "Next.js 16 standalone build served by the config's webServer"}
+  key_files:
+    - {path: ui/e2e/env.ts, purpose: "ports at lines 8 to 13 and E2E_ROOT; every spec imports from here"}
+    - {path: ui/playwright.config.ts, purpose: "deletes E2E_ROOT in the runner on load; starts the web server on E2E_PORT with reuseExistingServer false"}
+    - {path: ui/e2e/global-setup.ts, purpose: "wipes E2E_RUNS and regenerates the fixture runs once per run"}
+    - {path: ui/e2e/scores-curves.spec.ts, purpose: "starts a second standalone server on NO_REPO_CURVES_PORT (line 97). Affected, unchanged"}
+    - {path: ui/e2e/headers.spec.ts, purpose: "listens on FRAMER_PORT as a second origin (line 92). Affected, unchanged"}
+    - {path: scripts/check-test-env.mjs, purpose: "pretest:e2e host-rule check that HOME and TMPDIR are under /pantheon. Affected, unchanged"}
+    - {path: .pHive/triage/queue.yaml, purpose: "t-014: e2e servers should check the port is free before polling; read only"}
+    - {path: docs/ui-quality/README.md, purpose: "NEW in epic-base-and-timing: the number of suite slots and the rule; read only"}
+files_to_modify:
+  - {file: ui/e2e/env.ts, change: "the slot number (ARIADNE_E2E_SLOT, default 1, only 1 to 3) sets E2E_PORT, FRAMER_PORT, NO_REPO_CURVES_PORT and E2E_ROOT"}
+  - {file: ui/playwright.config.ts, change: "in the runner: take the slot's lock, check the slot's three ports are free and name any that is not, reset only the slot's root; release the lock at the end of the run"}
+  - {file: ui/e2e/global-setup.ts, change: "root from the slot (it already uses E2E_RUNS and RUNS_SUMMARY from env.ts; update the header comment and anything that names the fixed root)"}
+code_examples:
+  - title: "Today's fixed ports and root (ui/e2e/env.ts): the values slot 1 must keep"
+    file: ui/e2e/env.ts
+    snippet: |
+      /** The UI under test (production standalone build). Fixed, in 3300-3399, away from `ariadne ui`'s 3200. */
+      export const E2E_PORT = 3301;
+      /** The second local origin that tries to frame the UI (headers.spec.ts). */
+      export const FRAMER_PORT = 3302;
+      export const BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
+      /** A second standalone server started by scores-curves.spec.ts without ARIADNE_CURVES_REPO (fail closed). */
+      export const NO_REPO_CURVES_PORT = 3303;
+
+      export const E2E_ROOT = path.join(os.tmpdir(), "ariadne-ui-e2e");
+      export const E2E_HOME = path.join(E2E_ROOT, "home");
+      export const E2E_RUNS = path.join(E2E_ROOT, "runs");
+  - title: "The reset that deletes the root on load, in the runner only (ui/playwright.config.ts): the lock and the port check go here"
+    file: ui/playwright.config.ts
+    snippet: |
+      // Reset once, in the runner (workers load this file too and must not wipe it).
+      if (!process.env.TEST_WORKER_INDEX) {
+        fs.rmSync(E2E_ROOT, { recursive: true, force: true });
+        fs.mkdirSync(`${E2E_HOME}/jobs`, { recursive: true, mode: 0o700 });
+        fs.mkdirSync(E2E_RUNS, { recursive: true, mode: 0o700 });
+        fs.writeFileSync(STUB_LOG, "");
+        fs.writeFileSync(SERVER_LOG, "");
+      }
+  - title: "Global setup wipes only E2E_RUNS and regenerates it (ui/e2e/global-setup.ts)"
+    file: ui/e2e/global-setup.ts
+    snippet: |
+      export default function globalSetup(): void {
+        fs.rmSync(E2E_RUNS, { recursive: true, force: true });
+        const r = spawnSync(process.execPath, ["--import", "tsx", "ui/e2e/fixtures/make-runs.ts", E2E_RUNS], {
+          cwd: REPO,
+          env: { ...process.env, ARIADNE_RUNS: E2E_RUNS },
+          encoding: "utf8",
+          timeout: 900_000,
+        });
+        if (r.status !== 0) {
+          throw new Error(`make-runs.ts failed (exit ${r.status ?? r.signal ?? r.error?.message}):\n${r.stderr}`);
+        }
+design_decisions:
+  - decision: "The slot is read from one environment variable, `ARIADNE_E2E_SLOT` (a proposed name the story may change; the default is 1; the only values are 1, 2 and 3). Slot k's ports are 3301 + 3(k-1), 3302 + 3(k-1) and 3303 + 3(k-1)."
+    rationale: "Outline criteria 1 and 2 and C6: three ports per slot, 3301 to 3309, the highest slot under 3310 where sandbox instances begin. One variable keeps a lane's whole suite configuration to one setting."
+  - decision: "Slot 1's root stays `$TMPDIR/ariadne-ui-e2e`; slot k's root is `$TMPDIR/ariadne-ui-e2e-<k>`."
+    rationale: "Criterion 1 requires today's root with nothing set; 'its own root' for other slots is met by a suffix, which keeps every root in $TMPDIR (under /pantheon through scripts/env.sh)."
+  - decision: "Every invocation of this config in a slot takes that slot's lock, not only a run of the whole suite. The lock file is /pantheon/scratch/ariadne/ui-quality/slots/slot-<k>.lock and records the holder's pid; a lock whose holder is dead is taken over."
+    rationale: "Outline criterion 6. Any invocation starts the web server on the slot's ports and deletes the slot's root on load, so two invocations in one slot can never coexist, whatever they run. A pid in the lock keeps a killed run from blocking the slot for ever."
+  - decision: "The port check covers all three ports and runs in the config's runner branch, before the root is reset and before the web server starts."
+    rationale: "Criterion 5 and t-014. Playwright itself reports only the web-server port, and the order of global setup and server start is not fixed (ui/e2e/global-setup.ts header), so a check in global setup could find the suite's own server on the first port."
+  - decision: "Side-by-side runs use two worktrees. One checkout cannot host two runs."
+    rationale: "The web-server command runs `npm ci` and `npm run build` inside ui/, so two runs in one checkout would rewrite each other's node_modules and .next. A lane already has its own worktree."
+cross_cutting:
+  - {concern: documentation, action: "Update the header comments of ui/e2e/env.ts, ui/playwright.config.ts and ui/e2e/global-setup.ts, which state the fixed root and ports today. README.md's section on the two Playwright configs is written by final-grade-scorecard."}
+risks:
+  - {severity: medium, description: "Outline risk 8: host load makes two side-by-side runs slow or fails a time-based test in one of them.", mitigation: "Acceptance is that both runs hold, not a duration; a test that fails only under load goes to triage and is not retried until it holds; the wall time is recorded, not asserted."}
+  - {severity: medium, description: "A spec or helper still hard-codes 3301 to 3303 or the fixed root, so it passes in slot 1 and fails in slot 2.", mitigation: "The research step greps ui/e2e for the literals; criterion 4 runs the whole suite in slot 2."}
+  - {severity: low, description: "A stale lock blocks a slot after a killed run.", mitigation: "The lock records its holder's pid and is taken over when that pid is dead; criterion 6 tests it."}
+  - {severity: low, description: "The lock is taken in the runner but never released because the run is interrupted.", mitigation: "Release in the config's teardown and on process exit; the dead-holder rule covers what remains."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) With nothing set, the slot is 1: ports 3301 to 3303 and the root `$TMPDIR/ariadne-ui-e2e`, as today.
+      (2) One slot number sets the three ports and the root: slot k takes ports `3301 + 3(k−1)` to `3303 + 3(k−1)` and its
+      own root. The highest slot's ports stay under 3310. (3) The config deletes only its own root. (4) Two full suite
+      runs in different slots, side by side, both hold.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) A port already in use fails the run before the first test, naming the port (t-014). (6) A full run takes the
+      lock for its slot under `/pantheon/scratch/ariadne/ui-quality/slots/` and waits if it is held.
+      Metric: full browser-suite runs possible at once, 1 to 3.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Ports. Sandbox instances take 3310 to 3399 under a lock, or the port given by `start --port N`, so a crawl's origin
+      survives a restart. The browser suite's slots take 3301 to 3309, three ports per slot. Port 3200 is never used.
+      Contracts: none. It fixes the suite's half of the port rule in C6.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      The e2e setup is the safe target, with three traps. It serves the standalone build with a stub CLI and a throwaway
+      home. But `ui/e2e/env.ts` fixes both the ports and the root (`$TMPDIR/ariadne-ui-e2e`), `ui/playwright.config.ts`
+      deletes that root when it loads, and `scripts/env.sh` defaults `ARIADNE_HOME` to the real home.

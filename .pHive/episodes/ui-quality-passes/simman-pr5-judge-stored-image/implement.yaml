@@ -1,0 +1,17 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T19:10:00Z"
+artifacts:
+  - "simman:engine/judge.mjs (new: C2/C3 loaders, selectCriteria, buildPrompt + PROMPT_TEMPLATE/PROMPT_HASH, replySchema, checkReply, buildCell, countFindings, describeError, checkJudgeConfig, judgeImages)"
+  - "simman:cli/judge.mjs (new: flags, role=path images, --image-root, --session, --report 0600 wx, output redaction)"
+  - "simman:cli/run.mjs (judge dispatch and USAGE lines)"
+  - "simman:engine/providers.mjs (image lists, opts.responseSchema, geminiSchema/openaiSchema, structuredOutputFor, requestSettings, status/reason on HTTP errors, Google thought parts dropped from text)"
+  - "simman:engine/browser-context.mjs (SPECULATION_RULES_OFF: attribute, attribute-node, NamedNodeMap, type and Attr value/nodeValue/textContent setters store text/plain)"
+  - "simman:docs/judge.md (new), README.md (Judging stored screenshots; speculation routes), CHANGELOG.md [Unreleased]"
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/simman-smoke.ts
+  - scenarios/ui-quality/smoke/simman-pr5-judge-stored-image.yaml
+simman_commit: 2af1cf7353faab5e3088c34fc6c5965fd7a34159
+notes:
+  - "judge-session.ts: calls `simman judge` with C4's command line (image relative to the capture root via --image-root, --view, --page-state, --context, --build-id, --session, --config <session>/judge-config.yaml carrying the judge role's model/temperature/thinking) and stores the judge's own report after checkJudgeReport (exact C4 keys at every level, values sent come back, calls + retries <= asks x 4). Ledger calls count calls + retries. Needed because the pin moves to a SimMan without the prototype's --model/--temperature/--thinking flags."
+  - "simman-smoke.ts: story options --judge-persona <file> and --judge-asks <n> (default 3). After step 4 stores the images, it judges the first viewport image (rubric scenarios/ui-quality/rubric.yaml) through runChild holding the Gemini key; the run child holds none. The report (file and stdout, which must match) must pass checkJudgeReport, show non-zero usage and pass usageProblem; its measured tokens settle the line (requests = calls + retries); any refusal settles the whole reservation (judge asks x 4 calls)."

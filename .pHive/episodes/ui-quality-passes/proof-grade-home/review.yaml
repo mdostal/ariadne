@@ -1,0 +1,18 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T11:20:00Z"
+verdict: needs_optimization
+reviewer: security re-review (Hive reviewer, plan ui-quality-passes), fixes in e2b6c52
+summary: >-
+  All eight earlier findings verified fixed by probe: a \u-escaped stand-in key is flagged in compact,
+  pretty and line JSON and readChildJson refuses (exit 6, file deleted, value not in the message); main
+  takes the runner's core limit from unlimited to 0 0; a missing or short report settles the worst case;
+  six concurrent takers over a planted stale lock never overlap; a portunus planted first on PATH is ignored.
+  Resolving the key before charging cannot allow an unreserved call: the reserved line is appended before
+  resolveKey, and no child runs before the invocation is charged. typecheck 0, scenario lint 12/12,
+  ui-sandbox 78/78. One remaining improvement: if the flock helper is killed mid-section, the kernel
+  releases the lock while the runner is still inside, and a second taker entered (probe). Fix by locking a
+  file descriptor the runner owns (open <host>.lock, then flock -x -w N 3 with that fd as stdio[3], and
+  close it to release), so only the runner's death can release it. Nit: the builder committed the review
+  marker in e2b6c52. calibration-run, capture and rubric may build on this key path; the owner's explicit
+  confirmation is still owed before calibration-run spends.

@@ -1,0 +1,113 @@
+# Changelog
+
+Ariadne follows [semantic versioning](https://semver.org/). Before 1.0, a minor version can change
+the CLI or the snapshot format; the change is listed here.
+
+## 0.3.0 (2026-12-16): first public release
+
+Ariadne is now open source under the MIT licence.
+
+### A brand, and a UI that Ariadne redesigned by measuring itself
+
+Three passes of the same loop:
+
+1. Crawl Ariadne's own UI at 1440, 720 and 390 px and score it.
+2. Draw three designs and let a simulated panel of 30 judges pick one.
+3. Build the winner.
+4. Measure again with the same crawl and check parity.
+
+The story, with every number and its source, is at <https://mdostal.github.io/ariadne/story/>.
+
+- **Brand.**
+  - A logo: an A with a thread that loops through it and ends in a node, plus a 2.8 s "fold"
+    animation that shows the final frame under reduced motion.
+  - One brand colour, Rose Madder (#932c66 light, #e48dbf dark).
+  - `tokens.css`: Jost, Source Sans 3 and Source Code Pro (self-hosted, OFL), a 4 px grid, and
+    light and dark values for every colour.
+- **Shell and home.**
+  - An inbox of what needs attention, grouped by severity, each item ending in its action.
+  - Three tabs: Inbox, Sets and Jobs.
+  - Go to (Ctrl/Cmd K) jumps to any set, snapshot, graph or job.
+- **Data views.**
+  - Every view opens on a one-sentence verdict and the worst few items; the full tables stay one
+    click away at the same URLs.
+  - Download CSV, copy link and copy finding.
+  - The change since the previous crawl.
+- **Phone, split pane and zoom.**
+  - One shell for every width: a top bar on desktop, a bottom bar from 421 to 760 px, and a
+    labelled header at phone width.
+  - List rows open sheets that dock beside the list on wide screens and are dialogs on small ones.
+  - 24 px targets (44 px on touch), and no sideways scroll at 390, 720 or 200 % zoom.
+
+Measured with the same crawl, from before pass 1 to after pass 3 (1440 / 720 / 390):
+
+- Heavy states: 20 / 20 / 19 → 1 / 1 / 1
+- States wider than the screen: 12 / 20 / 66 → 0 / 0 / 0
+- Undersized targets: 594 / 566 / 528 → 0 / 0 / 0
+- Features lost: 0
+
+### UI quality passes
+
+- Judged screenshots:
+  - "visual users" grade stored screenshots against a rubric from a persona's point of view, next
+    to the deterministic checks
+  - this uses [SimMan](https://github.com/firefly-events/simman) and is optional
+- Eleven deterministic checks:
+  - overflow, target size, small text, geometry, gestures, lazy content and more
+  - keyboard specs and accessibility-tree snapshots
+  - reduced-motion and forced-colours modes
+- A UI sandbox: `scripts/ui-sandbox.sh` serves a seeded copy of the UI behind a network stub.
+- Performance budgets:
+  - paginated states, a graph-layout cache, read caches and lossy WebP screenshots
+  - all held to `scripts/perf/budgets.json`
+
+### New commands
+
+- `ariadne parity scan|register|check` checks a redesign for lost features: from the source and
+  from a live control inventory, with every retirement named ([docs/parity.md](docs/parity.md)).
+- `ariadne forecast` gives the scores a planned change should lead to, then checks the new crawl
+  against them ([docs/forecast.md](docs/forecast.md)).
+- `npm run demo` crawls a bundled sample app, scores it and builds the chart. It is the quickest
+  way to try Ariadne.
+
+### Also since 0.2.0
+
+- Signed-in crawls of a pinned preview deployment ([docs/pinned-crawls.md](docs/pinned-crawls.md),
+  [docs/auth.md](docs/auth.md)), including a WebSocket relay with a frame allowlist.
+- The release diff, `ariadne diff` ([docs/diff.md](docs/diff.md)).
+- In-crawl quality facts: overflow, target size, small text and isolated axe
+  ([docs/quality.md](docs/quality.md)).
+- Crawl hardening: a dead or stuck page ends the step, not the session; queue waits, sign-in
+  retries and robots outages are handled.
+- A project site on GitHub Pages: <https://mdostal.github.io/ariadne/>.
+
+### Fixes
+
+- Node 26: undici's `Agent` is looked up at run time, so the WebSocket relay works on Node 26.
+- The killed-browser relay test is skipped off Linux.
+
+### For contributors
+
+- The test and dev tooling no longer assumes the maintainer's host: `ARIADNE_HOST_ROOT` picks
+  where tests write (default `.scratch/host` in your checkout).
+- CI runs both typechecks and the unit suite on GitHub Actions, on Node 22 and 24
+  ([docs/contributing-tests.md](docs/contributing-tests.md)).
+- The old project README is now [docs/reference.md](docs/reference.md).
+
+## 0.2.0 (2026-12-02)
+
+UI complexity scoring:
+
+- Every viewport is crawled as a crawl set, with resumable full-mode chunks, a queue and jobs.
+- Leaf measures per state and flow, with two flow-time engines (KLM/Fitts and Cogulator).
+- Flow suggestions and live priorities.
+- The Next.js review UI.
+
+## 0.1.0 (2026-11-24)
+
+The first working loop:
+
+- the Playwright crawler and its state-graph model
+- screen and flow measures, with contrast in light and dark
+- the chart viewer
+- the guide API, its client and the MCP server

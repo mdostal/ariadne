@@ -1,0 +1,12 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T09:30:00Z"
+verdict: needs_optimization
+notes: >-
+  All eleven criteria pass. The twelve scripts differ from audit.md's fenced blocks only in lane-ops import/file
+  paths, plus --states N in make-synth-set.mjs (reviewer diff). The flayr copy has 0 images, no screens/, and 0 entries
+  with a write bit. The committed files hold no data URL, route or title. The look/act/no-source starts are refused (re-run by the reviewer).
+  The structure counts match the scratch outputs (rows 153/156/122, 1,603/153 = 10.48, 57 per row). The B14 2.35 GB vs 811 MB cause
+  is consistent with the per-set bytes. The start-under-load diagnosis is correct (listRuns is synchronous, so abandoned probes queue
+  listings). Fix: one in-flight probe with a wall-clock deadline. Findings are minor/nit: no REAL-DATA marker on the
+  source copy, the B22 element-count cause is hedged, scripts/perf/*.ts is outside tsconfig, and eed78c2 touches ui/ (identical to 0ff7397).

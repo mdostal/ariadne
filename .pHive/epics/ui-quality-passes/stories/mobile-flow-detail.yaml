@@ -1,0 +1,524 @@
+id: mobile-flow-detail
+epic: ui-quality-passes
+title: "Flow detail in the phone layout: steps as cards with cropped, lazy thumbnails and a full-width seam band"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [mobile-state-detail, mobile-flows-table]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui.known_failure_files.flow_detail
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the files ui/e2e/known-failures/*/flow-detail.*.json that name mobile-flow-detail as fix_story, at the story's commit (the view's check-6 file is counted with the rest: this story deletes it when it makes the step thumbnails lazy); the starting count is the one docs/ui-quality/intake-round-1.md records for this view. Reported beside it, not targeted: this view's cells on docs/ui-quality/scorecard-regrade.json with the paired comparison (changed, direction) from regrade-round-1."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Flow detail (/sets/[setId]/flows/[flowId], G1 views 10b and 10c) shows one flow at one member: member
+  tabs, summary tiles, then a steps table of seven columns (number, from state with a thumbnail, action,
+  engine A's operators and subtotal, engine B's operators and subtotal). Each thumbnail is the whole page
+  scaled to 15rem inside its own 11rem scroll region, scrolled by script to the pressed control. On a phone
+  that is one small scroll region per step inside a table that scrolls sideways. This story builds the
+  addendum's layouts:
+
+  - Phone layout: the steps are an ordered list of cards with the number and the action first. Each
+    thumbnail is cropped around the pressed control and lazy-loaded, and links to State detail. Operators
+    and the subtotal sit below. The joined-flow seam is a full-width band.
+  - The crop is a static position of the same image URL: no new route parameter, and no scroll region per
+    step.
+  - Tablet layout: the table stays, with a narrower thumbnail column.
+  - One DOM serves the table and the cards.
+
+  It follows two stories because it shares files with both. With mobile-state-detail it shares
+  ui/app/components/ScreenshotOverlay.tsx: the step thumbnail is that component's `thumb` variant (lines
+  112-121 and 208-231 at commit 7567073), which is where the per-step scroll region and the scroll-to-box
+  script live. With mobile-flows-table it shares ui/app/sets/[setId]/flows/flows.css and
+  ui/e2e/flows.spec.ts. Line numbers in flows.css below are those of commit 7567073; mobile-foundation and
+  mobile-flows-table edit that file first, so find each rule by its selector.
+
+  LAYOUT CONDITIONS, written this way in every rule this story adds:
+  - Phone layout applies at `(max-width: 720px)`, for any pointer. A half-width desktop window, 720 wide with
+    a mouse, takes it too.
+  - Tablet layout rules apply from 721px to 1100px, the existing second breakpoint:
+    `(min-width: 721px) and (max-width: 1100px)`.
+  - Target sizes apply at 720px and under, or with a coarse pointer: `(max-width: 720px), (pointer: coarse)`.
+
+  SHARED PATTERNS AND MOTION. Cards, the sort select, the phone context bar and the edge hint are the shared
+  classes mobile-foundation put in ui/app/globals.css, listed in the comment that heads that section. This
+  story adds no card or sort-select rule of its own and does not edit globals.css, layout.tsx or a shared
+  component (PrimaryNav, LeafCells, ColumnPicker, SetTabs, FeaturesMemberTabs, ScoreScale, ViewportSwitcher);
+  a shell change it needs is asked for in the story report. "Nothing animates beyond the progress bar"
+  stands: no `transition`, no `animation`, no `scroll-behavior: smooth`, no `behavior: "smooth"`, no
+  `.animate(`. The motion guard (test/ui-motion-guard.test.ts) and the Epic 1 source guards (no style
+  attribute in server-rendered markup, no colour literal, no new palette token) must hold.
+
+  OWNERSHIP. This story owns: ui/app/sets/[setId]/flows/[flowId]/page.tsx, ui/app/components/FlowSteps.tsx,
+  OperatorBreakdown.tsx, EngineAB.tsx, the Flow detail and Engine A/B sections of
+  ui/app/sets/[setId]/flows/flows.css (from line 22 at commit 7567073), the Flow detail tests of
+  ui/e2e/flows.spec.ts, ui/e2e/engine-ab.spec.ts, ui/e2e/mobile/flow-detail.spec.ts,
+  scenarios/ui-quality/views/flow-detail.yaml and the known-failure files for `flow-detail`, the
+  `check-6` file included. In ui/app/components/ScreenshotOverlay.tsx it edits only the `thumb` variant, after
+  mobile-state-detail has merged; the `full` variant, the viewer and ScreenshotOverlay.css stay as that
+  story left them. It does not edit the Flows table section of flows.css or the Flows table tests
+  (mobile-flows-table), ui/app/components/ScreenshotThumb.tsx or the screenshot route
+  (perf-screenshot-route), or the shared components (SetTabs, LeafCells, ScoreScale).
+
+  CONTRACTS (each contract's fields are inlined in the `contracts` block below). The mobile addendum is
+  consumed for every layout statement and for the named assertions: where a criterion says "as the addendum
+  states", the answer is read from the addendum and is not invented here; if the addendum does not answer a
+  statement, the story stops on that statement and reports it. The story owns its C1 file from Step 6,
+  deletes its C8 files, the `check-6` file included, reads C9 and never copies a threshold into a spec, and runs at the C15 sizes
+  against a C6 look instance with fixture data.
+  - Check 6 (thumbnails carry `loading="lazy"`; images further below the viewport than C9's
+    `lazy_distance_px` are not requested on first load; placeholders reserve their aspect ratio) applies to
+    this view's step thumbnails. Their `<img>` is in the `thumb` variant this story edits. Planner ruling:
+    the story that makes a check hold deletes that check's known-failure file, whoever created it and
+    whatever its fix_story field says. This story makes the step thumbnails lazy, so it deletes
+    ui/e2e/known-failures/gesture-lazy/flow-detail.check-6.json in the commit that makes check 6 hold on
+    this view. perf-screenshot-route deletes only the compare view's check-6 file, and mobile-state-detail
+    deletes State detail's. No story leaves a known-failure file in place while its check holds.
+
+  DO: step cards from the existing rows; number and action first; the static crop with the addendum's
+  aspect ratio; `loading="lazy"` on step thumbnails; the thumbnail's link to State detail; the addendum's
+  placeholder for a missing screenshot; operators and subtotal below, for engine A and engine B; the seam
+  as a full-width band; the narrower thumbnail column in the tablet layout; the phone spec with its aria
+  snapshot; the C1 entry; delete the C8 files.
+  DO NOT: add a parameter to /api/screenshot or a new route; crop on the server; keep a scroll region or a
+  scroll script per step; put a button inside a link; render a second copy of the steps; add a card rule;
+  change the `full` variant or the viewer; change a seconds figure's wording ("relative/predicted", never
+  a bare "s"); drop the "Blocked: never pressed" text or the risky outline; invent the crop's aspect ratio
+  or the missing-screenshot placeholder.
+acceptance_criteria:
+  - >-
+    Given Flow detail at any size, when the served HTML is read, then each step appears once: one DOM
+    serves the steps table and the cards.
+  - >-
+    Given a resolved flow in the phone layout, when the steps render, then they are an ordered sequence of
+    cards built from the shared card classes, in step order, each with its step number and its action in
+    words first, and a blocked step still reads "Blocked: never pressed (<risk kind>)".
+  - >-
+    Given a step with a screenshot, when its card renders in the phone layout, then the thumbnail is cropped
+    around the pressed control by a static position of the same image URL
+    (/api/screenshot/<snapshot>/<state>, with no added parameter), its `<img>` has `loading="lazy"`, its box
+    reserves the aspect ratio the addendum states before the image loads, there is no scroll region and no
+    focusable region per step, and the pressed or blocked control is still outlined in its style.
+  - >-
+    Given a step whose state is in this member's graph, when its thumbnail is activated, then State detail
+    of the from-state opens (the `stateHref` built from checked ids), and the link does not contain a
+    button; given a step with no screenshot, or whose state is in another crawl set, then the placeholder
+    the addendum states is shown, with the same reserved size.
+  - >-
+    Given a step card in the phone layout, when it renders, then engine A's operators and subtotal sit
+    below the action, engine B's operators and subtotal below them where the flow has `timings.B`, every
+    seconds figure keeps its relative/predicted label, and the operator key stays under the steps.
+  - >-
+    Given a joined flow in the phone layout, when its steps render, then each segment has its heading
+    ("Segment n · role <role>") and the seam between two segments is a full-width band with the words
+    "role switch: declared seam, not crawled".
+  - >-
+    Given a viewport from 721px to 1100px wide, when the page renders, then the steps table stays and its
+    thumbnail column is narrower than the 16rem of flows.css:37, as the addendum states, with target sizes
+    on the pointer rule.
+  - >-
+    Given the phone layout, when ui/e2e/mobile/flow-detail.spec.ts takes an aria snapshot of a step card,
+    then every value in it is announced with its column name (From state, Action, A operators, A subtotal,
+    B operators, B subtotal) and the step's number.
+  - >-
+    Given check 5 and check 6 at `phone` size on a flow with many steps, when they run, then the page has at
+    most `scroll_owners_max_phone` vertical scroll owner, and thumbnails further below the viewport than
+    `lazy_distance_px` are not requested on first load.
+  - >-
+    Given /sets/<setId>/flows/<flowId> at `desktop` size, when ui/e2e/flows.spec.ts and
+    ui/e2e/engine-ab.spec.ts run, then the steps table, the thumbnails with the outlined control, the
+    segment grouping and seam, the not-found state, engine B's columns and the hostile-data tests hold, with
+    assertions changed only where markup differs.
+  - >-
+    Given ui/e2e/mobile/flow-detail.spec.ts, when it runs through ui/playwright.sandbox.config.ts in the `phone`
+    and `tablet` projects against a look instance seeded with the worst-case set, then it asserts each of the
+    addendum's named assertions for this view, with the assertion's name in the test title, and every test
+    holds.
+  - >-
+    Given the story's diff, when it is searched, then it adds no card or sort-select rule (cards use the
+    shared classes of ui/app/globals.css), edits no file outside this story's files_to_modify, and adds no
+    `transition`, `animation` or smooth scrolling; `scripts/env.sh npm test`, which runs the motion guard and
+    the source guards, exits 0.
+  - >-
+    Given the branch tip, when `scripts/env.sh npm run typecheck`, the existing suite
+    (`scripts/env.sh npm run test:ui`) and the full run of ui/playwright.sandbox.config.ts are run, then each
+    exits 0; every check and every test listed in scenarios/ui-quality/views/flow-detail.yaml that exists at this
+    commit holds at the sizes C9's `check_sizes` and the entry give, the desktop tree snapshot included; and
+    no file ui/e2e/known-failures/*/flow-detail.*.json remains whose check holds: none that names this story, and not
+    gesture-lazy/flow-detail.check-6.json, which this story deletes when its lazy thumbnails make check 6 hold.
+steps:
+  - id: research
+    description: >-
+      Read the Flow detail section of the mobile addendum at 390 and 768 and list its named assertions,
+      the crop's aspect ratio, the missing-screenshot placeholder, the `primary` selector and the
+      exceptions. Read the shared card classes in ui/app/globals.css. Read FlowSteps.tsx (StepRow at
+      73-123, the table at 161-215, the seam and segment rows), the `thumb` variant of
+      ScreenshotOverlay.tsx as mobile-state-detail left it, OperatorBreakdown.tsx, EngineAB.tsx, the page
+      (member tabs at 232, FlowSteps at 284), flows.css as mobile-flows-table left it, and the
+      known-failure files for `flow-detail`, including whether a check-6 file is still there.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specifications from the acceptance criteria and the addendum's named
+      assertions before implementing: one DOM; cards in step order with number and action first; a static
+      crop of the same URL with the addendum's aspect ratio; lazy loading; no region per step; the
+      thumbnail link; the placeholder; operators and subtotals below for both engines; the seam band; the
+      tablet thumbnail column; each value announced with its column name.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Build to the Flow detail section of the mobile addendum
+      (.pHive/design/ariadne-ui-g1/mobile-addendum.md), which this step cites for the crop's aspect ratio
+      and the missing-screenshot placeholder. In the `thumb` variant of ScreenshotOverlay.tsx replace the
+      scroll region and the scroll-to-box effect with a static crop positioned from the control's box
+      (set through React's style prop after mount, as box positions are, or through classes; no style
+      attribute is server-rendered), and add `loading="lazy"`. In FlowSteps.tsx give rows and cells the
+      shared card classes and a column name per value, and make the thumbnail the link to State detail.
+      Adjust OperatorBreakdown.tsx and EngineAB.tsx so operators and subtotals sit below in a card. In the
+      Flow detail section of flows.css add the phone and tablet rules under the three layout conditions and
+      remove `.ov-thumb .shot-scroll`. Write ui/e2e/mobile/flow-detail.spec.ts, update the C1 entry, and
+      delete the known-failure files once their checks hold.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behaviour specifications. Run ui/e2e/mobile/flow-detail.spec.ts in the `phone` and
+      `tablet` projects of ui/playwright.sandbox.config.ts against a look instance (scripts/ui-sandbox.sh
+      start --mode look; base URL from its state.json) seeded with the worst-case set. Run the sweep, geometry
+      and gesture-lazy specs for this view and confirm each check in its C1 entry holds with its
+      known-failure file deleted. Run ui/e2e/flows.spec.ts and ui/e2e/engine-ab.spec.ts in the existing suite, `scripts/env.sh npm test` and
+      `scripts/env.sh npm run typecheck`. Include the phone aria snapshot of a step card, a joined flow, a blocked step and a step with no screenshot. Count image requests on first load for check 6.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check against the addendum statement by statement, and against the ownership line: no file outside
+      files_to_modify, no edit to globals.css or a shared component, no card or sort-select rule, no
+      `transition` or `animation`, no style attribute in server-rendered markup, no colour literal. Check
+      the three layout conditions are written as the outline gives them, that no threshold number is copied
+      into a spec, and that the C1 entry's `primary` and `exceptions` are the addendum's. Check that the image URL has no added parameter, that no step has a scroll or focusable region, that no link contains a button, that only the thumb variant of ScreenshotOverlay.tsx changed and that the Flows table section of flows.css is untouched.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Commit to feat/ui-quality-passes as one commit, so the story can be reverted alone. The story report
+      lists any shell change asked for, any addendum statement the build could not meet as written, and the
+      known-failure files deleted. After wave 2 merges, one full browser-suite run (both configs) and one
+      `npm test` run on the branch tip must hold before wave 3 is dispatched.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, plain CSS with tokens, nonce CSP (no style attributes)", test: "@playwright/test 1.64.1, @axe-core/playwright 4.14.0, node:test via tsx", run: "scripts/env.sh for every command; sandbox instances from scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: .pHive/design/ariadne-ui-g1/mobile-addendum.md, purpose: "Created by mobile-addendum. The Flow detail section at 390 and 768, its named assertions, its primary selector and exceptions"}
+    - {path: ui/app/globals.css, purpose: "Not edited. Holds the shared card, sort-select, context-bar and edge-hint classes and the pointer rule, from mobile-foundation"}
+    - {path: "scenarios/ui-quality/views/flow-detail.yaml", purpose: "Created by view-manifest (C1). This story owns it from Step 6"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "Created by mobile-projects-harness (C9), values from mobile-foundation. Read by the specs; not edited"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "Created by mobile-projects-harness. Runs ui/e2e/mobile/ in the phone and tablet projects with no web server"}
+    - {path: ui/e2e/mobile/shell.spec.ts, purpose: "Created by mobile-foundation. The pattern for a phone spec: one test per named assertion, values read from C9"}
+    - {path: test/ui-motion-guard.test.ts, purpose: "Created by hive-wiring-and-guards. Fails on any transition or added animation under ui/"}
+    - {path: "ui/app/sets/[setId]/flows/[flowId]/page.tsx", purpose: "Server page. Member tabs at 232-252; tiles and caveat at 268-269; FlowSteps at 284-292. Prepares each step's thumb, stateHref, action, operators and subtotals"}
+    - {path: ui/app/components/FlowSteps.tsx, purpose: "The steps table: StepRow at 73-123 (thumbnail at 82-88, state link at 89-98), table at 161-215, seam row at 191-200, segment row at 201-208"}
+    - {path: ui/app/components/ScreenshotOverlay.tsx, purpose: "The thumb variant: scroll-to-first-box effect at 112-121, markup with its .shot-scroll region at 208-231. mobile-state-detail edits the full variant first"}
+    - {path: ui/app/components/OperatorBreakdown.tsx, purpose: "OperatorList, Subtotal and TotalTile: every seconds figure with its relative/predicted label"}
+    - {path: ui/app/components/EngineAB.tsx, purpose: "EngineTiles, EngineCaveat and EngineBCells: engine B's operators and subtotal beside A's, aligned by step"}
+    - {path: "ui/app/sets/[setId]/flows/flows.css", purpose: "At 7567073: Flow detail section from line 22; step column widths at 36-39; the thumbnail's width and its 11rem scroll region at 45-46; the placeholder at 47; segment row and seam band at 54-78; Engine A/B at 80-86"}
+    - {path: ui/e2e/flows.spec.ts, purpose: "Desktop spec. Flow detail tests (thumbnail per step, seam, not found); mobile-flows-table edits the Flows table tests first"}
+    - {path: ui/e2e/engine-ab.spec.ts, purpose: "Desktop spec for view 10c: three tiles, engine B's columns, the caveat"}
+    - {path: ui/e2e/mobile/gesture-lazy.spec.ts, purpose: "Created by clean-checks-gesture-lazy. Checks 5 and 6 for this view"}
+    - {path: test/ui-guard-exceptions.ts, purpose: "Created by hive-wiring-and-guards. Lists the style-prop uses in ScreenshotOverlay.tsx that the source guards allow"}
+contracts:
+  - id: mobile-addendum
+    role: consumes
+    file: .pHive/design/ariadne-ui-g1/mobile-addendum.md
+    fields: >-
+      The Flow detail section at 390 and 768: order of regions, what collapses, exceptions, page states and a
+      named assertion per statement; the `primary` selector and the exceptions for this view; the
+      cross-cutting rules. Every "as the addendum states" in the acceptance criteria is answered there and
+      nowhere else. Sign-off is pending in .pHive/design/index.yaml; this story starts on the architect's
+      verdict and the independent design review.
+  - id: C1
+    role: consumes; owns the file from Step 6
+    file: "scenarios/ui-quality/views/flow-detail.yaml"
+    fields: >-
+      schema (1); id; kind (route); source; route; seed (worst-case); page_states (name to C16 key); primary
+      (what check 11 treats as the primary content; this story writes the addendum's); scroll_stops; sizes
+      (C15 ids); checks; tests; exceptions, each {check, selector, rule, mirror} with rule a key of C9's
+      exception_rules, where `equivalent` exempts a target because an equivalent control exists and `mirror`
+      names the selector measured in its place (this story writes the addendum's); budgets. The loader
+      scripts/ui-quality/manifest.ts rejects an unknown key or schema.
+  - id: C8
+    role: consumes; deletes its own files
+    file: "ui/e2e/known-failures/<family>/flow-detail.<check-id>.json"
+    fields: >-
+      schema (1); family (sweep | geometry | gesture-lazy | keyboard | a11y-tree | viewer-guide); view; check
+      (check-1 to check-11 or a test id); sizes; scheme; fix_story; recorded; note. While a file exists its
+      check is expected to fail at the listed sizes, and the run fails if it holds there; with no file, a
+      failing check fails the run. This story deletes every file for view flow-detail that names it as
+      fix_story, and the view's check-6 file when its lazy thumbnails make check 6 hold (planner ruling: the story
+      that makes a check hold deletes that check's file).
+  - id: C9
+    role: consumes
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: >-
+      schema (1); source (mobile-addendum, after mobile-foundation); target_min_px; target_gap_px;
+      text_min_rem; control_text_min_px_touch; sticky_max_fraction {phone, tablet}; scroll_owners_max_phone;
+      chrome_max_fraction_phone; map_max_fraction_phone; lazy_distance_px; exception_rules (inline-link: 24px
+      for an anchor with display inline whose parent block holds other text, global; equivalent: measure the
+      mirror, per view); check_sizes. Specs read these values; no number is copied into a spec. A null
+      threshold makes its test a listed skip, never a hold.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: "phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch; tablet-landscape 1024x768 scale 2 touch (check 2); half-window 720x900 scale 1 mouse; reflow 320x844 scale 2 touch (check 1); desktop 1440x900 scale 1 mouse; desktop-suite 1280x720 scale 1 mouse (the existing suite)."
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: "base_url, pid, mode (look), stub (deny-all), data (fixture), build_sha, seed_id. The sandbox config takes its base URL from this file only, after the liveness check: the pid is alive and a GET of base_url returns 200."
+files_to_modify:
+  - {file: "ui/app/sets/[setId]/flows/[flowId]/page.tsx", change: "232: member tabs as the addendum states for the phone layout. 284: FlowSteps gets what the card and the crop need (the control's box is already passed). No change to reads"}
+  - {file: ui/app/components/FlowSteps.tsx, change: "Rows and cells carry the shared card classes and a column name per value; number and action first; the thumbnail is the link to State detail; the addendum's placeholder; seam and segment rows as full-width bands. One render of the steps"}
+  - {file: ui/app/components/OperatorBreakdown.tsx, change: "Operators and subtotal lay out below the action in a card; wording and labels unchanged"}
+  - {file: ui/app/components/EngineAB.tsx, change: "Engine B's operators and subtotal lay out below A's in a card; tiles wrap in the phone layout"}
+  - {file: ui/app/components/ScreenshotOverlay.tsx, change: "The thumb variant only (112-121, 208-231 at 7567073): a static crop around the control's box in place of the scroll region and its script; loading=lazy; no focusable region; the box drawn as a mark when the thumbnail is a link. The full variant and the viewer are not touched"}
+  - {file: "ui/app/sets/[setId]/flows/flows.css", change: "Flow detail and Engine A/B sections only. 36-39: column widths, narrower thumbnail column in the tablet layout. 45-47: the crop's box with the addendum's aspect ratio; .ov-thumb .shot-scroll removed. Seam band full width in the phone layout. No card rule"}
+  - {file: ui/e2e/flows.spec.ts, change: "Flow detail tests updated only where markup differs (the thumbnail is no longer a scroll region)"}
+  - {file: ui/e2e/engine-ab.spec.ts, change: "Updated only where markup differs"}
+  - {file: test/ui-guard-exceptions.ts, change: "Created by hive-wiring-and-guards. Only if the entries for ScreenshotOverlay.tsx must follow moved lines or the crop's style-prop use; no new file is added to the list"}
+  - {file: "ui/e2e/mobile/flow-detail.spec.ts", change: "NEW. The addendum's named assertions for this view, in the phone and tablet projects of the sandbox config; a phone aria snapshot of a step card"}
+  - {file: "scenarios/ui-quality/views/flow-detail.yaml", change: "Created by view-manifest. Write the addendum's primary selector and exceptions; this story owns the file from Step 6"}
+  - {file: "ui/e2e/known-failures/<family>/flow-detail.<check-id>.json", change: "Created by the Step 4 check stories. Delete every file for this view once its check holds: each one that names this story, and gesture-lazy/flow-detail.check-6.json when this story's lazy thumbnails make check 6 hold"}
+code_examples:
+  - title: "A step row today: the thumbnail is ScreenshotOverlay's thumb variant, and the state link is separate text below it"
+    file: ui/app/components/FlowSteps.tsx
+    snippet: |
+      <td className="step-from">
+        {s.thumb ? (
+          <ScreenshotOverlay variant="thumb" src={s.thumb.src} width={s.thumb.width} height={s.thumb.height} foldY={null} alt={alt} layers={[stepLayer(s)]} />
+        ) : (
+          <p className="shot-missing ov-thumb-missing" data-no-screenshot>
+            {s.inGraph ? "No screenshot" : "No screenshot: this state is in another crawl set"}
+          </p>
+        )}
+        <span className="step-state">
+          {s.stateHref ? (
+            <a href={s.stateHref} data-state-link>
+              {shown}
+            </a>
+          ) : (
+            shown
+          )}
+          {s.route && s.route !== shown && <span className="step-route mono">{s.route}</span>}
+        </span>
+      </td>
+  - title: "The thumb variant: a focusable scroll region per step, which goes"
+    file: ui/app/components/ScreenshotOverlay.tsx
+    snippet: |
+      return (
+        <div className="ov-thumb" data-ready={placed ? "" : undefined}>
+          <div className="shot-scroll" role="region" aria-label={`Screenshot: ${alt}`} tabIndex={0}>
+            <div className="shot-frame zoom-fit" data-zoom="fit">
+              {/* A plain <img>: the image is local and already sized; there is no optimizer (SEC MIN-4). */}
+              <img ref={image} src={src} width={width} height={height} alt={alt} onError={() => setBroken(true)} data-shot />
+              {visible.map((layer) => (
+                <div key={layer.id} className="ov-layer" role="group" aria-label={`${layer.name} boxes`} data-layer={layer.id}>
+                  {boxesOf(layer)}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+  - title: "The script that scrolls each thumbnail to its box; a static crop replaces it"
+    file: ui/app/components/ScreenshotOverlay.tsx
+    snippet: |
+      // A thumbnail opens on its first box: the pressed control may sit far below the top of the page.
+      useEffect(() => {
+        if (variant !== "thumb" || !placed) return;
+        const box = boxes.current.values().next().value;
+        const region = box?.closest(".shot-scroll");
+        if (!box || !region) return;
+        const b = box.getBoundingClientRect();
+        const r = region.getBoundingClientRect();
+        region.scrollTop += b.top - r.top - r.height / 3;
+      }, [variant, placed]);
+  - title: "Step column widths and the thumbnail's scroll region in the stylesheet"
+    file: "ui/app/sets/[setId]/flows/flows.css"
+    snippet: |
+      .flow-steps { width: 100%; }
+      .flow-steps td, .flow-steps th { vertical-align: top; }
+      .flow-steps .step-n { width: 2.5rem; }
+      .flow-steps .step-from { width: 16rem; }
+      .flow-steps .step-action { min-width: 12rem; overflow-wrap: anywhere; }
+      .flow-steps .step-subtotal { text-align: right; min-width: 9rem; }
+      .step-state { display: block; margin-top: 0.3rem; overflow-wrap: anywhere; }
+      .step-route { display: block; font-size: 0.75rem; color: var(--steel-text); }
+      .step-blocked { display: block; margin-top: 0.3rem; }
+
+      /* A step thumbnail: the full page scaled to the cell's width, scrolled to its box (ScreenshotOverlay, 'thumb'). */
+      .ov-thumb { width: 15rem; max-width: 100%; }
+      .ov-thumb .shot-scroll { max-height: 11rem; }
+      .ov-thumb-missing { width: 15rem; max-width: 100%; padding: 1.4rem 0.8rem; text-align: center; }
+  - title: "The seam: already a full-width hatched band in the table; it stays one in the card layout"
+    file: "ui/app/sets/[setId]/flows/flows.css"
+    snippet: |
+      /* The seam: a full-width hatched band; its words sit on a solid label so they keep their contrast. */
+      .seam-row td {
+        padding: 0.4rem;
+        border: 1px dashed var(--ink-soft);
+        background-image: repeating-linear-gradient(45deg, var(--hair) 0 2px, transparent 2px 8px);
+        text-align: center;
+      }
+  - title: "The seam and segment rows in the component"
+    file: ui/app/components/FlowSteps.tsx
+    snippet: |
+      {gi > 0 && seamAt.has(g[0].n - 1) && (
+        <tr className="seam-row" data-seam>
+          <td colSpan={COLUMNS}>
+            <span className="seam-band">
+              <Icon name="arrow-left-right" />
+              {SEAM_TEXT}
+            </span>
+          </td>
+        </tr>
+      )}
+      {joined && (
+        <tr className="segment-row">
+          <th scope="rowgroup" colSpan={COLUMNS} data-segment-heading={g[0].segment}>
+            Segment {g[0].segment + 1}
+            {roles[g[0].segment] ? ` · role ${roles[g[0].segment]}` : ""}
+          </th>
+        </tr>
+      )}
+design_decisions:
+  - decision: >-
+      The crop is a static position of the same image URL: no new route parameter and no scroll region per
+      step.
+    rationale: >-
+      A server crop would add a parameter to a route whose path validation and cache headers are fixed
+      (perf-screenshot-route keeps both), and one image per state is what lets the browser reuse it. A
+      scroll region per step is a scroll trap on a phone and a focus stop per row by keyboard.
+  - decision: >-
+      This story edits the `thumb` variant of ScreenshotOverlay.tsx, although the outline's Files line for
+      it does not list that file.
+    rationale: >-
+      The outline's Parallel line says the story follows mobile-state-detail "because it shares
+      ScreenshotOverlay.*" with it, and the per-step scroll region and scroll script that criterion 3
+      removes exist only in that variant. `depends_on` orders the two edits.
+  - decision: >-
+      One DOM serves the steps table and the cards, and each value carries its column name.
+    rationale: >-
+      Outline review, comment 16. A flow can have dozens of steps, each with an image; rendering cards
+      beside the table would double the markup and the image elements.
+  - decision: >-
+      A thumbnail links to State detail.
+    rationale: >-
+      The thumbnail is the largest target on a card, and the full-size screenshot with its overlay and
+      viewer lives on State detail. The action text in the card remains the parallel text for the outlined
+      control.
+  - decision: >-
+      The tablet layout keeps the table with a narrower thumbnail column.
+    rationale: >-
+      Seven columns with a 16rem thumbnail column leave too little of 768px for the operators; the steps
+      still read best as rows there.
+cross_cutting:
+  # documentation applies. crawl-safety and snapshot-schema-sync were evaluated and do not apply: nothing
+  # under src/ changes, the screenshot route is not edited and no snapshot field changes.
+  - concern: documentation
+    action: >-
+      Update the header comments of ui/app/components/FlowSteps.tsx and of the `thumb` variant in
+      ui/app/components/ScreenshotOverlay.tsx (lines 16-19), which describe the thumbnail as "scrolled to
+      the first box". The mobile addendum describes this layout and is not edited; a statement the build
+      cannot meet as written is listed in the story report for visual-qa-mobile and the owner's sign-off.
+risks:
+  - severity: medium
+    description: >-
+      The addendum's pattern needs markup or a component nobody foresaw and the story doubles in size
+      (outline risk 9).
+    mitigation: >-
+      The addendum answers a named list of statements for this view. If the story is still open after two
+      days or needs a file outside its ownership line, it is split by region; the second half becomes a
+      round-1 placeholder or a round-2 item. It is not stretched.
+  - severity: low
+    description: >-
+      The owner amends the addendum after this story has built from it (sign-off is pending while wave 2
+      runs).
+    mitigation: >-
+      visual-qa-mobile compares the built layout with the addendum as signed; a difference is a finding for
+      fix-round-2-intake.
+  - severity: medium
+    description: >-
+      The crop's position is set after mount (the CSP allows no server-rendered style attribute), so a
+      thumbnail shows uncropped for a moment or shifts the layout.
+    mitigation: >-
+      The crop's box reserves the addendum's aspect ratio from the first paint, and nothing is shown until
+      the position is placed, as the overlay boxes already do with `data-placed`. No transition is added.
+  - severity: medium
+    description: >-
+      The outline gives perf-screenshot-route the check-6 files, but the Flow detail thumbnail's `<img>` is in
+      the `thumb` variant of ScreenshotOverlay.tsx, which that story does not list.
+    mitigation: >-
+      Planner ruling: the story that makes a check hold deletes that check's known-failure file. This story
+      adds `loading="lazy"` and the reserved box to the variant and deletes
+      gesture-lazy/flow-detail.check-6.json in the same commit; perf-screenshot-route deletes only the
+      compare view's file.
+  - severity: medium
+    description: >-
+      The source guards' exception list holds exactly the style-prop uses in ScreenshotOverlay.tsx; the
+      crop adds or moves one.
+    mitigation: >-
+      Only the entries for that file change in test/ui-guard-exceptions.ts, no file is added to the list,
+      and the story report says so. `scripts/env.sh npm test` runs the guards.
+  - severity: low
+    description: >-
+      A thumbnail that is a link still contains the overlay box, which is a button today.
+    mitigation: >-
+      In the cropped thumbnail the pressed control is drawn as a non-interactive mark, or the link sits on
+      the image and not around the box. Axe (check 7) and check 9 run on the view.
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Layout conditions are written one way in every story. Phone layout applies at (max-width: 720px), for
+      any pointer. Tablet layout rules apply from 721px to 1100px, the existing second breakpoint. Target
+      sizes apply at 720px and under, or with a coarse pointer.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Each view story's phone spec, ui/e2e/mobile/<view>.spec.ts, runs in the phone and tablet projects of
+      the sandbox config and asserts the addendum's named assertions for that view. Where a criterion says
+      "as the addendum states", the statement is one of those listed in mobile-addendum criterion 3.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      A view story owns its page, its own components, its stylesheet, its desktop spec, its phone spec, its
+      C1 file and its C8 files; it asks for shell changes in its report. After each wave merges, one full
+      browser-suite run (both configs) and one npm test run on the branch tip must hold before the next wave
+      is dispatched.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Parallel: bounded-slice. It follows both because it shares ScreenshotOverlay.* with the first and
+      flows.css and ui/e2e/flows.spec.ts with the second.
+      (3) Each thumbnail is cropped around the pressed control and lazy-loaded. The crop is a static
+      position of the same image URL: no new route parameter, and no scroll region per step.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) One DOM serves the table and the cards. (2) In the phone layout the steps are an ordered list of
+      cards with number and action first. (4) A thumbnail links to State detail. (5) Operators and the
+      subtotal sit below; the joined-flow seam is a full-width band. (6) In the tablet layout the table
+      stays with a narrower thumbnail column.
+  - path: /pantheon/scratch/ariadne/plan-ui-quality/reviews/ui-designer-outline-review.md
+    relevant_excerpt: |
+      mobile-flow-detail: The crop's aspect ratio, and the placeholder when a screenshot is missing. The
+      crop is a static position of the same image URL: no new route parameter and no scroll region per
+      step (today each thumbnail is one, .ov-thumb .shot-scroll in flows.css). A thumbnail links to State
+      detail.

@@ -1,0 +1,7 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T18:30:00Z"
+artifacts: [.pHive/epics/ui-quality-passes/specs/a11y-keyboard-specs.feature]
+notes:
+  - "Given/When/Then per criterion and view: the Tab order against the written list, activation by role, the outline, the no-trap walk forward and back, and one stated focus target per view's sort, page change or write (named in each test title); the C8 rule and the load-time file check."
+  - "Written before the expected lists were filled in; amended after the first run where the measurement method changed (radio groups by an arrow key, native select not simulated, labelled scroll regions) and for the measure/states-table ownership of focus-after-action."

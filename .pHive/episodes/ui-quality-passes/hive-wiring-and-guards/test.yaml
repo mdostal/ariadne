@@ -1,0 +1,14 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T05:02:26Z"
+artifacts: [test/ui-source-guards.test.ts, test/ui-motion-guard.test.ts, test/ui-guard-exceptions.ts]
+notes: >-
+  scripts/env.sh npm test (lane ui3, 7121 s under load): 1131 tests, 1131 pass, 0 fail, 0 cancelled,
+  0 skipped; exit 1, from the posttest check-tmp-spill only: an empty /tmp/playwright-artifacts-jFCzc4
+  appeared at 2026-12-02T04:58:05Z, while test/unrouted-requests.test.ts ran. Rerunning that file alone
+  with check-tmp-spill start/check: 31/31 pass, "no new Chromium or Playwright entries", exit 0; ui2 and
+  ops lanes created Playwright dirs in their own tmp in the same minute. Not deleted (not proven ours).
+  scripts/env.sh npm run typecheck: exit 0. Guard files alone: ui-source-guards 5/5, ui-motion-guard 3/3,
+  ui-states-columns 9/9, ui-graph-color-filter 8/8. Metric: the style rules walk 102 files (ui/app 67,
+  ui/lib 35) = git ls-files ui/app ui/lib | wc -l = 102 (ratio 1.0, from 17/102); the motion guard walks
+  150 files under ui/.

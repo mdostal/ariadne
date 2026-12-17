@@ -1,0 +1,20 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-05T07:19:00Z"
+artifacts:
+  - src/quality/triage.ts
+  - src/quality/cli.ts
+  - docs/quality.md
+  - scenarios/ui-quality/triage.yaml
+  - scenarios/ui-quality/public-targets.yaml
+  - scenarios/ui-quality/flayr-rubric-overlay.yaml
+  - scenarios/ui-quality/overlays/ariadne-ui.yaml
+  - scenarios/ui-quality/overlays/public-template.yaml
+  - scripts/ui-quality/flayr-tiles.ts
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/flayr-judge.ts
+  - scripts/ui-quality/scorecard.ts
+verification:
+  typecheck: "npm run typecheck exited 0 (tsc --noEmit)"
+notes:
+  - "Implemented crawl and capture-index triage (Q4), triage.yaml-only rule loading, 3-class SEC eligibility in flayr-tiles.ts, per-tile criteria & Q3 judged.json writer in judge-session.ts, walk-mode --triage with not-asked cells in scorecard.ts, size-rated projection with Decision 32 stop lines in flayr-judge.ts, and SEC secret scanning across triage/tile/prompt/judged outputs."

@@ -1,14 +1,14 @@
-// Chart: turns snapshots (graph.json, plus measures.json when `ariadne measure` has run) into the
-// chart model the static viewer reads. One model; layouts are views over it (D0, D8).
+// Chart: turns snapshots (graph.json, plus measures.json when `ariadne digest` has run) into the
+// chart model the static viewer reads. One model; layouts are views over it (D0, D14).
 // Shapes: docs/chart.md. Keep the two in sync.
 import type { ChartConfig } from './chart-config.ts';
-import { DEFAULTS, type MeasureConfig } from './config.ts';
-import { measure } from './measure.ts';
+import { DEFAULTS, type DigestConfig } from './config.ts';
+import { measure } from './digest.ts';
 import type { Edge, Graph, RiskKind, State } from './model.ts';
 
 export const CHART_VERSION = 1;
 
-// ---------- the subset of measures.json the chart reads (src/measure.ts, PANT-1388) ----------
+// ---------- the subset of measures.json the chart reads (src/digest.ts, PANT-1388) ----------
 
 export interface MeasuresScreenLike {
   stateId: string;
@@ -141,7 +141,7 @@ export interface ChartSnapshot {
   startedAt: string;
   status: string;
   stopReason: string | null;
-  /** "measures.json" when `ariadne measure` had run; "computed" when the chart ran measure() itself
+  /** "measures.json" when `ariadne digest` had run; "computed" when the chart ran measure() itself
    * at build time (same score, no contrast audit). */
   scoreSource: 'measures.json' | 'computed';
   /** measures.json existed but did not cover every state (crawl resumed after measuring), so it was ignored. */
@@ -255,10 +255,10 @@ function chartFlow(f: MeasuresFlowLike, edgeIds: Set<string>): ChartFlow {
 
 export interface SnapshotInput {
   graph: Graph;
-  /** measures.json from `ariadne measure`. When absent the chart computes the same report itself. */
+  /** measures.json from `ariadne digest`. When absent the chart computes the same report itself. */
   measures?: MeasuresLike | null;
   /** Used only when `measures` is absent. Defaults to the crawl defaults (src/config.ts). */
-  measureConfig?: MeasureConfig;
+  measureConfig?: DigestConfig;
   allowedOrigins?: string[];
   /** Site-relative screenshot path per state id (the site builder copies the files). */
   screenshots?: Record<string, string>;
@@ -270,7 +270,7 @@ export function chartSnapshot(input: SnapshotInput, cfg: ChartConfig): ChartSnap
   if (input.measures && input.measures.snapshotId !== g.snapshot.id) {
     throw new Error(`measures.json is for ${input.measures.snapshotId}, not ${g.snapshot.id}`);
   }
-  // A crawl resumed after `ariadne measure` keeps its snapshot id, so measures.json can miss states.
+  // A crawl resumed after `ariadne digest` keeps its snapshot id, so measures.json can miss states.
   // Then it is stale: compute fresh measures rather than mix two models.
   const given = input.measures ? new Set(input.measures.screens.map((s) => s.stateId)) : null;
   const stale = !!given && g.states.some((s) => !given.has(s.id));

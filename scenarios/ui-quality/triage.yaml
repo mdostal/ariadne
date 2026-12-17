@@ -1,0 +1,7 @@
+# Triage rule parameters of plan ui-quality-passes (planner decision 32, story triage-and-judge).
+# Read only from this file by src/quality/triage.ts (no CLI flag, no environment variable).
+# Random share r (at least min per member or size), chosen deterministically by sorting SHA-256(seed, key).
+schema: 1
+r: 0.10
+min: 2
+seed: "ariadne-ui-quality-triage-v1"

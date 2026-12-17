@@ -1,0 +1,30 @@
+# Persona desktop-operator (contract C3) of plan ui-quality-passes. Content owner: rubric-core-two-personas;
+# schema owner: SimMan (simman-pr5-judge-stored-image). The persona enters the judge prompt as a header
+# only; criterion questions are the same for every persona. A persona has no condition: the dark sweep is
+# a capture condition named in rubric.yaml. `tasks` gives one sentence per view; findability is judged
+# against it, and a view with no task has no findability entry for this persona in rubric.yaml.
+schema: 1
+id: desktop-operator
+who: "An operator who runs Ariadne crawls every day at a desk"
+knowledge: returning
+goal: "Keep crawls queued, measured and prioritised, and find the states, flows and features that need attention."
+tasks:
+  home: "Find the crawl set that needs attention and open it"
+  set: "Bring this crawl set's scores up to date"
+  features: "Find the least complete feature on this viewport"
+  flows-table: "Open the flow that costs the most to complete"
+  flow-detail: "Open the state behind one step of this flow"
+  suggestions: "Keep a suggested flow to measure, or turn it down"
+  viewport-compare: "Open this route's state on another viewport"
+  states-table: "Find the state that ranks highest on one measurement and open it"
+  state-detail: "See this state on another viewport"
+  app-overview: "Find the least complete feature and open it"
+  app-graph: "Show only the states that rank highest on one measurement and select one"
+  progress: "Queue a new crawl, or resume an unfinished one"
+  job: "Stop this job, or start it again once it has stopped"
+  priorities: "Make the crawler explore a route sooner"
+  not-found: "Get back to the list of crawl sets"
+size: desktop
+device: "1440x900"
+point_of_view: "You know Ariadne well and use it at a desktop screen with a mouse; you scan the screen for what changed and what to open next."
+storage_state: null

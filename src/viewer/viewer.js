@@ -357,7 +357,7 @@
     n.tabs.forEach(function (t) { tags.appendChild(el('span', { class: 'tag', text: 'tab: ' + t })); });
     f.appendChild(tags);
     if (n.screenshot) f.appendChild(el('img', { class: 'shot', src: n.screenshot, alt: 'Screenshot of ' + n.label, loading: 'lazy' }));
-    else f.appendChild(el('div', { class: 'noshot', text: 'No screenshot (crawl with "screenshots": true).' }));
+    else f.appendChild(el('div', { class: 'noshot', text: 'No screenshot (the crawl stored none for this screen).' }));
 
     f.appendChild(el('h3', { text: 'Measures' }));
     var dl = el('dl');
@@ -420,7 +420,7 @@
     var f = document.createDocumentFragment();
     f.appendChild(el('h2', { text: 'Flows (' + st.snap.flows.length + ')' }));
     if (!st.snap.flows.length) {
-      f.appendChild(el('p', { class: 'noshot', text: 'No flows in this run. Flows come from measures.json (ariadne measure).' }));
+      f.appendChild(el('p', { class: 'noshot', text: 'No flows in this run. Flows come from measures.json (ariadne digest).' }));
       return f;
     }
     if (st.flow) f.appendChild(el('button', { text: 'Clear highlight', on: { click: function () { showFlow(null); } } }));

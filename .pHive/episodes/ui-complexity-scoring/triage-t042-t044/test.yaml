@@ -1,0 +1,16 @@
+step_id: test
+status: completed
+round: 3
+timestamp: "2026-12-01T20:27:04Z"
+artifacts: [test/crawler-timeouts.test.ts, test/crawler-app-version.test.ts]
+results:
+  typecheck: {exit: 0}
+  crawler-timeouts: {exit: 0, pass: 8, fail: 0, skipped: 0}
+  crawler-app-version: {exit: 0, pass: 8, fail: 0}
+  crawler: {exit: 0, pass: 26, fail: 0}
+  queue: {exit: 0, pass: 36, fail: 0}
+  crawl-set: {exit: 0, pass: 13, fail: 0}
+  schema-v2: {exit: 0, pass: 17, fail: 0}
+  screenshot: {exit: 0, pass: 31, fail: 0}
+  fixture-app: {exit: 0, pass: 19, fail: 0}
+  safety: {exit: 0, pass: 2, fail: 0}

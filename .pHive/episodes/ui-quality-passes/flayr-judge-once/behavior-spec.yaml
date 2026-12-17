@@ -1,0 +1,17 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-04T23:10:00Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/flayr-judge-once.feature
+notes: >-
+  Round 2: scenarios added or changed for the bottom-aligned last tile and min_last_fraction, narrower or wider
+  images, the pin record of the run's own home, the committed gate used once, tiles re-derived before the key, the
+  reservation refusal, the journal and settle-dead, the stop rules, set-incomplete and the report's wording (decision 31).
+  Round 3 (review round 2): the gate-used scenario replaced by the ledger rule (fresh refused while the ledger holds
+  the story, whatever the markers; resume only of the ledger's latest, with an outline of the marker, clone and
+  checkout cases); the markers as the readable record, committed at integrate; pixel re-cut; the child record and
+  child-running; settle-dead from the folder and the journal-made-by-hand outline; a report missing on disk; three in
+  a row across a resume; the dropped strips per state; the crawl layout and --check-run.
+  Round 4 (review round 3): the story label refused outside tile mode; three sessions at once; the refusal's wording
+  (decision 23); a kill between the reservation line and the first call; lock files made again; the operator's
+  commit of the ledger copy and the marker as soon as the first session has reserved; the shared home in the layout.

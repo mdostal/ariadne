@@ -1,0 +1,12 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T01:45:11Z"
+artifacts:
+  - scripts/ui-quality/simman-public-check.ts
+  - scripts/ui-quality/simman-pre-push.sh
+  - "simman:engine/judge.mjs"
+  - "simman:cli/run.mjs"
+notes:
+  - "SimMan worktree /pantheon/code/worktrees/simman/integration-judge on the local branch integration/judge, cut from c7d86435ec949136a93054720089c6fa9eb37c0f."
+  - "The hook is installed at /pantheon/code/simman/.git/hooks/pre-push (the common git directory); 'simman-pre-push.sh --check' holds from the main checkout and from the worktree."
+  - "The prototype judge supports the three hosted providers only (google, anthropic, openai; gemini is an alias). It reads no config file and takes no local provider."

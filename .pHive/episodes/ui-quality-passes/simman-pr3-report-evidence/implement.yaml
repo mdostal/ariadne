@@ -1,0 +1,28 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T14:55:00Z"
+artifacts:
+  - "simman:engine/browser-context.mjs (redactUrl exported, evidenceText, KEY_VARIABLES, browserEnv; speculation-rules script widened)"
+  - "simman:engine/flow-runner.mjs (evidence sink in runFlow, skipVerify, capture viewport option, launch env, serviceWorkers block under --read-only, idleTimeoutMs)"
+  - "simman:engine/scenario.mjs, engine/bindings.mjs (capture viewport: true authoring)"
+  - "simman:cli/run.mjs (--report, --build-id, --skip-verify, keyless start, 0700/0600 output)"
+  - "simman:cli/report.mjs (buildRunReport and the allowlist)"
+  - "simman:agent/synthesize.mjs (launch env)"
+  - "simman:docs/overlay-schema.md, README.md, CHANGELOG.md"
+  - scenarios/ui-quality/smoke/simman-pr3-report-evidence.yaml
+  - "scripts/ui-quality/simman-smoke.ts (runArgs passes --report/--build-id/--skip-verify; page_origin read from the run report file; checkRunReport; checkCaptureSize; capture index kind viewport|full)"
+simman:
+  branch: feat/report-evidence
+  base: "feat/read-only a4438c0 (PR 2, #4)"
+  head: 281a42149353f7be4687ffa28e7da97576b281fe
+  package_version: "0.2.0 (package.json and package-lock.json untouched)"
+decisions:
+  - "Evidence goes to a sink (opts.evidence.step) the CLI passes; the engine report printed on stdout gains no field."
+  - "The report is built by name in cli/report.mjs (RUN_REPORT_KEYS, RUN_REPORT_STEP_KEYS); usage is an optional key written only when given (nothing gives it yet)."
+  - "console entries are strings '<type>: <text>'; failed_requests are {method,url,error} or {method,url,status>=400}; blocked {method,url}; page_origin null for an opaque origin."
+  - "--report refuses an existing <file> or <file>.steps (exit 2) and writes with flag wx, then chmod 0600/0700."
+  - "--build-id must match ^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$ (data only)."
+  - "Key check: grounding+verify keys are required unless --skip-verify is given and the scenario has no vision step; the error text is unchanged."
+  - "browserEnv strips the five key variables of cli/config.mjs and any *_API_KEY name; used by runActualFlow and synthesize. With a caller's page SimMan launches nothing."
+  - "Fold-ins from the PR 2 review: speculation-rules wrappers on replaceChildren (Element/Document/DocumentFragment), Range insertNode/surroundContents, CharacterData methods, and the text setters (textContent, nodeValue, innerHTML, innerText, outerText, text, data), each checking the node it changes; serviceWorkers 'block' on SimMan's own context under --read-only; idleTimeoutMs option (default unchanged) used by the slow tests. README claim narrowed to 'a page script, not a browser switch'."
+  - "simman-smoke.ts: needsKey = vision step || usage lacks --report || usage lacks --skip-verify; the size check of the two image kinds applies only from a SimMan that writes a run report."

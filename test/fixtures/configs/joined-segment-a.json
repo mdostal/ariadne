@@ -1,0 +1,10 @@
+{
+  "target": "fixture",
+  "startUrl": "http://127.0.0.1:1/v2/",
+  "role": { "name": "anon" },
+  "budget": { "maxStates": 6, "maxDepth": 2, "timeLimitSec": 300, "perRouteCap": 6, "maxActionsPerState": 20, "maxSelectOptions": 2 },
+  "politeness": { "actionDelayMs": 250, "settleTimeoutMs": 1500, "navigationTimeoutMs": 10000, "maxLoadAvg": 0, "loadWaitSec": 1 },
+  "excludeRoutes": ["^/v2/(campaigns|audience|help|dead-end|legacy|robots-links|search)", "^/tall"],
+  "screenshots": { "enabled": false },
+  "outDir": "runs"
+}

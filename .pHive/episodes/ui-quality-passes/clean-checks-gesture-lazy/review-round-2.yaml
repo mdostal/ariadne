@@ -1,0 +1,105 @@
+step_id: review
+status: passed
+timestamp: "2026-12-03T19:32:29Z"
+verdict: PASS
+round: 2
+reviewed: "c031060..cdc0ec9 (6172e7a review fixes, cdc0ec9 test marker), on 1b1c9ff (planner decision 26), branch uq/clean-checks-gesture-lazy"
+round_1_findings:
+  - id: 1
+    severity: major
+    status: closed
+    how_checked: >-
+      Read the diff: scrollOwners takes the first screen as the visual viewport's rectangle (offsetLeft/Top,
+      width/height) and counts the document when max(scrollHeight, clientHeight) exceeds the visual viewport's
+      height; gesture() polls stillness and movement on visualViewport.pageTop and clips the touch point to the
+      visual viewport. New unit case (sideways-overflowing page at 390x844, inner region inside the layout
+      viewport and below the screen) passes. Independent probe on i-3310 (build 6172e7a, seed 88105fd5):
+      state-detail phone loaded is 956x2067 layout behind a 390x844@1 screen; .items-scroll at y 1883 is in the
+      layout viewport, not on the screen; a drag on the screenshot moves pageTop 736->876 with scrollY 0 and the
+      screenshot's scrollTop 0 (the page moves, as a user sees); stale and not-measured 435->574. Tablet loaded,
+      stale and not-measured: the drag leaves pageTop still and scrolls .shot-scroll 0->140 (1121/817), a real
+      failure a user would see. state-detail.check-5.json [tablet] and its note match. Outcome deltas against
+      round 1 (53 tests, 35 held, 18 expected failures): now 55 tests (+2 unit), 26 held, 17 expected failures,
+      12 skipped; 35 - 12 vacuous tablet passes + 1 state-detail phone + 2 unit = 26. No other outcome changed.
+  - id: 2
+    severity: minor
+    status: closed
+    how_checked: >-
+      NothingMeasured is thrown inside known.run; it is not a CheckFailure, so KnownFailures.run rethrows it
+      before c8Verdict (known-failures.ts run()), and the spec catches it outside and calls test.skip. A skip
+      therefore never satisfies or refutes a C8 file and never reaches confirm(). In the run's JSON all 12 skips
+      carry a nothing-measured annotation and the skip reason "never counted as holding"; none carries a
+      known-failure or null-threshold annotation. check5Settle unit case passes. Rulings on the readers below.
+  - id: 3
+    severity: nit
+    status: closed
+    how_checked: "check6Settle returns error-no-images when no static state shows a check-6 image, before the null-threshold skip; the spec throws a plain Error (rethrown under any C8 file). Unit cases pass; every check-6 view saw images in the run."
+  - id: 4
+    severity: nit
+    status: closed
+    how_checked: "thresholds.yaml diff is the comment only; it names the connection-type dependence and page.route. thresholds 15/15, scorecard 35/35."
+  - id: 5
+    severity: nit
+    status: closed
+    how_checked: "git diff 21bf185 4367228: of what the spec loads, only ui/e2e/mobile/inputs.ts (+primary_fallback), scripts/ui-quality/browser-inputs.ts and the thresholds.yaml check-4 line changed; the note now names all three."
+flow_detail_note:
+  accurate: true
+  how_checked: >-
+    Probe at tablet and phone: phone loaded, partial and stale leave pageTop still while the thumbnail scrolls
+    0->140 (379/174); tablet loaded and stale the same; tablet partial has 23 px of room (doc 1706, pageTop 659),
+    so the drag goes downward and the page moves 659->520. Sizes unchanged and correct.
+rulings:
+  reporter_gap: >-
+    Acceptable for this story, not to be fixed here. sweep-reporter.ts and known-failures.ts belong to
+    mobile-projects-harness and are outside AC8 and decision 26's file list; this story's other listed skips
+    (unstable, triage) are listed the same way, by annotation and skip reason; and the C8 rule cannot read a
+    nothing-measured skip as holding. But it must not be dropped: send to triage for the harness owner (move
+    NOTHING_MEASURED beside NULL_THRESHOLD and NOT_SERVED in known-failures.ts and list it in the reporter's
+    end-of-run summary), because today the end-of-run summary shows "12 skipped" with no reason.
+new_findings:
+  - id: 6
+    severity: minor
+    kind: planner escalation (not a builder fix)
+    where: "scripts/ui-quality/scorecard.ts:549-555 (decideGate coverage) with scenarios/ui-quality/thresholds.yaml check_sizes check-5 [phone, tablet]"
+    failure_scenario: >-
+      decideGate requires the suite record to cover check-5@tablet for every view that lists check 5. For the
+      12 views with no gesture start, that run can never be measured. If a grade story lists a nothing-measured
+      skip as covered, the gate reads check 5 at tablet as holding (met), which is what decision 26 forbids. If it
+      does not, those 12 views stay not-evaluated at every regrade and at the final grade.
+    fix: >-
+      Planner rules before regrade-round-1 how the suite record carries a nothing-measured run: not coverage
+      that implies holding, but not a permanent not-evaluated either. For example, give the suite record a
+      not_applicable list that decideGate accepts in place of coverage, or narrow check_sizes for check 5 per view.
+  - id: 7
+    severity: nit
+    where: "ui/e2e/mobile/gesture-lazy.spec.ts:86 (REQUIRED_START)"
+    failure_scenario: >-
+      flow-detail has a C8 file listing tablet but no REQUIRED_START entry. If its thumbnails stopped rendering
+      at tablet, the run would skip as nothing-measured instead of failing, and the file would stay "left
+      unjudged" indefinitely. The scorecard would still read that size as failing, so the error is on the safe side.
+    fix: "Add flow-detail: \"screenshot\" to REQUIRED_START, so a missing start is an error."
+  - id: 8
+    severity: nit
+    kind: pre-existing observation (round 1 logic, not a fix regression)
+    where: "ui/e2e/mobile/gesture-lazy.spec.ts:209 (direction)"
+    failure_scenario: >-
+      When the drag goes downward (room < 40), an inner start region at scrollTop 0 cannot scroll that way, so
+      the scroll always passes through to the page and the run holds whatever the region does (flow-detail
+      partial at tablet). No outcome changes today, because loaded and stale fail at that size.
+    fix: "Before a downward drag on an inner region, set its scrollTop to the maximum (or record that state as not measured). Send to triage."
+evidence:
+  sandbox_run: "existing build 6172e7a387f58592bf92ad5ba72abaec00384ca2 (HEAD cdc0ec9 differs only in test.yaml), look instance i-3310, seed 88105fd5: 55 tests, 43 passed (26 held + 17 expected failures under 6 files), 12 skipped nothing-measured, 0 unexpected, 0 flaky, exit 0, wall 83.5 s, load 16.63 -> 19.04; instance stopped, port 3310 free, git status clean"
+  probes: "state-detail and flow-detail at phone and tablet, CDP touch drags; probes deleted"
+  not_rerun: "--repeat-each 20 and the unit shards, as instructed"
+commands:
+  - {command: "npm run typecheck", exit: 0}
+  - {command: "npm --prefix ui run typecheck", exit: 0}
+  - {command: "node --import tsx --test test/ui-quality-thresholds.test.ts", exit: 0, pass: 15}
+  - {command: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57}
+  - {command: "node --import tsx --test test/ui-quality-simman-public.test.ts", exit: 0, pass: 25}
+  - {command: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 35}
+  - {command: "scripts/ui-sandbox.sh start --build 6172e7a387f5... --mode look --port 3310", exit: 0}
+  - {command: "probe: state-detail phone and tablet", exit: 0}
+  - {command: "npx playwright test --config playwright.sandbox.config.ts e2e/mobile/gesture-lazy.spec.ts", exit: 0}
+  - {command: "probe: flow-detail phone and tablet", exit: 0}
+  - {command: "scripts/ui-sandbox.sh stop i-3310/state.json", exit: 0}

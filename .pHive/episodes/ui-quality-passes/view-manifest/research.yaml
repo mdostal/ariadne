@@ -1,0 +1,16 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T02:58:07Z"
+artifacts: []
+notes:
+  - "Route files at 3cd84ec: the 14 page.tsx files and ui/app/not-found.tsx named in the story; no loading.tsx or error.tsx under ui/app (rule (g)'s loading skeleton and route-level error boundary do not exist)."
+  - "Designed in-page error panels ('Could not read ...', Retry) exist on flows-table (set.json), features (features.json notice), suggestions, viewport-compare, states-table, state-detail, app-overview and app-graph (graph.json), job (corrupt status file) and priorities (invalid overlay); home and progress have one only for an unreadable runs root or home (root-wide)."
+  - "Partial-coverage notice ('Partial crawl. n complete ...'): states-table, app-overview, app-graph; flow-detail has the partial-path notice. Stale badge: set, flows-table, flow-detail, viewport-compare, states-table, state-detail, app-overview, app-graph. Not-measured notice or badge: set, flows-table, viewport-compare, states-table, state-detail, app-overview, app-graph."
+  - "Empty states: home ('No crawl sets yet', root-wide), progress ('Nothing is running and the queue is empty', root-wide), features (no features.json), flows-table (no flows), suggestions, states-table and app-graph (no states), priorities (no rules)."
+  - "Job states (ui/lib/job-view.ts): queued, running, cancel-requested, cancelled, done, failed; a running job past the heartbeat window reads 'not responding' (ui/lib/job-health.ts:12)."
+  - "Sticky first column (th[scope=row] position: sticky in states-table.css and compare.css): states-table, flows-table (imports states-table.css and has a row header), viewport-compare. Screenshots or thumbnails: state-detail (ScreenshotOverlay), flow-detail (FlowSteps thumbnails), viewport-compare (ScreenshotThumb)."
+  - "Keyboard specs of a11y-keyboard-specs (states-table, flows, viewport-compare, app-overview, crawl-sets, engine-ab, measure) cover the views home, set, flows-table, flow-detail, viewport-compare, states-table and app-overview."
+  - "Viewer: #cy is the graph, #table-view the table behind #table-btn; hash keeps run, q, n, flow only. Guide card: [data-ariadne-guide=card] (built-in highlighter) or .driver-popover (Driver.js)."
+  - "C1 example exception mirror .items-scroll .item-ref exists (ScreenshotOverlay.tsx:351, :382); app-graph list rows are .graph-items .graph-item (AppGraph.tsx:718-730), canvas .graph-canvas."
+  - "seed-worst-case-fixture has not landed (no ui/e2e/fixtures/worst-case-set.ts); the keys here are the ones it must provide."
+  - "Parser: js-yaml 4.2.0 (SimMan's pin; integrity sha512-ePWsvanv0DWu...), with @types/js-yaml 4.0.9 for typecheck (js-yaml ships no types). Neither root nor ui lock file names a YAML parser."

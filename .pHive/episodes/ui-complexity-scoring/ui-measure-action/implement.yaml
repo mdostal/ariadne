@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-23T18:50:40Z"
+artifacts: [src/cli/measure-job.ts, ui/app/api/measure/route.ts, ui/app/components/MeasureButton.tsx]

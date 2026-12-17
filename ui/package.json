@@ -1,0 +1,40 @@
+{
+  "name": "ariadne-ui",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Loopback-only UI for Ariadne. Reads through src/read; writes only by spawning the ariadne CLI.",
+  "scripts": {
+    "dev": "XDG_CONFIG_HOME=\"$PWD/.next/cache/config\" NEXT_TELEMETRY_DISABLED=1 next dev -H 127.0.0.1",
+    "build": "XDG_CONFIG_HOME=\"$PWD/.next/cache/config\" NEXT_TELEMETRY_DISABLED=1 next build",
+    "postbuild": "node scripts/copy-standalone-assets.mjs && node scripts/check-trace.mjs",
+    "start": "XDG_CONFIG_HOME=\"$PWD/.next/cache/config\" NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1",
+    "start:standalone": "HOSTNAME=127.0.0.1 NEXT_TELEMETRY_DISABLED=1 node .next/standalone/ui/server.js",
+    "typecheck": "tsc --noEmit",
+    "pretest:e2e": "node ../scripts/check-test-env.mjs",
+    "test:e2e": "playwright test",
+    "posttest:e2e": "node ../scripts/check-sandbox-home.mjs",
+    "test:bind": "node scripts/check-bind.mjs",
+    "test:audit": "npm audit --omit=dev --audit-level=high"
+  },
+  "dependencies": {
+    "@fontsource-variable/jost": "5.3.1",
+    "@fontsource-variable/source-code-pro": "5.3.2",
+    "@fontsource-variable/source-sans-3": "5.3.2",
+    "cytoscape": "3.35.0",
+    "elkjs": "0.12.1",
+    "next": "16.4.6",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.64.1",
+    "@types/node": "22.20.5",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "typescript": "5.9.3"
+  },
+  "overrides": {
+    "playwright-core": "1.64.1"
+  }
+}

@@ -1,0 +1,16 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T18:10:00Z"
+verdict: needs_optimization
+notes: >-
+  All eight criteria pass. Config probe: the resolved safety block equals DEFAULTS except actionPatterns, which keeps
+  every default in order and adds 14 verbs (tightening only); configHash 8ad75e0e matches set.json; the 888a02c1 pin
+  holds (typecheck 0, test/config.test.ts 18/18). Graph probe on all three kept members: 0 risky edges activated,
+  blockedRequests 0, the only non-link presses are the "Columns" toggle and two priorities radios, 29/30 entry URLs on
+  127.0.0.1:3390, sha256sum -c OK x3, 8 of 15 route views recounted. The crawl-set lock path is
+  acquireLockHandle(undefined) -> ARIADNE_LOCK, so the machine-wide lock is not on the code path.
+  Findings for triage, none blocking: (1) the default actionPatterns miss common write verbs; fix with a new
+  safety field that configHash leaves out at its default, plus a fixture test; (2) build 0d0e7061 is on no branch;
+  pin it with a keep-ref; (3) the doc's "19 write controls" is 17 real buttons, and \bstop\b and \bqueue\b have false
+  positives; (4) the contrast handoff must use --out and ARIADNE_LOCK so the kept set and the machine-wide lock stay
+  untouched; (5) maxLoadAvg 64 is committed for later reruns.

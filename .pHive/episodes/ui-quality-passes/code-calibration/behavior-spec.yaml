@@ -1,0 +1,9 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-12T09:44:36Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/code-calibration.feature
+notes: >-
+  Scenarios for rendering through the set's own planters, the refusals (a model key in the environment, an output folder
+  outside scratch, another build or seed), the request guard, the definitions (caught by a decisive finding, by a flag
+  only, missed, not decidable, not counted, false alarm), the generated section, and the unchanged geometry run.

@@ -1,0 +1,10 @@
+step_id: integrate
+status: partial
+timestamp: "2026-12-02T08:49:13Z"
+artifacts:
+  - scripts/perf/
+notes: >-
+  Committed on uq/perf-scripts-restore only; the merge into feat/ui-quality-passes is the orchestrator's,
+  after review. Every perf instance this story started is stopped and its folder (a copy of the data)
+  removed. The read-only flayr copy stays at /pantheon/scratch/ariadne/ui-quality/perf/runs (and the
+  hard-linked runs-x1) for perf-baseline-budgets; its path is in scripts/perf/README.md.

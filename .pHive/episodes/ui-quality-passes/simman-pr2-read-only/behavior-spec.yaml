@@ -1,0 +1,8 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T11:15:00Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/simman-pr2-read-only.feature
+notes:
+  - "Rule spelling kept from the story's design decision: `<pattern>` as before, or `<METHODS> <pattern>` with upper-case comma-separated methods, `!` for every method except those. The read-only rule is `!GET,HEAD,OPTIONS *`. Request methods are compared in upper case, so a lower-case `patch` cannot slip past."
+  - "The origin allowlist travels inside `block` as a rule object (engine/flow-runner.mjs stays unchanged); no `--block` string can spell it."

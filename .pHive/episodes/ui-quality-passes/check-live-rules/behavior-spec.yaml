@@ -1,0 +1,7 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-12T05:47:24Z"
+artifacts: [.pHive/epics/ui-quality-passes/specs/check-live-rules.feature]
+notes:
+  - "One scenario per live rule with its hit and each stated exclusion, the stored fallback (byte-identical), refusals, determinism, SEC and the C9 pins."
+  - "Beyond the criteria: a stored-overlap pair whose visible parts no longer meet is listed as excluded (clipped), so the before-and-after count accounts for every pair; states without an axe result are undecided (axe) instead of silently passing."

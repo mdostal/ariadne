@@ -1,0 +1,32 @@
+# The smoke run of story simman-pr2-read-only (contract C17), run by scripts/ui-quality/simman-smoke.ts on an
+# `act` instance with --read-only, --allow-origin for the instance's origins only, --running-job, the two
+# --expect-blocked checks and --foreign-listener:
+#   simman-smoke.ts --story simman-pr2-read-only --mode act --read-only --running-job 20260101T000000Z-smk2
+#     --expect-blocked 'POST /api/jobs/20260101T000000Z-smk2' --foreign-listener --scenario <this file> ...
+# Before the scenario runs, the smoke script writes home/jobs/20260101T000000Z-smk2.json (state running, a
+# heartbeat of now) into the instance it verified, so the job page shows Cancel and polls once a second.
+# The page's Cancel sends POST /api/jobs/<id>; --read-only must abort it (it is listed in `blocked`, the e2e
+# stub is never spawned, the job file stays running) while the page's GET of the same URL continues, which the
+# network truth of that step checks. The last step is the one `goto` with an absolute URL the scenario lint
+# allows (SEC MAJ-1): the smoke script opens a loopback listener, writes its port over __LISTENER_PORT__ in a
+# scratch copy, and requires the navigation in `blocked` and zero requests at the listener. That step's act
+# fails by design; its truth (the job page's polling, already observed) keeps the run's exit code 0, and the
+# smoke script checks that the step did not act.
+# SEC MOD-2: before simman-pr3-report-evidence the browser of this keyed run holds the key. No `vision` and no
+# `fill` step; the base URL comes from the instance's state.json through `--base-url`, never from this file.
+id: smoke-pr2-read-only
+steps:
+  - action: Open the running job's page
+    expected: The job page shows a running job with a Cancel button
+    do: { goto: "/jobs/20260101T000000Z-smk2" }
+  - action: Press Cancel
+    expected: The job page still shows the job
+    do: { tapRole: Cancel }
+    truth: { kind: network, match: "/api/jobs/20260101T000000Z-smk2", method: GET }
+  - action: Store the job page as an image
+    expected: An image of the job page is stored
+    do: { capture: job }
+  - action: Try to open a page on another loopback port
+    expected: The navigation is blocked
+    do: { goto: "http://127.0.0.1:__LISTENER_PORT__/" }
+    truth: { kind: network, match: "/api/jobs/20260101T000000Z-smk2", method: GET }

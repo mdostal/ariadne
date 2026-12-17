@@ -1,0 +1,136 @@
+id: ui-app-overview
+epic: ui-complexity-scoring
+title: App overview - compactness, stratum, share at levels >= k, coverage and completeness by feature
+status: complete
+complexity: medium
+methodology: bdd
+step: 3b
+core: true
+depends_on: [ui-crawl-sets-list, coverage-flags, leaves-levels-connectivity]
+metric:
+  applies: true
+  name: ui.axe_violations.app_overview
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/app-overview.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans"
+  verify_at: test
+  owner: tester
+description: |
+  Adds the App overview view (G1 item 6) at ui/app/snapshots/[id]/overview/page.tsx, linked from the crawl-set
+  list and the States table. It shows the member's app block from scores.json (C2), read through loadScores
+  (C3/C11): connectivity.compactness, connectivity.stratum and levels.shareAtLevelK (with the k from the
+  resolved measure config), each with raw value, unit and coverage. It also shows the app ScoredSubject
+  (complexity "not yet calibrated" until curves exist), the coverage counts across states, and a
+  completeness-by-feature table. That table joins app.completenessByFeature with feature names from
+  loadFeatures (C7), and across members from loadSetScores().featureCompleteness. Every figure must equal
+  the app block. Epic 2 (5b) later adds token drift here; this story leaves no placeholder for it.
+  DO: the overview page, the entry links, e2e + axe.
+  DO NOT: compute any leaf or coverage in the UI; add token drift or Epic 2 families; write actions; new
+  read-lib functions.
+acceptance_criteria:
+  - "Given the e2e fixture member with an app block {compactness, stratum, shareAtLevelK} and levelsK = 3, when /snapshots/<id>/overview renders, then each figure equals the scores.json app value to the displayed precision, with unit, coverage badge and the label 'share of states at levels >= 3'."
+  - "Given selection 'none', when the overview renders, then the app complexity and the Levels/Connectivity family figures read 'not yet calibrated'; with the test curves selected, the app leaves stay 'uncalibrated' (the test file anchors none of them) and the 'k of n' figure shows 0 of 2."
+  - "Given app.completenessByFeature with two features and features.json names, when the table renders, then each row shows the feature name, complete / partial / unexplored counts and a ratio, sorted by lowest completeness first, and the counts equal the app block."
+  - "Given the crawl set's scores-set.json featureCompleteness, when the per-viewport toggle is on, then one column group per member (by viewportName) shows that member's counts."
+  - "Given a member with no features.json (loadFeatures returns null) or an empty completenessByFeature, when the overview renders, then the table area shows the designed empty state 'no feature inventory for this snapshot' and the app figures still render."
+  - "Given a partial crawl (graph coverage 'partial'), when the overview renders, then a partial-coverage notice names the complete / partial / unexplored state counts next to the structure figures."
+  - "Given the overview in the Playwright e2e on the production standalone build, when @axe-core/playwright scans the default, per-viewport and empty states, then there are zero violations, and colour is never the only encoding."
+  - "Given an unknown or '../' snapshot id, when requested, then the page returns 404; after the e2e run `git status --porcelain` is unchanged, and `scripts/env.sh npm run test:ui` and `scripts/env.sh npm run typecheck` exit 0."
+  - "[SEC MOD-1] Given the hostile synthetic state (ui-read-lib-bridge's make-runs.ts), when this view renders it on the production build, then `window.__xss` is undefined, no dialog event fired, and the payload is visible as literal text; a crawled URL is a link only when its protocol is http: or https: (otherwise plain text) and carries `rel=\"noopener noreferrer\"`."
+steps:
+  - id: research
+    description: "Read the scores.json app block written by leaves-levels-connectivity and coverage-flags, @ariadne/read loadScores/loadFeatures/loadSetScores, ui-crawl-sets-list pages and Badges, and ScoreScale from ui-states-table."
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: figure parity, uncalibrated labels, completeness table, per-viewport columns, empty state, partial notice, axe, 404."
+    agent: tester
+    depends_on: [research]
+  - id: ui-design
+    description: "Consume the G1 /design handoff for the App overview (G1 item 6); do not start implement until the .pHive/design/index.yaml entry exists"
+    agent: ui-designer
+    delegates_to: design
+    depends_on: [behavior-spec]
+  - id: implement
+    description: "Build ui/app/snapshots/[id]/overview/page.tsx from loadScores + loadFeatures + loadSetScores, add the entry links on the crawl-set list and the States table, and extend the e2e fixture with an app block, features.json and a scores-set.json."
+    agent: developer
+    depends_on: [ui-design]
+  - id: test
+    description: "Derive tests from the behavior specs into ui/e2e/app-overview.spec.ts (Playwright + axe, prod build; figure parity asserted against the fixture JSON); run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check figure parity with the app block, no computation in ui/, 'not yet calibrated' / 'uncalibrated' labelling, empty and partial states, axe clean, no writes."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "Next.js 16 standalone (ui/), @playwright/test + @axe-core/playwright"}
+  key_files:
+    - {path: src/read/index.ts, purpose: "loadScores, loadFeatures, loadSetScores"}
+    - {path: src/measure/leaves/registry.ts, purpose: "units and labels for the app leaves"}
+    - {path: ui/app/components/Badges.tsx, purpose: "coverage badge from 1d"}
+    - {path: ui/app/components/ScoreScale.tsx, purpose: "palettes + legends from ui-states-table"}
+    - {path: ui/app/page.tsx, purpose: "crawl-set list from ui-crawl-sets-list; add the overview link"}
+files_to_modify:
+  - {file: "ui/app/snapshots/[id]/overview/page.tsx", change: "new: App overview"}
+  - {file: ui/app/page.tsx, change: "overview link per member (or the crawl-set page that ui-crawl-sets-list created)"}
+  - {file: "ui/app/snapshots/[id]/states/page.tsx", change: "overview link in the header"}
+  - {file: ui/e2e/app-overview.spec.ts, change: "new: e2e + axe + parity. SEC MOD-1: the hostile-state case, using ui/e2e/fixtures/hostile.ts and expectNoXss(page)"}
+code_examples:
+  - title: "App block and set completeness the view reads (structured-outline C2)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
+      featureCompleteness: Record<FeatureId, Record<string, CoverageCounts>>;
+      loadFeatures(id: string): FeaturesFile | null;
+  - title: "Feature shape for names and ratio (structured-outline C7)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      export interface Feature {
+        id: FeatureId; name: string; routePrefix: string; navLabel: string | null;
+        states: string[]; flows: FlowId[];
+        coverage: CoverageCounts & { ratio: number };
+      }
+design_decisions:
+  - decision: "Completeness ratio displayed = complete / (complete + partial + unexplored); rows sorted ascending by ratio, then by feature name."
+    rationale: "Surfaces the least-mapped features first, which is what priorities (2b) act on."
+  - decision: "featureCompleteness inner key is the member snapshotId (coverage-flags); columns are labelled with the member's viewportName from the set members list."
+    rationale: "Matches the coverage-flags decision and sameRoute keying."
+  - decision: "Feature ids without a features.json entry are shown by id with the label 'unnamed feature'."
+    rationale: "features.json is optional (read lib returns null before 2c or on older snapshots)."
+cross_cutting:
+  - {concern: documentation, action: "README UI section: the App overview and what compactness, stratum and share at levels >= k mean (link to docs/measure.md). docs/measure.md: pointer from the app leaves to the overview."}
+  - {concern: security, action: "Verdict MOD-1: hostile-state e2e for this view (feature names and routes in the overview figures render as literal text, no script runs); crawled URLs only through CrawledLink; no dangerouslySetInnerHTML (ui-scaffold-guards source guard); CSP unchanged."}
+risks:
+  - {severity: medium, description: "Structure figures on partial crawls read as final (R8).", mitigation: "Coverage badge on every figure and the partial-coverage notice."}
+  - {severity: low, description: "Epic 2 token drift needs a slot later.", mitigation: "The page renders app leaves from the registry by family, so a new consistency.tokenDrift@app leaf appears without layout change."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      App overview (compactness, stratum, share at levels >= k, completeness by feature)
+      Validation: hand-built graphs; a partial-crawl fixture flags unexplored states and doesn't count them as dead ends
+      (grill H1); overview figures equal the app block.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Levels: levels.shareAtLevelK@app. Connectivity: connectivity.compactness@app, connectivity.stratum@app
+      export interface ResolvedMeasureConfig { ... levelsK: number; }   // share of states at levels >= k
+  - path: .pHive/epics/ui-complexity-scoring/docs/vertical-plan.md
+    relevant_excerpt: |
+      | ui-app-overview | 1.5d | [coverage-flags, ui-crawl-sets-list] | extended in 5b with token drift |
+      The App overview shows per-app structure and completeness by feature.
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."

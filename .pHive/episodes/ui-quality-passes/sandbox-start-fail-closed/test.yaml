@@ -1,0 +1,15 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T05:31:29Z"
+artifacts: [test/ui-sandbox.test.ts]
+checks:
+  - "lane-env.sh ops node --import tsx --test test/ui-sandbox.test.ts: exit 0, 28 tests, 28 pass, 0 fail (263.7 s; the two fixture starts, run at once, took 253 s, the generator 252 s each)"
+  - "lane-env.sh ops npm test (scripts/env.sh npm test): exit 0, 1154 tests, 1154 pass, 0 fail, 0 cancelled, 0 skipped; wall 7506 s from 2026-12-02T03:25:49Z, 1-minute load 15.76 at start and 79.69 at end; posttest: sandbox-home is empty, no new Chromium or Playwright entries in /tmp, /var/tmp"
+  - "lane-env.sh ops npm run typecheck: exit 0"
+  - "git status --porcelain after the suite: empty"
+manual_run_on_a_clean_tree:
+  - "build at f01625b (git status --porcelain empty): exit 0 in 16.6 s (warm npm cache and build cache); printed ui/.next/standalone/ui/server.js; .next/static beside it"
+  - "start --mode look on the real build (root in story scratch): exit 0 in 236.9 s, of which make-runs.ts 236 s; port 3310, pid = pgid, data fixture, content_sha256 09b15f3e...890e; GET / 200; the only listener of the group is 127.0.0.1:3310 (next-server)"
+  - "guarded POST /api/measure {id: <fixture snapshot>} with Origin http://127.0.0.1:3310 and Content-Type application/json: HTTP 500 {ok:false,error:{code:internal}}; stub.log gained one line {argv: [measure, --background, --json, --, <id>], caller: ui}; group pids the same before and after (one, the server); home/ unchanged"
+  - "the same POST without Origin: HTTP 403 'write without Origin rejected' (the proxy guard)"
+  - "stop: exit 0, 0 processes left in the group, state.json deleted; a second stop: exit 0, 'no state file'"

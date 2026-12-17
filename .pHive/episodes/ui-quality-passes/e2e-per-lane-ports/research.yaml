@@ -1,0 +1,12 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T00:47:36Z"
+artifacts: []
+findings:
+  - "Ports: every spec takes E2E_PORT, FRAMER_PORT, NO_REPO_CURVES_PORT and BASE_URL from ui/e2e/env.ts. Two port literals remain and are slot-safe: state-detail.spec.ts:163 (Host evil.example:3301 and 10.0.0.1:3301, refused for the host name) and suggestions.spec.ts:452 (Origin http://127.0.0.1:3302 as another loopback port; no slot serves the UI on 3302)."
+  - "Root: ui/e2e/read-bridge.spec.ts:45 hard-codes the root's name (expects E2E_RUNS to equal $TMPDIR/ariadne-ui-e2e/runs). It holds in slot 1 and fails in any other slot. The story's premise that no spec needs an edit is wrong for this one line."
+  - "Playwright 1.64.1 loads ui/playwright.config.ts once in the runner (no TEST_WORKER_INDEX; the same process lives to the end of the run and runs its exit handlers) and once in each worker. It starts the web server before global setup. No SIGINT listener is installed while the config loads, so a run waiting there is stopped at once by Ctrl-C."
+  - "playwright test --list loads the config in the runner too, so it resets the root today."
+  - "The config can import src/lock.ts as a value (Playwright's loader compiles it), so the slot lock reuses the crawl lock's protocol (link-created file, holder pid with boot id and start time, takeover file for a dead holder)."
+  - "Triage t-014 (inbox): self-started e2e servers should check the port is free before polling, so a leftover server is not tested by mistake."
+  - "docs/ui-quality/README.md is not in this lane's base (epic-base-and-timing is being built in parallel); the slot count is three (ports 3301 to 3309), from the story file."

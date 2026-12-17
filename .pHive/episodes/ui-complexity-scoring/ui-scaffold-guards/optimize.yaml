@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-21T19:13:18Z"
+artifacts: [ui/proxy.ts, ui/next.config.mjs, ui/app/jobs/[id]/page.tsx, ui/e2e/, docs/decisions.md]

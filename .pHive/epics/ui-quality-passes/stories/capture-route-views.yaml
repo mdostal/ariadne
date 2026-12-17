@@ -1,0 +1,288 @@
+id: capture-route-views
+epic: ui-quality-passes
+title: Scenario generator and capture runner; 15 route views, read-only, with no key
+status: pending
+complexity: medium
+methodology: bdd
+step: 2
+depends_on: [simman-pr3-report-evidence, sandbox-seed-freeze, view-manifest]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: capture.stored_images_of_manifest_count
+  direction: up
+  unit: ratio
+  baseline: 0
+  target: 1.0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Images listed in /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/index.json whose file exists and whose SHA-256 matches, divided by the count the manifest gives: for the 15 route views, the sum of their captured page states, times 4 sizes, times 2 images (one viewport image at stop 0 and one full.png). capture.ts prints both numbers at the end of a run"
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Stores every route view of the unfixed UI as images, once, from a seeded look instance, with SimMan at the
+  pinned SHA and no vision key anywhere. Capture is separated from judging: these stored images are what the
+  first grade judges, what the mobile addendum is drawn against (this is the phone and tablet capture story
+  it waits for), what visual QA compares, and what the final grade re-judges beside the fixed build.
+
+  Two scripts and a test:
+  - `scripts/ui-quality/gen-scenarios.ts` turns the view manifest (C1), the sizes table (C15) and the seed
+    index (C16) into SimMan scenarios that use `goto` and `capture` only.
+  - `scripts/ui-quality/capture.ts` checks the pin (C7) and the instance (C6), runs each scenario read-only,
+    files the images under the path scheme of C5, and writes the capture index, which it owns.
+
+  Decisions that bind it:
+  - Capture needs no key. Every run has `--read-only`, `--skip-verify` and `--build-id`; SimMan is started
+    from an environment that holds no key variable.
+  - The instance must be `mode: look` (deny-all stub) with `data: fixture`; anything else is refused before
+    SimMan starts. The base URL comes from the state file only, after the liveness check.
+  - Every judged image is viewport-sized at a scroll stop. Step 2 stores stop 0 only, plus one full-page
+    `full.png` per capture for the addendum and visual QA, which is never judged.
+  - Only page states whose seed-index entry is `clock: static` are captured.
+  - Images stay in /pantheon scratch; none is committed, and none goes to a SimMan branch or PR.
+
+  DO: the two scripts, the test, one real capture of the 15 route views at desktop, phone, tablet and
+  half-window from a look instance on the baseline build and the frozen seed.
+  DO NOT: add scroll stops beyond 0, the dark condition, look steps or act runs (roster-full-act-scenarios
+  extends the generator in Step 7); judge anything or hold a key; edit the manifest, the sandbox script or
+  SimMan; depend on the chart viewer or the guide being served (sandbox-viewer-guide adds those three views);
+  overwrite an image that an index already lists; write outside /pantheon.
+# Note from the review of seed-worst-case-fixture (2026-12-02): seed-index entries carry route parameters only.
+# states-table.loaded shows its six groups only with a `cols` query naming the four state-level families
+# (for example ?cols=items.controls,groupings.clusters,levels.minSteps,connectivity.outDegree,families,complexity);
+# the default Overview preset shows four. A density capture adds that query.
+
+acceptance_criteria:
+  - "Given the manifest, the sizes table and a seed index, when gen-scenarios.ts runs, then it writes one SimMan scenario per route view, page state and size, each of whose steps is a `goto` of the entry's route with its `{params}` filled from the seed index, or a `capture`; a unit test parses every generated scenario and finds no `vision`, `tapRole`, `tapText`, `fill` or `wait` step."
+  - "Given a capture run, when the SimMan command lines it issues are recorded (the unit test uses a stand-in executable that logs its argv), then every one carries `--read-only`, `--skip-verify`, `--build-id <the pin's SHA>`, `--report <file>` and `--base-url <base_url from state.json>`, and the base URL was taken only after the liveness check passed (the state file's pid is alive and a GET of base_url returned 200)."
+  - "Given a state file whose `mode` is `act` or `perf`, and separately one whose `data` is `local-real`, when capture.ts is given it, then it exits non-zero before it starts SimMan or writes an index; test/ui-quality-capture.test.ts covers both refusals."
+  - "Given a SimMan worktree whose HEAD differs from scenarios/ui-quality/simman.pin, or that is dirty, when capture.ts starts, then it exits non-zero and captures nothing."
+  - "Given a caller environment that holds a canary value in each of GEMINI_API_KEY, GOOGLE_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, OPENAI_API_KEY and ANTHROPIC_API_KEY, when capture.ts starts SimMan, then the child's environment holds none of the five; and given an environment with none of them set, the real capture run completes with exit code 0 and no vision call (each run report reads `skip_verify: true` and has no usage)."
+  - >-
+    Given a look instance on the baseline build and the frozen seed, when the capture finishes, then for each
+    of the 15 route views and each of its captured page states, at each of the sizes desktop, phone, tablet
+    and half-window, the capture root holds one viewport-sized image at
+    `<view>/<page_state>/<size>/light/0.png` and one full-page image `full.png` beside it; the number of images
+    equals the count computed from the manifest, and capture.ts prints both numbers and exits non-zero if they
+    differ.
+  - "Given any stored image, when its run report is opened, then the report names the SimMan SHA (`simman_sha`, equal to the pin), reads `read_only: true` and `skip_verify: true`, and its step evidence carries the console messages, page errors and failed requests of that page load; capture.ts lists in its summary every image whose report holds a console error or a failed request (check 8's evidence), without failing the run."
+  - >-
+    Given the finished capture, when `index.json` at the capture root is parsed, then it has every field of
+    contract C5: `schema` 1, `build_sha`, `seed_id`, `simman_sha`, `captured_at`, `manifest_sha256`, `mode`
+    (look), `data` (fixture), `sizes` (each size used, resolved to width, height, scale and touch), and one
+    `images` entry per file with `path`, `sha256`, `kind`, `view`, `page_state`, `size`, `condition` and
+    `scroll_stop`; `build_sha` and `seed_id` equal the state file's, `manifest_sha256` equals the loader's hash,
+    and every `sha256` matches its file.
+  - "Given a manifest page state whose seed-index entry is `clock: restamped`, when the capture runs, then that page state is not captured and is listed as skipped with the reason; every captured page state is `clock: static`."
+  - "Given a manifest entry of kind viewer or guide and a state file whose `viewer_url` or `guide_host_url` is null, when the capture runs, then the entry is listed as skipped ('no URL in the state file') and the run still succeeds: the route-view capture does not depend on sandbox-viewer-guide."
+  - "Given a capture root whose index already lists an image, when capture.ts runs again for the same build, seed, SimMan SHA and manifest hash, then it adds only images that are not yet listed and never rewrites a listed file; when any of the four differs it exits non-zero and changes nothing."
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, the instance used was stopped, nothing was written under /home, /root, /tmp or /var/tmp, and `git status --porcelain` shows only the three new files."
+  - >-
+    [SEC MAJ-1] Given a capture run, when capture.ts starts `simman run`, then the command carries
+    `--allow-origin` with exactly the origins of `base_url` and of the non-null `viewer_url`, `guide_url` and
+    `guide_host_url` in state.json (the stand-in executable of the argv test asserts it). Given a run report in
+    which any step's `page_origin` is not one of those origins, then capture.ts exits non-zero and writes no
+    index entry for that step's image (test with a planted report).
+  - >-
+    [SEC MAJ-2] Given a state file, when capture.ts checks it, then besides `mode: look` and `data: fixture` it
+    requires: no `<instance>/REAL-DATA` file; `content_sha256` equal to a fresh hash of the instance before the
+    first step and after the last; and `seed_id` equal to the one line of scenarios/ui-quality/seed.id.
+    test/ui-quality-capture.test.ts covers a `local-real` state file hand-edited to `fixture`, a fixture
+    instance into whose `runs/` one snapshot folder was copied after `start`, and a seed whose embedded id is
+    self-consistent but differs from the committed id; each is refused before SimMan starts or an index is
+    written.
+  - >-
+    [SEC MAJ-2] Given the finished capture, when `index.json` is parsed, then it also carries the instance's
+    `content_sha256` beside `seed_id`, the two values judge-session.ts requires of an index.
+  - >-
+    [SEC MOD-3] Given any `simman` invocation by capture.ts, when it is spawned, then its working directory is
+    an empty folder under the capture run's scratch folder, and the SimMan worktree passed the ignored-files and
+    lock-hash checks first; a planted `simman.config.yaml` in the SimMan worktree causes a refusal before
+    anything is captured (test).
+  - >-
+    [SEC MOD-9] Given a page about to be stored as an image, when capture.ts reads the page's text, then it
+    stores nothing for that page and lists it as skipped with the reason when the text contains `/home/`, the OS
+    user name, the host name, `/pantheon/shared/` or a line of scenarios/ui-quality/page-text-deny.txt (a test
+    serves a stand-in page that holds each in turn).
+  - >-
+    [SEC MIN-1] Given capture.ts, when it runs, then it sets umask 077, and a test finds mode 0700 on the
+    capture root and its folders and mode 0600 on stored images, run reports and index.json.
+  - >-
+    [review of sandbox-seed-freeze] Given a sandbox instance this story captures from, judges or drives, when it is
+    accepted, then its state.json `seed_id` equals `git show HEAD:scenarios/ui-quality/seed.id` (never a root's own
+    seed.id), it has no TEST-SEED or BUILD-OVERRIDE marker, and `data` is `fixture`; any other instance is refused
+    before a key is resolved or an image is kept (a test plants each).
+steps:
+  - id: research
+    description: >-
+      Read contracts C1, C5, C6, C7, C15 and C16 in the structured outline. Read scripts/ui-quality/manifest.ts
+      (entries, resolved sizes, the route-template fill, the manifest hash), the seed index in the frozen
+      seed, and the state file a look instance writes. Read what simman-pr3-report-evidence delivered at the
+      pin: `--report`, `--build-id`, `--read-only`, `--skip-verify`, the viewport option of `capture`, the
+      `--device` string and `--captures`, and the run report's fields. Read scripts/ui-quality/judge-session.ts
+      and simman-smoke.ts for the existing pin and worktree check and the state-file reader, and reuse them.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria: goto and capture only; the flags on every run and the liveness check; the mode and data refusals; the pin refusal; no key in the child; one viewport image and one full.png per view, page state and size, with the count check; the run report per image; the index's fields; static page states only; viewer and guide entries skipped while their URL is null; add-only reruns."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write scripts/ui-quality/gen-scenarios.ts (pure: manifest entries, sizes and seed index in; scenario
+      objects out, written as YAML under the capture root's `scenarios/` folder) and
+      scripts/ui-quality/capture.ts (read state.json and check liveness, mode and data; check the pin and a
+      clean SimMan worktree; resolve the base URL by the entry's kind; for each scenario run
+      `node <simman worktree>/bin/simman run` with the flags, the size's device string and an environment
+      without key variables; move each PNG to its path under the scheme; hash it; write index.json last and
+      atomically; print the counts and the skipped list). Then run the real capture against a look instance
+      started from the baseline build and the frozen seed.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive test/ui-quality-capture.test.ts (node:test) from the specs, with stand-in manifest, sizes, seed
+      index and state files under $TMPDIR and a stand-in `simman` executable that logs its argv and
+      environment and writes small PNGs and a report, so `npm test` needs no browser, no instance and no
+      SimMan. Check the real capture by hand: the two counts match, a sample of images opens at the expected
+      pixel size for its device (width x scale), the index verifies, and no key variable was set. Run
+      `scripts/env.sh npm test`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that no path starts SimMan before the mode, data, liveness and pin checks; that the child environment cannot carry a key; that generated scenarios cannot contain an act other than goto and capture; that the index is written last and matches the files; that nothing is overwritten; that no image or scratch path is committed."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the two scripts and the test to feat/ui-quality-passes. Report the capture root, the build SHA, the seed id, the image count and the skipped list to the orchestrator: mobile-addendum, visual-qa-report, sandbox-viewer-guide and baseline-first-grade wait on this story."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", simman: "the pinned integration worktree under /pantheon/code/worktrees/simman/, run as `node <worktree>/bin/simman run` with --read-only --skip-verify --report --build-id", sandbox: "a look instance of scripts/ui-sandbox.sh on a SHA-keyed build and the frozen seed", tests: "node:test via tsx, through scripts/env.sh"}
+  key_files:
+    - {path: scripts/ui-quality/manifest.ts, purpose: "NEW in view-manifest: the only reader of the view files and sizes; gives entries, resolved sizes, the route fill and manifest_sha256"}
+    - {path: scenarios/ui-quality/sizes.yaml, purpose: "NEW in view-manifest: C15; desktop 1440x900@1, phone 390x844@2 touch, tablet 768x1024@2 touch, half-window 720x900@1"}
+    - {path: scenarios/ui-quality/simman.pin, purpose: "NEW in proof-grade-home: C7; the SHA every capture run passes as --build-id"}
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "NEW in proof-grade-home: has the pin and clean-worktree check and the state-file reader to reuse; capture never calls its key function"}
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed: `start --mode look` prints the state file's path; `stop` ends the instance"}
+    - {path: ui/e2e/fixtures/make-sandbox-seed.ts, purpose: "NEW in sandbox-seed-freeze: built the frozen seed whose seed-index.json resolves route parameters"}
+    - {path: ui/lib/host-guard.ts, purpose: "the UI answers only to loopback host names, so every scenario's base URL is the state file's http://127.0.0.1:<port>"}
+    - {path: /pantheon/code/simman/engine/scenario.mjs, purpose: "SimMan at c7d8643: the authored scenario shape; a capture name must match ^[a-z0-9][a-z0-9-]{0,63}$"}
+    - {path: /pantheon/code/simman/cli/run.mjs, purpose: "SimMan at c7d8643: `--device WxH[@scale][,touch]`, `--captures <dir>`, `--base-url`; PR 3 adds --report, --build-id and --skip-verify, PR 2 adds --read-only"}
+files_to_modify:
+  - {file: scripts/ui-quality/gen-scenarios.ts, change: "NEW: generates goto-and-capture scenarios from C1, C15 and C16"}
+  - {file: scripts/ui-quality/capture.ts, change: "NEW: the capture runner; refuses a non-look or non-fixture instance and a wrong pin; writes the C5 capture index"}
+  - {file: test/ui-quality-capture.test.ts, change: "NEW: the refusals, the flags, the keyless child, the generator's acts, the index's fields, static-only, skip and add-only behaviour"}
+code_examples:
+  - title: "The authored SimMan step shape the generator emits: action, expected and one act under `do` (SimMan scenarios/example.yaml)"
+    file: /pantheon/code/simman/scenarios/example.yaml
+    snippet: |
+      id: example-publish-post
+      baseUrl: http://localhost:3100   # override with --base-url
+
+      steps:
+        - action: Open the compose page
+          expected: The compose form is visible
+          do: { goto: "/compose" }
+  - title: "The capture act as authored (SimMan engine/scenario.mjs header)"
+    file: /pantheon/code/simman/engine/scenario.mjs
+    snippet: |
+      const ACT_KEYS = ['fill', 'tapRole', 'tapText', 'goto', 'wait', 'vision', 'capture'];
+      const CAPTURE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+      const viewportSide = (value) => Number.isInteger(value) && value >= 200 && value <= 4000;
+  - title: "Loopback only (ui/lib/host-guard.ts): a base URL that is not the state file's 127.0.0.1 address gets no page"
+    file: ui/lib/host-guard.ts
+    snippet: |
+      /** True for localhost, 127.0.0.1 and [::1], with or without a port. */
+      export function isLoopbackHost(host: string | null | undefined): boolean {
+        return typeof host === "string" && LOOPBACK_HOSTNAMES.has(hostnameOf(host));
+      }
+  - title: "Running a child with a controlled environment and reading its one JSON line (ui/e2e/global-setup.ts): the pattern for starting SimMan"
+    file: ui/e2e/global-setup.ts
+    snippet: |
+      const r = spawnSync(process.execPath, ["--import", "tsx", "ui/e2e/fixtures/make-runs.ts", E2E_RUNS], {
+        cwd: REPO,
+        env: { ...process.env, ARIADNE_RUNS: E2E_RUNS },
+        encoding: "utf8",
+        timeout: 900_000,
+      });
+      if (r.status !== 0) {
+        throw new Error(`make-runs.ts failed (exit ${r.status ?? r.signal ?? r.error?.message}):\n${r.stderr}`);
+      }
+design_decisions:
+  - decision: >-
+      Contract C5, the capture index, owned here. `index.json` at the capture root
+      (/pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/): `schema` (1); `build_sha`; `seed_id`;
+      `simman_sha`; `captured_at` (ISO 8601 UTC); `manifest_sha256`; `mode` (look); `data` (fixture); `sizes`
+      (a map from each size id used to `{width, height, scale, touch}`); `images`, a list of `{path, sha256,
+      kind, view, page_state, size, condition, scroll_stop}`. `path` is relative to the capture root and
+      follows `<view>/<page_state>/<size>/<condition>/<stop>.png`, where `condition` is light or dark and
+      `<stop>` is the index of the scroll stop in the view's list; `kind` is `viewport` for a judged image and
+      `full` for `full.png`, whose `scroll_stop` is null. An image's identity is its SHA-256. A reader rejects
+      an unknown `schema` and an unknown key.
+    rationale: "Outline section 2.1, C5. Judge reports (C4) name images by the same relative path and hash, and the judging session refuses an index whose `data` is not fixture."
+  - decision: >-
+      Contract C5, the run report, consumed here (owned by simman-pr3-report-evidence). `simman run --report
+      <file>` writes only allowlisted fields: `schema`, `scenario`, `result`, `simman_sha` (from --build-id),
+      model names per role, `device`, `read_only`, `skip_verify`, and per step `action`, `result`, `basis`,
+      `screenshot`, `console[]`, `page_errors[]`, `failed_requests[]`, `blocked[]`, `timing_ms`; `usage` is
+      absent before PR 4; never a key, an environment variable or an unredacted query string. A step
+      screenshot is viewport-sized, in `<report>.steps/NN.png`. capture.ts keeps one report per scenario
+      beside the images and reads `simman_sha`, `read_only`, `skip_verify`, `result` and the step evidence.
+    rationale: "Outline C5 and criterion 6: each image has a run report naming the SimMan SHA with console errors and failed requests in its evidence, which is check 8's first evidence."
+  - decision: "What Step 2 stores per view, page state and size: one viewport image at stop 0 in the light condition, which is judged, and one full-page `full.png`, which is not. Further stops, the dark condition and before-and-after pairs are added by roster-full-act-scenarios."
+    rationale: "Part 8 team default ('What Step 2 stores per capture'), set to reconcile the rule that judged images are viewport-sized with the addendum's need to see whole pages."
+  - decision: "capture.ts starts SimMan with an environment built without the five key variable names, and refuses nothing on their account: a caller that holds a key still gets a keyless capture."
+    rationale: "Locked decision 6 and Part 3b ('Capture holds no key at all'). With --skip-verify and no vision step SimMan starts with no key (simman-pr3 criterion 8), so removing the names proves the capture needs none."
+  - decision: "The base URL is chosen by the entry's kind: `base_url` for route, `viewer_url` for viewer, `guide_host_url` for guide. An entry whose URL is null in the state file is skipped and listed. The generator emits goto and capture for every kind."
+    rationale: "sandbox-viewer-guide criterion 5 ('The route-view capture does not depend on this story') and baseline-first-grade criterion 8 (the three missing views are named if that story slipped). Putting the kind-to-URL rule here keeps sandbox-viewer-guide's file list as the outline gives it; the outline does not say which story teaches the capture the two other kinds, and this is flagged."
+  - decision: "A capture root is add-only. A rerun adds images not yet in the index when build_sha, seed_id, simman_sha and manifest_sha256 all match, and refuses otherwise. index.json is written last, to a temporary name and renamed."
+    rationale: "Locked decision: capture once per build. The final grade re-judges these exact files beside the fixed build, so a listed image must never change; sandbox-viewer-guide adds its three views through the same rule."
+  - decision: "The device string for a size is `<width>x<height>@<scale>` with `,touch` when the size is a touch size, taken from the loader's resolved sizes; no size is written in this script."
+    rationale: "C15: the sizes table is the only source of size names and numbers. SimMan's --device takes `WxH[@scale][,touch]`."
+  - decision: "Generated scenarios are written under the capture root (`scenarios/`), not into the repository."
+    rationale: "They are derived from the manifest and the seed index and contain seed ids that mean nothing outside this seed; the Files line names no committed scenario for capture."
+  - decision: "[SEC MAJ-1, MAJ-2] capture.ts is a wrapper like the two of proof-grade-home and applies the same checks through the same functions. It passes `--allow-origin` with exactly the origins of `base_url` and of the non-null `viewer_url`, `guide_url` and `guide_host_url`, and writes no index entry for a step whose `page_origin` is outside them. Besides `mode: look` and `data: fixture` it requires no `<instance>/REAL-DATA` file, `content_sha256` equal to a fresh hash of the instance before the first step and after the last, and `seed_id` equal to scenarios/ui-quality/seed.id. The capture index carries `content_sha256` beside `seed_id`."
+    rationale: "Audit findings MAJ-1 and MAJ-2 name this story for capture.ts: the capture index copies the instance's label, and the session runner trusts the index, so the index has to carry what the runner verifies. `content_sha256` is an optional field of C5 under the version rule; this story is C5's owner."
+  - decision: "[SEC MOD-3, MOD-9, MIN-1] Every `simman` invocation of capture.ts runs from an empty folder under the capture run's scratch folder, after the ignored-files and lock-hash checks of the pin check. Before an image is kept, capture.ts reads the page's text (a GET of the same path on the instance, markup stripped, as proof-grade-home set it) and keeps nothing when it holds `/home/`, the OS user name, the host name, `/pantheon/shared/` or a line of scenarios/ui-quality/page-text-deny.txt. It runs under umask 077."
+    rationale: "Audit findings MOD-3, MOD-9 and MIN-1. The audit states MOD-3 for 'any `simman` invocation by a wrapper' and MIN-1 for capture folders, and capture.ts is the wrapper that makes them; placing those two here is the planner's."
+cross_cutting:
+  - {concern: documentation, action: "A usage header in each script: inputs, the refusals, the flags passed to SimMan, the path scheme and where the index is written. README.md's capture section is written by final-grade-scorecard."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
+risks:
+  - {severity: high, description: "Outline risk 4: capture is pointed at an instance serving real data, or at an act instance whose writes reach a stub.", mitigation: "The mode and data refusals run before SimMan starts and are unit-tested; the base URL comes only from the state file; every run is --read-only on a deny-all stub."}
+  - {severity: medium, description: "The image count differs from the manifest's because a page state is missing from the seed index or is not `clock: static`.", mitigation: "capture.ts prints both counts and the skipped list and exits non-zero on a difference it cannot explain by a listed skip; the loader's cross-reference report is run first."}
+  - {severity: medium, description: "The pin moves (PR 4, PR 5) between this capture and sandbox-viewer-guide's, so the three later views cannot join an index that records one SimMan SHA.", mitigation: "The add-only rule refuses a different SHA instead of mislabelling images; sandbox-viewer-guide records the case and the planner decides (the scorecard header already carries a capture SHA and a judging SHA)."}
+  - {severity: medium, description: "Host load makes a page settle late, so a viewport image is taken mid-render.", mitigation: "SimMan's capture settles the page first; images with console errors or failed requests are listed; a doubtful image is recaptured into a new capture root for a new build, never over the old file."}
+  - {severity: low, description: "simman-pr3-report-evidence splits into two PRs (its criteria 5 to 8 become a second PR), so --build-id or --skip-verify is not at the pin yet.", mitigation: "The story depends on the whole of PR 3; it starts when the pin is at the SHA that has all four flags."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) Scenarios are generated from C1 and use `goto` and `capture` only. (2) Every run has `--read-only`,
+      `--skip-verify` and `--build-id`, and takes its base URL from C6 after the liveness check. (3) `capture.ts` refuses
+      an instance whose `mode` is not `look` or whose `data` is not `fixture`; a unit test covers both. (4) The run is
+      made with no vision key in the environment and succeeds.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) For each of the 15 route views and each of its page states, at sizes `desktop`, `phone`, `tablet` and
+      `half-window`, the capture stores one viewport image at stop 0 and one `full.png`. The count equals the
+      manifest's. (6) Each image has a run report naming the SimMan SHA, with console errors and failed requests in its
+      evidence. (7) The index carries every field of C5, including `manifest_sha256` and the resolved sizes. (8) Only
+      page states marked `clock: static` are captured.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      { "schema": 1, "build_sha": "…", "seed_id": "…", "simman_sha": "…", "captured_at": "…",
+        "manifest_sha256": "…", "mode": "look", "data": "fixture",
+        "sizes": { "phone": { "width": 390, "height": 844, "scale": 2, "touch": true } },
+        "images": [ { "path": "states-table/loaded/phone/light/0.png", "sha256": "…", "kind": "viewport",
+                      "view": "states-table", "page_state": "loaded", "size": "phone",
+                      "condition": "light", "scroll_stop": 0 } ] }
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Image kind. PR 3 adds a viewport option to `capture`. Every judged image is viewport-sized at a scroll stop, so
+      Step 2 captures, Step 7 looks and calibration images are the same kind. Each capture also stores one full-page
+      image, `full.png`, for the addendum and visual QA; it is never judged.
+      Path scheme: `<view>/<page_state>/<size>/<condition>/<stop>.png`, where condition is `light` or `dark`.

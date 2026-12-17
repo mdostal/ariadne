@@ -1,0 +1,18 @@
+# The smoke run of story simman-pr5-judge-stored-image (contract C17), run by scripts/ui-quality/simman-smoke.ts on a
+# `look` instance with data `fixture`:
+#   simman-smoke.ts --story simman-pr5-judge-stored-image --mode look --scenario <this file> --device 1440x900 \
+#     --key-ref <the shared Gemini entry> --judge-persona scenarios/ui-quality/personas/desktop-operator.yaml ...
+# This scenario has no `vision` step, so `simman run` holds no key and gets --read-only, --allow-origin for the
+# instance's origins, --skip-verify, --report and --build-id. It stores one viewport image of the home view, named
+# after the C1 view id so the judge can select the rubric's applicability row (home, loaded, desktop-operator).
+# The smoke run then judges that stored image with `simman judge` (C4's command line), which alone holds the Gemini
+# key; its report must hold exactly C4's keys with non-zero usage. The base URL comes from the instance's state.json
+# through `--base-url`, never from here.
+id: smoke-pr5-judge-stored-image
+steps:
+  - action: Open the home view
+    expected: The Ariadne UI home view is shown
+    do: { goto: "/" }
+  - action: Store the visible part of the home view as an image
+    expected: An image of the viewport is stored
+    do: { capture: home, viewport: true }

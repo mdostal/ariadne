@@ -1,0 +1,16 @@
+step_id: research
+status: completed
+timestamp: "2026-12-12T05:47:24Z"
+artifacts: []
+notes:
+  - "Q2 (src/crawl/quality-facts.ts): control keys and ContrastSample.controlKey are written through sanitizeQualityControlKey; graph.json keeps the raw key. A reader looks up the sanitised key first, then the raw one."
+  - "onTop is null for every control whose centre is outside the first viewport (the crawl measures at scroll 0), so the hit test can exclude a pair only when both sides are false, not when one is null. Below-fold overlaps therefore stay flags."
+  - "visible is clipped by every ancestor whose overflow is not visible, scroll containers included, and by the viewport for fixed elements. Q2 has no per-control 'scroll ancestor' fact: a control inside a scroller shows up as a visible box cut short of its full box."
+  - "clipped[] holds scroll containers too (inScroller true) and has no control key and no text; its findings have no controls, so Q1's id (target, run, state, check, controls) would collide for two in one state."
+  - "firstH1 is the first rendered level-1 heading, so it also decides missing-h1's heading-level case. A visually hidden h1 is not rendered and gives null."
+  - "doc.clientWidth is 980 on a non-HTML document without a viewport tag; page-overflow has to compare with the narrower of clientWidth and the viewport."
+  - "contrastSamples: violation nodes first (bg set), then axe's needs-review nodes (bg ''). audits.engines.axe.violations[color-contrast].boxes is the authoritative list of failures; contrast.failing gives the ratio by sample index. At most 200 boxes and samples per state."
+  - "rules_version is written to findings.json, so a bump would break the byte-identity of runs without facts. The live rule set needs a version of its own."
+  - "C9 check 3 leaves checkboxes, radios, ranges and buttons out of control_text_min_px_touch; check 2 measures a labelled checkbox by its label; inline links take exception_rules.inline-link.min_px (24)."
+  - "Labelled or email-named small links were undecided on stored data and become findings here, so one mailto link would make the SEC scan refuse the whole run. Live findings therefore use the collector's pseudonyms for names and keys."
+  - "ui/lib/overlay-layers.ts types its marks as Record<CheckId, number>: every new check id needs a mark, and 5 outline styles x 3 weights hold only 15."

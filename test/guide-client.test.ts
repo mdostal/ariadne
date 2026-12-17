@@ -9,6 +9,7 @@ import type { Server } from 'node:http';
 import { chromium, type Browser, type Page } from 'playwright';
 import { buildConfig } from '../src/config.ts';
 import { crawl } from '../src/crawler.ts';
+import { placement } from '../src/guide.ts';
 import { createGuideServer, driftSummary, listen } from '../src/guide-server.ts';
 import type { Graph } from '../src/model.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
@@ -43,8 +44,15 @@ after(async () => {
   await fx?.close();
 });
 
+/**
+ * The snapshot's own viewport (the `desktop` preset, 1440x900). Pages open at it: a step's placement
+ * ("top left", "below the fold") and each control's visibility were recorded at that size, so the
+ * live page is only comparable at the same one.
+ */
+const snapshotViewport = () => ({ width: graph.snapshot.viewport.width, height: graph.snapshot.viewport.height });
+
 async function open(path = '/', driver = false): Promise<Page> {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await browser.newPage({ viewport: snapshotViewport() });
   // tsx compiles with keepNames, so functions passed to page.evaluate call esbuild's __name helper.
   await page.addInitScript('window.__name = (f) => f');
   await page.goto(new URL(path, fx.url).href);
@@ -87,6 +95,11 @@ test('built-in highlighter: rings the next control, advances on the person’s c
   const rb = (await ring.boundingBox())!;
   const bb = (await page.locator('#menu-btn').boundingBox())!;
   assert.ok(rb.x <= bb.x && rb.y <= bb.y && rb.x + rb.width >= bb.x + bb.width && rb.y + rb.height >= bb.y + bb.height, 'ring surrounds the button');
+  // The placement the step states (from the snapshot) is where the button is on the live page.
+  assert.deepEqual(snapshotViewport(), { width: 1440, height: 900 });
+  const where = placement({ box: bb, visibility: 'visible', inDialog: false }, snapshotViewport());
+  assert.equal(where, 'top left');
+  assert.ok((await card.innerText()).includes(`Click “Open menu” button (${where})`), await card.innerText());
   assert.equal(await page.locator('#menu').isHidden(), true, 'the guide presses nothing');
 
   await page.locator('#menu-btn').click();

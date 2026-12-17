@@ -1,0 +1,22 @@
+name: ariadne-distribution
+title: "Ariadne distribution: desktop app, installer, MCP server, agent init, docs site"
+status: backlog   # deferred from ui-complexity-scoring (founder, design gate 2026-11-20); run /plan before executing
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+depends_on_epic: ui-complexity-scoring
+version_bump: minor   # proposed
+reference_pattern: >-
+  Follow the Pantheon god pattern: portunus/ui/src-tauri (sidecar on a free port, login-shell PATH,
+  /api/health poll, windows: [], com.mdostal.<god>), mnemosyne/scripts/install.sh (clone + npm install +
+  ~/.local/bin symlink; suits a tsx/no-build project), portunus agent_setup.py / mnemosyne-agent.mjs
+  (`<god> agent init|status`: register MCP with Claude Code and Codex idempotently, copy skills),
+  scripts/install.sh mirrored to docs/install.sh with a sync test, docs site published to a gh-pages
+  subpath only (never gh-deploy). Do NOT copy mnemosyne's bare listen(PORT) (binds all interfaces).
+stories:
+  - {id: ariadne-mcp-server, status: backlog, depends_on: [], title: "`ariadne mcp`: MCP server exposing read-only map/measure queries (snapshots, states, flows, features, scores) for agents"}
+  - {id: agent-init-status, status: backlog, depends_on: [ariadne-mcp-server], title: "`ariadne agent init|status`: idempotently register the MCP server with Claude Code and Codex; copy agent skills"}
+  - {id: install-sh, status: backlog, depends_on: [agent-init-status], title: "scripts/install.sh (+ docs/install.sh mirror and sync test): CLI, Playwright Chromium, MCP, skills; host-rule aware"}
+  - {id: tauri-desktop-shell, status: backlog, depends_on: [], title: "ui/src-tauri desktop shell: Next standalone as sidecar on a free port bound to 127.0.0.1, health poll, tray, updater"}
+  - {id: release-desktop-workflow, status: backlog, depends_on: [tauri-desktop-shell], title: "CI: build and attach the desktop app to GitHub releases (ship target: github-release)"}
+  - {id: docs-site, status: backlog, depends_on: [install-sh], title: "Docs site (quickstart, concepts, scoring model, decisions) on a gh-pages subpath"}
+  - {id: ui-per-launch-token, status: backlog, depends_on: [], title: "Per-launch UI token (one-time URL -> HttpOnly SameSite=Strict cookie) before signed-in screenshots ship (Epic 2 G2 item 'auth'; may land in Epic 2 instead)"}

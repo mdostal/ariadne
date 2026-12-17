@@ -1,0 +1,18 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T17:24:00Z"
+artifacts:
+  - "simman:cli/__tests__/persona.test.mjs (new, 21 tests)"
+  - "simman:engine/__tests__/look.test.mjs (+7: link swap, real-folder swap, swap while judging, g/o-writable folder, scroll record, settle bound x2)"
+  - "test/ui-sandbox.test.ts (stand-in run for pr7; simman-pr7 block 10 tests; nit-2 unit test and 2 judge-session cases)"
+install: "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 lane-env.sh ops scripts/env.sh npm --prefix <feat/personas> ci --ignore-scripts: exit 0"
+negative_controls:
+  - "resolveBrowserOptions with config before persona: 3 persona tests fail; restored"
+  - "inLookFolder bypassed: the 3 swap tests fail; restored"
+  - "engine/flow-runner.mjs of 84639ad (PR 6) under the new look tests: 5 fail (3 swaps, folder mode, scroll) and the settle test hangs (killed at 600 s, the nit-3 behaviour); restored"
+commands:
+  - {cmd: "lane-env.sh ops scripts/env.sh npm --prefix <feat/personas> test (761d40d)", exit: 0, pass: "540/540 (512 at 84639ad), judge canary passed"}
+  - {cmd: "node --test cli/__tests__/persona.test.mjs", exit: 0, pass: "21/21"}
+  - {cmd: "node --test engine/__tests__/look.test.mjs", exit: 0, pass: "30/30"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "125/125 (112 before)"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}

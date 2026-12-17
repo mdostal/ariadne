@@ -1,0 +1,7 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-05T06:56:30Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/triage-and-judge.feature
+notes:
+  - "Covered all 14 acceptance criteria: crawl & capture-index triage (Q4), determinism, triage.mjs reproduction, triage.yaml-only rule config, tiler triage cutting & immutability, 3-class SEC eligibility, per-tile criteria & story labels, Q3 judged.json, walk mode triage & scorecard not-asked label, confirmed overlays, size-rated projection with stop lines, SEC scans, and scorecard isolation."

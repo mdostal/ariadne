@@ -1,0 +1,4 @@
+step_id: test
+status: completed
+timestamp: "2026-11-23T01:17:27Z"
+artifacts: [test/frontier.test.ts, test/crawler.test.ts, test/fixture-app.test.ts]

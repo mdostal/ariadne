@@ -1,0 +1,141 @@
+id: ui-metric-tree-panel
+epic: ui-complexity-scoring
+title: Drillable metric-tree panel on State detail (complexity -> families -> leaves with raw, unit, anchor, score)
+status: complete
+complexity: medium
+methodology: bdd
+step: 3b
+core: true
+depends_on: [ui-state-detail, metric-tree-rollup]
+metric:
+  applies: true
+  name: ui.axe_violations.metric_tree_panel
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/metric-tree.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans"
+  verify_at: test
+  owner: tester
+description: |
+  Adds the MetricTree component (G1 item 4) to the State detail page (ui/app/snapshots/[id]/states/[stateId]/page.tsx).
+  It renders the ScoredSubject that loadScores (C3/C11, metric-tree-rollup) returns for the selected scope
+  (fold or page) and curves selection. Complexity drills to families, and families drill to leaves. Each leaf
+  shows its raw value and unit, scope, status, coverage, and its anchor (curve, simple, typical) and score,
+  or "uncalibrated". Families show their basic-average score or reason ("not yet calibrated", "failed leaf",
+  "no applicable leaves") plus excludedLeaves. Complexity shows "k of n families". Informational leaves are
+  shown and marked "not averaged". The panel shares the `curves` search param and the ScoreScale palettes
+  with the States table, and it is built as the hand-off Epic 2 extends (Part 9 item 7).
+  DO: ui/app/components/MetricTree.tsx, its mount on State detail, e2e + axe.
+  DO NOT: compute scores in the UI (only loadScores); control-level drill into individual inputs (no contract
+  provides per-leaf member lists); add write actions; change ScreenshotOverlay.
+acceptance_criteria:
+  - "Given a fixture state and selection 'none', when State detail renders, then the panel shows complexity 'not yet calibrated', each family (items, groupings, levels, connectivity as present) with reason 'not yet calibrated', and every leaf row with raw value + unit + scope and the label 'uncalibrated'."
+  - "Given the test curves file selected via ?curves=scoring-curves@0-test, when the panel renders, then items.controls shows anchor 'log-normal, simple 8, typical 25' (fold) with its score, items.inputs is listed under the Items family's excluded leaves as 'uncalibrated', the Items family shows a 'basic average' score, and complexity shows 'k of n families' with the excluded families named."
+  - "Given a leaf with status 'failed', when rendered, then the leaf shows 'failed' with the designed text 'This leaf could not be measured. Re-measure; if it repeats, check the job log.' (G1 rule (c)); the raw error from scores.json is never on the page, and its family shows 'failed leaf' (score null). An 'n/a' leaf shows 'n/a (not counted)'. (Amended in execution review round 1: the original 'with its error text' conflicted with G1 brief rule (c), which wins.)"
+  - "Given an informational leaf (levels.discoveryDepth) and whole-scope leaves, when rendered, then discoveryDepth shows its value marked 'not averaged', and whole leaves appear under both the fold and page scope with a 'whole' tag."
+  - "Given keyboard-only use, when the user tabs to a family row and presses Enter or Space, then it expands and collapses (button with aria-expanded and aria-controls), focus stays on the toggle, and the scope toggle (fold/page) is reachable and announces its state."
+  - "Given every value rendered in the panel, when compared with the scores.json + curves fixture through loadScores in a node-side assertion inside the e2e, then the numbers match to the displayed precision."
+  - "Given State detail with the panel in the Playwright e2e on the production standalone build, when @axe-core/playwright scans the collapsed, expanded, curves-selected and failed-leaf states, then there are zero violations, and colour is never the only encoding (score text always shown)."
+  - "Given the e2e run, when it finishes, then `git status --porcelain` is unchanged and `scripts/env.sh npm run test:ui` and `scripts/env.sh npm run typecheck` exit 0 with caches under /pantheon."
+steps:
+  - id: research
+    description: "Read ui-state-detail's page and components, ui-states-table's ScoreScale and curves-param handling, @ariadne/read loadScores output, and the leaf registry (unit, informational)."
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: uncalibrated view, curves-selected view, failed/n-a/informational/whole leaves, keyboard disclosure, value parity, axe."
+    agent: tester
+    depends_on: [research]
+  - id: ui-design
+    description: "Consume the G1 /design handoff for the Metric-tree panel (G1 item 4); do not start implement until the .pHive/design/index.yaml entry exists"
+    agent: ui-designer
+    delegates_to: design
+    depends_on: [behavior-spec]
+  - id: implement
+    description: "Build ui/app/components/MetricTree.tsx (pure presentational, props = ScoredSubject + LeafDef lookup), mount it on State detail with the scope toggle and curves param, extend the e2e fixture if a failed leaf is needed."
+    agent: developer
+    depends_on: [ui-design]
+  - id: test
+    description: "Derive tests from the behavior specs into ui/e2e/metric-tree.spec.ts (Playwright + axe, prod build); run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check no scoring in ui/, labels per D2/D3 ('basic average', 'uncalibrated', 'not yet calibrated', 'k of n'), disclosure a11y pattern, palette reuse from ScoreScale, axe clean."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "Next.js 16 standalone (ui/), @playwright/test + @axe-core/playwright"}
+  key_files:
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "State detail from ui-state-detail; mount the panel here"}
+    - {path: ui/app/components/ScoreScale.tsx, purpose: "palettes + legends from ui-states-table; reuse"}
+    - {path: src/read/scores.ts, purpose: "loadScores(id, {curves}) -> ScoredSnapshot"}
+    - {path: src/measure/leaves/registry.ts, purpose: "unit, informational, curve per leaf for labels"}
+    - {path: test/fixtures/curves/scoring-curves@0-test.json, purpose: "test curves copied into the e2e ARIADNE_HOME"}
+files_to_modify:
+  - {file: ui/app/components/MetricTree.tsx, change: "new: complexity -> families -> leaves disclosure tree"}
+  - {file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", change: "mount MetricTree with scope toggle and curves param"}
+  - {file: ui/e2e/metric-tree.spec.ts, change: "new: e2e + axe + value parity"}
+code_examples:
+  - title: "Family and leaf shapes the panel renders (structured-outline C3)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      export interface ScoredFamily {
+        family: FamilyId; score: number | null; label: 'basic-average';
+        reason: null | 'uncalibrated' | 'failed-leaf' | 'no-applicable-leaves';
+        leaves: ScoredLeaf[]; excludedLeaves: QualifiedLeafId[];  // applicable but uncalibrated
+      }
+  - title: "Tiny presentational component style used in the Pantheon reference UI (portunus/ui StatePill.tsx)"
+    file: /pantheon/code/portunus/ui/app/components/StatePill.tsx
+    snippet: |
+      export default function StatePill({ state }: { state: string }) {
+        return <span className={`state-pill state-${state}`}>{state}</span>;
+      }
+design_decisions:
+  - decision: "Reason labels: 'uncalibrated' -> 'not yet calibrated'; 'failed-leaf' -> 'failed leaf'; 'no-applicable-leaves' -> 'no applicable leaves'. Leaf calibration labels: 'calibrated' -> score, 'uncalibrated' -> 'uncalibrated', 'n/a' -> 'n/a (not counted)'."
+    rationale: "D2/D3 wording, consistent with the States table."
+  - decision: "'Drills to its inputs' in Epic 1 means complexity -> families (included/excluded) -> leaves -> raw LeafValue (value, unit, status, coverage, error) + LeafDef (curve, scopes) + anchor. Control-level highlighting is out of scope."
+    rationale: "scores.json stores no per-leaf member lists (C2); adding them would change a pinned contract. Flagged as a gap."
+  - decision: "Disclosure pattern: each family row is a <button aria-expanded aria-controls>; families default expanded when there are at most 4, else collapsed; scope toggle is a radio group."
+    rationale: "Keyboard reachability and axe-clean (G1 cross-cutting rules)."
+cross_cutting:
+  - {concern: documentation, action: "README UI section: the metric-tree panel and what 'uncalibrated' / 'k of n' mean. docs/measure.md 'Metric tree' section gains a pointer to the panel."}
+risks:
+  - {severity: medium, description: "Founder expectation that every number drills to the controls behind it.", mitigation: "Scope pinned in design_decisions and flagged as a contract gap; the ScreenshotOverlay layer API can take member boxes later without a new component."}
+  - {severity: low, description: "Large trees on flayr states (about 30 leaves) crowd the panel.", mitigation: "Collapsed families beyond 4; at most 7 information groups per G1."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Metric-tree panel (complexity, families, leaves with raw value, unit, anchor, score or 'uncalibrated')
+      Part 9 item 7: The shell's ScoreScale legend, MetricTree panel and ScreenshotOverlay component are built so Epic 2's
+      a11y and contrast overlays are a new layer kind, not a new component.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface ScoredLeaf {
+        id: QualifiedLeafId; scope: LeafScope; raw: LeafValue; score: number | null;
+        calibration: 'calibrated' | 'uncalibrated' | 'n/a'; anchor: Anchor | null;
+      }
+      export interface ScoredSubject {
+        complexity: number | null; label: 'basic-average'; families: ScoredFamily[];
+        included: FamilyId[]; excluded: { family: FamilyId; reason: string }[];
+        curves: string | null; treeVersion: 'basic-average@1';
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/design-discussion.md
+    relevant_excerpt: |
+      Metric tree panel on State detail: complexity -> families -> leaves, with the raw value, unit, anchor and score.
+      Cross-cutting rules for every view: axe-clean Ariadne UI, a colourblind-safe score scale with a legend, and
+      "basic average" / "uncalibrated" labelling.
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."

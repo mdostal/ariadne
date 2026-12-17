@@ -1,0 +1,40 @@
+step_id: integrate
+status: completed
+timestamp: "2026-12-02T19:45:00Z"
+artifacts:
+  - scenarios/ui-quality/simman.pin
+  - docs/ui-quality/spend-ledger.jsonl
+  - scenarios/ui-quality/smoke/simman-pr5-judge-stored-image.yaml
+simman:
+  repository: firefly-events/simman
+  pr: https://github.com/firefly-events/simman/pull/7
+  pr_base: "feat/provider-return-shape dc521f6 (PR 4, #6)"
+  pr_branch: feat/judge-stored-image
+  pr_head_sha: 2af1cf7353faab5e3088c34fc6c5965fd7a34159
+  integration_branch: integration/judge
+  previous_pin: 59fb947feae171adc1a5ac3e1de08cf6cc09f110
+  candidate_sha: 4264ce2a303de9c7ae4f014d36279e5cb21d8a05
+  merge: "git merge --no-ff feat/judge-stored-image; parents 59fb947 and 2af1cf7. Conflicts in engine/judge.mjs, engine/__tests__/judge.test.mjs, the two judge helpers (add/add) and cli/run.mjs (the judge entry): this PR's version taken for each. The merged tree equals 2af1cf7's tree exactly (git diff --cached feat/judge-stored-image empty), so the prototype is fully replaced."
+  package: "version 0.2.0 on 2af1cf7 and 4264ce2; git diff c7d8643..4264ce2 -- package.json package-lock.json is empty"
+  t3_link: "link_pull_request called with the PR URL"
+pushes:
+  - {refspec: "HEAD:refs/heads/feat/judge-stored-image", kind: "new branch, no force", resulting_sha: 2af1cf7, guard_check: "simman-guard --check held", public_check: "--range dc521f6..2af1cf7 --ref refs/heads/feat/judge-stored-image clean before the push; the hook's own check clean (c7d8643..2af1cf7, 8 commits)"}
+  - {refspec: "HEAD:refs/heads/integration/judge", kind: "fast-forward 59fb947..4264ce2 (merge commit), no force", resulting_sha: 4264ce2, guard_check: held, public_check: "--range 59fb947..4264ce2 --ref refs/heads/integration/judge clean before the push; the hook's own check clean"}
+pr_text_check: "simman-public-check.ts --text <body file> --text <title file>: clean, exit 0, before gh pr create --body-file; the body holds no smoke output and no ledger figure (only the npm test count)"
+owner_decision_min5: "docs/ui-quality/owner-decisions.md 'Advisory for weaknesses in published SimMan (MIN-5)': state open, gates nothing; read before gh pr create"
+remote_tags_before: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+remote_tags_after: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+ls_remote_diff: "added refs/heads/feat/judge-stored-image (2af1cf7), refs/pull/7/head and /merge; integration/judge 59fb947 -> 4264ce2; HEAD and main (c7d8643), every other branch and both tags unchanged (read before and after each push)"
+smoke:
+  command: "simman-smoke.ts --story simman-pr5-judge-stored-image --mode look --scenario scenarios/ui-quality/smoke/simman-pr5-judge-stored-image.yaml --simman <detached worktree at 4264ce2> --candidate 4264ce2 --device 1440x900 --out <scratch> --key-ref <the shared Gemini entry> --state <look instance of build d211bca> --judge-persona scenarios/ui-quality/personas/desktop-operator.yaml"
+  instance: "started with 'start --build d211bca --mode look' (seed populated, data fixture, 127.0.0.1:3313), passed with --state, stopped after"
+  session: simman-pr5-judge-stored-image-20261202T151242Z-7af305d6
+  exit: 0
+  steps: "1 npm ci --ignore-scripts + npm test 475/475 with the canary; 2 look instance, content hash checked; 5 reserved USD 0.72 (12 worst-case calls: 3 asks x 4); 3 simman run exit 0 in 3.2 s, flags --read-only --allow-origin --report --build-id --skip-verify, no key; 4 viewport capture home.png 1440x900, page text clean; 4b simman judge exit 0 in 4.1 s holding the key, flags --image-root --rubric --persona --view home --page-state loaded --context --build-id --session --asks 3 --provider google --report; report == stdout, exactly C4's keys, simman_sha the candidate, images/context/hashes as sent, request {temperature null, thinking 0, max_output_tokens 2048, structured_output true} (Gemini accepted the response schema), 4 cells (findability, hierarchy-density, cleanliness, readability) all scored with 3 valid asks, 4 minor findings, 0 counted, usage calls 3 retries 0 input 6573 output 414, model requested gemini-2.5-flash reported gemini-3.5-flash-lite; 6 worktree check, record, settle, pin written"
+spend:
+  ledger_lines: "reserved 0.72 (12 calls, estimated), then settled 0.003007 (calls 3, input 6573, output 414, gemini-3.5-flash-lite, estimated false), kind smoke"
+  story_usd_counted: 0.003007
+  ledger_sum_before: 0.905822
+  ledger_sum_after: 0.908829
+  committed_copy: "ledger.ts copy; byte-identical to the host ledger"
+speculation_leftover: "folded in: setAttribute, setAttributeNS, setAttributeNode(NS), toggleAttribute (re-checks; it cannot write the value), the HTMLScriptElement type setter, Attr.value, Attr nodeValue/textContent (Attr nodes are Nodes; not on the reviewer's list), NamedNodeMap setNamedItem(NS) (owner from a wrapped Element.attributes getter). Tested in real Chromium with 11 routes and a control."

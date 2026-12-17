@@ -10,5 +10,6 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "spikes"]
+  "include": ["src", "test", "spikes"],
+  "exclude": ["ui", "test/fixtures/parity-app"]
 }

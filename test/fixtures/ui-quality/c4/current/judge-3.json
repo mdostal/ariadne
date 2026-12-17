@@ -1,0 +1,13 @@
+{ "schema": 1, "session": "fixture-grade", "judged_at": "2026-12-03T10:00:03Z",
+  "images": [ { "role": "subject", "path": "flows-table/loaded/phone/light/2.png", "sha256": "0000000000000000000000000000000000000000000000000000000000000004" } ],
+  "view": "flows-table", "page_state": "loaded",
+  "context": { "size": "phone", "scroll_stop": 2, "condition": "light", "build_sha": "4c1d2e3f40516273849506a7b8c9d0e1f2a3b4c5" },
+  "persona": "phone-check-in", "persona_hash": "7fbdef6b5ce9528600b5765092b3f09cf282b0d5c83036678c5c6fa6461db16d",
+  "simman_sha": "c81d15e14d65111ec0b39f18e9b9c79a30298ee1", "prompt_hash": "2b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfe", "rubric_hash": "8a43bcaf9e46d443edebb056719e100e17fee1490f8e9e5698a2dbbd307addf3",
+  "model": { "requested": "gemini-2.5-flash", "reported": "gemini-3.5-flash-lite" },
+  "request": { "temperature": null, "thinking": null, "max_output_tokens": 2048, "structured_output": true },
+  "cells": [ { "criterion": "hierarchy-density", "scores": [3, 3, 4, 3, 3], "median": 3, "range": [3, 4], "valid_asks": 5, "status": "scored" },
+    { "criterion": "readability", "scores": [5, 5, 5, 5, 5], "median": 5, "range": [5, 5], "valid_asks": 5, "status": "scored" } ],
+  "findings": [],
+  "counted_findings": [],
+  "usage": { "calls": 5, "retries": 0, "input_tokens": 0, "output_tokens": 0 } }

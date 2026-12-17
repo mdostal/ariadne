@@ -1,0 +1,133 @@
+id: collector-structure-facts
+epic: ui-complexity-scoring
+title: Collector structure facts - required, landmarks with boxes, groupId, landmark/navLandmark indices, step markers
+status: complete
+complexity: medium
+methodology: bdd
+step: 1b
+core: true
+depends_on: [schema-v2-contract, fixture-app-v2, screenshot-capture]
+metric:
+  applies: false
+  justification: "The collector's new facts (required, landmarks, groupId, step markers) are compared with hand-written expected lists per fixture page, which is a pass/fail equality; the story supplies inputs for later leaves and has no number of its own to move."
+description: |
+  Make the in-page collector (src/browser/collect.js) record the raw structure facts that Groupings,
+  the feature inventory and the flow suggester need, and store them on every state. Fills C1 fields
+  (added nullable by schema-v2-contract; this story adds none): RawControl/Control `required`, `groupId`,
+  `landmark`, `navLandmark`; RawPage/State `landmarks` (Landmark[] with page-coordinate boxes) and
+  `stepMarkers` (StepMarkers). Raw facts only: nothing derived (no clusters, no features, no counts).
+  `styles` and `contrastSamples` stay null (Epic 2, 5a/5b).
+  The collector stays read-only: it never clicks, focuses, scrolls or mutates the DOM, and the state
+  signature algorithm (src/signature.ts) does not change, so state ids stay stable.
+  Second link of the serialized crawler chain: screenshot-capture -> collector-structure-facts ->
+  robots-txt-respect. Hand-written expected facts per fixture page are the verification.
+acceptance_criteria:
+  - "Given the fixture pages /v2/, /v2/campaigns, /v2/campaigns/new/step-2, /v2/audience, /v2/audience/segments, /v2/settings and /v2/dead-end, when the collector runs on each (page.evaluate of COLLECT_SRC), then landmarks, every control's required/groupId/landmark/navLandmark, and stepMarkers deepEqual a hand-written expected list per page in test/collector-facts.test.ts (boxes compared to +-2 px)."
+  - "Given /v2/settings, then the email input (required attribute) has required true, the name input (aria-required=\"true\") has required true, the bio input has required false, and buttons and links have required null."
+  - "Given /v2/campaigns, then each campaign link inside the ul has groupId 'list:<n>' (n = index of that list among the page's list containers in document order), each stats-table cell link has 'table:<n>', controls in no list/table/grid have null, and on /v2/audience/segments grid cells have 'grid:0'; the innermost container wins."
+  - "Given the hub /v2/, then landmarks holds exactly one each of banner, navigation (name 'Main'), search (name 'Site search'), main, region (name 'Highlights'), complementary (name 'Tips') and contentinfo, ordered as they appear in the hub's markup, each with a non-zero page-coordinate box; a nav link's landmark is the index of the navigation landmark and its navLandmark equals that index; a link in main has navLandmark null."
+  - "Given /v2/campaigns/new/step-2, then stepMarkers is { ariaCurrentStep: true, text: 'Step 2 of 3', current: 2, total: 3 }; given /v2/dead-end, stepMarkers is { ariaCurrentStep: false, text: null, current: null, total: null } and landmarks is []."
+  - "Given a crawl starting at fx.v2Url, when it finishes, then every State has non-null landmarks and stepMarkers and every Control has the four fields copied from its RawControl, graph.sqlite rows carry them (landmarks_json, step_markers_json, controls.required/group_id/landmark/nav_landmark), and styles/contrastSamples are still null."
+  - "Given the collector on any fixture page, when document.documentElement.outerHTML, scrollX/scrollY and document.activeElement are compared before and after collect, then they are identical (read-only collector); and the state ids of a crawl of '/' equal those of the same crawl before this change (signature unchanged; test/signature.test.ts passes unchanged)."
+  - "Given the v2 crawl, then crawl-safety holds: the planted risky targets (POST /v2/api/publish, /v2/campaigns/create, /v2/settings/save) and v1's /deleted, /signup-done, /checkout were never requested, their edges are activated:false, and every request that reached the fixture was GET; `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` pass."
+steps:
+  - id: research
+    description: "Read src/browser/collect.js (control loop :145-195, dialogs/headings :201-211, return :213), src/crawler.ts addState() and toControl(), test/fixtures/README.md and pages/v2-app.ts (planted landmarks, lists, tables, grid, wizard, form), docs/graph-schema.md C1 rows. Write the expected facts per page by reading the page source, before any implementation."
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: required rules, groupId rules, landmark list and indices, step markers, storage in JSON+SQLite, read-only collector + signature stability, crawl-safety"
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "Extend collect.js (ES5 style, no transpiler helpers) with landmarks(), required, groupId, landmark/navLandmark indices and stepMarkers; copy the facts in addState()/toControl(); document the derivation rules"
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/collector-facts.test.ts from the behavior specs; run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`"
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Crawl-safety checklist on collect.js and crawler diffs (read-only, no new actions); C1 field names verbatim; nothing derived in the collector; signature untouched"
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/browser/collect.js, purpose: "in-page collector injected as a string; plain ES5 JavaScript; isHidden(), accessibleName(), control loop and page fields"}
+    - {path: src/crawler.ts, purpose: "addState() (async since screenshot-capture) copies RawPage into State; toControl() copies RawControl into Control"}
+    - {path: src/model.ts, purpose: "C1 Landmark, StepMarkers, RawControl/Control/RawPage/State fields (schema-v2-contract)"}
+    - {path: src/signature.ts, purpose: "signatureParts uses route, dialogs, tabs and role:name of controls only; must not change"}
+    - {path: test/fixtures/README.md, purpose: "route table of planted features (fixture-app-v2)"}
+    - {path: test/fixtures/pages/v2-app.ts, purpose: "planted landmarks, lists, tables, grid, wizard, required form"}
+files_to_modify:
+  - {file: src/browser/collect.js, change: "add landmark detection (banner: header not inside article/aside/main/nav/section or role=banner; navigation: nav or role; main; complementary: aside or role; contentinfo: footer not inside those or role; search: <search> or role=search; form: form/role=form with an accessible name; region: section/role=region with an accessible name), non-hidden only, document order, name from aria-label/aria-labelledby else null, page-coordinate box; per control: required (boolean for form fields: input/select/textarea or roles textbox/searchbox/combobox/listbox/checkbox/radio/spinbutton/slider/switch; el.required || aria-required='true'; else null), groupId (innermost ul/ol/[role=list] -> 'list:n', table/[role=table] -> 'table:n', [role=grid] -> 'grid:n', n per kind in document order), landmark (innermost landmark index), navLandmark (nearest enclosing navigation landmark index); page stepMarkers (ariaCurrentStep: any [aria-current=step]; text/current/total from the first /Step\\s+(\\d+)\\s+of\\s+(\\d+)/i match in body innerText)"}
+  - {file: src/crawler.ts, change: "addState(): landmarks and stepMarkers from raw (no longer ?? null once the collector returns them); toControl(): copy required/groupId/landmark/navLandmark; no other change"}
+  - {file: test/collector-facts.test.ts, change: "NEW: hand-written expected facts per fixture page, required/groupId/landmark cases, read-only + signature stability, v2 crawl storage (JSON and SQLite), crawl-safety"}
+  - {file: docs/graph-schema.md, change: "fill semantics for Control.required/groupId/landmark/navLandmark and State.landmarks/stepMarkers (detection rules above, document-order indices, 'filled by collector-structure-facts')"}
+code_examples:
+  - title: "Control record built in the collector (src/browser/collect.js:167-176); add the new fields here"
+    file: src/browser/collect.js
+    snippet: |
+      controls.push({
+        key: key,
+        role: r,
+        name: name,
+        nth: nth,
+        tag: tag,
+        type: type || null,
+        href: hrefAttr ? el.href : null,
+        target: el.getAttribute('target') || null,
+        download: el.hasAttribute('download'),
+  - title: "Page-coordinate box convention to reuse for landmarks (src/browser/collect.js:187-192)"
+    file: src/browser/collect.js
+    snippet: |
+      box: {
+        x: Math.round(rect.left + window.scrollX),
+        y: Math.round(rect.top + window.scrollY),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height)
+      },
+design_decisions:
+  - decision: "The collector records raw facts only; every count, cluster or feature is derived later in src/measure."
+    rationale: "Outline 1b item 2 ('Nothing derived'); raw facts let measure change without re-crawling."
+  - decision: "landmark and navLandmark are indices into the same State.landmarks array (document order); after this story landmarks is always an array (possibly empty) and stepMarkers always an object."
+    rationale: "C1 comment: 'indices into State.landmarks (innermost; enclosing nav)'. Null is reserved for snapshots that predate the collector change."
+  - decision: "required is null for non-form controls, boolean for form fields."
+    rationale: "Distinguishes 'not applicable' from 'optional', which items.requiredInputs needs."
+  - decision: "Step text parsing uses the first 'Step n of m' match in body innerText, case-insensitive."
+    rationale: "Matches the planted wizard and common wizard copy; aria-current='step' is recorded separately."
+  - decision: "Scope. DO: collect.js facts, the two copy points in crawler.ts, tests, schema doc. DO NOT: change signature inputs, add styles/contrast sampling (Epic 2), compute groupings or features, add fields to src/model.ts, or touch robots/excluded logic."
+    rationale: "Keeps this crawler-chain link narrow; robots-txt-respect is next on the chain."
+cross_cutting:
+  - {concern: crawl-safety, action: "collect.js stays read-only (no click/focus/scroll/DOM mutation, asserted by the before/after outerHTML + scroll + activeElement test); no new action type or candidate; the v2 and v1 risky targets are re-asserted never requested, edges activated:false, only GET at the fixture"}
+  - {concern: snapshot-schema-sync, action: "Fill only the C1 fields listed; src/model.ts and SQL_SCHEMA unchanged; SQLite rows verified to carry the filled values; if a needed field is missing, stop and escalate (no v3)"}
+  - {concern: documentation, action: "docs/graph-schema.md: detection rules and 'filled by' for landmarks, stepMarkers, required, groupId, landmark, navLandmark"}
+risks:
+  - {severity: medium, description: "R25: a crawler-chain edit weakens a crawl-safety guarantee.", mitigation: "Serialized chain; this link re-runs the fixture request-log suite and adds a read-only collector assertion."}
+  - {severity: medium, description: "Collector changes alter the state signature and re-key every state (ratings, features, suggestions key on ids).", mitigation: "signature.ts untouched; test compares state ids of a '/' crawl before and after."}
+  - {severity: low, description: "Landmark heuristics (scoped header/footer) misclassify on real sites like flayr.", mitigation: "Rules follow the HTML-AAM landmark mapping and are documented; the flayr recrawl (1c) shows real output."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface Landmark {                // filled 1b
+        role: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search' | 'form' | 'region';
+        name: string | null; box: Box;
+      }
+      export interface StepMarkers {             // filled 1b; text e.g. "Step 2 of 3"
+        ariaCurrentStep: boolean; text: string | null; current: number | null; total: number | null;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface Control {                 // v1 fields unchanged, plus (copied from RawControl):
+        required: boolean | null;                // required or aria-required
+        groupId: string | null;                  // 'list:3' | 'table:0' | 'grid:1'
+        landmark: number | null; navLandmark: number | null;   // indices into State.landmarks (innermost; enclosing nav)
+      }
+      2. src/browser/collect.js adds the raw structure facts: required/aria-required, landmarks with boxes, groupId, the landmark and
+      navLandmark indices, and step markers. Nothing derived.
+      Validation: Structure facts equal a hand-written list per fixture page.

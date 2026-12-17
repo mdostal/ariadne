@@ -1,0 +1,32 @@
+# Contract C1, one view of plan ui-quality-passes. Owner: view-manifest; from Step 6 this view's fix
+# story owns this file. Read only through scripts/ui-quality/manifest.ts. Personas are not listed here:
+# the rubric's applicability table (C2) alone says which persona sees which view. `primary` is the
+# main content of the loaded page state; where it does not match (an empty, error or not-found panel),
+# check 11 and capture use #main instead (scripts/ui-quality/manifest.ts, PRIMARY_FALLBACK).
+#
+# View: one state, its screenshot with overlay boxes and its metric tree (G1 item 2, view 12a).
+# Page states (brief rule (g)):
+# - loaded; stale (the Stale scores notice); not-measured (the "Not measured" notice); error (the
+#   snapshot cannot be read: "Could not read this snapshot").
+# - No empty state. No partial-coverage notice: the state's coverage is a label in its facts.
+# Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
+# 7567073, so neither is a page state here.
+# Checks left out: 4 (no table with a sticky column). Check 6 applies: the screenshot.
+# Tests: no keyboard; the view's keyboard assertions are in ui/e2e/state-detail.spec.ts, not one of
+# the seven new keyboard specs.
+# Exception: overlay boxes are measured through the items list that mirrors them (C1 example).
+schema: 1
+id: state-detail
+kind: route
+source: ui/app/snapshots/[id]/states/[stateId]/page.tsx
+route: /snapshots/{snapshotId}/states/{stateId}
+seed: worst-case
+page_states: { loaded: state-detail.loaded, stale: state-detail.stale, not-measured: state-detail.not-measured, error: state-detail.error }
+primary: ".state-detail"
+scroll_stops: [0, 0.5, 1]
+sizes: [desktop, phone, tablet, half-window]
+checks: [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]
+tests: [tree, modes]
+exceptions:
+  - { check: 2, selector: ".ov-box", rule: equivalent, mirror: ".items-scroll .item-ref" }
+budgets: []

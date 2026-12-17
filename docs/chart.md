@@ -2,7 +2,7 @@
 
 `ariadne chart` turns one or more snapshots into a static site: one page that shows every screen
 as a node and every action between screens as an edge. It needs no server, opens from `file://`,
-and can be published as-is (GitHub Pages, any static host). Decisions: D8 in
+and can be published as-is (GitHub Pages, any static host). Decisions: D14 in
 [decisions.md](decisions.md).
 
 ```sh
@@ -11,12 +11,12 @@ npx tsx src/cli.ts chart runs/<desktop-id> runs/<phone-id> --out site/ \
   --config configs/flayr-signed-out.json [--title "flayr, signed out"] [--no-layout]
 ```
 
-Each run directory needs `graph.json`. If `measures.json` from `ariadne measure` is there, the chart
+Each run directory needs `graph.json`. If `measures.json` from `ariadne digest` is there, the chart
 uses it. If not, the chart runs the same `measure()` at build time with the config's `measure`
-block (or the defaults when there is no `--config`). That gives the same scores and D7 dead ends,
+block (or the defaults when there is no `--config`). That gives the same scores and D13 dead ends,
 but no contrast audit. The viewer says which happened: "score (measures.json)" or "score
 (computed)". A measures.json that misses states (the crawl was resumed after measuring) counts as stale. It
-is ignored with a warning, and the measures are computed instead. Screenshots are copied in when the crawl ran with `"screenshots": true`.
+is ignored with a warning, and the measures are computed instead. Screenshots are the crawl's masked full-page images (`screens/<state id>.webp` or `.png`, on by default); the ones a state has are copied in.
 
 ## What the site contains
 
@@ -123,7 +123,7 @@ served over http(s) and on the main thread from `file://`. Options are under `ch
 | `elk` | layered, RIGHT, ... | ELK options. |
 
 Score weights, thresholds and key flows are not here. They live under `measure`
-([measures.md](measures.md)), so the chart and `ariadne measure` agree.
+([measures.md](measures.md)), so the chart and `ariadne digest` agree.
 
 ## The chart model (`data.js`)
 
@@ -136,4 +136,4 @@ comments: `src/chart.ts`. Bump `CHART_VERSION` when a field changes meaning.
 
 Cytoscape with ELK is comfortable into the low thousands of nodes. Past about 5k, D0's fallback
 is Sigma.js with Graphology. That is not built yet, because flayr's signed-out map is far smaller
-(D8).
+(D14).

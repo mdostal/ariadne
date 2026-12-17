@@ -1,0 +1,22 @@
+# The smoke run of story simman-pr4-provider-shape-judge-role (contract C17), run by
+# scripts/ui-quality/simman-smoke.ts on a `look` instance with data `fixture`:
+#   simman-smoke.ts --story simman-pr4-provider-shape-judge-role --mode look --scenario <this file> --device 1440x900 \
+#     --key-ref <the shared Gemini entry> --expect-usage ...
+# It has one `vision` step (this file is in the scenario lint's vision allowlist), so the run holds the Gemini key
+# and gets --read-only, --allow-origin for the instance's origins, --skip-verify (native steps make no model call;
+# the vision step is still verified), --report <session>/run-report.json and --build-id <candidate>. The vision step
+# clicks the brand link in the header, which leads to the home view itself: nothing that writes. It must exit 0,
+# write a viewport-sized image, and its run report must name the candidate as simman_sha, keep every step on an
+# instance origin, and carry non-zero usage (calls, input and output tokens); the settled ledger line then holds
+# those measured tokens. The base URL comes from the instance's state.json through `--base-url`, never from here.
+id: smoke-pr4-provider-shape
+steps:
+  - action: Open the home view
+    expected: The Ariadne UI home view is shown
+    do: { goto: "/" }
+  - action: Click the Ariadne brand name at the top left of the page
+    expected: The home view is shown, with the heading "Crawl sets"
+    do: { vision: "the word Ariadne, the brand name at the top left of the page header" }
+  - action: Store the visible part of the home view as an image
+    expected: An image of the viewport is stored
+    do: { capture: home-after-vision, viewport: true }

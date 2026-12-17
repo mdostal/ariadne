@@ -1,0 +1,49 @@
+/* PrioritiesEditor (G1 brief item 8). No palette on this view: the weight's sign is text plus an icon,
+   in the ink colour. Field errors use the text-safe critical colour next to an icon and words. */
+.prio-editor { display: flex; flex-direction: column; gap: 0.7rem; }
+.prio-intro { margin: 0; }
+.prio-table .prio-value { overflow-wrap: anywhere; max-width: 32rem; }
+.prio-weight { display: inline-flex; align-items: center; gap: 0.3rem; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prio-weight svg { flex: none; }
+.prio-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.prio-edit { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.4rem; }
+.prio-row-error td { background: var(--paper); }
+.prio-cli-error { display: flex; flex-direction: column; gap: 0.3rem; }
+
+.prio-add form { margin: 0; }
+.prio-add-fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem 1rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+.prio-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+.prio-kind label { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.5rem; }
+.prio-kind input { width: 1rem; height: 1rem; margin: 0; }
+.prio-field { display: flex; flex-direction: column; gap: 0.25rem; }
+.prio-label {
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.prio-input {
+  min-height: 1.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--field-border);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+.prio-input-value { width: min(22rem, 100%); }
+.prio-input-weight { width: 6.5rem; }
+.prio-input[aria-invalid="true"] { border-color: var(--crit-text); border-width: 2px; }
+.prio-submit { align-self: flex-end; }
+.prio-add-fields:disabled .prio-input { color: var(--steel-text); }
+.field-error { display: flex; align-items: center; gap: 0.3rem; margin: 0; font-family: var(--font-mono); font-size: 0.8rem; color: var(--crit-text); }
+.field-error svg { flex: none; }
+
+@media (max-width: 720px) {
+  .prio-input { min-height: 2.75rem; }
+  .prio-kind label { min-height: 2.75rem; }
+  .prio-input-value { width: 100%; }
+}

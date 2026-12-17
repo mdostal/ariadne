@@ -1,0 +1,237 @@
+id: a11y-tree-snapshots
+epic: ui-quality-passes
+title: Aria-snapshot assertions for the 15 route views (a tree review, not a screen-reader pass)
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [mobile-projects-harness]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.route_views_with_tree_assertion
+  direction: up
+  unit: count
+  baseline: 0
+  target: 15
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the route views with an aria-snapshot assertion: `ls ui/e2e/a11y-tree/snapshots/*.aria.yml | wc -l`, each matched by one test of ui/e2e/a11y-tree/tree.spec.ts that ran (held, or failed as its C8 file expects) in the sandbox config's desktop project."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Adds one accessibility-tree assertion per route view. ui/e2e/a11y-tree/tree.spec.ts walks the view
+  manifest (C1), opens each of the 15 route views in its loaded page state on a sandbox instance, and
+  matches the page against a committed aria snapshot, ui/e2e/a11y-tree/snapshots/<view>.aria.yml. Each
+  snapshot states what must be in the tree: the banner, the Primary navigation, the Breadcrumb
+  navigation where the view has one, main, exactly one h1, table captions and named controls. It runs in
+  the sandbox config's `desktop` project. Every current failure is recorded in a known-failure file (C8)
+  under ui/e2e/known-failures/a11y-tree/. Nothing is repaired here.
+
+  Why: nothing reads the accessibility tree today, and there is no screen reader on this headless host.
+  The tree is therefore reviewed as Playwright aria-snapshot assertions, and every title and report says
+  so in these words: "a tree review, not a screen-reader pass". The gate per view counts the `tree` test
+  its manifest entry lists.
+
+  Contracts: consumes C1 and C16. Produces C8 files in family `a11y-tree`, whose `check` is a test id
+  such as tree.landmarks. The fields are inlined under `contracts`.
+
+  Decisions that bind it:
+  - One assertion per route view, in its loaded page state, at `desktop` size (1440x900).
+  - A snapshot states the required tree. It is not regenerated from the page to make a failing view
+    hold; a view that lacks a required part gets a C8 file.
+  - Snapshots must be stable across two instances of the same seed, so they hold no port, pid or clock
+    value.
+  - Phone-size tree assertions for the card views are added by their view stories in Step 6, not here.
+  - The three non-route views (viewer-graph, viewer-table, guide-card) are not covered here.
+
+  DO: tree.spec.ts, 15 snapshot files, and the C8 files of family `a11y-tree`.
+  DO NOT: change any file under ui/app or ui/lib; call the result a screen-reader pass anywhere; edit
+  the sandbox config, ui/e2e/mobile/known-failures.ts or a C1 file; add phone or tablet tree
+  assertions; run with --update-snapshots to turn a failing view into a holding one.
+acceptance_criteria:
+  - >-
+    Given the 15 route views of C1 (home, set, features, flows-table, flow-detail, suggestions,
+    viewport-compare, states-table, state-detail, app-overview, app-graph, progress, job, priorities,
+    not-found), when ui/e2e/a11y-tree/tree.spec.ts runs in the sandbox config's desktop project, then
+    there is exactly one aria-snapshot assertion per view, taken in the view's loaded page state, and
+    one file ui/e2e/a11y-tree/snapshots/<view>.aria.yml per view (15 files).
+  - >-
+    Given a view's snapshot file, when it is read, then it requires the banner, the navigation named
+    "Primary", the navigation named "Breadcrumb" where the view has one, main, exactly one level-1
+    heading, a caption for each data table on the view, and each of the view's controls by role and
+    accessible name.
+  - >-
+    Given the spec file and anything this story writes for a report, when searched, then the spec's
+    describe title and every report line that mentions the result contain the words "a tree review, not
+    a screen-reader pass", and the words "screen-reader pass" appear nowhere without the "not".
+  - >-
+    Given two sandbox instances started from the same frozen seed on different ports, when the spec
+    runs against each, then every test gives the same result on both and no snapshot file differs.
+  - >-
+    Given every tree failure found at landing, when the story closes, then each has one C8 file under
+    ui/e2e/known-failures/a11y-tree/ named <view>.<test-id>.json, with `family: a11y-tree`, `check` a
+    test id such as tree.landmarks, `sizes: [desktop]`, `scheme: null` and a `fix_story` that is a Step
+    6 story id or `intake`. The sandbox run holds with the files in place, and a held assertion with
+    its file still present fails the run.
+  - >-
+    Given the story's changes, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and
+    the sandbox config's desktop project finish, then each exits 0, `git status --porcelain` shows only
+    files under ui/e2e/a11y-tree/ and ui/e2e/known-failures/a11y-tree/, and no file under ui/app or
+    ui/lib changed.
+steps:
+  - id: research
+    description: >-
+      Read ui/playwright.sandbox.config.ts (the desktop project and the folders it matches) and
+      ui/e2e/mobile/known-failures.ts as mobile-projects-harness left them, the 15 route entries under
+      scenarios/ui-quality/views/ with their page_states, the seed index, and the markup that carries
+      the landmarks: ui/app/layout.tsx lines 34-56 (skip link, header, main), PrimaryNav.tsx line 10,
+      the Breadcrumb navs in the page files, and the table captions. Confirm the aria-snapshot file
+      format and matching rules of @playwright/test 1.64.1.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specs from the acceptance criteria before any code: per view, the required
+      landmarks, the single h1, the captions and the named controls; the wording rule; the two-instance
+      stability rule; and the C8 rule for a failing and a holding view.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write ui/e2e/a11y-tree/tree.spec.ts and the 15 snapshot files. Run the spec in the desktop project
+      against a look instance started from the frozen seed, and write one C8 file per failing view under
+      ui/e2e/known-failures/a11y-tree/. Change no file under ui/app or ui/lib.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behavior specs. Start two instances from the same seed on two ports and
+      run the spec against each; compare the results. Confirm the run holds with the C8 files and that a
+      held assertion with its file present fails. Run `scripts/env.sh npm test` and
+      `scripts/env.sh npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that each snapshot states the required tree and was not copied from a failing page, that no
+      snapshot holds a port, a pid or a clock value, that the wording "a tree review, not a
+      screen-reader pass" is used everywhere, that each C8 file names one view and a fix story, and
+      that only the two folders changed.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes with the count of views that hold and the count of a11y-tree known-failure files in the commit message."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", runtime: "Node >= 22.5", browser: "playwright 1.64.1 and @playwright/test 1.64.1 (aria snapshots)", ui: "Next.js 16.4.6 standalone (ui/)", tests: "Playwright Test through ui/playwright.sandbox.config.ts, desktop project"}
+  key_files:
+    - {path: ui/app/layout.tsx, purpose: "The shell: skip link, header (the banner) with the brand, PrimaryNav and the loopback tag that prints the port (line 51), and main#main (line 54)"}
+    - {path: ui/app/components/PrimaryNav.tsx, purpose: "nav aria-label=\"Primary\" at line 10 with the two tabs"}
+    - {path: "ui/app/sets/[setId]/page.tsx", purpose: "A page with nav aria-label=\"Breadcrumb\" (line 42); eleven page files carry one"}
+    - {path: ui/app/components/MembersTable.tsx, purpose: "A table caption (line 73), one of the captions a snapshot requires"}
+    - {path: ui/e2e/jobs.spec.ts, purpose: "The existing role-based landmark assertions (lines 29-38) that the snapshots generalise"}
+    - {path: ui/lib/job-health.ts, purpose: "Compares a job's heartbeat with the clock (line 12): why only clock: static page states are used"}
+    - {path: ui/e2e/mobile/known-failures.ts, purpose: "From mobile-projects-harness: the C8 reader and rule. NEW in this plan, not in the tree at 7567073; read only"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "From mobile-projects-harness: the desktop project that runs e2e/a11y-tree/. NEW in this plan, not in the tree at 7567073; read only"}
+contracts:
+  - id: C1
+    role: consumes
+    file: "scenarios/ui-quality/views/<view>.yaml, read only through scripts/ui-quality/manifest.ts"
+    fields: >-
+      id; kind (only `route` entries are walked: 15 of the 18); source; route with its parameters; seed;
+      page_states (name to C16 key; the spec uses the view's loaded page state); tests (the `tree` test
+      listed here is what the gate counts).
+  - id: C16
+    role: consumes
+    file: "seed-index.json inside the frozen seed"
+    fields: >-
+      schema (1), seed_id, sets.<set>.<page-state key>.params (the route parameters for {snapshotId},
+      {setId}, {stateId}, {flowId}, {target} and a job id) and .clock (static | restamped). The spec
+      uses only entries marked clock: static, because a frozen running job turns into "not responding".
+  - id: C8
+    role: produces (files of family a11y-tree)
+    file: "ui/e2e/known-failures/a11y-tree/<view>.<check-id>.json"
+    fields: >-
+      schema (1); family (a11y-tree); view (a C1 id); check (a test id such as tree.landmarks); sizes
+      ([desktop]); scheme (null); fix_story; recorded (date); note. Rule: while the file exists the
+      named test is expected to fail at the listed sizes; the run fails if it holds there while the file
+      exists; with no file, a failing test fails the run. One file per view and check.
+files_to_modify:
+  - {file: ui/e2e/a11y-tree/tree.spec.ts, change: "NEW: walks the 15 route entries of C1, one aria-snapshot assertion per view in its loaded page state, settled through the C8 helper; titled 'a tree review, not a screen-reader pass'"}
+  - {file: "ui/e2e/a11y-tree/snapshots/<view>.aria.yml", change: "NEW, 15 files: the required tree per view (banner, Primary navigation, Breadcrumb navigation where present, main, one h1, table captions, named controls)"}
+  - {file: ui/e2e/known-failures/a11y-tree/, change: "NEW folder: one <view>.<test-id>.json per failing view found at landing"}
+code_examples:
+  - title: "The shell's landmarks, which every snapshot requires. The loopback tag prints the instance's port and must not be matched literally"
+    file: ui/app/layout.tsx
+    snippet: |
+      <header className="topbar">
+        <a className="brand" href="/">
+          <span className="eyebrow">Pantheon</span>
+          <span className="brand-name">Ariadne</span>
+        </a>
+        <PrimaryNav running={running} />
+        <div className="topbar-right">
+          {running > 0 && (
+            <a className="badge badge-running" href="/progress">
+  - title: "The Primary navigation by its accessible name"
+    file: ui/app/components/PrimaryNav.tsx
+    snippet: |
+      <nav className="primary-nav" aria-label="Primary">
+        <ul>
+          <li>
+            <a className="tab" href="/" aria-current={setsActive ? "page" : undefined}>
+              Crawl sets
+            </a>
+          </li>
+  - title: "The role-based landmark assertions the suite has today, on one page only"
+    file: ui/e2e/jobs.spec.ts
+    snippet: |
+      await page.goto("/");
+      await expect(page.getByRole("banner")).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+      await expect(page.getByRole("main")).toBeVisible();
+      await expect(page.getByRole("link", { name: "Crawl sets" })).toHaveAttribute("aria-current", "page");
+design_decisions:
+  - decision: "One test per view with the test id tree.landmarks, so a failing view has exactly one C8 file, <view>.tree.landmarks.json."
+    rationale: "The outline asks for one aria-snapshot assertion per route view and names tree.landmarks as a test id; C8 is one file per view and check."
+  - decision: "A snapshot is a partial match that lists the required nodes. Text that varies between instances is matched by pattern or left out: the loopback tag in the banner prints the instance's port (ui/app/layout.tsx line 51)."
+    rationale: "Criterion 4 requires the same result on two instances of one seed, and sandbox instances take different ports between 3310 and 3399."
+  - decision: "The page state is the one the view's entry names `loaded`. Where an entry has no key of that name (not-found is the likely case), the spec uses the page state the entry gives for the view's normal render and names the key in the snapshot's first comment line. The story adds no key to a C1 file."
+    rationale: "The outline says 'in its loaded page state' for all 15 views; C1 files belong to view-manifest."
+  - decision: "The spec is served by a look instance with data fixture, started from the frozen seed. It makes GET requests only."
+    rationale: "A look instance runs the deny-all stub, and a tree review writes nothing."
+  - decision: "fix_story is the Step 6 story that owns the view, or `intake` when no story is named for it."
+    rationale: "Step 4 records every current failure against a fix story; fix-round-1-intake attaches every C8 file."
+cross_cutting: []
+risks:
+  - {severity: medium, description: "A snapshot captures instance-specific text (the port in the loopback tag, a job's elapsed time) and the two-instance test fails.", mitigation: "Partial matching with patterns for varying text; only clock: static page states; the test step runs against two instances."}
+  - {severity: medium, description: "A snapshot is generated from the current page and so asserts today's defects as correct.", mitigation: "Each snapshot is written from the required list of criterion 2; the review step checks it against the list, and --update-snapshots is not used to make a view hold."}
+  - {severity: low, description: "The report is read as a screen-reader result.", mitigation: "The fixed wording in the spec title and in every report line; a search for the phrase is an acceptance criterion."}
+  - {severity: low, description: "Risk 14: a known-failure file hides a regression.", mitigation: "One file per view and check; the run fails when the assertion holds while its file exists."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Acceptance:** (1) One aria-snapshot assertion per route view in its loaded page state. (2) Each
+        asserts the banner, the Primary navigation, the Breadcrumb navigation where the view has one,
+        main, one h1, table captions and named controls. (3) The spec's title and every report call it
+        "a tree review, not a screen-reader pass". (4) Snapshots are stable across two instances of the
+        same seed.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Files:** `ui/e2e/a11y-tree/tree.spec.ts` (new), `ui/e2e/a11y-tree/snapshots/<view>.aria.yml`
+        (15 new), `ui/e2e/known-failures/a11y-tree/` (new). It runs in the sandbox config's `desktop`
+        project.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Real phones, iOS Safari, WebKit.** The UI is loopback-only and both tools are Chromium-only.
+        iOS focus zoom is checked as a computed size. Every scorecard header says "emulation only".
+      - **A real screen reader.** None exists on this headless host. The tree review is labelled as such.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Clock-dependent page states.** `ui/lib/job-health.ts:12` compares a job's heartbeat with
+        `Date.now()`, so a frozen "running" job turns into "not responding". Captured and judged page
+        states use only entries marked `clock: static` (terminal and stale jobs).

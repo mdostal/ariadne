@@ -1,0 +1,373 @@
+/* Ariadne design tokens: CSS custom properties.
+   Generated with .pHive/brand/tokens.json from .pHive/brand/brand-system.yaml (2026-12-15, /design-system).
+   Drop-in for the token blocks at the top of ui/app/globals.css: every existing name keeps its role; values
+   change only where the brand changed them (fonts, --btn-solid-bg). New roles are marked "new".
+   Theme: light by default, dark under prefers-color-scheme: dark, and [data-theme="light" | "dark"] on any
+   element (the root or a subtree) overrides the OS. Every text pair is WCAG AA in both themes (see tokens.json,
+   $extensions.org.pantheon.contrast). Fonts: Jost, Source Sans 3, Source Code Pro (OFL); self-host them
+   (next/font or /public) because the CSP blocks third-party styles. Sizes are rem on a 16px root. */
+
+:root {
+  /* Typography */
+  --font-display: Jost, Futura, "Century Gothic", "Avenir Next", sans-serif;
+  --font-body: "Source Sans 3", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Consolas, monospace;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --text-xs: 0.75rem; /* 12px */
+  --text-sm: 0.8125rem; /* 13px */
+  --text-base: 0.9375rem; /* 15px */
+  --text-lg: 1.125rem; /* 18px */
+  --text-xl: 1.375rem; /* 22px */
+  --text-2xl: 1.75rem; /* 28px */
+  --text-3xl: 2.25rem; /* 36px */
+  --text-4xl: 3rem; /* 48px */
+  --leading-body: 1.5;
+  --leading-display: 1.2;
+  --leading-tight: 1.15;
+  --tracking-label: 0.1em;
+  --tracking-tab: 0.08em;
+  --tracking-display: 0.02em;
+  --tracking-none: 0em;
+
+  /* Spacing (4px grid) */
+  --space-1: 0.25rem; /* 4px */
+  --space-2: 0.5rem; /* 8px */
+  --space-3: 0.75rem; /* 12px */
+  --space-4: 1rem; /* 16px */
+  --space-6: 1.5rem; /* 24px */
+  --space-8: 2rem; /* 32px */
+  --space-12: 3rem; /* 48px */
+  --space-16: 4rem; /* 64px */
+
+  /* Border radius (square is the Pantheon default) */
+  --radius-none: 0px;
+  --radius-small: 2px;
+  --radius-medium: 4px;
+  --radius-large: 8px;
+  --radius-full: 9999px;
+
+  /* Border / stroke widths */
+  --stroke-hair: 1px;
+  --stroke-thread: 2px;
+  --stroke-thread-marketing: 3px;
+  --stroke-accent: 3px;
+
+  /* Focus ring: brass, the same on every Pantheon god */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --focus-ring: var(--focus-ring-width) solid var(--focus-ring-color);
+
+  /* Motion */
+  --duration-instant: 0ms;
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --duration-sweep: 1600ms;
+  --duration-fold: 2800ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-linear: cubic-bezier(0, 0, 1, 1);
+  --ease-fold: cubic-bezier(0.65, 0, 0.35, 1);
+  /* Logo fold timeline (logo/ariadne-fold.html), all on --ease-fold */
+  --fold-tangle-delay: 0ms;
+  --fold-tangle-duration: 600ms;
+  --fold-leg-left-delay: 500ms;
+  --fold-leg-left-duration: 900ms;
+  --fold-leg-right-delay: 900ms;
+  --fold-leg-right-duration: 900ms;
+  --fold-clip-delay: 1300ms;
+  --fold-clip-duration: 700ms;
+  --fold-thread-delay: 1400ms;
+  --fold-thread-duration: 1100ms;
+  --fold-node-delay: 2450ms;
+  --fold-node-duration: 300ms;
+
+  /* Breakpoints. Custom properties cannot be read inside @media; use the literal widths there:
+     @media (max-width: 390px) phone, (max-width: 720px) split pane, (max-width: 1024px), (min-width: 1440px) desktop. */
+  --bp-phone: 390px;
+  --bp-split: 720px;
+  --bp-tablet: 1024px;
+  --bp-desktop: 1440px;
+
+  /* Z-index */
+  --z-base: 0;
+  --z-raised: 1;
+  --z-raised-top: 2;
+  --z-sticky: 10;
+  --z-dropdown: 100;
+  --z-popover: 200;
+  --z-dialog: 300;
+  --z-toast: 400;
+  --z-skip-link: 500;
+}
+
+/* ---------- light (default) ---------- */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  /* Surfaces */
+  --paper: #eaecec;
+  --paper-raised: #f4f5f5;
+  /* Text */
+  --ink: #1e2225;
+  --ink-soft: #454c51;
+  --steel-text: #5a636c;
+  /* Lines and borders */
+  --steel: #6b7580;
+  --steel-faint: #b7bfc4;
+  --hair: #c7cdd0;
+  --field-border: #6b7580;
+  /* Brand: Rose Madder, the thread */
+  --madder: #932c66; /* new */
+  --madder-text: #932c66; /* new */
+  --madder-soft: #f5e2ec; /* new */
+  --on-madder: #ffffff; /* new */
+  /* Pantheon family: brass and verdigris */
+  --brass: #a8783a;
+  --brass-text: #7d5622;
+  --on-brass-text: #ffffff; /* new */
+  --verdigris: #4c7a72;
+  --verdigris-text: #3c665f;
+  --verdigris-soft: #dbe6e3;
+  /* Actions, links, selection, focus */
+  --btn-solid-bg: #932c66; /* changed value */
+  --btn-solid-ink: #ffffff;
+  --link: #932c66; /* new */
+  --link-pantheon: #7d5622; /* new */
+  --tab-active: #932c66; /* new */
+  --thread: #932c66; /* new */
+  --selection-bg: #dbe6e3; /* new */
+  --focus-ring-color: #a8783a; /* new */
+  /* Status (badges): base, background, text */
+  --ok: #3e8464;
+  --ok-bg: #e3ede7;
+  --ok-text: #2c6449;
+  --warn: #b8842a;
+  --warn-bg: #f1e6d2;
+  --warn-text: #7a5510;
+  --request: #3d6fa8;
+  --request-bg: #dde6ef;
+  --request-text: #2f5a8c;
+  --neutral-state: #7c848b;
+  --neutral-state-bg: #e4e6e8;
+  --neutral-text: #565e65;
+  --crit: #b4453c;
+  --crit-bg: #f2e0de;
+  --crit-text: #9a342c;
+  /* Data palettes: relative, score and their inks */
+  --relative-q1: #7caae5;
+  --relative-q2: #5c93d9;
+  --relative-q3: #2f70bf;
+  --relative-q4: #115096;
+  --relative-q5: #013368;
+  --score-1: #e3905f;
+  --score-2: #d47539;
+  --score-3: #ae520a;
+  --score-4: #813a02;
+  --score-5: #552400;
+  --scale-ink-a: #1e2225;
+  --scale-ink-b: #ffffff;
+  /* Graph and screenshot overlay */
+  --graph-node-fill: #dfe3e5;
+  --graph-edge-performed: #0072b2;
+  --graph-edge-inferred: #d55e00;
+  --ov-ink: #1e2225;
+  --ov-halo: #ffffff;
+  /* Elevation (shadow colours follow the theme) */
+  --shadow-none: none;
+  --shadow-sticky: 0px 1px 0px 0px rgba(199, 205, 208, 1);
+  --shadow-popover: 0px 4px 12px 0px rgba(30, 34, 37, 0.14);
+  --shadow-dialog: 0px 12px 32px 0px rgba(30, 34, 37, 0.2);
+}
+
+/* ---------- dark: follows the OS unless a light theme is forced ---------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    /* Surfaces */
+    --paper: #14171a;
+    --paper-raised: #1b1f22;
+    /* Text */
+    --ink: #e7e9ea;
+    --ink-soft: #b6bcc0;
+    --steel-text: #98a1a8;
+    /* Lines and borders */
+    --steel: #838d95;
+    --steel-faint: #3a4046;
+    --hair: #30363b;
+    --field-border: #838d95;
+    /* Brand: Rose Madder, the thread */
+    --madder: #e48dbf; /* new */
+    --madder-text: #e48dbf; /* new */
+    --madder-soft: #2d1c27; /* new */
+    --on-madder: #14171a; /* new */
+    /* Pantheon family: brass and verdigris */
+    --brass: #c99a5c;
+    --brass-text: #c99a5c;
+    --on-brass-text: #14171a; /* new */
+    --verdigris: #6fa89d;
+    --verdigris-text: #6fa89d;
+    --verdigris-soft: #202b29;
+    /* Actions, links, selection, focus */
+    --btn-solid-bg: #e48dbf; /* changed value */
+    --btn-solid-ink: #14171a;
+    --link: #e48dbf; /* new */
+    --link-pantheon: #c99a5c; /* new */
+    --tab-active: #e48dbf; /* new */
+    --thread: #e48dbf; /* new */
+    --selection-bg: #202b29; /* new */
+    --focus-ring-color: #c99a5c; /* new */
+    /* Status (badges): base, background, text */
+    --ok: #62b18c;
+    --ok-bg: #1d2b24;
+    --ok-text: #62b18c;
+    --warn: #d6a94d;
+    --warn-bg: #2c2517;
+    --warn-text: #d6a94d;
+    --request: #7ba3d0;
+    --request-bg: #1c2733;
+    --request-text: #7ba3d0;
+    --neutral-state: #9aa2a8;
+    --neutral-state-bg: #23272a;
+    --neutral-text: #9aa2a8;
+    --crit: #d97b72;
+    --crit-bg: #2c1e1c;
+    --crit-text: #d97b72;
+    /* Data palettes: relative, score and their inks */
+    --relative-q1: #195090;
+    --relative-q2: #2e69b2;
+    --relative-q3: #4f8bd6;
+    --relative-q4: #77abec;
+    --relative-q5: #a5cafb;
+    --score-1: #7c3e15;
+    --score-2: #a24e10;
+    --score-3: #cb6d30;
+    --score-4: #e88e59;
+    --score-5: #fdb48c;
+    --scale-ink-a: #ffffff;
+    --scale-ink-b: #14171a;
+    /* Graph and screenshot overlay */
+    --graph-node-fill: #3a4249;
+    --graph-edge-performed: #56b4e9;
+    --graph-edge-inferred: #e69f00;
+    --ov-ink: #1e2225;
+    --ov-halo: #ffffff;
+    /* Elevation (shadow colours follow the theme) */
+    --shadow-none: none;
+    --shadow-sticky: 0px 1px 0px 0px rgba(48, 54, 59, 1);
+    --shadow-popover: 0px 4px 12px 0px rgba(0, 0, 0, 0.55);
+    --shadow-dialog: 0px 12px 32px 0px rgba(0, 0, 0, 0.65);
+  }
+}
+
+/* ---------- dark: forced ---------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+  /* Surfaces */
+  --paper: #14171a;
+  --paper-raised: #1b1f22;
+  /* Text */
+  --ink: #e7e9ea;
+  --ink-soft: #b6bcc0;
+  --steel-text: #98a1a8;
+  /* Lines and borders */
+  --steel: #838d95;
+  --steel-faint: #3a4046;
+  --hair: #30363b;
+  --field-border: #838d95;
+  /* Brand: Rose Madder, the thread */
+  --madder: #e48dbf; /* new */
+  --madder-text: #e48dbf; /* new */
+  --madder-soft: #2d1c27; /* new */
+  --on-madder: #14171a; /* new */
+  /* Pantheon family: brass and verdigris */
+  --brass: #c99a5c;
+  --brass-text: #c99a5c;
+  --on-brass-text: #14171a; /* new */
+  --verdigris: #6fa89d;
+  --verdigris-text: #6fa89d;
+  --verdigris-soft: #202b29;
+  /* Actions, links, selection, focus */
+  --btn-solid-bg: #e48dbf; /* changed value */
+  --btn-solid-ink: #14171a;
+  --link: #e48dbf; /* new */
+  --link-pantheon: #c99a5c; /* new */
+  --tab-active: #e48dbf; /* new */
+  --thread: #e48dbf; /* new */
+  --selection-bg: #202b29; /* new */
+  --focus-ring-color: #c99a5c; /* new */
+  /* Status (badges): base, background, text */
+  --ok: #62b18c;
+  --ok-bg: #1d2b24;
+  --ok-text: #62b18c;
+  --warn: #d6a94d;
+  --warn-bg: #2c2517;
+  --warn-text: #d6a94d;
+  --request: #7ba3d0;
+  --request-bg: #1c2733;
+  --request-text: #7ba3d0;
+  --neutral-state: #9aa2a8;
+  --neutral-state-bg: #23272a;
+  --neutral-text: #9aa2a8;
+  --crit: #d97b72;
+  --crit-bg: #2c1e1c;
+  --crit-text: #d97b72;
+  /* Data palettes: relative, score and their inks */
+  --relative-q1: #195090;
+  --relative-q2: #2e69b2;
+  --relative-q3: #4f8bd6;
+  --relative-q4: #77abec;
+  --relative-q5: #a5cafb;
+  --score-1: #7c3e15;
+  --score-2: #a24e10;
+  --score-3: #cb6d30;
+  --score-4: #e88e59;
+  --score-5: #fdb48c;
+  --scale-ink-a: #ffffff;
+  --scale-ink-b: #14171a;
+  /* Graph and screenshot overlay */
+  --graph-node-fill: #3a4249;
+  --graph-edge-performed: #56b4e9;
+  --graph-edge-inferred: #e69f00;
+  --ov-ink: #1e2225;
+  --ov-halo: #ffffff;
+  /* Elevation (shadow colours follow the theme) */
+  --shadow-none: none;
+  --shadow-sticky: 0px 1px 0px 0px rgba(48, 54, 59, 1);
+  --shadow-popover: 0px 4px 12px 0px rgba(0, 0, 0, 0.55);
+  --shadow-dialog: 0px 12px 32px 0px rgba(0, 0, 0, 0.65);
+}
+
+/* ---------- reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-instant: 0ms;
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+    --duration-sweep: 0ms;
+    --duration-fold: 0ms;
+    --fold-tangle-delay: 0ms;
+    --fold-tangle-duration: 0ms;
+    --fold-leg-left-delay: 0ms;
+    --fold-leg-left-duration: 0ms;
+    --fold-leg-right-delay: 0ms;
+    --fold-leg-right-duration: 0ms;
+    --fold-clip-delay: 0ms;
+    --fold-clip-duration: 0ms;
+    --fold-thread-delay: 0ms;
+    --fold-thread-duration: 0ms;
+    --fold-node-delay: 0ms;
+    --fold-node-duration: 0ms;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

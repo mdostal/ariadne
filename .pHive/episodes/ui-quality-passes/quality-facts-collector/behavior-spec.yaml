@@ -1,0 +1,10 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-09T14:52:00Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/quality-facts-collector.feature
+notes: >-
+  Wrote Gherkin behavior spec covering Contract Q2, schema v2 State fields and SQLite parity,
+  zero new traffic, zero page/scroll/focus/screenshot change and source guard, check-10 lessons,
+  overlap and target lessons, probe() parity minus scroll reset, config switches + pinned configHash,
+  SEC no-leakage and signed-in guards, and cost measurement + stop rule.

@@ -1,0 +1,112 @@
+id: cogulator-engine-b-spike
+epic: ui-complexity-scoring
+title: "Spike (2-day timebox, droppable): Cogulator as engine B timing the same FlowPath behind C5; record go/no-go"
+status: complete
+complexity: medium
+methodology: bdd
+step: S1
+core: false
+depends_on: [path-cost-engine-a]
+metric:
+  applies: true
+  name: spike.cogulator_days_spent
+  direction: down
+  unit: days
+  baseline: null
+  target: 2
+  window: "the spike, from its first commit to the decision entry"
+  source:
+    kind: manual
+    ref: "The time spent line of the Cogulator engine B spike entry in docs/decisions.md"
+  verify_at: integrate
+  owner: developer
+description: |
+  Objective: within a 2-day timebox, find out whether Cogulator's modelling engine can run headless
+  under tsx as engine B behind the C5 PathCostEngine, and record a go/no-go decision either way.
+  Implements C5 PathCostEngine (id 'B') only on a go. Engine B times the same FlowPath that
+  flows-resolve chose and engine A timed; it never picks its own path (grill H5).
+  Cogulator is not on npm, so it is a git dependency pinned to a commit SHA. The spike translates a
+  FlowPath into Cogulator's GOMS-style script, runs its model without Electron or a browser DOM, and
+  maps its operators onto C5 Operator ops.
+  Go: src/measure/engines/cogulator.ts ships, engine B joins the ENGINES list in
+  src/measure/leaves/path-cost.ts, and FlowRecord.timings gains 'B'.
+  No-go: no engine code ships; the spike script and a decision entry in docs/decisions.md record the
+  evidence, and ui-engine-ab is marked deferred.
+  DO: spikes/cogulator-engine-b.ts, a decision entry, and on go only engines/cogulator.ts + ENGINES + tests + package.json.
+  DO NOT: exceed the timebox, change C5 or engine A, vendor Cogulator source into src/, add native
+  modules or a build step, or touch the UI.
+  AMENDED in execution review (planner decision, docs/decisions.md D12): the "do not vendor" line is
+  replaced. Cogulator is NOT a dependency. Eleven rows of its operator table are copied, with
+  Apache-2.0 attribution, into src/measure/engines/cogulator-operators.ts (and THIRD_PARTY_NOTICES.md);
+  no Cogulator code is copied or run. package.json and package-lock.json are unchanged by this story.
+  spikes/cogulator-engine-b.ts is an on-demand equivalence check against a scratch clone, outside npm test.
+acceptance_criteria:
+  - "Given the spike, when it ends (go criteria met, any criterion failed irrecoverably, or the 2-day timebox reached), then docs/decisions.md has a new entry 'D<n>. Cogulator engine B spike' (n = next free number) stating GO or NO-GO, the pinned Cogulator commit SHA, each go criterion with pass/fail evidence, and the time spent."
+  - "Given a GO, when `ariadne measure` runs on the fixture crawl, then every resolved flow's FlowRecord.timings has keys 'A' and 'B', both computed from the identical FlowPath (deepStrictEqual), and B has engine 'B' and version 'cogulator@<sha7>'."
+  - "Given a GO, when engine B times the same fixture FlowPath twice, then both PathTiming results are deepStrictEqual, and every Cogulator operator maps to a C5 Operator op (unmapped ones become op 'M' or 'R' with a note naming the original operator, as listed in the decision entry)."
+  - "[AMENDED in execution review (planner decision); was: Cogulator installs from the pinned git SHA with `npm ci --ignore-scripts`, no build step, lifecycle script, native module or Electron download] Given a GO, when `. scripts/env.sh && npm ci` runs on a clean checkout, then nothing of Cogulator is installed: package.json and package-lock.json have no Cogulator dependency and no git dependency, engine B runs from the operator table copied into src/measure/engines/cogulator-operators.ts, and spikes/cogulator-engine-b.ts, run on demand against a clone of the pinned commit under /pantheon/scratch, reports the same operator, milliseconds and total as Cogulator's processor on every model."
+  - "Given a NO-GO, when the branch is inspected, then src/measure/engines/cogulator.ts does not exist, package.json has no Cogulator dependency, spikes/cogulator-engine-b.ts records how far the attempt got, and .pHive/epics/ui-complexity-scoring/stories/ui-engine-ab.yaml carries a `deferred:` block citing the decision entry."
+  - "Given either outcome, when `. scripts/env.sh && npm test && npm run typecheck` runs, then all suites pass, engine A results are unchanged, and nothing was written outside /pantheon (spike scratch lives under /pantheon/scratch/ariadne/cogulator-spike/)."
+  - "[SEC MOD-8] [AMENDED in execution review (planner decision); was: the dependency is installed with `--ignore-scripts`, package-lock.json records the full commit SHA, the spike confirms no lifecycle script is needed] Given a GO, then no dependency is added, so there is no install-time code to guard: the copied table names its source file and the full 40-character commit SHA, carries the Apache-2.0 attribution (copyright 2014 The MITRE Corporation, link to the LICENSE) in its header and in THIRD_PARTY_NOTICES.md, the decision entry records the licence, and the on-demand script loads Cogulator only from a clone under /pantheon/scratch that it first checks is at that SHA."
+steps:
+  - {id: research, description: "Locate Cogulator's repository and licence, its modelling engine entry point, its script language and operator table; check whether the engine depends on Electron, DOM or file-system globals; pick the commit SHA to pin. Start the timebox clock and note the start time.", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing, written for both outcomes (GO: two timings on one path, determinism, operator mapping, clean install; NO-GO: decision entry, no engine code, ui-engine-ab deferred)", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Write spikes/cogulator-engine-b.ts (FlowPath -> Cogulator script -> model run under tsx). On GO: add the pinned git dependency, src/measure/engines/cogulator.ts, add engine B to ENGINES in src/measure/leaves/path-cost.ts. On NO-GO: remove any dependency and add the deferred block to ui-engine-ab.yaml. Either way write the decision entry.", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive test/engine-b.test.ts (GO only) from the behavior specs; on NO-GO verify the decision entry and absence checks; run via `. scripts/env.sh && npm test && npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check the decision entry has evidence per criterion, the timebox was respected, C5 and engine A are untouched, and B times the same path as A", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/measure/engines/types.ts, purpose: "C5 contract (read-only)"}
+    - {path: src/measure/engines/klm.ts, purpose: "engine A: reference implementation of a PathCostEngine and its operator notes"}
+    - {path: src/measure/leaves/path-cost.ts, purpose: "ENGINES list; adding B here is the only wiring needed on GO"}
+    - {path: spikes/aria-snapshot.ts, purpose: "existing spike-script pattern (committed evidence script run under tsx)"}
+    - {path: docs/decisions.md, purpose: "decision log; D5 is a prior spike write-up to follow"}
+files_to_modify:
+  - {file: spikes/cogulator-engine-b.ts, change: "CREATE: spike script translating a fixture FlowPath to a Cogulator script and running the model; prints timing and operator mapping"}
+  - {file: docs/decisions.md, change: "ADD 'D<n>. Cogulator engine B spike' with GO/NO-GO and evidence. SEC MOD-8: the entry also records Cogulator's licence and that no lifecycle (preinstall, install, postinstall, prepare) script is needed"}
+  - {file: src/measure/engines/cogulator.ts, change: "CREATE on GO only: engine B (id 'B', version 'cogulator@<sha7>') implementing PathCostEngine"}
+  - {file: src/measure/leaves/path-cost.ts, change: "On GO only: append engine B to ENGINES"}
+  - {file: package.json, change: "On GO only: Cogulator git dependency pinned to a commit SHA (and lockfile). SEC MOD-8: the dependency spec is the full 40-character commit SHA, package-lock.json records it, and the documented install command is `npm ci --ignore-scripts`"}
+  - {file: .pHive/epics/ui-complexity-scoring/stories/ui-engine-ab.yaml, change: "On NO-GO only: add a `deferred:` block with the reason and decision id"}
+code_examples:
+  - title: C5 engine interface engine B must implement (outline type sketch)
+    file: src/measure/engines/types.ts
+    snippet: |
+      export interface PathTiming { seconds: number; operators: Operator[]; engine: string; version: string }
+      export interface PathCostEngine {          // id: 'A' (klm) | 'B' (cogulator)
+        readonly id: string; readonly version: string;
+        time(path: FlowPath, preset: EnginePreset): Promise<PathTiming>;
+      }
+design_decisions:
+  - {decision: "Go criteria (all required): (1) installs from a pinned git SHA under scripts/env.sh with `--ignore-scripts` and no build step, lifecycle script, native module or Electron download (SEC MOD-8); (2) the model runs under tsx with no Electron and at most a 50-line shim for missing globals; (3) it times the fixture's shared FlowPaths deterministically; (4) its operators map onto C5 ops with any unmapped operator listed. Anything else is NO-GO.", rationale: "Outline S1: if Cogulator can't run headless under tsx, the deliverable is a spike report and the UI story is dropped (R19)."}
+  - {decision: "Timebox: 2 days of effort from the research step's recorded start; stop early as soon as a criterion fails with no workaround inside the timebox.", rationale: "Stretch, droppable, no core dependents."}
+  - {decision: "Engine B receives the same EnginePreset as A and uses only what its model supports; preset fields it ignores are listed in the decision entry.", rationale: "A/B compares implementations on one path, not different inputs."}
+  - {decision: "Decision number = the next free D-number in docs/decisions.md at the time of writing (D12 if D11 is the last).", rationale: "D7-D11 are reserved by this epic's other stories."}
+  - {decision: "[SEC MOD-8] A git dependency can run install scripts, so Cogulator is only ever installed with `--ignore-scripts`, pinned to a full commit SHA that the lockfile records, with its licence written into the decision entry. If the model needs a lifecycle script to work, that is a NO-GO.", rationale: "Verdict MOD-8: the SHA pin alone does not stop install-time code execution, and the outline says only 'git dependency'."}
+cross_cutting:
+  - {concern: documentation, action: "docs/decisions.md gets the go/no-go entry with evidence; on GO, docs/flows.md gains an 'Engine B (Cogulator)' section (operator mapping, ignored preset fields, version format) and README.md notes the git dependency."}
+  - {concern: security, action: "Verdict MOD-8: Cogulator installed with --ignore-scripts, full commit SHA in package-lock.json, licence recorded in the decision entry, no lifecycle script."}
+risks:
+  - {severity: low, description: "Cogulator can't run headless under tsx (R19).", mitigation: "Timebox, explicit go criteria, NO-GO path with ui-engine-ab deferred."}
+  - {severity: low, description: "The git dependency pulls Electron or a large toolchain.", mitigation: "Criterion 1 fails the spike; scratch stays under /pantheon/scratch/ariadne/cogulator-spike/ and is cleaned up."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase S1 (stretch): Cogulator engine B. Stories: cogulator-engine-b-spike (2-day timebox, droppable),
+      ui-engine-ab. src/measure/engines/cogulator.ts (new) is a git dependency (not on npm). It times the
+      same FlowPath behind C5, and Flow detail shows A and B side by side. If Cogulator can't run headless
+      under tsx, the deliverable is a spike report in docs/decisions.md and the UI story is dropped.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C2 FlowRecord: timings: Record<string, PathTiming>;     // engine id -> timing (A always; B when S1 lands)
+      C5: Path selection is Dijkstra over traversable edges with an approximate per-step cost, then an exact
+      re-time of the chosen path by every engine. Engines never pick their own paths (grill H5).
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      R19: Cogulator can't run headless under tsx | low | med | 2-day timebox, spike report, drop UI story
+      Part 3, not verified: Cogulator correctness beyond producing a timing on shared paths (stretch spike).
+carryover_notes:
+  - "path-selection-leaves: measure calls engines synchronously (ENGINES holds sync FlowEngines; klm.ts timeKlm and createKlmEngine().time share timePath). C5 PathCostEngine.time() is async. Engine B must either provide a synchronous FlowEngine wrapper or make measure async first; decide in the spike."

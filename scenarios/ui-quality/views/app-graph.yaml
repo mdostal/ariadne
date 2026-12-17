@@ -1,0 +1,33 @@
+# Contract C1, one view of plan ui-quality-passes. Owner: view-manifest; from Step 6 this view's fix
+# story owns this file. Read only through scripts/ui-quality/manifest.ts. Personas are not listed here:
+# the rubric's applicability table (C2) alone says which persona sees which view. `primary` is the
+# main content of the loaded page state; where it does not match (an empty, error or not-found panel),
+# check 11 and capture use #main instead (scripts/ui-quality/manifest.ts, PRIMARY_FALLBACK).
+#
+# View: the App graph of one snapshot, its state list and canvas (G1 view 18a).
+# Page states (brief rule (g)):
+# - loaded; empty ("This snapshot has no states"); error (the graph cannot be read: "Could not read
+#   this snapshot"); partial (the "Partial crawl" notice); stale (the Stale scores badge);
+#   not-measured (the graph is not coloured: "Not measured yet").
+# Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
+# 7567073, so neither is a page state here.
+# Checks left out: 4 (no table with a sticky column) and 6 (no screenshot or thumbnail).
+# Tests: no keyboard; the view's keyboard assertions are in ui/e2e/graph.spec.ts, not one of the seven
+# new keyboard specs.
+# Exception: canvas graph nodes are not in the DOM; they are measured through the list rows that
+# drive the graph.
+schema: 1
+id: app-graph
+kind: route
+source: ui/app/graph/[id]/page.tsx
+route: /graph/{snapshotId}
+seed: worst-case
+page_states: { loaded: app-graph.loaded, empty: app-graph.empty, error: app-graph.error, partial: app-graph.partial, stale: app-graph.stale, not-measured: app-graph.not-measured }
+primary: ".graph-columns"
+scroll_stops: [0, 0.5, 1]
+sizes: [desktop, phone, tablet, half-window]
+checks: [1, 2, 3, 5, 7, 8, 9, 10, 11]
+tests: [tree, modes]
+exceptions:
+  - { check: 2, selector: ".graph-canvas", rule: equivalent, mirror: ".graph-items .graph-item" }
+budgets: [graph-second-visit-layout-runs]

@@ -1,0 +1,103 @@
+id: measure-crawl-set-input
+epic: ui-complexity-scoring
+title: "`ariadne measure <crawl-set>` measures every member and writes scores-set.json with the same-route index"
+status: complete
+complexity: medium
+methodology: bdd
+step: 1c
+core: true
+depends_on: [measure-skeleton, viewport-presets-crawl-sets]
+metric:
+  applies: false
+  justification: "Set-level measure writes scores-set.json and the same-route index, verified by exact file contents for a hand-built 3-member set; it adds an artifact and moves no rate or time that is tracked."
+description: |
+  Let `ariadne measure` take a crawl set as input. It measures each crawled member with the existing
+  member measure (`scores.json`, from `measure-skeleton`), then writes the set-level file
+  `runs/sets/<setId>/scores-set.json` per contract C2 `SetScoresFile`: member hashes, the
+  cross-viewport same-route index, and feature completeness (empty `{}` until 2c's features exist).
+  The same-route key and builder live in a pure module, `src/measure/same-route.ts`, so the read
+  library's `sameRoute()` (C11, built in `ui-viewport-switcher`) uses the identical rule.
+  Consumes C10 `CrawlSetManifest` (set.json from `viewport-presets-crawl-sets`) and C2 `ScoresFile`.
+  Measure never takes the crawl lock (D4 amended: only crawls lock), so it runs alongside a crawl.
+  Scores stay raw: no curves name and no leaf scores in either file.
+acceptance_criteria:
+  - "Given a hand-built 3-member set (graph.json files written with writeGraphJson plus a set.json), when `ariadne measure <runsRoot>/sets/<setId>` runs, then each member run dir gets a scores.json and the set dir gets scores-set.json with scoresVersion 1, setId, measuredAt and three members whose scoresHash and graphHash equal sha256 of the files' bytes."
+  - "Given the same set passed by bare set id (`ariadne measure <setId>`), when it runs, then the set is resolved under the runs root from src/paths.ts and the output is identical apart from measuredAt."
+  - "Given members whose states share route '/pricing' with dialogs [] and selectedTabs ['Yearly'] at desktop and mobile but not tablet, when scores-set.json is written, then sameRoute['/pricing||Yearly'] maps the desktop and mobile snapshot ids to their state ids and has no tablet entry; a route with two matching states in one member lists both ids, sorted."
+  - "Given a set with one member still 'pending' (runDir null), when measure runs, then that member is skipped with the log line `skipped <viewportName>: not crawled`, the others are measured, scores-set.json lists only measured members, and the exit code is 0."
+  - "Given a run dir (not a set), when `ariadne measure <run-dir>` runs, then behaviour is unchanged from measure-skeleton (member scores.json only, no scores-set.json)."
+  - "Given another process holds the crawl lock, when `ariadne measure <set>` runs, then it completes without touching the lock."
+  - "Given `ariadne measure <set> --json`, then stdout is a CliEnvelope { ok: true, data: { setId, members: [...] } }; for a missing set it is { ok: false, error: { code: 'not-found' } } with a non-zero exit."
+  - "Given a fixture crawl set made by runCrawlSet (desktop, tablet, mobile; maxStates 5), when measure runs end to end, then scores-set.json validates and the start route '/' appears in sameRoute for all three members."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, then both pass and the sandbox HOME stays empty (host rule)."
+steps:
+  - {id: research, description: "Read src/measure/index.ts and src/measure/scores.ts (from measure-skeleton), src/crawl/crawl-set.ts and set.json shape (from viewport-presets-crawl-sets), src/paths.ts, test/helpers.ts graph builders", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: set by path and by id, hashes, same-route key, pending member skip, run-dir unchanged, no lock, JSON envelope", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Add src/measure/same-route.ts, measureSet() in src/measure/index.ts, the SetScoresFile type/writer in src/measure/scores.ts, and set detection in the measure CLI", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive tests from the behavior specs in test/measure-set.test.ts; run via `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check SetScoresFile field names verbatim, raw-only (no curves), same-route key rule, no lock use, docs updated", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/measure/index.ts, purpose: "member measure orchestration (from measure-skeleton); gains measureSet()"}
+    - {path: src/measure/scores.ts, purpose: "C2 ScoresFile types + writer + staleness (from measure-skeleton); gains SetScoresFile"}
+    - {path: src/crawl/crawl-set.ts, purpose: "CrawlSetManifest reader/writer (from viewport-presets-crawl-sets)"}
+    - {path: src/paths.ts, purpose: "runs root resolution (from host-rule-env)"}
+    - {path: src/store.ts, purpose: "writeFileAtomic (:9), readGraphJson re-export"}
+    - {path: test/helpers.ts, purpose: "pattern: rawControl/rawPage/graph builders for hand-built snapshots"}
+files_to_modify:
+  - {file: src/measure/same-route.ts, change: "NEW, pure (no fs, no node:sqlite): sameRouteKey(s: Pick<State,'route'|'dialogs'|'selectedTabs'>) and buildSameRoute(members: {snapshotId: string; states: Pick<State,'id'|'route'|'dialogs'|'selectedTabs'>[]}[]): SetScoresFile['sameRoute']"}
+  - {file: src/measure/index.ts, change: "measureSet(setDir | setId): measure each member with a runDir, write scores-set.json atomically"}
+  - {file: src/measure/scores.ts, change: "add the C2 SetScoresFile type verbatim if measure-skeleton did not already, plus writeSetScores()"}
+  - {file: src/cli.ts, change: "measure <run-dir | set-dir | set-id> [--json]: a directory containing set.json, or an id resolving to <runsRoot>/sets/<id>/set.json, is a set (edit src/cli/measure.ts instead if the CLI is already split)"}
+  - {file: test/measure-set.test.ts, change: "NEW: hand-built set tests + one fixture runCrawlSet end-to-end test"}
+  - {file: docs/measure.md, change: "set-level measure and scores-set.json, the same-route key (create the section; create the file if measure-skeleton has not)"}
+  - {file: docs/graph-schema.md, change: "sibling artifact runs/sets/<setId>/scores-set.json listed with its version field"}
+  - {file: README.md, change: "`ariadne measure <crawl-set>` usage"}
+code_examples:
+  - title: "Atomic writer to reuse for scores-set.json (src/store.ts)"
+    file: src/store.ts
+    snippet: |
+      /** Atomic write: a crash mid-write never leaves a half-written file behind. */
+      export function writeFileAtomic(path: string, data: string): void {
+        mkdirSync(dirname(path), { recursive: true });
+        const tmp = `${path}.tmp-${process.pid}`;
+        writeFileSync(tmp, data);
+        renameSync(tmp, path);
+      }
+design_decisions:
+  - {decision: "Same-route key = `${route}|${[...dialogs].sort().join(',')}|${[...selectedTabs].sort().join(',')}`; state id lists are sorted ascending.", rationale: "C2 says 'route+dialogs+tabs key'; sorting makes it deterministic and order-independent."}
+  - {decision: "measureSet always re-measures every crawled member (no skip-if-fresh), then writes scores-set.json; members with runDir null are skipped and omitted.", rationale: "Simple and correct; staleness detection is read-time (C2)."}
+  - {decision: "featureCompleteness is written as {} in Epic 1 step 1c; feature-inventory (2c) fills it.", rationale: "C7 features.json does not exist yet; the field is present so readers never branch on absence."}
+  - {decision: "scoresHash = sha256 hex of the member scores.json bytes as written; graphHash = sha256 hex of graph.json bytes (same rule as ScoresFile.graphHash).", rationale: "Readers detect a stale set file by comparing hashes."}
+  - {decision: "Measure takes no lock and registers no job in this story.", rationale: "D4 amended (only crawls lock); the jobs registry writer arrives with 2a and measure job registration with ui-measure-action (3a)."}
+  - {decision: "DO NOT: add leaves, curves, scores.sqlite changes, quantile computation or UI code.", rationale: "Scope boundary: 3a and 1d own those."}
+cross_cutting:
+  - {concern: documentation, action: "docs/measure.md set-level measure + same-route key; docs/graph-schema.md lists scores-set.json; README measure <crawl-set>."}
+risks:
+  - {severity: medium, description: "The UI's sameRoute() and the measure index drift apart.", mitigation: "One pure module (src/measure/same-route.ts) used by both; ui-viewport-switcher imports it."}
+  - {severity: low, description: "Measuring a large flayr set is slow.", mitigation: "Members are independent; performance:audit covers it post-exec."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface SetScoresFile {
+        scoresVersion: 1; setId: string; measuredAt: string;
+        members: { snapshotId: string; viewportName: string; viewportClass: ViewportClass;
+                   scoresHash: string; graphHash: string }[];
+        sameRoute: Record<string, Record<string, string[]>>;      // route+dialogs+tabs key -> snapshotId -> state ids
+        featureCompleteness: Record<FeatureId, Record<string, CoverageCounts>>;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface ScoresFile {
+        scoresVersion: 1; snapshotId: string; crawlSet: string | null; viewportClass: ViewportClass;
+        graphHash: string;                       // sha256 of graph.json bytes
+        ...
+      `scores.json` carries no curves version and no leaf scores, so a new curves version never makes it stale.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 1c: src/measure/index.ts. `measure <crawl-set>` measures every member and writes scores-set.json (C2).
+      Validation: the set file lists member hashes.
+      Shared state: runs/sets/<setId>/: set.json (crawl-set runner) and scores-set.json (measure).

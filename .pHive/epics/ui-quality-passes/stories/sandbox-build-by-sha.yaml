@@ -1,0 +1,194 @@
+id: sandbox-build-by-sha
+epic: ui-quality-passes
+title: build keyed by SHA, with its own stubs
+status: pending
+complexity: medium
+methodology: bdd
+step: 2
+depends_on: [sandbox-start-fail-closed]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: sandbox.builds_served_at_once
+  direction: up
+  unit: count
+  baseline: 1
+  target: 2
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Build two commits with `scripts/env.sh scripts/ui-sandbox.sh build`, start one instance from each build folder, and count the instances whose GET of base_url returns 200 at the same moment while state.json of each names its own build_sha. The outline's figure is '1 to any number'; two side by side is the test"
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Makes the sandbox's `build` produce an immutable build folder per commit, each with its own copy of both
+  stub CLIs, and makes `start` serve from such a folder. It extends contract C6 with `build_sha` and
+  `build_dir`.
+
+  Why: the re-grade (Step 7) and the final grade (Step 9) judge the unfixed UI beside the fixed one in one
+  session, so the unfixed build must be served again weeks later, exactly as it was, next to a newer build.
+  Today `npm run build` rewrites `ui/.next` in place, under any server running from it, and the stub a server
+  spawns is the working tree's file, which later stories may change. A build folder keyed by SHA that holds
+  its own stubs stays what it was.
+
+  Decisions that bind it:
+  - `build` refuses a dirty tree, so `builds/<sha>/` matches its SHA; it refuses to overwrite an existing
+    `builds/<sha>/`.
+  - Both stubs (ui/e2e/fixtures/bin/ariadne and ui/e2e/fixtures/bin/ariadne-deny-all) are copied into the
+    build folder; `start` uses those copies, and its fail-closed guard now checks the binary against the
+    build folder's two stubs.
+  - A build never touches `ui/.next` or `ui/node_modules` of a checkout a server is running from.
+  - Build folders are kept until the owner has signed the final scorecard (final-grade-scorecard deletes
+    them); this story deletes none.
+
+  It is on the sandbox track: it edits scripts/ui-sandbox.sh after sandbox-start-fail-closed and before
+  sandbox-seed-freeze. Its tests go in a new file, test/ui-sandbox-build.test.ts. It does not edit
+  test/ui-sandbox.test.ts, which proof-grade-home owns in Step 1 (planner ruling: this story and
+  proof-grade-home have no dependency path between them, so they share no file).
+
+  DO: the `build` verb keyed by SHA; the stub copies; `start --build <sha or folder>` serving from a build
+  folder; `build_sha` and `build_dir` in state.json; the tests.
+  DO NOT: weaken or bypass any refusal of sandbox-start-fail-closed (every earlier test still holds); add
+  `seed` or seed verification (sandbox-seed-freeze); change the stubs' behaviour; edit ui/package.json,
+  ui/next.config.mjs or ui/scripts/*; delete a build folder; write outside /pantheon.
+acceptance_criteria:
+  - "Given a working tree in which `git status --porcelain` prints anything (a modified, staged or untracked file), when `scripts/ui-sandbox.sh build` runs, then it exits non-zero and creates no folder; given a clean tree at commit <sha>, then it writes /pantheon/scratch/ariadne/ui-sandbox/builds/<sha>/ (the full 40-character SHA), so the folder's name is the commit its files came from."
+  - "Given an existing builds/<sha>/, when `build` runs again at the same commit, then it exits non-zero, says the build exists, and leaves every file in the folder byte-identical; a build that fails part-way leaves no builds/<sha>/ behind (it is assembled under another name and renamed into place when complete)."
+  - "Given a finished build folder, when it is listed, then it holds the standalone server (`server.js` with `.next/static` beside it, as ui/scripts/copy-standalone-assets.mjs lays it out) and its own copies of both stubs, byte-identical to ui/e2e/fixtures/bin/ariadne and ui/e2e/fixtures/bin/ariadne-deny-all at that commit and executable; and when an instance is started from it, the server's ARIADNE_BIN is the copy inside the build folder for its mode, not the working tree's file."
+  - "Given an instance serving build A, when the working tree's ui/e2e/fixtures/bin/ariadne-deny-all is then changed and build B is made from a later commit, then instance A's ARIADNE_BIN still resolves to A's unchanged copy: a kept build keeps its own stub."
+  - "Given a server running from build A, when `build` runs for another commit, then every GET of A's base_url made during that build returns 200 with the same body as before it, and no file under builds/<A>/ changes (today `npm run build` rewrites ui/.next under a running server)."
+  - "Given two build folders, when an instance is started from each, then both serve at once on two different ports from 3310 to 3399, each state.json carries its own `build_sha` (40 characters) and `build_dir` (the absolute build folder), and each answers 200 on `/`."
+  - "Given a caller-set ARIADNE_BIN that is not one of the two stub copies inside the build folder being started (including the working tree's stubs), when `start` runs, then it refuses as in sandbox-start-fail-closed; all of that story's tests still pass unchanged in meaning."
+  - "Given a completed build, when the script's output and the story report are read, then the build's wall time in seconds (with the load average beside it) and the build folder's size on disk are recorded; `build` prints both."
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, this story's tests are in test/ui-sandbox-build.test.ts, `git diff --stat` shows no change to test/ui-sandbox.test.ts, and nothing was written under /home, /root, /tmp or /var/tmp."
+steps:
+  - id: research
+    description: >-
+      Read scripts/ui-sandbox.sh and test/ui-sandbox.test.ts as sandbox-start-fail-closed left them (the test
+      file is read for its helpers and is not edited). Read ui/next.config.mjs (output standalone, outputFileTracingRoot is the repository root, so
+      the server is .next/standalone/ui/server.js and the build needs the root's dependencies as well as
+      ui/'s), ui/package.json (`build`, `postbuild`), ui/scripts/copy-standalone-assets.mjs and
+      ui/scripts/check-trace.mjs. Decide how to build a commit without touching the checkout's ui/.next: a
+      clean export or detached worktree of the SHA under the sandbox root.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria: dirty tree refused; builds/<sha>/ written once and never overwritten; both stubs copied and used; a kept build keeps its stub; a running server unaffected by another build; two builds served side by side; the guard against the build's own stubs; duration and size recorded."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Change `build` in scripts/ui-sandbox.sh: refuse a dirty tree; resolve HEAD to its full SHA; refuse an
+      existing builds/<sha>/; build the commit in a scratch workspace under the sandbox root (`npm ci` at the
+      root and in ui/, then `npm run build`, never `npm install`); assemble the standalone output and both
+      stubs under a temporary name and rename it to builds/<sha>/; print the duration, the load average and
+      the size. Change `start` to take the build (`--build <sha or folder>`), set ARIADNE_BIN to the build's
+      stub for the mode, run the guard against the build's two stubs, and write `build_sha` and `build_dir`
+      into state.json.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Write test/ui-sandbox-build.test.ts (new; `npm test` runs every test/**/*.test.ts). Do not edit
+      test/ui-sandbox.test.ts. Tests that only need a build folder's layout use stand-in folders (a
+      `server.js` that answers 200, plus stub copies) so `npm test` makes no Next build; the dirty-tree,
+      no-overwrite and stub-copy tests run `build` against a scratch git repository or a build command the
+      test controls. Run once by hand and record: two real builds of two commits, both served at once, with
+      the durations and sizes. Run `scripts/env.sh npm test`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that no path lets `build` write into an existing build folder or into the checkout's ui/.next, that `start` can only spawn a stub from inside the build folder it serves, that every refusal of sandbox-start-fail-closed is intact, that npm ci (not npm install) is used, and that nothing is deleted."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes, on top of sandbox-start-fail-closed. The commit adds test/ui-sandbox-build.test.ts and leaves test/ui-sandbox.test.ts unchanged."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "bash (the script), typescript via tsx (the test)", ui: "Next.js 16, output standalone, traced from the repository root", tests: "node:test, through scripts/env.sh"}
+  key_files:
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed: the minimal build, start and stop this story extends"}
+    - {path: test/ui-sandbox.test.ts, purpose: "NEW in sandbox-start-fail-closed and owned by proof-grade-home in Step 1: read for its helpers; every test in it must still pass; not edited"}
+    - {path: ui/scripts/copy-standalone-assets.mjs, purpose: "postbuild: copies .next/static and public/ beside .next/standalone/ui/server.js; shows the layout a build folder must hold. Read only"}
+    - {path: ui/scripts/check-trace.mjs, purpose: "postbuild check on the standalone output; it must still pass for the commit being built. Read only"}
+    - {path: ui/next.config.mjs, purpose: "output standalone with outputFileTracingRoot at the repository root, so the standalone tree holds ui/ and the traced src/read files"}
+    - {path: ui/package.json, purpose: "`build`, `postbuild`, `start:standalone`"}
+    - {path: ui/e2e/fixtures/bin/ariadne, purpose: "the e2e stub; copied into each build folder and used on act instances"}
+    - {path: ui/e2e/fixtures/bin/ariadne-deny-all, purpose: "NEW in sandbox-start-fail-closed: the deny-all stub; copied into each build folder and used on look and perf instances"}
+    - {path: ui/playwright.config.ts, purpose: "the browser suite's own build-in-place command (npm ci, npm run build); unchanged, and the reason a sandbox build must not share ui/.next with it"}
+files_to_modify:
+  - {file: scripts/ui-sandbox.sh, change: "exists from sandbox-start-fail-closed (new in this epic); `build` keyed by SHA into builds/<sha>/ with both stubs, no overwrite, no dirty tree; `start --build` serving from a build folder with its own stubs; build_sha and build_dir in state.json"}
+  - {file: test/ui-sandbox-build.test.ts, change: "NEW: this story's own test file (test/ui-sandbox.test.ts is not edited): dirty tree, no overwrite, stub copies used, a kept build keeps its stub, two builds side by side, the guard against the build's stubs"}
+code_examples:
+  - title: "The layout a standalone build has after postbuild (ui/scripts/copy-standalone-assets.mjs): what a build folder must contain"
+    file: ui/scripts/copy-standalone-assets.mjs
+    snippet: |
+      const UI_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+      const SERVER_DIR = path.join(UI_DIR, ".next", "standalone", "ui");
+
+      if (!fs.existsSync(path.join(SERVER_DIR, "server.js"))) {
+        console.error(`copy-standalone-assets: ${SERVER_DIR}/server.js is missing; is output 'standalone' set?`);
+        process.exit(1);
+      }
+      const copies = [
+        [path.join(UI_DIR, ".next", "static"), path.join(SERVER_DIR, ".next", "static")],
+        [path.join(UI_DIR, "public"), path.join(SERVER_DIR, "public")],
+      ];
+  - title: "Today's build-in-place, which rewrites ui/.next under a running server (ui/playwright.config.ts)"
+    file: ui/playwright.config.ts
+    snippet: |
+      webServer: {
+        // npm ci (never npm install; SEC MOD-8), then the production build, then the standalone server.
+        // Its stderr goes to SERVER_LOG, where guards.spec.ts reads the proxy's rejection lines.
+        command: `npm ci --prefer-offline --no-audit --no-fund && npm run build && npm run start:standalone 2>> "${SERVER_LOG}"`,
+        url: `${BASE_URL}/`,
+        reuseExistingServer: false,
+  - title: "Where the stub path comes from in the suite (ui/e2e/env.ts): the sandbox uses the build folder's copy instead"
+    file: ui/e2e/env.ts
+    snippet: |
+      export const STUB_LOG = path.join(E2E_ROOT, "stub.log");
+      export const SERVER_LOG = path.join(E2E_ROOT, "server.log");
+      export const STUB_BIN = path.resolve(__dirname, "fixtures", "bin", "ariadne");
+design_decisions:
+  - decision: "Contract C6 fields this story fills: `build_sha` (the full 40-character commit SHA the build was made from) and `build_dir` (the absolute build folder, /pantheon/scratch/ariadne/ui-sandbox/builds/<sha>). Both were null in Step 1. No key is added to state.json."
+    rationale: "Outline: 'extends C6 with build_sha and build_dir'. The capture index (C5) and every scorecard header (C13) cite the build SHA, and baseline-full-capture checks that the state file's build_sha equals the first grade's."
+  - decision: "A commit is built in a scratch workspace under the sandbox root (a clean export or a detached worktree of the SHA), never in the checkout's ui/. The result is assembled under a temporary name and renamed to builds/<sha>/ only when complete."
+    rationale: "Criteria 2 and 4. `npm run build` rewrites ui/.next and `npm ci` rewrites ui/node_modules; doing either in a checkout breaks a server or a browser-suite run using it. A rename makes the build folder appear whole or not at all, so 'exists' means 'complete'."
+  - decision: "The build folder holds its own copies of both stubs, and `start` resolves ARIADNE_BIN only inside the build folder it serves. The fail-closed guard of sandbox-start-fail-closed is kept and its allowed set becomes the build folder's two stubs."
+    rationale: "Criterion 3 and C6 ('Each build directory holds its own copy of both stubs'). The unfixed build must behave the same weeks later, whatever happens to the stubs in the working tree."
+  - decision: "`build` refuses a dirty tree, with untracked files counted as dirty, and refuses an existing builds/<sha>/."
+    rationale: "Criteria 1 and 2. A build folder is evidence: its name must be enough to regenerate it, and a second build must not be able to change what an earlier capture was taken from."
+  - decision: "The script records and prints the build's wall time, the load average and the folder's size; the story report carries the figures for the first real builds."
+    rationale: "Criterion 6. Outline risk 19 (disk) and the vertical plan's host-load note both need the real numbers before many builds are kept."
+cross_cutting:
+  - {concern: documentation, action: "Update the usage header of scripts/ui-sandbox.sh: `build` (SHA-keyed, clean tree only, never overwritten), `start --build`, and where builds live. README.md's sandbox section is written by final-grade-scorecard."}
+risks:
+  - {severity: medium, description: "The build needs dependencies at the repository root as well as in ui/ (tracing starts at the root), so a clean export builds slowly or fails where the checkout builds.", mitigation: "The research step establishes the exact commands on a clean export first; npm's cache is under /pantheon/cache/npm through scripts/env.sh; the duration is recorded."}
+  - {severity: medium, description: "Outline risk 19: kept build folders fill the disk.", mitigation: "The size of each build is printed and recorded; builds are deleted only by final-grade-scorecard, and the story report states the expected number of kept builds (baseline, round 1, final)."}
+  - {severity: medium, description: "Extending `start` loosens the fail-closed guard by accident.", mitigation: "Every test of sandbox-start-fail-closed stays and must pass; criterion 7 adds the working tree's own stubs as a refused binary once a build folder is in use."}
+  - {severity: low, description: "The build tests need helpers that live in test/ui-sandbox.test.ts, which this story may not edit.", mitigation: "The new file test/ui-sandbox-build.test.ts carries its own small helpers (a scratch git repository, a stand-in build folder); nothing is exported from or added to test/ui-sandbox.test.ts."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) `build` refuses a dirty tree, so `builds/<sha>/` matches its SHA. (2) It writes to `builds/<sha>/`
+      and refuses to overwrite it. (3) Both stubs are copied into the build directory, and `start` uses those copies, so
+      a kept build keeps its own stub. (4) A server already running from another SHA keeps serving while a build runs;
+      today `npm run build` rewrites `ui/.next` under it.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) Two build directories can be served side by side on two ports. (6) The build's duration and size are recorded.
+      Metric: builds that can be served at once, 1 to any number.
+      Contracts: extends C6 with `build_sha` and `build_dir`.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Rollback. Every fix story is one commit on the epic branch and can be reverted alone, because stories own disjoint
+      files inside a wave. The unfixed build directory, the frozen seed and its archive are kept until the final
+      scorecard is signed, so the old UI can be served again at any time.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | `build` | Builds once per commit into an immutable directory keyed by SHA. Today `npm run build` rewrites
+      `ui/.next` under any running server |
+      | `start` | Copies the seed into a per-instance home and runs directory, allocates a port from 3310 to 3399 under
+      a lock, writes a state file with the base URL |

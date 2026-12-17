@@ -1,0 +1,4 @@
+step_id: test
+status: completed
+timestamp: "2026-11-30T17:32:08Z"
+artifacts: [test/config.test.ts, test/store.test.ts, test/modes.test.ts, test/queue.test.ts, test/helpers.ts]

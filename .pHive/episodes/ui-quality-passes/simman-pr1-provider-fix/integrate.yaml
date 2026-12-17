@@ -1,0 +1,48 @@
+step_id: integrate
+status: completed
+timestamp: "2026-12-02T10:10:08Z"
+artifacts:
+  - scenarios/ui-quality/simman.pin
+  - docs/ui-quality/spend-ledger.jsonl
+  - scenarios/ui-quality/smoke/simman-pr1-provider-fix.yaml
+simman:
+  repository: firefly-events/simman
+  pr: https://github.com/firefly-events/simman/pull/3
+  pr_branch: feat/provider-defaults
+  pr_head_sha: 967ddc6a5c8d14ecccfeaea9829c88fc3c76d13d
+  base: "main c7d86435ec949136a93054720089c6fa9eb37c0f"
+  integration_branch: integration/judge
+  previous_pin: c81d15e14d65111ec0b39f18e9b9c79a30298ee1
+  candidate_sha: a8715c429dafad3a07b0c9683d29e579a840eb33
+  merge: "git merge --no-ff feat/provider-defaults in the integration worktree; parents c81d15e and 967ddc6"
+  npm_test_at_candidate: "exit 0, 316 of 316 (278 at c81d15e + 38 new); 'judge canary: the key reaches no output' passed"
+  package_version: "0.2.0 on 967ddc6 and a8715c4; package.json and package-lock.json unchanged since c7d8643"
+pushes:
+  - refspec: "HEAD:refs/heads/feat/provider-defaults"
+    kind: "new branch, no force"
+    resulting_sha: 967ddc6a5c8d14ecccfeaea9829c88fc3c76d13d
+    hook: "simman-pre-push.sh --check held (run from the checkout that installed it); the hook ran the public check itself"
+    public_check: "--range c7d8643..967ddc6 --ref refs/heads/feat/provider-defaults: clean, exit 0"
+  - refspec: "HEAD:refs/heads/integration/judge"
+    kind: "fast-forward c81d15e..a8715c4 (a merge commit), no force"
+    resulting_sha: a8715c429dafad3a07b0c9683d29e579a840eb33
+    hook: "--check held; the hook's own public check clean"
+    public_check: "--range c81d15e..a8715c4 --ref refs/heads/integration/judge: clean, exit 0"
+pr_text_check: "simman-public-check.ts --text <body file> --text <title file>: clean, exit 0, before gh pr create --body-file"
+remote_tags_before: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+remote_tags_after: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+ls_remote_diff: "added refs/heads/feat/provider-defaults (967ddc6), refs/pull/3/head, refs/pull/3/merge; integration/judge c81d15e -> a8715c4; HEAD, main (c7d8643), feat/fill-wait-file, feat/phone-auth-block, refs/pull/1, refs/pull/2 and both tags unchanged"
+smoke:
+  command: "simman-smoke.ts --story simman-pr1-provider-fix --mode look --scenario scenarios/ui-quality/smoke/simman-pr1-provider-fix.yaml --simman <detached worktree at a8715c4> --candidate a8715c4 --device 1440x900 --key-ref <the shared Gemini entry>"
+  providers_run: [google]
+  providers_not_run: {anthropic: "proof.md: HTTP 400 on every ask, not working", openai: "proof.md: no API key"}
+  exit: 0
+  first_attempt: "exit 4 at step 2 (no sandbox build for the lane HEAD); no ledger line, no model call. The lane's spec, scenario and markers were committed (da16b80) and 'ui-sandbox.sh build' built da16b80; the rerun passed."
+  steps: "1 npm ci --ignore-scripts + npm test 316/316 with the canary; 2 instance 127.0.0.1:3310 look, data fixture; 3 simman run exit 0, 2/2 steps, 5.9 s, flags --base-url --device --captures --json; 4 capture written, page text clean; 5 reserved 0.24, settled 1 call 0.06 estimated; 6 pin written"
+  browser_held_key: "yes (SEC MOD-2): at this SHA 'simman run' needs a key and the browser inherits the child's environment; the scenario is a relative goto and a capture only; env checks 11 reads, no holder in the instance"
+  instance_stopped: true
+metric: {name: simman.providers_completing_proof_scenario, value: 1, target: 1}
+spend:
+  ledger_lines: "reserved 0.24 then settled 0.06 (1 call, estimated: true), kind smoke, provider google"
+  story_usd_counted: 0.06
+  ledger_sum_after: 0.544238

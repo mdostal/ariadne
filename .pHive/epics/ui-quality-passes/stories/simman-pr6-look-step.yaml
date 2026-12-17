@@ -1,0 +1,430 @@
+id: simman-pr6-look-step
+epic: ui-quality-passes
+title: "SimMan PR 6: a look step with scroll stops, and colour-scheme emulation"
+status: pending
+complexity: medium
+methodology: bdd
+step: 7
+depends_on: [simman-pr5-judge-stored-image]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: simman.images_per_view_page_state
+  direction: up
+  unit: count
+  baseline: 1
+  target: 3
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "In the PR 6 smoke run, count the PNG files one `look` step with three scroll stops stores per colour scheme (3 expected; 6 over both schemes). The outline's range is 1 (one capture per view and page state today) to the number of scroll stops in the view's manifest entry."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  The sixth of seven stacked SimMan PRs. The first grade judged one image per view, at the top of the page and
+  in the light scheme. The full-width grade (Step 7) needs every scroll stop and the dark sweep. This PR adds
+  both:
+  - A `look` act. Given a list of scroll stops, it scrolls to `f × (scrollHeight − clientHeight)` for each
+    stop `f` and stores one viewport-sized PNG per stop, named by the stop's index in the list. With a rubric
+    and a persona it also calls the judge of PR 5 on each image and writes one judge report (contract C4) per
+    stop. With neither it only stores, and needs no key.
+  - `--color-scheme light|dark`, which emulates the scheme in the browser context. The dark sweep needs it and
+    no earlier PR adds it.
+
+  Two rules bind the look act. A low score never changes `flowPassed` or the exit code: the grade advises and
+  does not gate (locked decision 3). And the viewport size after the step equals the size before it, so every
+  image is the same kind as the Step 2 captures and the calibration images (C5).
+
+  The code lives in SimMan (/pantheon/code/simman, remote firefly-events/simman). This story file, its review
+  verdict and its done state live in Ariadne's .pHive/.
+
+  Branches and the pin.
+  - Base branch: PR 5's branch (`feat/judge-stored-image`). PR branch: proposed name `feat/look-step`. The PR
+    is opened on top of PR 5's branch, sixth in the stack.
+  - Integration branch: the one append-only branch `simman-branch-proto-judge` cut from c7d8643 (proposed name
+    `integration/judge`). It takes this PR's branch by a merge commit after PR 5's, with a plain push. It is
+    never rebased, reset or force-pushed. The candidate SHA is the integration head after the merge.
+  - The pin (C7, scenarios/ui-quality/simman.pin, one 40-character SHA) moves to the candidate SHA only after
+    the smoke run of C17, run by scripts/ui-quality/simman-smoke.ts: (1) `npm test` holds in the integration
+    worktree at the candidate SHA; (2) a sandbox instance is started in `look` mode with `data: fixture`;
+    (3) scenarios/ui-quality/smoke/simman-pr6-look-step.yaml (a `goto` and one `look` with three stops) runs
+    against the base URL from the instance's state file (C6), once with `--color-scheme light` and once with
+    `--color-scheme dark`, with `--read-only --skip-verify` and no key in the environment; (4) both exit codes
+    are 0 and six images are stored; (5) a ledger line of kind `smoke` is appended (C14), with `calls: 0`;
+    (6) one commit on feat/ui-quality-passes writes the SHA to the pin.
+  - Moving the pin here changes the SHA that later capture and judging sessions run at. A scorecard records
+    two SimMan SHAs, one for capture and one for judging, for this reason (C7).
+
+  Public repository. firefly-events/simman is public, and its release workflow publishes to npm when a `v*`
+  tag is pushed. Nothing this story pushes there (code, fixtures, commit messages, PR title or body) may
+  contain an Ariadne screenshot, a `/pantheon` path or a vault entry name. Unit tests use a fake page and a
+  fake provider; the six smoke images are of Ariadne's UI and stay in /pantheon scratch. No `v*` tag is pushed
+  and `npm version` is not run.
+
+  DO: the `look` act in authoring, validation and the runner; the judge call per stop; `--color-scheme`;
+  tests and docs; the PR, the merge, the smoke scenario, the ledger line and the pin commit.
+  DO NOT: let a score or an unscored cell change a step's result, `flowPassed` or the exit code; change the
+  viewport size in a look; add a `--persona` flag or persona precedence to `simman run` (PR 7); change the
+  capture act or the judge's schema; write Ariadne's scenario generator (`roster-full-act-scenarios`); merge
+  to `main`; push a tag; rewrite the integration branch.
+  All six bdd steps apply.
+acceptance_criteria:
+  - >-
+    Given a `look` act with a list of scroll stops, when the step runs, then for each stop `f` the page is
+    scrolled to `f × (scrollHeight − clientHeight)` and one viewport-sized PNG is stored, named by the stop's
+    index in the list (0, 1, 2 for stops 0, 0.5, 1).
+  - >-
+    Given a `look` act with a rubric and a persona, when the step runs, then the judge is called on each
+    stored image and one judge report (C4) is written per stop; and given a `look` act with neither, then the
+    step only stores its images, makes no provider call, and the run starts with no key in the environment.
+  - >-
+    Given a judging `look` whose scores are low, whose cells are unscored or whose judge call fails, when the
+    run ends, then `flowPassed` and the exit code are the same as for the same run without the judge.
+  - >-
+    Given any `look` act, when the step ends, then the viewport size equals the size before the step.
+  - >-
+    Given `--color-scheme dark` (or `light`), when the browser context is created, then it emulates that
+    scheme; any other value exits 2 with an error that names the flag; and with no flag the context is created
+    as on PR 5's branch.
+  - >-
+    Given the PR branch, when `scripts/env.sh npm --prefix <worktree> test` runs, then every test holds,
+    including the existing tests in engine/__tests__/scenario.test.mjs and engine/__tests__/bindings.test.mjs.
+  - >-
+    Given the candidate SHA on the integration branch and a sandbox instance in `look` mode with
+    `data: fixture`, when scenarios/ui-quality/smoke/simman-pr6-look-step.yaml (three stops) runs once per
+    colour scheme with `--read-only --skip-verify` and no key in the environment, then both exit codes are 0,
+    six viewport-sized images are stored (three per scheme), and one ledger line of kind `smoke` is appended
+    to docs/ui-quality/spend-ledger.jsonl.
+  - >-
+    Given a green `npm test` in the integration worktree at the candidate SHA and a succeeded smoke run, when
+    the story is integrated, then one commit on feat/ui-quality-passes sets scenarios/ui-quality/simman.pin to
+    that 40-character SHA, a PR from the PR branch is open on top of PR 5's branch, and the integration branch
+    was only added to (no force-push, rebase or reset).
+  - >-
+    Given the PR branch, its commit messages and the PR title and body, when they are searched, then there is
+    no Ariadne screenshot, no `/pantheon` path and no vault entry name; and `git ls-remote --tags origin` lists
+    exactly the tags it listed before the story (v0.1.1 and v0.2.0): no `v*` tag was pushed.
+  - >-
+    [SEC MOD-3] Given this story's candidate SHA, when its smoke run and its pin move happen, then SimMan's
+    dependencies were installed with `npm ci --ignore-scripts` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, the new
+    pin is a descendant of the previous pin and is reachable from the integration branch on the remote after a
+    `git fetch`, and `git diff c7d8643..<new pin> -- package.json package-lock.json` shows no change to
+    `version`, `dependencies`, `files`, `bin` or `scripts` (this story names none).
+  - >-
+    [SEC MOD-7] Given the integration branch and this story's PR branch, when each commit and each push of this
+    story is checked, then `version` in package.json is `0.2.0` on every commit (`git show <sha>:package.json`
+    over the range), every push named its refspec in full (`HEAD:refs/heads/<branch>`) and passed the pre-push
+    hook, and `git ls-remote --tags origin`, read before and after each push, is unchanged.
+  - >-
+    [SEC MOD-8] Given a push, a `gh pr create` or a `gh pr edit` in this story, when it is about to run, then
+    scripts/ui-quality/simman-public-check.ts ran first on the exact outgoing commit range, or on the body file
+    passed with `--body-file`, and nothing is sent when it exits non-zero; the PR title and body hold no smoke
+    output and no figure from the spend ledger.
+  - >-
+    [SEC MOD-8] Given this PR's diff, when the files it adds are listed, then any file it adds under
+    `scenarios/` or `docs/` is a generic example that passes the check, and any image it adds was produced by a
+    committed SimMan script from SimMan's own fixture page.
+  - >-
+    [SEC MIN-5] Given this PR's title, body and commit messages, when they describe a change that closes a
+    weakness the audit names in the published SimMan (the browser inheriting the key, config discovery from the
+    working directory, the host-file and absolute-URL features of scenarios), then the text describes the change
+    and not a way to misuse the released version; and docs/ui-quality/owner-decisions.md in Ariadne shows the
+    entry for an advisory, with the owner's answer or still `open` (an open entry gates nothing), before `gh pr
+    create` runs.
+steps:
+  - id: research
+    description: >-
+      Read SimMan at PR 5's branch: engine/scenario.mjs (:42 ACT_KEYS, :53-116 compileStep and its capture
+      branch), engine/bindings.mjs (:46 KNOWN_ACT_VALUES, the native-step validation), engine/flow-runner.mjs
+      (:196-207 how visionTap scrolls, :338-430 `native` with the capture act at :410-426, :613-617 how a
+      capture is judged by its file, :773-779 the context options), engine/browser-context.mjs:4-20
+      (parseDevice, the pattern for validating a context option), cli/run.mjs (flags and the key check as PR 3
+      left them), engine/judge.mjs (what the judge needs per image), engine/__tests__/capture.test.mjs (the
+      fake page) and docs/overlay-schema.md.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/simman-pr6-look-step.feature in Ariadne from the acceptance
+      criteria: the scroll position per stop, one image per stop named by index, the judge called with a
+      rubric and a persona and not without, no key needed when only storing, the result unchanged by a low
+      score, the viewport size unchanged, the colour scheme, the smoke run with six images, the pin move and
+      the public-repository rule.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      On `feat/look-step` from PR 5's branch, in /pantheon/code/worktrees/simman/feat/look-step: add `look` to
+      ACT_KEYS and compileStep in engine/scenario.mjs and to KNOWN_ACT_VALUES and the native-step validation
+      in engine/bindings.mjs; add the `look` case to `native` in engine/flow-runner.mjs (scroll, settle,
+      viewport screenshot per stop, optional judge call) and judge a look step by its files as a capture is;
+      validate the colour scheme in engine/browser-context.mjs and pass it into the context options; add
+      `--color-scheme` to cli/run.mjs and make the key check ask for the judge key only when a look judges;
+      update docs/overlay-schema.md and CHANGELOG.md. In Ariadne, write
+      scenarios/ui-quality/smoke/simman-pr6-look-step.yaml.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive tests from the behavior specs: engine/__tests__/look.test.mjs (new; a fake page that records
+      scroll positions, viewport changes and screenshot options; a fake provider for the judging case and for
+      the low-score case), authoring cases in engine/__tests__/scenario.test.mjs and validation cases in
+      engine/__tests__/bindings.test.mjs, and the colour-scheme option on the fake browser harness. Run
+      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci --ignore-scripts` and
+      `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that no path lets a judge result change `pass`, `flowPassed` or the exit code, that a look never
+      calls setViewportSize, that a storing look makes no provider call and asks for no key, that the scroll
+      position is the stated formula, that stops are named by index and not by fraction, that the capture act
+      is unchanged, and that the diff, commit messages and PR text hold no Ariadne screenshot, `/pantheon`
+      path or vault entry name.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Push the PR branch and open the PR on top of PR 5's branch. Merge the PR branch into the integration
+      branch with a merge commit and a plain push. Run scripts/ui-quality/simman-smoke.ts through
+      scripts/env.sh for this story's scenario in `look` mode with no key, once per colour scheme (the six
+      steps of C17). Only when it succeeds, commit the smoke scenario, the ledger line and the new SHA in
+      scenarios/ui-quality/simman.pin to feat/ui-quality-passes. Push no tag.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/simman
+  ariadne_codebase: /pantheon/code/ariadne
+  path_convention: "A path with the prefix `simman:` is relative to the SimMan worktree (base /pantheon/code/simman at c7d8643). A bare relative path is in the Ariadne repository on feat/ui-quality-passes."
+  tech_stack: {language: "JavaScript ES modules (.mjs), no build step", runtime: "Node 20.19 or later", browser: "playwright ~1.64.1, Chromium only", tests: "node:test through `npm test`", yaml: "js-yaml 4.2.0"}
+  key_files:
+    - {path: "simman:engine/scenario.mjs", purpose: "ACT_KEYS at :42 lists the authoring acts; compileStep (:53-116) turns one `do` map into an overlay entry"}
+    - {path: "simman:engine/bindings.mjs", purpose: "KNOWN_ACT_VALUES at :46 lists the native acts the validator accepts"}
+    - {path: "simman:engine/flow-runner.mjs", purpose: "`native` at :338 runs each act (capture at :410-426, its viewport change at :417-420); a capture is judged by its file at :613-617 and :639-641; context options at :773-779"}
+    - {path: "simman:engine/browser-context.mjs", purpose: "parseDevice at :6-20: the pattern for validating a browser-context option"}
+    - {path: "simman:cli/run.mjs", purpose: "The flag table at :62-82 and the value checks at :92-97; where `--color-scheme` is added"}
+    - {path: "simman:engine/judge.mjs", purpose: "NEW in simman-pr5-judge-stored-image (not at c7d8643): the judge the look step calls per stored image"}
+    - {path: "simman:engine/__tests__/capture.test.mjs", purpose: "The fake page that records viewport changes and screenshot options; the look tests follow it"}
+    - {path: "simman:docs/overlay-schema.md", purpose: "The `act` reference table that gains the look row"}
+    - {path: scripts/ui-quality/simman-smoke.ts, purpose: "NEW in proof-grade-home: runs the six steps of the C17 smoke run"}
+contracts:
+  - id: C5
+    role: "produces (the images at every scroll stop; the path scheme and the index are capture-route-views')"
+    file: "PNG files under the directory given to --captures"
+    fields: |
+      Image kind: every judged image is viewport-sized at a scroll stop, so Step 2 captures, Step 7 looks and
+      calibration images are the same kind.
+      Path scheme in Ariadne's capture root: <view>/<page_state>/<size>/<condition>/<stop>.png, where
+      condition is `light` or `dark` and <stop> is the stop's index. SimMan stores each look's images by
+      index; Ariadne's capture runner places them under that scheme and names the condition it passed as
+      `--color-scheme`.
+  - id: C1
+    role: "consumes (the scroll-stop rule only)"
+    file: "scenarios/ui-quality/views/<view>.yaml"
+    fields: |
+      scroll_stops: [0, 0.5, 1]
+      A scroll stop `f` means scroll position `f × (scrollHeight − clientHeight)`. In file names and in C4 a
+      stop is its index in the list, not the fraction.
+  - id: C4
+    role: "produces (one per stop, only when the look judges)"
+    file: "one JSON file per stored image"
+    fields: |
+      The report of PR 5's judge, unchanged: schema, session, judged_at, images[{ role, path, sha256 }], view,
+      page_state, context (with `scroll_stop` set to the stop's index), persona, persona_hash, simman_sha,
+      prompt_hash, rubric_hash, model, request, cells, findings, counted_findings, usage.
+      status is scored or unscored. Nothing in it gates a run.
+  - id: C2
+    role: "consumes (through the judge)"
+    file: "the rubric given to a judging look"
+    fields: |
+      criteria[].stops: first | all. The judge asks a criterion only at the stops its `stops` field allows;
+      the look passes each stop's index so that rule can be applied.
+      conditions.dark: { persona: desktop-operator, criteria: [cleanliness, readability] } is the dark sweep
+      that `--color-scheme dark` makes possible.
+  - id: C17
+    role: "consumes (the SimMan smoke run)"
+    file: "scripts/ui-quality/simman-smoke.ts"
+    fields: |
+      1. `npm test` holds in the integration worktree at the candidate SHA.
+      2. A sandbox instance is started in the mode the story names (`look`), with `data: fixture`.
+      3. The story's scenario, scenarios/ui-quality/smoke/simman-pr6-look-step.yaml, runs against the
+         instance's base URL.
+      4. The run counts as succeeded when the exit code is 0 and the truth the story names holds (here: with
+         no key, three stops in both schemes give six images).
+      5. A ledger line of kind `smoke` is appended.
+      6. Only then does a commit in Ariadne move the pin to that SHA.
+  - id: C7
+    role: "produces (moves the pin)"
+    file: "scenarios/ui-quality/simman.pin"
+    fields: |
+      One line: a 40-character SHA on the integration branch. The integration branch is append-only. A
+      scorecard records two SimMan SHAs, one for capture and one for judging, because the pin moves between
+      them.
+  - id: C6
+    role: "consumes (through the smoke run)"
+    file: "<instance>/state.json"
+    fields: |
+      base_url, pid: the base URL comes from this file only, after the liveness check (pid alive, GET 200).
+      mode: `look` here (a deny-all stub). data: must be `fixture`.
+  - id: C14
+    role: "produces (settles; no reservation)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
+    fields: |
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line:
+      { "schema": 1, "ts": …, "session_id": …, "phase": "reserved" | "settled", "story": "simman-pr6-look-step",
+        "kind": "smoke", "provider": …, "model": …, "calls": …, "input_tokens": …, "output_tokens": …, "usd": …,
+        "estimated": … }
+      Reserve, then settle: a smoke run that will make vision calls appends a `reserved` line before the scenario
+      runs (usd = its worst case: calls x 4 attempts x max_cost_per_call_usd from
+      scenarios/ui-quality/spend-limits.json) and a `settled` line with the measured figures when it ends. A run that
+      makes no vision call appends only its settled line, with calls 0 and usd 0.0. The sum is every settled line
+      plus every reservation that has no settled line. A line with `estimated: true` has usd = calls x
+      max_cost_per_call_usd, never 0 when calls is above 0. No cumulative figure is stored.
+      The smoke run only stores images and makes no vision call; its settled line has calls 0.
+      Where this story's text says "a ledger line of kind `smoke` is appended to docs/ui-quality/spend-ledger.jsonl",
+      read it under this contract: the settled line of that kind, in the host ledger, after its reservation if it
+      has one; the committed file is the copy.
+files_to_modify:
+  - file: "simman:engine/scenario.mjs"
+    change: "`look` joins ACT_KEYS (:42); compileStep gains a look branch that checks the name and the stops list and carries the optional judge inputs; the header comment documents the act"
+  - file: "simman:engine/bindings.mjs"
+    change: "`look` joins KNOWN_ACT_VALUES (:46); the native-step validation checks a look's args"
+  - file: "simman:engine/flow-runner.mjs"
+    change: "A `look` case in `native` (:338): for each stop scroll, settle, store a viewport PNG named by index, and call the judge when a rubric and a persona are given; a look step is judged by its files as a capture is (:613-617, :639-641) and no judge result reaches `pass`; runActualFlow passes the colour scheme into the context options (:773-779)"
+  - file: "simman:engine/browser-context.mjs"
+    change: "A validator for the colour scheme (`light` or `dark`), beside parseDevice"
+  - file: "simman:cli/run.mjs"
+    change: "`color-scheme` in the flag table and USAGE, checked like `--coords` (:92-94) and passed to the run; the key check asks for the judge role's key only when a look step judges"
+  - file: "simman:engine/__tests__/look.test.mjs"
+    change: "NEW: scroll position per stop, one viewport PNG per stop named by index, viewport size unchanged, judge called or not, result unchanged by a low score or a judge failure, colour scheme in the context options"
+  - file: "simman:engine/__tests__/scenario.test.mjs"
+    change: "Authoring of a look act: accepted forms and rejected ones (no stops, a stop outside 0 to 1, a rubric without a persona)"
+  - file: "simman:engine/__tests__/bindings.test.mjs"
+    change: "The validator accepts a look step and rejects malformed look args"
+  - file: "simman:docs/overlay-schema.md"
+    change: "The `act` reference gains the look row; a short section on scroll stops, file names by index, the optional judge and --color-scheme"
+  - file: "simman:CHANGELOG.md"
+    change: "`[Unreleased]` entry (SimMan's contributing rule; the outline's file list for this PR does not name the file)"
+  - file: scenarios/ui-quality/smoke/simman-pr6-look-step.yaml
+    change: "NEW (Ariadne): `goto` a fixture view long enough to scroll, then one `look` with stops 0, 0.5 and 1"
+  - file: scenarios/ui-quality/simman.pin
+    change: "Ariadne, created by proof-grade-home in this epic: its one line becomes the candidate SHA after the smoke run"
+    shared_append: true
+    shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+  - file: docs/ui-quality/spend-ledger.jsonl
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with `calls: 0`; the line goes to the host ledger through ledger.ts, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])"
+    shared_append: true
+    shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+code_examples:
+  - title: "The authoring acts are a fixed list; `look` joins it (engine/scenario.mjs:42-44)"
+    file: /pantheon/code/simman/engine/scenario.mjs
+    snippet: |
+      const ACT_KEYS = ['fill', 'tapRole', 'tapText', 'goto', 'wait', 'vision', 'capture'];
+      const CAPTURE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+      const viewportSide = (value) => Number.isInteger(value) && value >= 200 && value <= 4000;
+  - title: "The validator's list of native acts; `look` joins it (engine/bindings.mjs:42-48)"
+    file: /pantheon/code/simman/engine/bindings.mjs
+    snippet: |
+      export const KNOWN_TRUTH_SIGNALS = new Set(['cta_enabled', 'posted']);
+
+      export const KNOWN_TRUTH_KINDS = new Set(['network', 'element_enabled']);
+
+      export const KNOWN_ACT_VALUES = new Set(['goto', 'fill', 'tapRole', 'tapText', 'wait', 'capture']);
+
+      const VALID_HOW = new Set(['native', 'vision']);
+  - title: "How the engine already scrolls the document to a position (engine/flow-runner.mjs:196-207)"
+    file: /pantheon/code/simman/engine/flow-runner.mjs
+    snippet: |
+      const scrollH = await page.evaluate(
+        () => (document.scrollingElement || document.documentElement).scrollHeight,
+      );
+      // In normalized mode the model returns 0-1000 coords, NOT pixels —
+      // divide by 1000, not the full-page PNG height.
+      const coordsMode = opts.coords || DEFAULTS.coords;
+      const fracY = coordsMode === 'norm' ? (full.iy / 1000) : (full.iy / full.H);
+      const docY = Math.round(fracY * scrollH);
+      await page.evaluate(
+        (y) => { (document.scrollingElement || document.documentElement).scrollTo({ top: Math.max(0, y), behavior: 'instant' }); },
+        docY - Math.round(viewport.height / 2),
+      );
+  - title: "A capture is judged by its file and never by a vision verify; a look is treated the same way (engine/flow-runner.mjs:639-643)"
+    file: /pantheon/code/simman/engine/flow-runner.mjs
+    snippet: |
+      const verdict = isNativeCapture && !rec.capture
+        ? { pass: false, basis: 'native-act' }
+        : decidePass(rec, b);
+      rec.pass = verdict.pass;
+      rec.passBasis = verdict.basis;
+  - title: "The browser-context options that gain the colour scheme (engine/flow-runner.mjs:773-779)"
+    file: /pantheon/code/simman/engine/flow-runner.mjs
+    snippet: |
+      const contextOptions = {
+        viewport: opts.viewport,
+        deviceScaleFactor: opts.deviceScaleFactor,
+        isMobile: opts.isMobile,
+        hasTouch: opts.hasTouch,
+        ...(opts.storageState ? { storageState: opts.storageState } : {}),
+      };
+  - title: "How a flag value is checked at parse time; `--color-scheme` follows it (cli/run.mjs:92-97)"
+    file: /pantheon/code/simman/cli/run.mjs
+    snippet: |
+      if (values.coords && !['px', 'norm'].includes(values.coords)) {
+        errLog(`--coords must be "px" or "norm"; got "${values.coords}"`); return 2;
+      }
+      if (values.provider && !['google', 'gemini', 'openai', 'anthropic', 'mlx', 'local'].includes(values.provider)) {
+        errLog(`--provider must be one of google | openai | anthropic | mlx; got "${values.provider}"`); return 2;
+      }
+design_decisions:
+  - decision: "`look` is a native act: it joins ACT_KEYS and KNOWN_ACT_VALUES and compiles to `{ how: \"native\", act: \"look\", args }`. It is not a third `how`."
+    rationale: "The outline's file list for this PR names ACT_KEYS, KNOWN_ACT_VALUES and `native` at flow-runner.mjs:338, which are the lists and the function for native acts. Design section 3.3 calls it \"a third how\" while naming the same two lists; the outline is followed."
+  - decision: "For each stop `f` the look scrolls the document's scrolling element to `f × (scrollHeight − clientHeight)`, settles, and takes `page.screenshot({ fullPage: false })`. It never calls setViewportSize."
+    rationale: "Criteria 1 and 4, and C1's definition of a scroll stop. The device size comes from `--device`, so the image has the same size as a Step 2 capture."
+  - decision: "Proposed authoring and file names, where the outline is silent: `do: { look: \"<name>\", stops: [0, 0.5, 1] }`; images at `<captures dir>/<name>/<index>.png`; stops are numbers from 0 to 1 in a non-empty list."
+    rationale: "The capture act already names its file after the step and writes under `--captures`. C1 says a stop is its index in file names. Ariadne's capture runner maps these files onto C5's path scheme."
+  - decision: "Proposed judge inputs: a look's `do` map may carry `rubric` and `persona` (file paths) with `view` and `page_state`. With both files the look calls engine/judge.mjs per stored image, passes the stop's index as `scroll_stop`, and writes `<index>.judge.json` beside the image. With neither it only stores. With one of the two the scenario is rejected when loaded."
+    rationale: "Criterion 2 needs a rubric and a persona on a look, yet `--persona` on `simman run` arrives in PR 7 and the plan's flag list for `run` has no `--rubric`. Carrying both on the step satisfies the criterion without a flag that belongs to a later PR."
+  - decision: "A look step passes when all its images were written. Scores, unscored cells and judge errors are recorded and never change `pass`, `flowPassed` or the exit code. A look is not sent to the vision verifier."
+    rationale: "Criterion 3 and locked decision 3: the grade advises. The capture act already works this way at flow-runner.mjs:613-617."
+  - decision: "A run whose look steps only store needs no key. The key check asks for the judge role's key only when a look step carries a rubric and a persona."
+    rationale: "Criterion 2 and locked decision 6: capture needs no key. Step 7's look captures run read-only with no key; judging is done afterwards on the stored images."
+  - decision: "`--color-scheme light|dark` is checked in cli/run.mjs, validated by a function in engine/browser-context.mjs and set as the context's colour scheme where runActualFlow creates the context. With no flag nothing is set."
+    rationale: "Criterion 5. The team default in Part 8 of the outline places colour-scheme emulation in PR 6. cli/config.mjs is not in this PR's file list, so the value is a flag only and has no config-file key."
+  - decision: "[SEC MOD-7, MOD-8, MOD-3] The public-repository guard of this PR. Every push goes through the pre-push hook that simman-branch-proto-judge installed (it refuses every ref under `refs/tags/` and every push to `refs/heads/main`) and names its refspec in full. Before each push, scripts/ui-quality/simman-public-check.ts runs on the exact outgoing range; before `gh pr create` and `gh pr edit`, it runs on the body file, which is passed with `--body-file`. `version` in package.json stays `0.2.0`, dependencies are installed with `npm ci --ignore-scripts`, and the pin moves only as simman-smoke.ts's pin-move rule allows."
+    rationale: "Audit findings MOD-7 and MOD-8: the rules were checked after the push, and a published npm version or a public PR text cannot be recalled. MOD-3: the pin check did not see install scripts or a changed package.json."
+cross_cutting:
+  - {concern: documentation, action: "SimMan: docs/overlay-schema.md (the look act, scroll stops, file names, the optional judge, --color-scheme), the header comment of engine/scenario.mjs, the USAGE text in cli/run.mjs, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes; roster-full-act-scenarios teaches the generator to emit look steps."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
+risks:
+  - {severity: medium, description: "A judge result leaks into the run's result and a low score fails a capture run.", mitigation: "The look is judged by its files only; tests run the same scenario with a low-scoring, an unscored and a failing fake judge and compare `flowPassed` and the exit code."}
+  - {severity: medium, description: "A page with its own scroll container does not move when the document is scrolled, so three stops give three identical images.", mitigation: "The look scrolls the document's scrolling element, as C1 defines a stop; the smoke run uses a view long enough to scroll and compares the three image hashes; views with a nested scroll owner are the subject of check 5 in Ariadne, not of this PR."}
+  - {severity: medium, description: "Content that loads on scroll is captured before it settles.", mitigation: "The look calls the engine's existing `settle` after each scroll and before each screenshot."}
+  - {severity: medium, description: "Outline risk 16: a public SimMan branch or PR shows Ariadne material, or a tag publishes to npm.", mitigation: "Tests use a fake page and a fake provider; the six smoke images stay in /pantheon scratch; the review step searches the diff, commit messages and PR text; criterion 9 checks the tag list."}
+  - {severity: low, description: "Moving the pin between capture and judging makes two sessions hard to compare.", mitigation: "C7 and C13: the scorecard header records the capture SHA and the judging SHA separately."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      `simman-pr6-look-step` · Step 7 · medium · A look step with scroll stops, and colour-scheme emulation
+      Depends on: `simman-pr5-judge-stored-image`. Parallel: bounded-slice: SimMan only. Base branch: PR 5's.
+      Contracts: produces the images of C5 at every scroll stop, and one C4 per stop when it judges.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) A `look` act with a list of scroll stops scrolls to `f × (scrollHeight − clientHeight)` for each and
+      stores one viewport-sized PNG per stop, named by index. (2) With a rubric and a persona it calls the
+      judge; with neither it only stores and needs no key. (3) A low score leaves `flowPassed` and the exit
+      code unchanged. (4) The viewport size after the step equals the size before it. (5) `--color-scheme
+      light|dark` emulates the scheme in the browser context; the dark sweep needs it and no earlier PR adds it.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (6) Smoke run in `look` mode with no key: three stops in both schemes give six images; the pin moves (C17).
+      Metric: images per view and page state, 1 to the number of scroll stops.
+      Which SimMan PR adds colour-scheme emulation | PR 6 | Set here; the architect left the choice between
+      PR 6 and PR 7 | `simman-pr6-look-step`
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | 6 | Look step | A third `how`, added to `ACT_KEYS` and `KNOWN_ACT_VALUES`. Stores one image per fixed
+      scroll stop and calls the judge. A low score never changes `flowPassed` or the exit code |
+      What a SimMan PR may show. No Ariadne screenshots, no `/pantheon` paths, no vault entry names.

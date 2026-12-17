@@ -1,0 +1,126 @@
+id: flows-accept-cli
+epic: ui-complexity-scoring
+title: ariadne flows list|accept|reject|rename|export - overlay-backed accept loop and loadSuggestions
+status: complete
+complexity: medium
+methodology: bdd
+step: 4b
+core: true
+depends_on: [flow-suggester, target-overlay-cli]
+metric:
+  applies: false
+  justification: "The flows CLI is a write path over the target overlay, verified by the overlay's contents after each subcommand; accept and reject counts depend on the founder's choices on real crawls, so there is no target to set here."
+description: |
+  Objective: let a person (and later the UI) accept or reject suggestions into the uncommitted
+  ARIADNE_HOME overlay, rename accepted flows while unrated, and export them to the tracked measure config.
+  Implements the C6 Overlay acceptedFlows / suggestionStatus writes (through src/crawl/overlay.ts from
+  target-overlay-cli), C11 loadSuggestions(setId) and the C11 CliEnvelope for every subcommand.
+  Accept writes a C4 FlowDecl with id `sugg-<first 8 hex of the suggestion id>` into overlay.acceptedFlows
+  and sets suggestionStatus[id]; reject sets status and removes that sugg- flow if present.
+  `ariadne flows export --target` is the only path into configs/<target>.measure.json and is run by a
+  person; it is never exposed to the UI. suggestions.json is never written here (the crawler is its
+  single writer). Measure picks accepted flows up by merging overlay.acceptedFlows into
+  ResolvedMeasureConfig.flows; the running crawl picks them up through target-overlay-cli's checkpoint re-read.
+  DO: src/cli/flows.ts, overlay accept/reject helpers, loadSuggestions in src/read/artifacts.ts, the
+  measure-config merge in src/measure/config.ts, tests, docs.
+  DO NOT: edit src/crawler.ts or src/browser/collect.js, write suggestions.json, add UI, or change C4/C6/C11 shapes.
+acceptance_criteria:
+  - "Given a fixture crawl set with suggestion id S (16 hex), when `ariadne flows accept S --set <setId> --priority 3 --json` runs, then the envelope is {ok: true}, overlay.acceptedFlows has a FlowDecl with id 'sugg-' + S.slice(0, 8), fromSuggestion S and priority 3, and overlay.suggestionStatus[S] is {status: 'accepted', priority: 3}."
+  - "Given S accepted, when `ariadne flows reject S --set <setId>` runs, then suggestionStatus[S].status is 'rejected' and the sugg- flow is removed from acceptedFlows; re-running accept twice leaves exactly one sugg- entry (idempotent)."
+  - "Given members at desktop, tablet and mobile that share suggestion S, when loadSuggestions(setId) is called, then S appears once with viewports listing all three, status joined from the overlay ('new' when absent), and rejected suggestions are included with status 'rejected'."
+  - "Given an accepted sugg- flow and no ARIADNE_HOME/ratings/<target>.jsonl, when `ariadne flows rename sugg-xxxxxxxx signup-start --target <t>` runs, then the overlay entry's id becomes 'signup-start'; an invalid slug, an existing id or an `auto:` id is refused with error code 'invalid-config'; and when the ratings file references the old id, the rename is refused."
+  - "Given accepted flows in the overlay, when `ariadne flows export --target <t> --out <tmp under TMPDIR>` runs, then the output is the measure config plus the accepted flows (fromSuggestion, priority and acceptedAt stripped, sorted by id), it validates with src/measure/config.ts, and an id clash with different content fails with 'invalid-config' and writes nothing."
+  - "Given a suggestions.json before any flows command, when accept, reject, rename and export have all run, then its bytes are unchanged (single writer)."
+  - "Given an accept during a running bounded fixture crawl, when the next checkpoint passes, then the frontier order changes (the accepted flow's goal is applied), the wizard's risky Publish is still never pressed and mutating requests are still aborted (crawl-safety)."
+  - "Given an accepted flow, when `ariadne measure <run-dir>` runs, then scores.json measureConfig.flows contains the sugg- flow and flows[<sugg-id>] is resolved by flows-resolve."
+  - "Given an unknown suggestion id or set, when any flows subcommand runs with --json, then the envelope is {ok: false, error: {code: 'not-found'}} and the exit code is non-zero."
+  - "Given the change, when `. scripts/env.sh && npm test && npm run typecheck` runs, then all suites pass, the overlay is written only under ARIADNE_HOME (under /pantheon), and `git status` shows no tracked file changed by the tests."
+  - "[SEC MOD-2] Given ARIADNE_CALLER=ui in the environment, when `flows export` or `flows rename` runs, then it exits 2 with 'invalid-config' and writes nothing; and `flows accept --set=<setId> --priority=-3 --json -- <id>` is accepted."
+  - "[SEC MOD-4] Given loadSuggestions(setId), when it is called, then it validates the set id with the exported validator and resolves the set directory and every member's suggestions.json through confine(); a set id of '../x', or a member directory or suggestions.json that is a symlink resolving outside the runs root, is not-found or skipped and nothing outside the runs root is read (its row is added to READ_INPUT_CASES in test/read.test.ts)."
+steps:
+  - {id: research, description: "Read src/crawl/overlay.ts and src/cli/priorities.ts (target-overlay-cli), src/cli/json.ts, src/read/artifacts.ts, src/measure/config.ts measure-config resolution, src/measure/suggest.ts, and how the checkpoint re-read turns overlay.acceptedFlows into frontier goals", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: accept, reject, idempotency, loadSuggestions dedupe, rename rules, export validation, single writer, live frontier change, measure merge, error envelopes", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Create src/cli/flows.ts and register it in src/cli.ts; add acceptSuggestion/rejectSuggestion/renameFlow helpers to src/crawl/overlay.ts; add loadSuggestions to src/read/artifacts.ts and export it from src/read/index.ts; merge overlay.acceptedFlows in src/measure/config.ts", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive test/flows-cli.test.ts from the behavior specs, including one live fixture crawl with an accept mid-run; run via `. scripts/env.sh && npm test && npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check the CLI is the only overlay writer, suggestions.json is untouched, export is CLI-only, argv validation (slug, priority range, hex id), and envelope codes", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawl/overlay.ts, purpose: "C6 overlay read/write/hash (target-overlay-cli); extend with accept/reject/rename helpers"}
+    - {path: src/cli/priorities.ts, purpose: "reference implementation of an overlay-writing subcommand with --json envelope"}
+    - {path: src/cli/json.ts, purpose: "C11 CliEnvelope helper and JobErrorCode values"}
+    - {path: src/read/artifacts.ts, purpose: "features/walkthroughs/overlay reads; add loadSuggestions"}
+    - {path: src/measure/config.ts, purpose: "measure config validation and resolution into ResolvedMeasureConfig"}
+    - {path: src/paths.ts, purpose: "ARIADNE_HOME resolution (targets/<target>/overlay.json, ratings/<target>.jsonl)"}
+    - {path: src/cli.ts, purpose: "subcommand dispatch to src/cli/*"}
+files_to_modify:
+  - {file: src/cli/flows.ts, change: "CREATE: flows list --set <setId> [--status new|accepted|rejected|all]; accept <suggestionId> --set <setId> [--priority <int>]; reject <suggestionId> --set <setId>; rename <flowId> <newId> --target <t>; export --target <t> [--out <path>]; all with --json. SEC MOD-2: strict node:util parseArgs (unknown option exits 2); option values also accepted as `--name=value` (needed for a negative --priority) and positionals after `--`; when ARIADNE_CALLER=ui, `export` and `rename` exit 2 with 'invalid-config' before reading or writing anything"}
+  - {file: src/cli.ts, change: "Dispatch `flows` to src/cli/flows.ts; usage text"}
+  - {file: src/crawl/overlay.ts, change: "ADD acceptSuggestion, rejectSuggestion, renameAcceptedFlow (atomic writes via writeFileAtomic). SEC MIN-2: the three helpers run inside target-overlay-cli's withOverlayLock(target)"}
+  - {file: src/read/artifacts.ts, change: "ADD loadSuggestions(setId): merge members' suggestions.json, dedupe by id, union viewports, join overlay status; export via src/read/index.ts. SEC MOD-4: set id through the shared validator and every path through resolveIn() (src/read/validate.ts)"}
+  - {file: src/measure/config.ts, change: "Merge overlay.acceptedFlows (FlowDecl fields only) into ResolvedMeasureConfig.flows; a file flow wins on equal id"}
+  - {file: test/flows-cli.test.ts, change: "CREATE: CLI, overlay, loadSuggestions, export, single-writer and live-crawl tests. SEC MOD-2/MOD-4: ARIADNE_CALLER=ui refuses export and rename with nothing written; `accept --set=<setId> --priority=-3 --json -- <id>`; loadSuggestions hostile-input and symlink cases"}
+code_examples:
+  - title: Current CLI dispatch shape (src/cli.ts) that `flows` joins
+    file: src/cli.ts
+    snippet: |
+      async function main(argv: string[]): Promise<number> {
+        const [cmd, ...rest] = argv;
+        if (cmd === 'crawl') {
+          const { values } = parseArgs({
+            args: rest,
+            options: {
+              config: { type: 'string' },
+  - title: C6 Overlay fields this story writes (outline type sketch)
+    file: src/crawl/overlay.ts
+    snippet: |
+      acceptedFlows: (FlowDecl & { fromSuggestion: string | null; priority: number | null; acceptedAt: string })[];
+                                               // from a suggestion: id = `sugg-${suggestionId.slice(0, 8)}`
+      suggestionStatus: Record<string, { status: 'accepted' | 'rejected'; priority: number | null; at: string }>;
+design_decisions:
+  - {decision: "Commands take `--set <setId>` for accept/reject/list (target comes from the set manifest; the suggestion's from/to/name come from the members' suggestions.json) and `--target <t>` for rename/export.", rationale: "The UI and the person both know the set; overlay is keyed by target."}
+  - {decision: "Validation: suggestion id /^[0-9a-f]{16}$/; priority integer in [-100, 100]; new flow ids /^[a-z0-9][a-z0-9-]{0,63}$/, unique across file flows and overlay, never starting with 'auto:' or 'sugg-'. Errors use JobErrorCode 'invalid-config' or 'not-found'.", rationale: "CLI is the trust boundary for both humans and the UI (R15)."}
+  - {decision: "Reject of an accepted suggestion removes its sugg- flow from acceptedFlows; accept is idempotent; priority is stored on both the flow and the status entry.", rationale: "Overlay reflects the latest decision with no duplicate flows."}
+  - {decision: "rename: allowed only while ARIADNE_HOME/ratings/<target>.jsonl is absent or has no line whose subjectId equals the old id; fromSuggestion is kept.", rationale: "C6 rename rule; Epic 1 always may (no ratings file yet)."}
+  - {decision: "export writes `--out` (default configs/<target>.measure.json) atomically; the file must already exist (else not-found); accepted flows are appended sorted by id with overlay-only fields stripped; the overlay is left unchanged.", rationale: "Export is the only path into tracked config (§3b #8); measure dedupes by id afterwards."}
+  - {decision: "[AMENDED in execution review (planner decision)] AC7 is shown with a `--mode flows` fixture crawl capped by budget.maxStates, not a `--mode bounded` crawl: an accepted flow steers the frontier only where flows are walked (`--mode flows`, or the flows phase of `--flows-first`), where it joins the walked flows at the next checkpoint and its goal re-scores the queue. In bounded (and full) mode an accept changes only the recorded overlayHash; the frontier order does not change, by target-overlay-cli's design (goals apply to walked flows only).", rationale: "The bounded-mode reading of AC7 cannot hold without a crawler change outside this story; the flows-mode test proves the overlay re-read, the goal and crawl safety (Publish never pressed, mutating requests aborted)."}
+  - {decision: "This story does not edit src/crawler.ts. If the live-crawl AC fails because the checkpoint re-read ignores acceptedFlows, stop and report a blocker against target-overlay-cli instead of patching the crawler.", rationale: "Crawler edits are serialized on the chain (outline Part 6) and this story is not a chain link."}
+  - {decision: "[SEC MOD-2] Person-only verbs are refused at the CLI as well as at the UI route: with ARIADNE_CALLER=ui in the environment (set by ui/lib/ariadne.ts on every spawn), `flows export` and `flows rename` exit 2 with 'invalid-config'. The parser is strict; the UI calls `flows accept --set=<setId> --priority=<n> --json -- <id>`.", rationale: "Verdict MOD-2: the UI's allowlist checked only the first argument, so `flows export --out <path>` shared an entry with `flows accept`; the CLI is the trust boundary and must refuse the write-to-tracked-config verbs itself."}
+cross_cutting:
+  - {concern: documentation, action: "README.md: the five `ariadne flows` subcommands with examples; docs/flows.md: 'Accept loop' (overlay, sugg- ids, rename rule, export); docs/graph-schema.md: overlay acceptedFlows and suggestionStatus fields in the overlay format section."}
+  - {concern: crawl-safety, action: "The live-crawl test asserts that a goal added through accept never causes the risky Publish (or any risky control) to be pressed and that non-GET/HEAD/OPTIONS requests stay aborted."}
+  - {concern: security, action: "Verdict MOD-2 and MOD-4 (and MIN-2 through target-overlay-cli's overlay.lock): export and rename refused when ARIADNE_CALLER=ui; strict parser with `--name=value` and `--`; loadSuggestions through the shared validator and confine()."}
+risks:
+  - {severity: medium, description: "Overlay re-read races with CLI writes (R11).", mitigation: "writeFileAtomic rename; the crawler compares overlayHash at checkpoint so partial reads are impossible."}
+  - {severity: medium, description: "Flow ids drift and orphan ratings (R27).", mitigation: "sugg-<shortid> derived from the stable suggestion id; rename only while unrated."}
+  - {severity: low, description: "Two concurrent CLI writers lose an update (read-modify-write).", mitigation: "SEC MIN-2: accept, reject and rename run inside target-overlay-cli's overlay.lock (withOverlayLock), so concurrent CLI and UI writes are serialized; each write is still atomic."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C6: export interface Overlay {                 // ARIADNE_HOME/targets/<target>/overlay.json (uncommitted)
+        overlayVersion: 1; target: string; updatedAt: string;
+        priorities: { id: string; match: ...; weight: number; source: 'cli' | 'ui'; at: string }[];
+        acceptedFlows: (FlowDecl & { fromSuggestion: string | null; priority: number | null; acceptedAt: string })[];
+        suggestionStatus: Record<string, { status: 'accepted' | 'rejected'; priority: number | null; at: string }>; }
+      Only the CLI writes the overlay (writeFileAtomic, src/store.ts:9).
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C11: loadSuggestions(setId: string): (Suggestion & { status: 'new' | 'accepted' | 'rejected'; viewports: string[] })[];
+      export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
+        error?: { code: JobErrorCode; message: string } }               // every subcommand's --json output
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      An accepted suggestion becomes a FlowDecl with id `sugg-<first 8 hex of the suggestion id>`.
+      `ariadne flows rename <id> <newId>` may rename it only while no rating references it; it checks
+      ARIADNE_HOME/ratings/<target>.jsonl when that file exists (Epic 2), and in Epic 1 it always may.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 4b: The CLI adds `flows list|accept|reject <id> [--priority n]` (writing the overlay; accept
+      creates a FlowDecl with id sugg-<shortid>), `flows rename <id> <newId>` (allowed only while unrated,
+      C6) and `flows export --target` (writing configs/<target>.measure.json, run only by a person).
+      Validation: an accept during a running fixture crawl changes the frontier at the next checkpoint;
+      the CLI and UI never write suggestions.json; flows export output validates.
+carryover_notes:
+  - "target-overlay-cli (D10 part 5): accepted flows land in the overlay, which measure does not read yet. When flows-accept-cli makes overlay flows feed measure, surface measure-config-changed for scores measured before the accept (compare the effective measure-config hash, tracked config plus overlay flows, with scores.json measureConfigHash) and offer Re-measure; priorities alone never make scores stale."

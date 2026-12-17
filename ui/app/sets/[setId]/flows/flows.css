@@ -1,0 +1,89 @@
+/* The Flows table and Flow detail (G1 brief views 10a and 10b; ui-flows). Layout only: the palette
+   fills live in components/score-scale.css, the overlay outlines in components/ScreenshotOverlay.css;
+   every colour here is a globals.css token (the overlay ink and halo, --ov-ink and --ov-halo, are brand
+   tokens that sit on screenshot pixels and so do not follow the theme). The flow badges take the one
+   calm badge style of globals.css (pass 1: one accent for status pills; the icon carries the meaning). */
+
+/* ---------- the Flows table ---------- */
+.flows-table th.flow-name { min-width: 12rem; white-space: normal; overflow-wrap: anywhere; }
+.flow-id { display: block; font-size: 0.75rem; color: var(--steel-text); overflow-wrap: anywhere; }
+.flows-table .member-start { border-left: 2px solid var(--hair); }
+.th-note { display: block; font-family: var(--font-mono); font-size: var(--text-xs); font-weight: normal; text-transform: none; letter-spacing: 0; color: var(--steel-text); }
+.flows-table .th-line .th-note { flex-basis: 100%; }
+.flow-error { overflow-wrap: anywhere; white-space: normal; }
+.flows-table td[data-status="not-found"] { white-space: normal; max-width: 24rem; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
+.flows-error { border-left: 3px solid var(--warn-text); }
+.flows-error p { margin: 0.3rem 0; }
+
+/* ---------- Flow detail ---------- */
+.flow-title { flex-wrap: wrap; gap: 0.5rem 0.8rem; }
+.flow-title h1 { overflow-wrap: anywhere; }
+.flow-member-tabs { margin: 0.6rem 0; }
+.flow-tiles .flow-total-value { font-size: 1.6rem; font-weight: 600; }
+.seconds-label { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); }
+.seconds { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem; justify-content: flex-end; }
+.seconds-value { font-family: var(--font-mono); font-weight: 600; }
+.flow-not-found p { margin: 0.4rem 0; }
+
+.flow-steps-legend { margin: 0.4rem 0; }
+.flow-steps { width: 100%; }
+.flow-steps td, .flow-steps th { vertical-align: top; }
+.flow-steps .step-n { width: 2.5rem; }
+.flow-steps .step-from { width: 16rem; }
+.flow-steps .step-action { min-width: 12rem; overflow-wrap: anywhere; }
+.flow-steps .step-subtotal { text-align: right; min-width: 9rem; }
+.step-state { display: block; margin-top: 0.3rem; overflow-wrap: anywhere; }
+.step-route { display: block; font-size: 0.75rem; color: var(--steel-text); }
+.step-blocked { display: block; margin-top: 0.3rem; }
+
+/* A step thumbnail: the full page scaled to the cell's width, scrolled to its box (ScreenshotOverlay, 'thumb'). */
+.ov-thumb { width: 15rem; max-width: 100%; }
+.ov-thumb .shot-scroll { max-height: 11rem; }
+.ov-thumb-missing { width: 15rem; max-width: 100%; padding: 1.4rem 0.8rem; text-align: center; }
+
+.op-list { display: flex; flex-wrap: wrap; gap: 0.2rem 0.7rem; list-style: none; margin: 0; padding: 0; font-family: var(--font-mono); font-size: 0.8rem; }
+.op-code { font-weight: 600; }
+.op-note { color: var(--steel-text); }
+.op-key { font-size: 0.8rem; }
+
+.segment-row th {
+  background: var(--verdigris-soft);
+  color: var(--ink);
+  text-align: left;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+/* The seam: a full-width hatched band; its words sit on a solid label so they keep their contrast. */
+.seam-row td {
+  padding: 0.4rem;
+  border: 1px dashed var(--ink-soft);
+  background-image: repeating-linear-gradient(45deg, var(--hair) 0 2px, transparent 2px 8px);
+  text-align: center;
+}
+.seam-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.6rem;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+/* ---------- Engine A/B (G1 brief view 10c; ui-engine-ab) ---------- */
+/* Engine B's columns start with a rule, so its operators never read as A's. No colour for A against B. */
+.flow-steps th.engine-b-start, .flow-steps td.step-ops-b { border-left: 2px solid var(--hair); }
+.flow-difference .flow-total-value { font-family: var(--font-mono); }
+.flow-difference-note { display: block; margin-top: 0.2rem; }
+.flow-total-reason { display: block; margin-top: 0.2rem; }
+.engine-caveat { max-width: 60rem; font-size: 0.85rem; margin: 0.2rem 0 0.8rem; }
+
+/* Pass 3: on a narrow screen the member tabs are one scrolling row, not six full-width lines above the steps. */
+@media (max-width: 760px) {
+  .flow-member-tabs { min-width: 0; max-width: 100%; }
+  .flow-member-tabs ul { position: relative; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
+  .flow-member-tabs li { flex: none; }
+}

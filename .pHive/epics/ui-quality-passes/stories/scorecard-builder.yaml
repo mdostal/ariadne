@@ -1,0 +1,401 @@
+id: scorecard-builder
+epic: ui-quality-passes
+title: Scorecard builder that turns judge reports, known-failure files and the view manifest into a Markdown and JSON scorecard, with the finding id rule
+status: pending
+complexity: medium
+methodology: bdd
+step: 3
+depends_on: [proof-grade-home, view-manifest]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: "This story builds a tool (scorecard.ts and findings.ts) and its fixture test; the numbers a scorecard carries are produced by baseline-first-grade, regrade-round-1 and final-grade-scorecard, which run it on real judge reports."
+description: |
+  Builds the tool half of contract C13 and the id rule of contract C12. scripts/ui-quality/scorecard.ts reads
+  judge reports (C4), known-failure files (C8), the view manifest (C1), the judge settings and calibration
+  result (C10), the performance budgets (C11), the spend ledger (C14) and the findings file (C12), and writes
+  docs/ui-quality/scorecard-<baseline|regrade|final>.md with a .json beside it. scripts/ui-quality/findings.ts is
+  the one place a finding gets its id, and the one module that reads and writes docs/ui-quality/findings.json.
+  The three grade stories run the tool; this story proves it on fixtures and commits no scorecard.
+
+  What the builder decides, and what it only prints:
+  - It decides each view's gate: `met`, `leftovers` or `not-evaluated`. A gate is `met` only when every check and
+    test in the view's C1 entry holds and the view has no open finding at blocker or major whose confirmation is
+    `check` or `agent`. With a green browser-suite run at the build SHA, the failing checks are exactly the C8
+    files present at that SHA. With no check results at the build SHA the gate is `not-evaluated`.
+  - It prints the grade. A cell is a median with its range and the scroll stop it came from; across scroll stops
+    a cell reports the lowest per-image median. Nothing is averaged. No score is compared with a line, no view or
+    persona total is computed, and no score changes a gate. Scores advise.
+  - For a paired comparison it prints `changed` and `direction` by the change rule in judge-settings.yaml:
+    medians differ and ranges do not overlap.
+  - An unscored cell prints the word "unscored", never a blank and never zero.
+
+  Decisions that bind it:
+  - The gate is the deterministic checks and tests plus no open confirmed blocker or major finding (locked
+    decision 3). The builder reads severity and confirmation from C12 and never from a score.
+  - Finding ids come from the record's content: source, view, page state, size, condition, criterion or check,
+    and build SHA. Text, region and note are not part of the id, because a re-judge writes new text every
+    session. Two sessions cannot collide.
+  - Findings text, regions and notes are quoted data. The builder prints them inside a quoted block and reads
+    none of them as an instruction, a path or a command.
+  - The header says "emulation only" beside the sizes tested, and lists upstream changes as "not this epic's
+    change".
+
+  DO: scorecard.ts, findings.ts (id rule, reader, validator and the write functions the intake stories and
+  final-grade-scorecard call), test/ui-quality-scorecard.test.ts, and one fixture each of C4, C8, C10 and C11
+  under test/fixtures/ui-quality/, taken from the examples in outline section 2.1.
+  DO NOT: call a model, hold a key or append to the ledger (the builder only sums it); commit a scorecard or a
+  findings.json (the grade and intake stories own those files); add a numeric pass line, a mean, a total or a
+  ranking of views by score; read the view YAML directly (go through scripts/ui-quality/manifest.ts); change
+  judge-session.ts, ledger.ts or manifest.ts.
+acceptance_criteria:
+  - >-
+    Given a fixture view whose C1 entry lists checks and tests, a green suite record at the build SHA and no C8
+    file for the view, and no open finding at blocker or major with confirmation `check` or `agent`, when the
+    scorecard is built, then the view's gate is `met` and `failing` is empty.
+  - >-
+    Given the same view with the fixture C8 file (family geometry, view flows-table, check check-4, sizes
+    [phone]) present at the build SHA, when the scorecard is built, then the gate is `leftovers` and `failing`
+    is ["check-4@phone"].
+  - >-
+    Given a view with no C8 file and one open finding of severity major and confirmation `agent` in the fixture
+    findings file, when the scorecard is built, then the gate is `leftovers`; and with the same finding at
+    confirmation `none`, or status `fixed`, `triaged` or `rejected`, or severity minor, the gate is `met`.
+  - >-
+    Given a build SHA with no suite record, when the scorecard is built, then every view's gate is
+    `not-evaluated`, in the JSON and in the Markdown.
+  - >-
+    Given two views with identical checks and findings and very different scores, when the scorecard is built,
+    then their gates are equal; and the built files contain no mean, no total, no pass mark and no threshold on
+    a score.
+  - >-
+    Given C4 fixtures for one view, page state, persona, criterion and condition at scroll stops 0, 1 and 2 with
+    medians 4, 2 and 3, when the cell is built, then it reports median 2 with that image's range and `stop: 1`,
+    and the JSON key of the cell is view, page state, persona, criterion and condition.
+  - >-
+    Given a baseline cell { median 2, range [2, 3] } and a current cell { median 4, range [3, 4] }, when the
+    change rule "medians differ and ranges do not overlap" is applied, then `changed` is false and `direction`
+    is none, because the ranges share 3; and for baseline range [2, 2] with the same current cell, `changed` is
+    true and `direction` is better; and with the two swapped, `direction` is worse.
+  - >-
+    Given a C4 fixture cell with `status: unscored`, when the scorecard is built, then the Markdown shows the
+    word "unscored" in that cell and the JSON carries `status: "unscored"` with a null median; neither file
+    shows a blank or a zero for it, and the header's count of unscored cells includes it.
+  - >-
+    Given two calls of the id function in findings.ts with the same source, view, page state, size, condition,
+    criterion or check and build SHA but different text, region and note, when the ids are compared, then they
+    are equal, have the form `f-` followed by 12 hexadecimal characters, and a change to any one of the seven
+    content fields gives a different id.
+  - >-
+    Given a findings file with an unknown key, an unknown `schema`, a `source`, `status` or `confirmation`
+    outside its list, or two records with one id, when findings.ts reads it, then it is rejected with a message
+    naming the record; the same holds for a C4, C8, C10 or C11 fixture with an unknown key or schema.
+  - >-
+    Given the fixtures of C4, C8, C10 and C11 under test/fixtures/ui-quality/, when
+    test/ui-quality-scorecard.test.ts builds a scorecard from them, then the output includes at least one
+    unscored cell and one `not-evaluated` view, the header carries every field C13 lists (with "emulation only"
+    beside the sizes and spend to date summed from the fixture ledger), and each readability and touch-comfort
+    cell shows measured values or the words "not yet measured".
+  - >-
+    Given a finding whose `text` holds markup and an instruction sentence, when the Markdown is built, then the
+    text appears only inside a quoted block as literal characters, and the builder's behaviour (gates, cells,
+    files written) is identical to a run where the text is a neutral sentence.
+  - >-
+    Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` are run,
+    then both exit 0; the test writes only under a temporary directory below /pantheon; no file under docs/ and
+    no ledger line was written by the test.
+  - >-
+    [SEC MOD-5] Given findings.ts, when it reads or writes a record, then `text`, `region` and `note` hold no
+    control character, no bidirectional control (U+202A to U+202E, U+2066 to U+2069) and no zero-width
+    character, and `note` is at most 300 characters; a record that breaks the rule is rejected with a message
+    that names the record and the field (a fixture test plants each).
+  - >-
+    [review of design-review-polish-audit] Given the 85 records in the two audit reports under
+    `.pHive/audits/` (design-review and polish-audit sources, criterion and check null), when findings.ts
+    assigns ids, then two records that differ only in region or text get different ids (a fixture test), and
+    the number of distinct ids equals the number of records less the merges the reports themselves declare;
+    two judge records that differ only in text still share one id.
+steps:
+  - id: research
+    description: >-
+      Read structured-outline.md section 2.1: C1, C4, C8, C10, C11, C12, C13 and C14, and the scorecard-builder
+      block. Read scripts/ui-quality/manifest.ts (view-manifest) for the loader's exports, and
+      scripts/ui-quality/ledger.ts and judge-session.ts (proof-grade-home) for how the ledger is summed under
+      its lock and where a session writes its C4 files. Read src/crawl/overlay-format.ts (priorityId) and
+      src/config.ts (canonicalJson) for the house pattern of a content-derived id, and
+      test/read-quantiles.test.ts for the node:test and temporary-directory pattern.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/scorecard-builder.feature from the acceptance criteria: the
+      three gate values and what moves them, scores never moving a gate, the lowest-median rule across stops,
+      the change rule with overlapping and non-overlapping ranges, unscored cells, stable finding ids, schema
+      rejection, the header, measured values, and findings text as quoted data.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write scripts/ui-quality/findings.ts (the id function, the record validator, read and write of
+      docs/ui-quality/findings.json) and scripts/ui-quality/scorecard.ts (inputs, gate per view, cells, paired
+      comparison, header, Markdown and JSON writers). Copy the C4, C8, C10 and C11 examples of outline section
+      2.1 into test/fixtures/ui-quality/ and add the variants the tests need (an unscored cell, three scroll
+      stops, a view with no suite record).
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive test/ui-quality-scorecard.test.ts from the behavior specs with node:test: one test per gate value
+      and per reason for `leftovers`, the stop rule, the three change-rule cases, unscored output, id stability
+      and sensitivity, schema rejection, header fields and quoted findings text. Run `scripts/env.sh npm test`
+      and `scripts/env.sh npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that no code path lets a score change a gate, that nothing is averaged, that unscored is never
+      coerced to a number, that the id uses only the seven content fields, that findings text is never passed
+      to a shell, a path or a template that interprets it, and that the builder reads view files only through
+      the manifest loader.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the two scripts, the test and the fixtures to feat/ui-quality-passes in one commit"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", tests: "node:test via tsx, run as scripts/env.sh npm test", output: "Markdown plus JSON under docs/ui-quality/"}
+  key_files:
+    - {path: src/crawl/overlay-format.ts, purpose: "priorityId at :143: the house pattern for a stable id from content, a prefix plus the first hex digits of sha256(canonicalJson(...))"}
+    - {path: src/config.ts, purpose: "canonicalJson at :753: stable key order for hashing"}
+    - {path: test/read-quantiles.test.ts, purpose: "Pattern for a node:test file with temporary directories cleaned in after()"}
+    - {path: package.json, purpose: "`npm test` runs node --import tsx --test over test/**/*.test.ts; pretest and posttest check the host rule"}
+    - {path: scripts/ui-quality/manifest.ts, purpose: "NEW in view-manifest: the only reader of the view YAML; gives each view's checks, tests, sizes and page states"}
+    - {path: scripts/ui-quality/ledger.ts, purpose: "NEW in proof-grade-home: append and sum the spend ledger under a lock; the builder calls the sum only"}
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "NEW in proof-grade-home: writes one C4 file per image and persona; the builder reads those files"}
+    - {path: .pHive/epics/ui-quality-passes/docs/structured-outline.md, purpose: "Section 2.1 holds the examples the fixtures are copied from"}
+files_to_modify:
+  - {file: scripts/ui-quality/scorecard.ts, change: "NEW: builds scorecard-<kind>.md and .json from C1, C4, C8, C10, C11, C12 and C14"}
+  - {file: scripts/ui-quality/findings.ts, change: "NEW: the one place finding ids are assigned; validates, reads and writes docs/ui-quality/findings.json"}
+  - {file: test/ui-quality-scorecard.test.ts, change: "NEW: builds a scorecard from fixtures, including unscored cells and a not-evaluated view"}
+  - {file: test/fixtures/ui-quality/, change: "NEW: one fixture each of C4, C8, C10 and C11 taken from outline section 2.1, plus the variants the tests need"}
+code_examples:
+  - title: "House pattern for a stable id derived from content (the finding id follows it with the prefix f- and 12 hex characters)"
+    file: src/crawl/overlay-format.ts
+    snippet: |
+      /** The stable id of a priority match: 'p-' + the first 8 hex of sha256(canonicalJson(match)). */
+      export function priorityId(match: PriorityMatch): string {
+        return `p-${createHash('sha256').update(canonicalJson(match)).digest('hex').slice(0, 8)}`;
+      }
+  - title: "node:test file header and temporary directories removed in after()"
+    file: test/read-quantiles.test.ts
+    snippet: |
+      import { after, test } from 'node:test';
+      import assert from 'node:assert/strict';
+      import { createHash } from 'node:crypto';
+      import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      import { tmpdir } from 'node:os';
+      import { join } from 'node:path';
+  - title: "The C13 view record the builder writes (outline section 2.1). Shape only: its two ranges share the value 3, so under the change rule this cell would read changed false, direction none"
+    file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    snippet: |
+      { "view": "flows-table", "gate": "leftovers", "failing": ["check-4@phone"],
+        "cells": [ { "page_state": "loaded", "persona": "phone-check-in", "criterion": "hierarchy-density",
+                     "condition": "light",
+                     "baseline": { "median": 2, "range": [2, 3], "stop": 0 },
+                     "current":  { "median": 4, "range": [3, 4], "stop": 0 },
+                     "changed": true, "direction": "better" } ] }
+contracts:
+  - id: C13
+    role: produces (owner of the tool; the three grade stories own the files)
+    file: "docs/ui-quality/scorecard-<baseline|regrade|final>.md and a .json beside each"
+    fields: |
+      Header:
+        build SHAs
+        seed id
+        the two SimMan SHAs: one for capture, one for judging (the pin moves between them)
+        prompt hash, rubric hash and persona hashes
+        reported model version
+        judge settings
+        the browser-suite run at each build SHA
+        the sizes tested, with the words "emulation only"
+        spend to date
+        upstream changes, listed as "not this epic's change"
+      Gate per view: met | leftovers | not-evaluated. The first scorecard may be not-evaluated, because
+        baseline-first-grade does not wait for Step 4.
+      Where check results come from: with a green suite at the build SHA, the failing checks are exactly the
+        C8 files present at that SHA.
+      Cells: keyed by view, page state, persona, criterion and condition. Across scroll stops a cell reports
+        the lowest per-image median and names the stop. Nothing is averaged.
+      Each cell with a paired comparison has `changed` and `direction` (better | worse | none), by the change
+        rule in C10.
+      Beside each readability and touch-comfort cell: the measured values from checks 2 and 3, axe and the
+        contrast report, or "not yet measured".
+      Also: unscored cells, the calibration re-judge result, findings from C12, triage ids.
+      View record (JSON):
+        view        a C1 id
+        gate        met | leftovers | not-evaluated
+        failing     list of "<check>@<size>" strings, from the C8 files present
+        cells[]     page_state, persona, criterion, condition,
+                    baseline { median, range [lo, hi], stop }, current { median, range, stop },
+                    changed (boolean), direction (better | worse | none)
+      Scorecards print findings from C12 and from C4; they do not store their own copy.
+      On the final scorecard the gate reads "gate met" or "ended with leftovers", with the failing checks named.
+  - id: C12
+    role: produces the id rule and the read and write module; the two intake stories and final-grade-scorecard write the file
+    file: docs/ui-quality/findings.json
+    fields: |
+      Home: docs/ui-quality/findings.json, one file. Written only by the two intake stories and
+      final-grade-scorecard.
+      Ids are assigned in one place, scripts/ui-quality/findings.ts, from the record's content: source, view,
+      page state, size, condition, criterion or check, build SHA. Two sessions cannot collide.
+      `text` and `note` are quoted data. Nothing reads either as an instruction.
+      Record:
+        schema        1
+        id            "f-" + 12 hex characters, from the content fields above
+        source        judge | check | design-review | polish-audit | visual-qa | tree | keyboard
+        view          a C1 id
+        page_state    a page-state name of that view
+        size          a C15 id
+        condition     light | dark
+        persona       a C3 id, or null
+        criterion     a C2 criterion id, or null when `check` is set
+        check         check-1 to check-11 or a test id, or null when `criterion` is set
+        severity      blocker | major | minor
+        region        quoted data
+        text          quoted data
+        image_sha256  the SHA-256 of the stored image
+        build_sha     the build the image or check result belongs to
+        confirmation  none | check (a deterministic check reproduces it) | agent (the ui-designer agent, with
+                      read-only tools, read the stored image and the brief or the addendum and confirmed it; a
+                      model checking a model, and labelled so)
+        note          quoted data; the confirming agent's note, also kept when the agent answers rejected
+        status        open | fixed | triaged | rejected
+        fix_story     a story id, or null
+        triage_id     a triage id, or null
+        closed_by     the build SHA at which it was closed, or null
+      Who sets `fixed`: only an intake story or final-grade-scorecard, and only on evidence. For a `check`
+      finding: the check holds and its C8 file is gone at the `closed_by` build. For an `agent` finding: the
+      agent reads the new capture of the same view, page state, size and condition and answers fixed or open.
+      Status follows the key fields, never the text.
+  - id: C4
+    role: consumes
+    file: "one JSON file per subject image and persona, written by simman judge through judge-session.ts"
+    fields: |
+      schema, session, judged_at
+      images[]        { role: subject | before | after, path (relative to the capture root of the build),
+                        sha256 (the image's identity) }
+      view, page_state
+      context         { size, scroll_stop (the index in the view's list, not the fraction), condition, build_sha },
+                      copied verbatim from --context
+      persona, persona_hash
+      simman_sha, prompt_hash (the template alone), rubric_hash
+      model           { requested, reported }
+      request         { temperature, thinking, max_output_tokens, structured_output }
+      cells[]         { criterion, scores (one entry per ask, null when that ask was invalid), median, range,
+                        valid_asks, status: scored | unscored }
+                      The median of an even number of valid asks is the lower of the two middle values.
+      findings[]      { ask, criterion, severity, region, text }; findings from all asks are kept
+      counted_findings[]  { criterion, severity, asks }. A finding counts when the same criterion has a finding
+                      at major or worse in at least three of five asks, or in a majority of the valid asks when
+                      fewer than five are valid
+      usage           { calls, retries, input_tokens, output_tokens }
+      A reply that is not strict JSON is never turned into a number.
+  - id: C8
+    role: consumes
+    file: "ui/e2e/known-failures/<family>/<view>.<check-id>.json"
+    fields: |
+      schema, family (sweep | geometry | gesture-lazy | keyboard | a11y-tree | viewer-guide), view,
+      check (check-1 to check-11, or a test id such as keyboard.tab-order, tree.landmarks or viewer.axe),
+      sizes (list of C15 ids), scheme (light | dark | null; set for check 7), fix_story, recorded, note
+      Rule: while the file exists the named check is expected to fail at the listed sizes. With no file, a
+      failing check fails the run. So with a green suite the files present are exactly the failing checks.
+  - id: C1
+    role: consumes, through scripts/ui-quality/manifest.ts only
+    file: "scenarios/ui-quality/views/<view>.yaml"
+    fields: |
+      id, kind, page_states, sizes, scroll_stops
+      checks   the numbered checks the gate covers for this view
+      tests    keyboard, tree, modes and each budget; a view's gate is met only when all of them hold
+      budgets  ids of C11 rows
+  - id: C10
+    role: consumes
+    file: "scenarios/ui-quality/judge-settings.yaml and scenarios/ui-quality/calibration/reference.json"
+    fields: |
+      change_rule               "medians differ and ranges do not overlap"
+      asks, min_valid_asks, rejudge_unscored_fraction, request, judge { provider, model, reported_version }
+                                printed in the header as the judge settings
+      recal_tolerance           { max_status_changes }; the header prints whether the session's re-judge of the
+                                calibration set was inside tolerance
+  - id: C11
+    role: consumes
+    file: scripts/perf/budgets.json
+    fields: |
+      budgets[]  id, metric, view, comparator, value or reference with an optional factor, seed, at_states,
+                 asserted_in. A row whose `value` is null is reported, not asserted.
+  - id: C14
+    role: "consumes (sum only)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
+    fields: |
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl,
+      written only by scripts/ui-quality/ledger.ts. docs/ui-quality/spend-ledger.jsonl is its committed copy.
+      One line per reservation or settlement of a session or smoke run: schema, ts, session_id, phase (reserved |
+      settled), story, kind (smoke | calibration | judge), provider, model, calls, input_tokens, output_tokens, usd,
+      estimated. No cumulative figure is stored. The sum is every settled line plus every reservation that has no
+      settled line; the builder takes it from ledger.ts's sum function and never adds lines up itself. The header's
+      "spend to date" is that sum. In the fixture test the function is given a fixture file's path.
+design_decisions:
+  - decision: "The finding id is `f-` plus the first 12 hexadecimal characters of the SHA-256 of canonicalJson([source, view, page_state, size, condition, criterion or check, build_sha]). Persona, severity, text, region and note are not hashed, except that a record whose criterion and check are both null (sources design-review and polish-audit) also hashes [region, text], so distinct audit findings on one view never share an id."
+    rationale: "C12 lists exactly those seven content fields and its example id is f-3fa9c21b77d0. Two personas at one size reporting the same criterion on the same image therefore share one record; the record keeps the first persona and the higher severity."
+  - decision: "findings.ts exports the id function, a validator, a reader, and write functions (add a record with confirmation none; set confirmation and note; set status, fix_story, triage_id and closed_by). Only the intake stories and final-grade-scorecard may call the write functions; this story's test calls them on a temporary file."
+    rationale: "The intake procedure says findings.ts assigns each id and writes the record, and no later story lists findings.ts among its files, so the write path has to exist from here."
+  - decision: "Check results reach the builder as two inputs per build SHA: the directory of C8 files at that SHA, and a small suite record saying that both Playwright configs held at that SHA and when. With no suite record for a build SHA the gate is not-evaluated; with a record that says the suite did not hold, the gate is also not-evaluated and the header says why. The record's exact shape is fixed by this story and covered by a fixture."
+    rationale: "C13 says the failing checks are exactly the C8 files present only when the suite is green at the build SHA, and outline criterion 1 says no check results means not-evaluated. The outline names no file for the suite run."
+  - decision: "The builder is a command with named inputs: the scorecard kind, the current session's C4 directory, an optional baseline C4 directory from the same session, the capture index of each build, the C8 directory and suite record per build SHA, an optional measured-values file, and the output directory (docs/ui-quality/ by default; the test passes a temporary directory)."
+    rationale: "The three grade stories call it with different inputs. Flag names are this story's to fix; the inputs are fixed by C13."
+  - decision: "Two ranges overlap when they share any value, an endpoint included: [2, 3] and [3, 4] overlap. The builder applies the rule text of judge-settings.yaml (`change_rule`) and treats C13's example record as an illustration of shape."
+    rationale: "C13's example shows changed true for ranges [2, 3] and [3, 4], which contradicts C10's rule that ranges must not overlap. The rule is the contract and the stricter reading; calibration-run records the final rule and can change it there."
+  - decision: "Direction is `better` when the current median is higher than the baseline median and the change rule holds, `worse` when it is lower and the rule holds, and `none` otherwise."
+    rationale: "The scale runs from 1 (worst anchor) to 5 (best anchor), and C13 allows only better, worse or none."
+  - decision: "Measured values beside readability and touch-comfort cells come from an optional input (the contrast report's contrast.json and check 2 and 3 results). When it is absent the builder prints \"not yet measured\"."
+    rationale: "C13 requires the measured values or those words. The contrast report and the checks land in Step 4, after this tool."
+  - decision: "The Markdown puts each finding's text, region and note inside a block quote, escaped so markup shows as characters; the JSON holds them as plain strings. No other part of the scorecard is built from them."
+    rationale: "C12: text and note are quoted data and nothing reads either as an instruction (risk 12)."
+  - decision: "The YAML inputs (judge-settings.yaml, set.yaml) are parsed with the same parser scripts/ui-quality/manifest.ts uses. No second YAML parser is added."
+    rationale: "The repository has no YAML dependency at 7567073; view-manifest introduces the one the loader needs."
+  - decision: "[SEC MOD-5] findings.ts's validator, which this story writes, also applies the character rule: `text`, `region` and `note` hold no control character, no bidirectional control (U+202A to U+202E, U+2066 to U+2069) and no zero-width character, and `note` is at most 300 characters. A record that breaks the rule is rejected on read and on write."
+    rationale: "Audit finding MOD-5 gives this rule to the two intake stories, but the reader and the write functions they must use are written here and no later story lists findings.ts for its validator. The planner placed the rule on the earliest story that can satisfy it; the intake stories test it on real findings."
+cross_cutting:
+  - {concern: documentation, action: "The builder is described in the README section that final-grade-scorecard writes. This story adds a header comment to scorecard.ts and findings.ts giving the command, its inputs and the gate rule, and changes no existing document."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
+risks:
+  - {severity: high, description: "A score leaks into a gate, or a pass line is added, which would make a noisy grade decide whether a view is finished.", mitigation: "The gate function takes only C1, C8, the suite record and C12; an acceptance test gives two views different scores and equal gates; the reviewer checks for means, totals and thresholds."}
+  - {severity: medium, description: "An unscored cell is printed as blank or zero and reads as a bad score.", mitigation: "The cell type holds a status and a nullable median; a test asserts the word unscored in both files."}
+  - {severity: medium, description: "Risk 12: findings text or a note is read as an instruction, or breaks the Markdown.", mitigation: "Quoted blocks only, escaped; a test with markup and an instruction sentence asserts identical behaviour."}
+  - {severity: medium, description: "The id rule leaves out the persona, so two personas at one size share a record.", mitigation: "Stated as a decision; the record keeps the higher severity. If intake finds this loses information, the owner (this story's module) adds a field under the version rule."}
+  - {severity: low, description: "C4 is a draft until simman-pr5-judge-stored-image, so the fixture may drift from the real report.", mitigation: "The fixture is the outline's C4 example; calibration-run runs the builder's reader on real reports after PR 5 and reports any difference."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) A view's gate is `met` only when every check and test in its C1 entry holds and it has no open
+      finding at blocker or major with confirmation `check` or `agent`. With no check results at the build SHA it is
+      `not-evaluated`. (2) Cells are keyed as C13 says; across scroll stops the builder reports the lowest per-image
+      median and names the stop. (3) `changed` and `direction` follow the rule in C10.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) An unscored cell prints as "unscored", never blank or zero. (5) Finding ids come from `findings.ts` and are
+      stable for the same content. (6) The unit test builds a scorecard from the fixtures of C4, C8, C10 and C11,
+      including unscored cells and a `not-evaluated` view.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Ids are assigned in one place, `scripts/ui-quality/findings.ts`, from the record's content (source, view, page
+      state, size, condition, criterion or check, build SHA). Two sessions cannot collide.
+      `text` and `note` are quoted data. Nothing reads either as an instruction.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      Expect the grade to be noisy (the architect's expectation, unmeasured): 15 to 35% of cells move a point between
+      two asks, a view mean moves about ±0.2, and a rule like "no cell at 1 or 2" would fail by chance about seven
+      times in 750 cells. That is why there is no numeric line.

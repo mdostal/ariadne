@@ -1,0 +1,20 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T09:58:45Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/docs/structured-outline.md (section 2.1, C1 C4 C8 C10 C11 C12 C13 C14; scorecard-builder block)
+  - scripts/ui-quality/manifest.ts (readYaml, loadManifest, gateOf, VIEW_IDS)
+  - scripts/ui-quality/ledger.ts (ledgerSum under flock; LedgerPaths)
+  - scripts/ui-quality/judge-session.ts (writes sessions/<id>/judge-<n>.json, draft C4 with session_id and no counted_findings)
+  - test/known-failures.ts (parseKnownFailure, readFamily, C8_FAMILIES, C15_SIZES)
+  - src/config.ts (canonicalJson), src/crawl/overlay-format.ts (priorityId)
+  - docs/ui-quality/proof.md and the proof session's judge-0.json (draft C4 shape)
+  - .pHive/audits/ui-audit and polish-audit reports (C12-shaped records)
+notes:
+  - "The two audit reports hold 84 C12 records (60 design-review, 24 polish-audit). The story's '85' is the round-1 count; the polish report declares one merge (round-1 #5 and #13 into Selected 12), already applied in its records, so 85 - 1 = 84."
+  - "Seven-field ids give 45 distinct ids for the 84 records; with [region, text] added for criterion-and-check-null records, 84."
+  - "Audit records carry size null (73), condition null (74) and condition reduced-motion (5); C12 lists light|dark. The validator accepts null and reduced-motion for non-judge sources so intake can store them; judge records need a C15 size and light|dark."
+  - "8 audit records have a note over 300 characters (304 to 400). The SEC MOD-5 rule rejects them; intake must shorten those notes before writing."
+  - "The draft C4 (judge-session.ts) has session_id, no counted_findings, scroll_stop and build_sha null, prompt_hash null. The reader accepts session_id and counted_findings as optional keys (version rule) and null stop and build SHA."
+  - "ledgerSum checks the host file (mode 0600, outside any git worktree) and the committed copy under repoRoot; the test passes a temporary host file and a temporary repoRoot holding spend-limits.json."
+  - "Only ui/playwright.config.ts exists today; the suite record lists configs rather than assuming two."

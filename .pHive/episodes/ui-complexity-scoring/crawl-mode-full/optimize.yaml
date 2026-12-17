@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-23T19:41:19Z"
+artifacts: [src/crawler.ts, src/config.ts, src/crawl/crawl-set.ts, test/modes.test.ts, test/helpers.ts, docs]

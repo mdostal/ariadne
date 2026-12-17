@@ -1,0 +1,62 @@
+/* ScoreScale (G1 brief, rule (a)): the "relative" and "score" marks and their legends.
+   Every fill is one of the globals.css palette tokens (--relative-q1..q5, --score-1..5, defined by
+   ui-scaffold-guards); the text on a fill is --scale-ink-a (steps 1-2) or --scale-ink-b (steps 3-5).
+   No colour value is defined here, and no token is added. Classes, not style attributes: the CSP's
+   style-src carries a nonce, so inline style attributes would be blocked. */
+
+/* relative: square-cornered chip, blue ramp, Q tag + raw value */
+.scale-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.scale-chip .scale-tag { font-size: 0.75rem; }
+.rel-q1 { background: var(--relative-q1); color: var(--scale-ink-a); }
+.rel-q2 { background: var(--relative-q2); color: var(--scale-ink-a); }
+.rel-q3 { background: var(--relative-q3); color: var(--scale-ink-b); }
+.rel-q4 { background: var(--relative-q4); color: var(--scale-ink-b); }
+.rel-q5 { background: var(--relative-q5); color: var(--scale-ink-b); }
+
+/* score: round pill, orange ramp, the 0-1 number */
+.scale-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.score-1 { background: var(--score-1); color: var(--scale-ink-a); }
+.score-2 { background: var(--score-2); color: var(--scale-ink-a); }
+.score-3 { background: var(--score-3); color: var(--scale-ink-b); }
+.score-4 { background: var(--score-4); color: var(--scale-ink-b); }
+.score-5 { background: var(--score-5); color: var(--scale-ink-b); }
+
+/* no value (n/a, failed, not measured): no fill, a dotted outline and the words */
+.scale-none {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.4rem;
+  border: 1px dotted var(--steel);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+/* a raw value with no colour (no within-set quantile: the snapshot is not a crawl set member) */
+.scale-plain { font-family: var(--font-mono); font-size: 0.8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.scale-legend { display: flex; flex-direction: column; gap: 0.3rem; margin: 0; }
+.scale-legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0; }
+.scale-legend-title { font-weight: 600; font-size: 0.85rem; margin-right: 0.3rem; }
+.scale-legend-note { font-family: var(--font-mono); font-size: 0.75rem; color: var(--steel-text); margin: 0; }
+.scale-legend .scale-chip, .scale-legend .scale-pill { font-size: 0.75rem; }

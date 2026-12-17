@@ -1,0 +1,153 @@
+id: crawl-mode-full
+epic: ui-complexity-scoring
+title: --mode bounded|full with per-chunk and overall budgets, soft maxDepth and the one chunk counter (D10)
+status: complete
+complexity: high
+methodology: bdd
+step: 2a
+core: true
+depends_on: [depth-semantics-best-first]
+metric:
+  applies: false
+  justification: "Full mode changes the budgets and adds the one chunk counter, both verified by exact checkpoint values on the fixture; its only performance number, the checkpointSec share of chunk time, is read on real flayr chunks by flayr-signed-out-full-chunks."
+description: |
+  Add `--mode bounded|full` per the D10 table. `bounded` (the default) keeps today's caps:
+  maxStates and timeLimitSec are hard and counted across resumes; maxDepth is a hard prune.
+  `full` ignores the maxStates / maxDepth / timeLimitSec budget (DEFAULTS 200/6/1800) and requires
+  `--session-limit` (= chunk.timeSec, wall time via sessionOver()). It takes an optional
+  `--chunk-states` (chunk.maxNewStates) and optional overall caps `--total-states` / `--total-time`
+  (unset = no overall cap other than the per-member ceiling budget.hardMaxStates, default 20000; SEC MOD-7), and treats maxDepth only as the frontier's depthPenalty.
+  perRouteCap, maxActionsPerState, excludeRoutes, robots and every D3/D4 rule apply in every mode.
+  CheckpointV2.chunk becomes live: chunk.index is incremented when each session starts, and
+  chunk.completed is incremented exactly once per finished member session. chunk.completed is the
+  ONE chunk counter that the queue, read lib and progress view read.
+  `Snapshot.mode` is filled. Mode and totals are plumbed through runCrawlSet so queued chunks
+  (crawl-run-queue) can drive full mode.
+  This is the 9th link of the crawler serialization chain. Contracts: consumes and fills C8
+  (CheckpointV2.mode, chunk, totals), C1 (SnapshotMeta.mode, stats.checkpointSec) and C9
+  (CrawlSetOptions.mode / sessionLimitSec / totals).
+acceptance_criteria:
+  - "Given a fixture config with budget.maxStates 3, maxDepth 1 and timeLimitSec 5, when `--mode full --session-limit 4` is run repeatedly with --resume until the snapshot status is 'complete', then the frontier ends empty, the graph holds more than 3 states and states deeper than 1, and DEFAULTS.budget in src/config.ts is still {maxStates: 200, maxDepth: 6, timeLimitSec: 1800, ...}."
+  - "Given `--mode full` without --session-limit, when the crawl CLI runs, then it exits with code 2 and the message '--mode full requires --session-limit', before taking the lock."
+  - "Given `--mode full --session-limit 600 --total-states 5`, when the crawl runs, then it stops once totals.states reaches 5 with snapshot status 'budget-exhausted' and stopReason 'total states 5', and a further --resume stops immediately for the same reason."
+  - "Given `--mode full --session-limit 600 --chunk-states 2`, when the crawl runs, then the session ends after 2 new states with status 'interrupted' (resumable), and chunk.completed rises by exactly 1."
+  - "Given a full-mode member resumed over 3 forced sessions that end by session limit, then by session limit, then by an empty frontier, when the checkpoint is read after each, then chunk.index is 1, 2, 3 and chunk.completed is 1, 2, 3. A session stopped by SIGINT/requestStop or an error leaves chunk.completed unchanged."
+  - "Given a full-mode crawl forced into three sessions, when it completes, then its graph (minus timestamps) equals an uninterrupted full-mode crawl of the same fixture."
+  - "Given full mode, when a state at depth >= maxDepth is popped, then it is expanded (no depth-cap log line), its State.depthCapped stays false (after a full-mode crawl no state has depthCapped true, while the same fixture in bounded mode with maxDepth 1 has depth-capped states with depthCapped true), and its frontier priority includes depthPenalty × depth with the configured weights (effectiveWeights('full'))."
+  - "Given a checkpoint written in bounded mode, when it is resumed with --mode full (or the reverse), then the CLI exits non-zero with 'checkpoint mode bounded does not match --mode full'."
+  - "Given full mode on the fixture, when it runs to completion, then perRouteCap and excludeRoutes still hold, robots-disallowed routes are never requested, the risky controls are activated:false edges never pressed, the request log shows only GETs, and test/crawler.test.ts lines 47-54 still pass."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, when run, then both pass, and test/host-rule.test.ts still finds the sandbox HOME empty."
+  - "[SEC MOD-7] Given full mode with no --total-states, when a member reaches `budget.hardMaxStates` (default 20000), then it stops with status 'budget-exhausted' and stopReason 'hard state ceiling'."
+steps:
+  - id: research
+    agent: researcher
+    description: "Map every budget use in src/crawler.ts: elapsedBefore (:149), sessionOver (:177-178), timeUp (:185-191), maxStates check (:673), depth cap (:601), finish() status rules (:319-341). Read src/crawl/crawl-set.ts (runCrawlSet, CrawlSetOptions) from viewport-presets-crawl-sets, and docs/runs/ flayr timings from flayr-signed-out-recrawl, to set the example --session-limit in the README."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: DEFAULTS ignored, session-limit required, total caps, chunk caps, chunk.index/completed rules, resume equivalence, soft depth, mode mismatch, safety invariants in full mode."
+  - id: implement
+    agent: developer
+    depends_on: [behavior-spec]
+    description: "Add CrawlOptions.mode / chunkMaxNewStates / totals and the matching CLI flags. Branch the budget checks by mode in src/crawler.ts. Keep chunk index/completed/usage and totals in CheckpointV2. Set snapshot.mode. Pass effectiveWeights(mode). Plumb mode/sessionLimitSec/totals through runCrawlSet. Update the docs."
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into test/modes.test.ts (fixture crawls in both modes) and test/config.test.ts (DEFAULTS unchanged). Run via scripts/env.sh: `scripts/env.sh node --import tsx --test --test-concurrency=1 test/modes.test.ts test/crawler.test.ts test/config.test.ts`, then `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Check the D10 table is implemented exactly, chunk.completed is the only chunk counter and increments once per finished session, bounded behaviour is unchanged (golden), the crawl-safety checklist passes, and D10/README docs are written."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawler.ts, purpose: "sessionOver (:177-178), timeUp (:185-191), maxStates check (:673), depth cap (:601), finish() (:319-341); line numbers are main@6c8d554"}
+    - {path: src/crawl/frontier.ts, purpose: "CheckpointV2.chunk/totals, effectiveWeights(mode)"}
+    - {path: src/crawl/crawl-set.ts, purpose: "runCrawlSet(opts: CrawlSetOptions & { lockHeld? }) from viewport-presets-crawl-sets"}
+    - {path: src/config.ts, purpose: "DEFAULTS.budget (:105-112) must stay untouched"}
+    - {path: src/cli/crawl.ts, purpose: "crawl flags (or src/cli.ts :21-34 if not split yet)"}
+files_to_modify:
+  - {file: src/crawler.ts, change: "CrawlOptions.mode ('bounded' | 'full'), chunkMaxNewStates, totals {states, timeSec}. Full mode skips maxStates/timeLimitSec/hard depth (and with it the st.depthCapped write, which stays bounded-only); ends the session on sessionOver or chunkMaxNewStates; stops on total caps or an empty frontier. chunk.index++ at session start; chunk.completed++ once on a finished session. Sets snapshot.mode. SEC MOD-7: in every mode that ignores budget.maxStates, stop at budget.hardMaxStates states with status 'budget-exhausted' and stopReason 'hard state ceiling' (a further --resume stops at once for the same reason)"}
+  - {file: src/crawl/crawl-set.ts, change: "Pass mode, sessionLimitSec, totals (and chunkMaxNewStates) from CrawlSetOptions into each member crawl"}
+  - {file: src/cli/crawl.ts, change: "--mode bounded|full (default bounded), --chunk-states N, --total-states N, --total-time SEC; validate before acquiring the lock"}
+  - {file: test/modes.test.ts, change: "NEW. Full vs bounded on the fixture: forced chunks, caps, counters, resume equivalence, soft depth, mode mismatch, safety. SEC MOD-7: full mode with hardMaxStates 4 and no --total-states stops at 4 states with 'hard state ceiling'"}
+  - {file: test/config.test.ts, change: "Assert DEFAULTS.budget's maxStates, maxDepth and timeLimitSec are unchanged and hardMaxStates defaults to 20000 (SEC MOD-7)"}
+  - {file: docs/decisions.md, change: "D10: append the mode/budget table (bounded, full; flows filled by crawl-mode-flows), chunk semantics, the one chunk counter"}
+  - {file: docs/graph-schema.md, change: "Snapshot.mode now filled; checkpoint chunk/totals semantics"}
+  - {file: README.md, change: "Document --mode, --session-limit (required for full), --chunk-states, --total-states, --total-time with an example sized from docs/runs"}
+  - {file: src/config.ts, change: "SEC MOD-7: budget.hardMaxStates (positive integer, default 20000; null, 0 and 'unlimited' fail validation); maxStates, maxDepth and timeLimitSec defaults are unchanged"}
+code_examples:
+  - title: Session limit and overall time budget today
+    file: src/crawler.ts
+    snippet: |
+      private sessionOver(): boolean {
+        return !!this.opts.sessionLimitSec && (this.now() - this.startMs) / 1000 >= this.opts.sessionLimitSec;
+      }
+      private timeUp(): boolean {
+        if (this.sessionOver()) {
+          this.stopRequested = true;
+          this.stopNote = `session limit ${this.opts.sessionLimitSec}s (resume to continue)`;
+        }
+        return this.elapsedSec() >= this.cfg.budget.timeLimitSec;
+      }
+  - title: "The hard caps that full mode must bypass (the depth-cap branch also sets st.depthCapped = true since schema-v2-contract; full mode skips the whole branch)"
+    file: src/crawler.ts
+    snippet: |
+      if (st.depth >= b.maxDepth) {
+        this.log(`  depth cap ${b.maxDepth}: not expanding`);
+        return true;
+      }
+      ...
+      const tooMany = this.states.size >= b.maxStates;
+      const routeFull = (this.routeCounts.get(route) ?? 0) >= b.perRouteCap;
+design_decisions:
+  - decision: "A 'finished member session' is one that ends because chunk.timeSec elapsed, chunk.maxNewStates was reached, the frontier emptied, or an overall cap was reached. SIGINT/SIGTERM/requestStop/cancel and thrown errors do not count."
+    rationale: "Decision 8's 5-chunk hand-off must count real work, not aborted sessions."
+  - decision: "Full-mode status: frontier empty -> 'complete'; overall cap -> 'budget-exhausted' (stopReason 'total states N', 'total time Ns' or, at budget.hardMaxStates, 'hard state ceiling'; SEC MOD-7); session end with a non-empty frontier -> 'interrupted' (resumable), as today."
+    rationale: "Reuses the existing status enum (C1 unchanged), and the queue reads 'complete' as frontier-empty."
+  - decision: "totals.states counts states in the graph; totals.timeSec accumulates elapsedSec across sessions. Both persist in CheckpointV2.totals. chunk.usage {timeSec, newStates} resets at each session start."
+    rationale: "Total caps must hold across resumes, like bounded's elapsedBefore."
+  - decision: "--session-limit is required for full mode. Its absence or a mode mismatch with the checkpoint is a validation error raised before acquireLock (exit 2, JobErrorCode 'invalid-config' in --json)."
+    rationale: "D10 makes the session limit the chunk definition. Failing before the lock keeps the lock free."
+  - decision: "maxDepth in full mode only feeds depthPenalty via effectiveWeights('full'), which returns the configured weights. State.depthCapped is therefore never set in full mode: the bounded depth-cap branch (which sets it) is skipped entirely, and bounded mode keeps setting it."
+    rationale: "D10: soft maxDepth is a priority penalty, not a prune. Planner decision B: depthCapped is true only when bounded mode's maxDepth stopped expansion; coverage is unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped."
+  - decision: "DO: modes bounded/full, budgets, chunk counters, Snapshot.mode, set-runner plumbing, docs. DO NOT: add 'flows' mode or --flows-first (crawl-mode-flows), the queue or JobStatus (crawl-run-queue), the overlay, or the frontier-only checkpoint optimisation (pre-planned, only if R3 triggers)."
+    rationale: "Scope boundary along the chain."
+  - decision: "[SEC MOD-7] Full mode is never unbounded: budget.hardMaxStates (default 20000 states per member) applies whenever --total-states is absent or higher. It is a config value with no CLI flag and no 'unlimited' setting. Settled now for Epic 2: on third-party sites this ceiling is a safety control against crawler traps, not housekeeping, so Epic 2 may lower it per target but may not remove it."
+    rationale: "Verdict MOD-7 and 'For Epic 2': full mode's totals were 'unset = unlimited', and one click could start a crawl that runs until the disk is full."
+cross_cutting:
+  - {concern: crawl-safety, action: "Full mode removes caps, not safety: perRouteCap, excludeRoutes, robots, makeSafety classification and request interception stay in force. A full-mode fixture crawl to completion must show risky controls as activated:false edges never pressed, only GETs in the request log, and no robots-disallowed path requested. Politeness (actionDelayMs, the load wait) is unchanged. Run the crawl-safety checklist in review."}
+  - {concern: documentation, action: "Append the D10 mode/budget table and chunk semantics to docs/decisions.md. Note in docs/graph-schema.md that Snapshot.mode and the checkpoint chunk/totals are filled. Document every new flag in README.md with an example --session-limit sized from docs/runs."}
+  - {concern: snapshot-schema-sync, action: "No field added. Snapshot.mode is filled. Confirm the store round-trip test covers mode 'full'."}
+  - {concern: security, action: "Verdict MOD-7: per-member hard state ceiling (budget.hardMaxStates, default 20000) in full mode, with status 'budget-exhausted' and stopReason 'hard state ceiling'; it cannot be disabled."}
+risks:
+  - {severity: high, description: "R3: checkpoint rewrite cost dominates long chunks.", mitigation: "stats.checkpointSec is cumulative per snapshot. The queue derives the per-chunk value. If it exceeds 10% of chunk time on flayr, the pre-planned frontier-only checkpoint step is inserted (flayr-signed-out-full-chunks decides)."}
+  - {severity: high, description: "R2: forced chunks diverge from an uninterrupted run.", mitigation: "A resume-equivalence test in full mode over three forced sessions."}
+  - {severity: medium, description: "The counter double-counts when a session ends by session limit exactly as the frontier empties.", mitigation: "One code path increments completed in finish(), guarded by a per-session boolean."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/horizontal-plan.md
+    relevant_excerpt: |
+      | `bounded` (default; today's behaviour) | maxStates, timeLimitSec as overall hard caps, counted across resumes as today | hard prune | budget exhausted or frontier empty |
+      | `full` | DEFAULTS maxStates 200 / maxDepth 6 / timeLimitSec 1800 are ignored. Per-chunk budgets chunk.timeSec (= --session-limit, required) and optional chunk.maxNewStates. Optional overall caps total.maxStates / total.timeSec, unset by default (unlimited). | soft: a priority penalty, not a prune | frontier empty, or an optional overall cap is reached |
+      - perRouteCap, maxActionsPerState, excludeRoutes, robots and every D3/D4 rule apply in every mode.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      chunk: { index: number; completed: number; startedAt: string;   // completed: the ONE chunk counter
+               usage: { timeSec: number; newStates: number } };       // (per member snapshot)
+      totals: { states: number; timeSec: number };
+      One chunk counter. The count of completed chunks lives only in each member's CheckpointV2.chunk.completed.
+      JobStatus and the progress view read it and never keep their own count.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface CrawlSetOptions {
+        config: CrawlConfig; viewports: ViewportSpec[]; mode: CrawlMode; flowsFirst: boolean;
+        resumeSetId: string | null; member: string | null;     // member: run only this viewport (queue cycles)
+        sessionLimitSec: number | null; totals: { states: number | null; timeSec: number | null };
+      }
+carryover_notes:
+  - "priority-frontier review (low priority): CheckpointV2 has no measure-config hash, so the resume measure warning repeats when a later chunk changes another setting after the measure config changed (and is silent when it changes back). Consider adding a checkpoint measureConfigHash for chunked resumes; then fix the 'once' wording on the measureConfigHash row in docs/graph-schema.md."

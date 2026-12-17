@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "state-detail",
+  "check": "check-2",
+  "sizes": [
+    "phone",
+    "tablet",
+    "tablet-landscape"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-state-detail",
+  "recorded": "2026-12-16",
+  "note": "At phone the labelled header's brand, three tabs and Go to touch (0px apart, under target_gap_px 8); at tablet and tablet-landscape the desktop banner's adjacent links do too (0px). The overlay's Fit width / 100 % buttons sit 6.4px apart; at tablet sizes the viewport switcher links, the metric-tree toggles and the item refs (the overlay mirror) are 24px high."
+}

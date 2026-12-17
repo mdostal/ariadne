@@ -76,7 +76,7 @@ export function summaryMarkdown(g: Graph, top = 20): string {
     ['States fully explored', m.explored],
     ['Distinct routes', m.routes],
     ['States with an open dialog', m.dialogsStates],
-    ['Max depth from start', m.maxDepth],
+    ['Max discovery depth (min hops found)', m.maxDepth],
     ['Controls recorded (all states)', m.controls],
     ['Edges', m.edges],
     ['Edges performed', m.activatedEdges],
@@ -95,7 +95,7 @@ export function summaryMarkdown(g: Graph, top = 20): string {
   lines.push('');
   lines.push(`### Top ${m.heaviest.length} heaviest screens by control count`);
   lines.push('');
-  lines.push('| # | Route | Title / dialog | Controls | Visible | Folded | Hidden | Risky | Depth | State |');
+  lines.push('| # | Route | Title / dialog | Controls | Visible | Folded | Hidden | Risky | Discovery depth (min hops found) | State |');
   lines.push('|---|---|---|---|---|---|---|---|---|---|');
   m.heaviest.forEach((h, i) => {
     const t = h.dialogs.length ? `${h.title} [dialog: ${h.dialogs.join(', ')}]` : h.title;

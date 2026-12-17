@@ -1,0 +1,58 @@
+epic_id: ui-complexity-scoring
+phase: complete
+branch: feat/ui-complexity-scoring
+git_flow:
+  base_branch: main
+  branch_strategy: per-epic
+escalations:
+- trigger: ui:major
+  placement: pre-exec
+  severity: major
+  stories:
+  - ui-design-pass
+  - ui-scaffold-guards
+  - ui-crawl-sets-list
+  - ui-state-detail
+  - ui-viewport-switcher
+  - ui-states-table
+  - ui-metric-tree-panel
+  - ui-viewport-compare
+  - ui-features-view
+  - ui-flows
+  - ui-suggestions-panel
+  - ui-graph-view
+  - ui-graph-color-filter
+  reason: 'ui-designer: 5 new views plus graph visualization, well over a day of design work | tpm: 5+ new screens incl. graph viz; UI must be designed before the UI shell step | tpm (H/V): rev 4 adds suggestions,
+    features, calibration review and SEQ views; one /design pass before Step 1d (UI shell) covers all'
+  raised_by: ui-designer, tpm
+  raised_at: '2026-11-20T00:00:00Z'
+- trigger: security:plan-audit
+  placement: pre-exec
+  severity: major
+  stories:
+  - ui-scaffold-guards
+  - flows-accept-cli
+  - ui-suggestions-panel
+  - robots-txt-respect
+  reason: 'architect: loopback HTTP surface serving runs/ files (path traversal) and spawning the CLI; Clerk storageState | tpm: local HTTP API + credentials | tpm (H/V): third-party crawling of 30+ public
+    exemplars (robots.txt, ToS, in-page axe/IBM, local screenshots) and portunus (secrets UI) against its dev vault; UI write paths spawning the CLI with free-text args (gates G1, G2, G3)'
+  raised_by: architect, tpm
+  raised_at: '2026-11-20T00:00:00Z'
+- trigger: performance:audit
+  placement: post-exec
+  severity: minor
+  stories:
+  - screenshot-capture
+  - ui-graph-view
+  - priority-frontier
+  - crawl-mode-full
+  - flow-suggester
+  - metric-tree-rollup
+  - ui-states-table
+  - crawl-run-queue
+  reason: 'architect: Cytoscape at 500+ nodes; screenshot I/O in budget | tpm: screenshot cost and client graph render | tpm (H/V): checkpoint.json rewrite per state on endless crawls, suggester betweenness
+    per new state, audit seconds x3 viewports, wall-clock of a 30+ site exemplar batch | tpm (H/V rev): scores computed at read time on every table request over flayr-sized crawl sets x3 viewports; run-queue
+    serializes long crawls'
+  raised_by: architect, tpm
+  raised_at: '2026-11-20T00:00:00Z'
+notes: 'Epic split at H/V gate 2026-11-20: Epic 2 stories moved to .pHive/cycle-state/ariadne-calibration.yaml'

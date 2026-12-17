@@ -1,0 +1,12 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T03:07:54Z"
+artifacts:
+  - test/known-failures.ts
+  - test/chart-site-quality.test.ts
+  - test/guide-client-quality.test.ts
+  - ui/e2e/known-failures/viewer-guide/
+notes:
+  - "Nine C8 files recorded at landing: viewer-graph viewer.axe (desktop-suite, phone; scheme null), check-2 (phone), check-3 (desktop-suite, phone), viewer.reduced-motion (desktop-suite); viewer-table viewer.axe (desktop-suite, phone; scheme dark), check-2 (phone), check-3 (desktop-suite, phone); guide-card check-2 (phone), guide.reduced-motion (phone)."
+  - "Holding at landing, so no file: viewer-table axe in light; guide-card guide.stop-focus (Chromium's default focus ring on a host page that does not remove outlines), guide.card-width at 390 and 320 (the step card and the longer centred 'can't find' card both fit; the latter is flush with both edges at 320), guide.axe in light and dark."
+  - "Nothing under src/ changed. Root node_modules refreshed with npm ci (not tracked)."

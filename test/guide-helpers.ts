@@ -1,13 +1,14 @@
 // A small hand-built snapshot for guide tests: home, an open menu, pricing (with a yearly tab and a
 // mapped-but-never-pressed Checkout), about (with a region select), and a dialog.
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
-import type { Control, Edge, Graph, State } from '../src/model.ts';
+import { SCHEMA_VERSION, type Control, type Edge, type Graph, type State } from '../src/model.ts';
 
 export function ctl(role: string, name: string, over: Partial<Control> = {}): Control {
   return {
     key: `${role}|${name}|0`, role, name, tag: role === 'link' ? 'a' : 'button',
     selector: { role, name, nth: 0, testId: null, css: `#${name.toLowerCase().replace(/\W+/g, '-')}` },
     box: { x: 20, y: 20, width: 80, height: 30 }, visibility: 'visible', disabled: false, inDialog: false, href: null, risk: null, riskReason: null,
+    required: null, groupId: null, landmark: null, navLandmark: null,
     ...over,
   };
 }
@@ -16,6 +17,7 @@ function st(id: string, route: string, over: Partial<State> = {}): State {
   return {
     id, url: `https://app.test${route}`, route, title: `App ${route}`, headings: [], dialogs: [], selectedTabs: [], depth: 1,
     entryUrl: `https://app.test${route}`, parent: null, via: null, textLength: 0, pageHeight: 800, controls: [], discoveredAt: '', explored: true, actionsCapped: 0,
+    depthCapped: false, screenshot: null, landmarks: null, stepMarkers: null, styles: null, contrastSamples: null, audits: null,
     ...over,
   };
 }
@@ -51,9 +53,11 @@ export function guideGraph(): Graph {
   ];
   return {
     snapshot: {
-      id: 'app-signed-out-desktop-20261124T000000Z', schemaVersion: 1, target: 'app', startUrl: 'https://app.test/', appVersion: 'v1', role: 'signed-out',
-      viewport: { name: 'desktop', width: 1280, height: 800 }, startedAt: '', finishedAt: '2026-11-24T00:00:00Z', status: 'complete', stopReason: null,
-      ariadneVersion: '0.1.0', budget: {}, stats: { actionsPerformed: 0, actionsFailed: 0, replays: 0, unreachableStates: 0, blockedRequests: 0, nearDuplicateMerges: 0, budgetSkips: 0, elapsedSec: 0 },
+      id: 'app-signed-out-desktop-20261124T000000Z', schemaVersion: SCHEMA_VERSION, target: 'app', startUrl: 'https://app.test/', appVersion: 'v1', role: 'signed-out',
+      viewport: { name: 'desktop', width: 1280, height: 800, class: 'desktop' },
+      crawlSet: null, mode: 'bounded', theme: 'default', configHash: 'c'.repeat(64), measureConfigHash: null, exemplar: null, robots: null,
+      startedAt: '', finishedAt: '2026-11-24T00:00:00Z', status: 'complete', stopReason: null,
+      ariadneVersion: '0.1.0', budget: {}, stats: { actionsPerformed: 0, actionsFailed: 0, replays: 0, unreachableStates: 0, blockedRequests: 0, nearDuplicateMerges: 0, budgetSkips: 0, elapsedSec: 0, screenshotSec: 0, auditSec: null, styleSec: null, checkpointSec: 0 },
     },
     states,
     edges,

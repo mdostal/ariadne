@@ -1,0 +1,196 @@
+id: statematcher-flow-config
+epic: ui-complexity-scoring
+title: StateMatcher, measure/priorities config validation, and the crawler's live matching hook (C4)
+status: complete
+complexity: medium
+methodology: bdd
+step: 2a
+core: true
+depends_on: [viewport-presets-crawl-sets]
+metric:
+  applies: false
+  justification: "StateMatcher and the config validators are verified by match and reject cases in test/matcher.test.ts, and the live hook is read-only and changes no crawl behaviour, so there is nothing to measure."
+description: |
+  Implement contract C4: the StateMatcher, flow declarations, the measure config and the
+  priorities file. Live crawl pages and stored states are evaluated by ONE function,
+  `matches(m, p)`, over a `MatchablePage`. The crawler (2c flows mode), the priority frontier and
+  4a flow resolution all share this code path, so it lands first in step 2a.
+  Deliverables:
+  1. `src/measure/matcher.ts`: TextPattern matching, `matches()`, and builders for a MatchablePage
+     from a live RawPage and from a stored State.
+  2. `src/measure/config.ts`: types, validation and loading for `configs/<target>.measure.json`
+     and `configs/<target>.priorities.json`, plus `hashMeasureConfig()`.
+  3. A read-only live matching hook in `src/crawler.ts`. When a measure config is present, each
+     new state is checked against every FlowDecl `to`. The first hit per flow is recorded in memory
+     and `Snapshot.measureConfigHash` is set. Nothing about traversal order changes.
+  This is the 6th link of the crawler serialization chain (after viewport-presets-crawl-sets,
+  before priority-frontier). Contracts: implements C4; consumes C1 (RawPage, State, SnapshotMeta.measureConfigHash).
+acceptance_criteria:
+  - "Given a TextPattern string without '*', when matched against a title, heading, dialog or control name, then it matches only on equality after normalizeName (src/signature.ts:40) on both sides, so 'Step 2 of 3' matches 'step 9 of 9' and differs from 'Step 2'."
+  - "Given a TextPattern string containing '*', when matched, then '*' matches any run of characters (including none) and the comparison is case-insensitive after normalizeName; regex metacharacters in the rest of the pattern are literal."
+  - "Given a route TextPattern, when matched, then it is tested against normalizeRoute output (State.route, or normalizeRoute(raw.url) for a live page), lower-cased, with no normalizeName digit folding; '/settings/*' matches '/settings/:id/billing'."
+  - "Given a TextPattern {re, flags}, when matched, then new RegExp(re, flags ?? 'i') is tested against the un-normalized subject (route string, or the raw trimmed text), and an invalid regex fails config validation with the field path in the message."
+  - "Given a StateMatcher with several fields, when matches() runs, then every present field must match (AND); a matcher with no fields fails validation; `control` matches when any non-hidden control has the given role (if set) and a matching name."
+  - "Given configs with a duplicate flow id, a non-slug id (must match ^[a-z0-9]+(-[a-z0-9]+)*$), a JoinedFlowDecl with fewer than 2 segments or a seam other than 'role-switch', levelsK < 1, a presetFor missing a ViewportClass, or a priorities rule with a non-finite weight, when validateMeasureConfig / validatePriorities run, then each throws ConfigError naming the field."
+  - "Given a crawl of the fixture with a measure config declaring a flow whose `to` matches the wizard's final step, when the crawl finishes, then crawler.goalHits maps that flow id to the matching state id, Snapshot.measureConfigHash equals hashMeasureConfig(config), and the state discovery order equals the same crawl without a measure config."
+  - "Given no measure config file next to the crawl config and no --measure-config flag, when a crawl runs, then Snapshot.measureConfigHash is null and the crawl behaves exactly as before."
+  - "Given the fixture crawl with the live hook enabled, when it finishes, then the fixture's risky controls (Delete, Publish, form submits) are still mapped as activated:false edges and never pressed, the fixture request log shows only GET requests, and the existing assertions in test/crawler.test.ts lines 47-54 still pass."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, when run, then both pass, and test/host-rule.test.ts still finds the sandbox HOME empty."
+  - "[SEC MOD-9] Given a glob with 8 '*' separated by 'a' and a 5,000-character subject that does not match, when matches() runs, then it returns false in under 50 ms; consecutive '*' collapse to one and a pattern with more than 8 '*' fails validation with 'invalid-config'; and `{ re }` patterns are accepted only from tracked config files, never from the overlay."
+steps:
+  - id: research
+    agent: researcher
+    description: |
+      Read src/signature.ts (normalizeRoute :22, normalizeName :40), the current src/crawler.ts
+      addState() (find it by name; it was async-ified by screenshot-capture), src/config.ts
+      loadConfig(), and whatever src/measure/scores.ts declares for FlowDecl / JoinedFlowDecl /
+      EnginePreset / ResolvedMeasureConfig (measure-skeleton may have left placeholders). Check
+      whether src/measure/features.ts exists, and confirm canonicalJson() in src/config.ts (from
+      schema-v2-contract). Record findings in the story's episode notes.
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: TextPattern cases (exact, glob, route, regex), AND semantics, every validation failure, and the live hook on the fixture (hit recorded, order unchanged, safety unchanged)."
+  - id: implement
+    agent: developer
+    depends_on: [behavior-spec]
+    description: |
+      Create src/measure/matcher.ts and src/measure/config.ts with the C4 shapes verbatim. Add
+      `CrawlConfig.measureConfig` (loaded at loadConfig) to src/config.ts and `--measure-config` to
+      the crawl CLI. Add the read-only goal hook to src/crawler.ts addState(). Replace
+      measure-skeleton's C4 placeholder copies in src/measure/scores.ts (FlowId, TextPattern,
+      StateMatcher, FlowDecl, JoinedFlowDecl) with imports from matcher.ts/config.ts. Leave the C5
+      EnginePreset placeholder where it is (flows-resolve moves it into engines/types.ts).
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into test/matcher.test.ts (unit) and test/crawler.test.ts (live hook plus crawl-safety). Run via scripts/env.sh: `scripts/env.sh node --import tsx --test --test-concurrency=1 test/matcher.test.ts test/crawler.test.ts`, then `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Check the C4 shapes are verbatim (no renamed or retyped fields), that matches() is the only matching code path, that the crawler hook never changes traversal or presses anything, and that docs were updated."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/signature.ts, purpose: "normalizeRoute (:22) and normalizeName (:40), reused unchanged; the signature algorithm must not change"}
+    - {path: src/crawler.ts, purpose: "addState() (:452 on main; now async) is the single state-recording point, called from initRoot (:285) and explore (:682)"}
+    - {path: src/config.ts, purpose: "loadConfig() (:219) resolves sibling files relative to the config; canonicalJson()/configHash() from schema-v2-contract"}
+    - {path: src/model.ts, purpose: "RawPage, State, SnapshotMeta.measureConfigHash (v2, C1)"}
+    - {path: src/measure/scores.ts, purpose: "ResolvedMeasureConfig (C2) references FlowDecl, JoinedFlowDecl, EnginePreset"}
+    - {path: test/crawler.test.ts, purpose: "crawl-safety assertions (:47-54) that must keep passing"}
+files_to_modify:
+  - {file: src/measure/matcher.ts, change: "NEW. TextPattern, StateMatcher, MatchablePage, matches(), matchText(), matchablePageFromRaw(raw, sigCfg), matchablePageFromState(st). SEC MOD-9: matchText() uses the linear segment scan for globs (no RegExp built from a glob); exports MAX_GLOB_STARS = 8, validateTextPattern(p, { allowRegex }) and literalText(s) ('*' replaced by a space, whitespace collapsed), which matchText also applies to the SUBJECT of name fields before normalizeName"}
+  - {file: src/measure/config.ts, change: "NEW. FlowId, FlowDecl, JoinedFlowDecl, MeasureConfig, PrioritiesFile; validateMeasureConfig, validatePriorities, loadMeasureConfig, loadPriorities, hashMeasureConfig. SEC MOD-9: validateMeasureConfig and validatePriorities call validateTextPattern with allowRegex true (tracked files); more than 8 '*' is 'invalid-config'"}
+  - {file: src/measure/scores.ts, change: "Replace measure-skeleton's C4 placeholder copies (FlowId, TextPattern, StateMatcher, FlowDecl, JoinedFlowDecl) with imports; keep the EnginePreset and FeatureId placeholders; no shape change"}
+  - {file: src/config.ts, change: "CrawlConfig.measureConfig: MeasureConfig | null; loadConfig loads and validates <configDir>/<target>.measure.json when present (or the --measure-config file), else null. Because it is part of CrawlConfig, configHash covers its contents, never a machine path"}
+  - {file: src/crawler.ts, change: "Read cfg.measureConfig; addState() checks every FlowDecl.to; private goalHits Map<FlowId, string> with a read-only getter; set snapshot.measureConfigHash"}
+  - {file: src/cli/crawl.ts, change: "--measure-config <file> overrides the sibling-file default (or src/cli.ts if the split has not happened)"}
+  - {file: test/matcher.test.ts, change: "NEW. Unit tests for every TextPattern/StateMatcher/validation AC. SEC MOD-9: 8-star glob against a 5,000-character non-matching subject under 50 ms; '**' equals '*'; 9 stars rejected; `{ re }` rejected when allowRegex is false; literalText cases"}
+  - {file: test/crawler.test.ts, change: "Live-hook test on the fixture: goalHits, measureConfigHash, unchanged order, crawl-safety"}
+  - {file: docs/flows.md, change: "NEW. StateMatcher section: pattern rules, AND semantics, match precedence (C4), flow id rules"}
+  - {file: docs/graph-schema.md, change: "Note that Snapshot.measureConfigHash is now filled (no field change)"}
+  - {file: README.md, change: "Document configs/<target>.measure.json, configs/<target>.priorities.json and --measure-config"}
+code_examples:
+  - title: normalizeName is the text normaliser every name pattern goes through
+    file: src/signature.ts
+    snippet: |
+      export function normalizeName(name: string): string {
+        return name
+          .toLowerCase()
+          .replace(/\d+([.,:]\d+)*/g, '#')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 80);
+      }
+  - title: addState is where the live hook goes (main@6c8d554 shape)
+    file: src/crawler.ts
+    snippet: |
+      private addState(raw: RawPage, depth: number, parent: string | null, via: ActionRef | null, entryUrl: string | null): State {
+        const { id, parts } = this.sig(raw);
+        const st: State = {
+          id,
+          url: raw.url,
+          route: parts.route,
+          ...
+        this.states.set(id, st);
+  - title: loadConfig resolves sibling paths relative to the config file
+    file: src/config.ts
+    snippet: |
+      export function loadConfig(path: string): CrawlConfig {
+        const raw = JSON.parse(readFileSync(path, 'utf8'));
+        const cfg = buildConfig(raw);
+        if (cfg.role.storageState) cfg.role.storageState = resolve(dirname(path), cfg.role.storageState);
+        return cfg;
+      }
+design_decisions:
+  - decision: "Name fields (title, heading, dialog, control.name) compare normalizeName(pattern) with normalizeName(subject). Routes compare the lower-cased pattern with the lower-cased normalizeRoute output. Glob patterns are matched by a non-backtracking segment scan (split on '*' after collapsing consecutive '*', first and last segment anchored, middle segments found left to right with indexOf); a glob is never converted to a '.*' regex, and a pattern may hold at most 8 '*' (SEC MOD-9). Regex patterns test the un-normalized subject with flags defaulting to 'i'."
+    rationale: "C4 says string patterns are case-insensitive after normalizeName. Folding digits in routes would break ':id' templates. Regex users need the raw text to match digits."
+  - decision: "matchablePageFromState uses State.route/title/headings/dialogs and the non-hidden controls' {role, name}. matchablePageFromRaw uses normalizeRoute(raw.url, cfg.signature) and the same projection of RawPage. Both live in matcher.ts."
+    rationale: "One code path for live and stored evaluation (Phase 2a change 1)."
+  - decision: "The live hook is read-only. It records goal hits and the measure config hash, and changes no priority, traversal, edge or schema field. The goal heuristic belongs to crawl-mode-flows (2c)."
+    rationale: "Keeps this chain link small and leaves BFS order provably unchanged."
+  - decision: "FeatureId and EnginePreset are imported from where they are currently declared: FeatureId from src/measure/features.ts if feature-inventory has landed, else measure-skeleton's placeholder in src/measure/scores.ts; EnginePreset from src/measure/engines/types.ts if flows-resolve has landed, else the scores.ts placeholder. This story creates neither file."
+    rationale: "C7 (feature-inventory) and C5 (flows-resolve) own those types and files. Importing the placeholders keeps the C4 shape exact without colliding with their owners."
+  - decision: "The measure config is loaded into CrawlConfig.measureConfig at loadConfig time, not passed as a path."
+    rationale: "configHash (schema-v2-contract: cfg minus outDir and storageState) then covers the flows by content and stays machine-independent. CrawlSetOptions (C9) needs no new field, because the config carries it."
+  - decision: "hashMeasureConfig = sha256 hex of canonicalJson(measureConfig), using canonicalJson() from src/config.ts (schema-v2-contract)."
+    rationale: "measureConfigHash must equal what scores.json staleness compares (C2 'measure-config-changed'). One canonical helper for every hash."
+  - decision: "DO: matcher, config validation, live hook, docs. DO NOT: frontier or priority scoring (priority-frontier), goal heuristic or walkthroughs (crawl-mode-flows), flow resolution (flows-resolve), any change to src/signature.ts, any new schema field."
+    rationale: "Scope boundary. Each excluded item has its own story."
+  - decision: "[SEC MOD-9] `{ re }` patterns are a tracked-config feature only: validateTextPattern(p, { allowRegex }) is called with allowRegex true for configs/<target>.measure.json and configs/<target>.priorities.json and false for anything read from the ARIADNE_HOME overlay (target-overlay-cli and flows-accept-cli use the false form). matcher.ts also exports literalText(s), which replaces '*' with a space; matchText applies it to the subject of name fields, and flow-suggester applies it to every crawled name it turns into a pattern, so a sanitised suggestion still matches the control it came from."
+    rationale: "Verdict MOD-9: '*' became '.*', which backtracks polynomially on long routes inside the crawler and the read path, and overlay patterns arrive from the UI and from crawled control names. The subject-side literalText fold is an addition to the verdict, needed so flow-suggester's '*'-free matchers keep matching."
+cross_cutting:
+  - {concern: crawl-safety, action: "The hook only reads the collected page. Re-run test/crawler.test.ts with the hook on: risky controls are still activated:false edges, the fixture request log shows only GETs, and Publish/Delete/form submits are never requested. Run the crawl-safety checklist in the review step."}
+  - {concern: documentation, action: "Create docs/flows.md with the StateMatcher section (pattern semantics, AND, precedence, flow id slug rules). Add the measure and priorities config files and --measure-config to README.md. Note in docs/graph-schema.md that Snapshot.measureConfigHash is now populated."}
+  - {concern: snapshot-schema-sync, action: "No field is added. Snapshot.measureConfigHash (already in v2) is now filled. Confirm the store round-trip test covers a non-null value."}
+  - {concern: security, action: "Verdict MOD-9: linear-time glob matching, at most 8 '*', consecutive '*' collapsed; `{ re }` only from tracked config files; literalText() shared with flow-suggester so crawled text never acts as a wildcard."}
+risks:
+  - {severity: medium, description: "Glob and regex semantics drift between live and stored evaluation (R13-like drift).", mitigation: "One matches() over MatchablePage, with a unit test that evaluates the same fixture page live and from the stored State and gets equal results."}
+  - {severity: medium, description: "Editing crawler.ts collides with another crawler story (R25).", mitigation: "Serialized chain: starts only after viewport-presets-crawl-sets; priority-frontier waits for this story."}
+  - {severity: low, description: "measure-skeleton left FlowDecl placeholders whose shape differs from C4.", mitigation: "The research step inventories them, and the implement step replaces them with imports. The type-check proves it."}
+  - {severity: medium, description: "[SEC MOD-9] A tracked-config `{ re }` pattern can still backtrack badly.", mitigation: "Tracked config is written by a person and reviewed in git; regex stays out of the overlay and out of crawled text; the glob path is linear and capped at 8 stars."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type TextPattern =
+        | string                                 // exact, or glob when it contains '*' (any run of characters);
+                                                 // case-insensitive after normalizeName (src/signature.ts:40)
+        | { re: string; flags?: string };        // explicit regex; no '/.../' string convention
+      export interface StateMatcher {            // all present fields must match (AND); at least one field
+        route?: TextPattern; title?: TextPattern; heading?: TextPattern; dialog?: TextPattern;
+        control?: { role?: string; name: TextPattern };   // in `to`: the last step presses it (may be blocked)
+      }
+      export interface MatchablePage { route: string; title: string; headings: string[]; dialogs: string[];
+        controls: { role: string; name: string }[] }
+      export function matches(m: StateMatcher, p: MatchablePage): boolean;
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type FlowId = string;               // config: declared id; auto: `auto:${stateId}`
+      export interface FlowDecl { id: FlowId; name: string; from?: StateMatcher; to: StateMatcher; via?: StateMatcher[]; }
+      export interface JoinedFlowDecl { id: FlowId; name: string;
+        segments: { role: string; config: string; from?: StateMatcher; to: StateMatcher; via?: StateMatcher[] }[];
+        seam: 'role-switch'; }
+      export interface MeasureConfig { measureConfigVersion: 1; target: string; flows: (FlowDecl | JoinedFlowDecl)[];
+        presets: Record<string, EnginePreset>; presetFor: Record<ViewportClass, string>; levelsK: number; }
+      export interface PrioritiesFile { prioritiesVersion: 1; target: string;
+        rules: { match: { route: TextPattern } | { feature: FeatureId }; weight: number }[]; }  // weight may be < 0
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Match precedence when several states satisfy `from` or `to`: the lowest approximate cost wins, then
+      fewer hops, then the lower discovery order. The same order applies to `via`.
+      Crawler serialization: screenshot-capture → collector-structure-facts → robots-txt-respect →
+      excluded-route-edges → viewport-presets-crawl-sets → statematcher-flow-config → priority-frontier →
+      depth-semantics-best-first → crawl-mode-full → crawl-mode-flows → target-overlay-cli → flow-suggester
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Decision 6 (affirmed): config flows have a required, unique `id` slug that is never reused once rated.
+      Auto flows are `auto:<stateId>`. Accepted suggestions become `sugg-<shortid>`, renamable only while unrated.
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "src/read/scores.ts builds the current measure config from scores.measureConfig.target (the file's own claim): take the target from the snapshot's graph.json instead when the measure config becomes real."

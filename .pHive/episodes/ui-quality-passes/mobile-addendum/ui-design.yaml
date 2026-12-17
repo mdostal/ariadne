@@ -1,0 +1,16 @@
+step_id: ui-design
+status: completed
+timestamp: "2026-12-05T01:18:34Z"
+artifacts:
+  - .pHive/design/ariadne-ui-g1/mobile-addendum.md
+  - .pHive/design/ariadne-ui-g1/mobile-addendum.html
+  - .pHive/design/ariadne-ui-g1/brief.md
+  - .pHive/design/index.yaml
+  - .pHive/epics/ui-quality-passes/specs/mobile-addendum.feature
+notes: >-
+  /hive:design invoked with topic ariadne-ui-g1; dispatch resolved inline. Deviations, recorded in the
+  addendum's header: no ui-designer subagent (builder rule; the builder followed ui-designer.md and
+  wireframe-protocol.md itself), Frame0 absent so ASCII plus HTML, touchpoints replaced by the story's
+  pending sign-off, brief.md edited (five edits marked proposed) instead of overwritten, selected.txt not
+  touched. Decisions: View options disclosure for the phone context bar; chrome_max_fraction_phone 0.45;
+  primary selector lists that start at the notice or legend.

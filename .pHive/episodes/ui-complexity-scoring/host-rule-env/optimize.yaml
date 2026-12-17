@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-21T04:56:44Z"
+artifacts: [scripts/, src/crawler.ts, src/cli.ts, package.json, test/host-rule.test.ts, docs/decisions.md]

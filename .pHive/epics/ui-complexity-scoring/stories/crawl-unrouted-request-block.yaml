@@ -1,0 +1,93 @@
+id: crawl-unrouted-request-block
+epic: ui-complexity-scoring
+title: "Crawl safety: block requests that bypass context.route (WebSocket, SharedWorker, pagehide beacons)"
+status: complete
+complexity: medium
+methodology: bdd
+step: 1b
+core: true
+depends_on: [robots-txt-respect]
+metric:
+  applies: true
+  name: crawl.unrouted_mutations_reaching_target
+  direction: down
+  unit: count
+  baseline: 3
+  target: 0
+  window: story-integrate
+  source: {kind: manual, ref: "fixture probe: POST /api/no/shared, POST /api/no/beacon-pagehide, WebSocket DELETE frame"}
+  verify_at: test
+  owner: tester
+description: |
+  ADDED DURING EXECUTION (2026-11-22). The third review of robots-txt-respect found a CRITICAL,
+  PRE-EXISTING hole in decision D3 ("every non-GET/HEAD/OPTIONS request is aborted"). It is present
+  on base ddac7f0 and in the committed crawler, so it is not caused by robots-txt-respect. With the
+  default config, three request kinds skip Playwright's context.route entirely, so neither
+  blockMutatingRequests nor blockRequestPatterns sees them:
+  - requests made by a SharedWorker (POST /api/no/shared reached the fixture on every page load);
+  - navigator.sendBeacon fired on pagehide/unload (POST /api/no/beacon-pagehide reached the fixture);
+  - WebSocket connections and frames (the upgrade and a "DELETE everything" frame reached the fixture).
+  serviceWorkers: 'block' covers service workers only.
+  Close all three before any further real-site crawl (flayr-signed-out-recrawl depends on this story):
+  - WebSockets: context.routeWebSocket (or the equivalent in Playwright 1.64.1) closes every WebSocket
+    unless an explicit future allowlist permits it (none in Epic 1). Record the count in stats.blockedRequests.
+  - SharedWorker: an init script (context.addInitScript) removes or neutralises window.SharedWorker so
+    the page cannot start one (constructor throws or returns an inert stub). Record it in stats.
+  - Beacons: the init script replaces navigator.sendBeacon with a version that drops (returns false)
+    any beacon whose URL would be blocked: always, because beacons are POSTs and none are allowlisted
+    by default. With an allowlist (mutatingAllowPatterns), delegate to a route-visible fetch with keepalive
+    so the request goes through context.route and gets the normal checks.
+  - Speculation rules (from the robots-txt-respect round-4 review): a page's <script type="speculationrules">
+    prefetch and prerender requests are seen by neither context.route nor the CDP Fetch session.
+    /private/prerender, /private/sprefetch, a redirect hop into /private/r-pre and a prerender of
+    /_vercel/insights/pre (block-listed) all reached the server (GET only; no prerendered script ran).
+    Chromium flags tried did not disable it. Neutralise speculation rules (e.g. the init script removes
+    script[type=speculationrules] and blocks HTMLScriptElement.supports("speculationrules"), or a CSP that
+    forbids them) and pin it with a test.
+  Also re-check: dedicated Workers' fetches, prerendered pages, a[ping], CSP report-uri/report-to,
+  and keepalive fetch on pagehide. The third review saw all of these blocked; pin them with tests.
+acceptance_criteria:
+  - "Given a fixture page with <script type=\"speculationrules\"> prefetch and prerender rules (including to a robots-disallowed path, a block-listed path and a redirect into /private/), when it is crawled, then none of those URLs is requested."
+  - "Given the default config and a fixture page that opens a WebSocket and sends a 'DELETE everything' frame, when it is crawled, then no WebSocket upgrade or frame reaches the fixture server and stats.blockedRequests counts it."
+  - "Given a fixture page that starts a SharedWorker which POSTs, when it is crawled, then the POST never reaches the fixture and the page still renders (window.SharedWorker is inert)."
+  - "Given a fixture page that calls navigator.sendBeacon (string, Blob, FormData) on pagehide and on unload, when the crawler navigates away from it, then no beacon reaches the fixture."
+  - "Given mutatingAllowPatterns that match a beacon URL, when a beacon is sent, then exactly one request reaches the fixture, through context.route (visible in the request log), never two."
+  - "Given dedicated Worker fetch POST, keepalive fetch on pagehide, a[ping], a CSP report and a prerendered page, when crawled with the default config, then none of their non-GET requests reach the fixture (regression tests pinning what the review saw)."
+  - "Given the full suite, then test/safety.test.ts and test/crawler.test.ts pass unchanged, the politeness spacing is unchanged and risky controls stay unpressed."
+  - "Given docs/decisions.md D3, then it lists the request kinds that bypass context.route and how each is closed, and README's safety section is updated."
+steps:
+  - {id: research, description: "Reproduce the three bypasses against the fixture at base; confirm Playwright 1.64.1's routeWebSocket API and init-script ordering (before page scripts).", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Add the WebSocket route, the SharedWorker and sendBeacon init script, and fixture routes; update D3 and README.", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive tests from the behavior specs; run via the lane wrapper", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Independent review with a security lens: try to get any non-GET request or WebSocket frame to the fixture by any browser mechanism", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", browser: playwright 1.64.1}
+  key_files:
+    - {path: src/crawler.ts, purpose: "launch(): browser context options, context.route interceptor, init scripts"}
+    - {path: src/safety.ts, purpose: "safety rules; blockMutatingRequests / mutatingAllowPatterns / blockRequestPatterns"}
+    - {path: test/fixtures/pages/v2-policy.ts, purpose: "fixture policy pages; add the bypass probe pages here"}
+files_to_modify:
+  - {file: src/crawler.ts, change: "routeWebSocket block; init script neutralising SharedWorker and filtering sendBeacon; stats"}
+  - {file: test/fixtures/pages/v2-policy.ts, change: "probe pages: WebSocket, SharedWorker, pagehide/unload beacons, worker fetch, ping, CSP report, prerender"}
+  - {file: test/fixtures/server.ts, change: "WebSocket endpoint that records upgrades and frames; record all POSTs"}
+  - {file: test/fixtures/README.md, change: "route table rows"}
+  - {file: test/unrouted-requests.test.ts, change: "NEW: the ACs"}
+  - {file: docs/decisions.md, change: "D3: request kinds that bypass context.route and how each is closed"}
+  - {file: README.md, change: "safety section"}
+cross_cutting:
+  - {concern: crawl-safety, action: "This story IS crawl safety: prove D3 holds for every browser request mechanism."}
+  - {concern: documentation, action: "D3 and README safety section."}
+  - {concern: security, action: "Independent security-lens review required; Epic 2 crawls third-party sites."}
+risks:
+  - {severity: high, description: "Init scripts run per frame; a page could capture navigator.sendBeacon before the override.", mitigation: "addInitScript runs before page scripts in every frame; test in iframes and popups too."}
+  - {severity: medium, description: "Neutralising SharedWorker breaks pages that need it.", mitigation: "Ariadne maps UIs; a missing SharedWorker degrades gracefully for nearly all apps. Record it in stats so it shows up."}
+references:
+  - path: .pHive/episodes/ui-complexity-scoring/robots-txt-respect/review.yaml
+    relevant_excerpt: |
+      Third review of robots-txt-respect (2026-11-22): critical, pre-existing: with default config SharedWorker
+      requests and sendBeacon on pagehide skip context.route, so both the mutating-request block and
+      blockRequestPatterns miss them (POST /api/no/shared, POST /api/no/beacon-pagehide reached the server on
+      every page load, identically on base ddac7f0). WebSocket also gets through. context.routeWebSocket is the fix.

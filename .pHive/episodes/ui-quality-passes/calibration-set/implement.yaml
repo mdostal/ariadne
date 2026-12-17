@@ -1,0 +1,17 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T15:40:00Z"
+artifacts:
+  - scripts/ui-quality/make-calibration.ts
+  - scenarios/ui-quality/calibration/set.yaml
+  - test/ui-quality-calibration.test.ts
+model_calls: none
+notes:
+  - "make-calibration.ts: verbs make, verify and check. The instance checks (mode look, data fixture, instance under the sandbox root, no REAL-DATA / TEST-SEED / BUILD-OVERRIDE, build_sha a commit, seed_id equal to git show HEAD:scenarios/ui-quality/seed.id, content_sha256 equal to a fresh hash, base_url, pid and GET 200) all run before the browser is launched; the hash is checked again after the last page, and images move from a staging folder to <root>/images only after that."
+  - "Injection: the in-page code is a plain JavaScript string (PAGE_LIB). It writes styles only with el.style.setProperty and constructed CSSStyleSheets in adoptedStyleSheets, and edits the DOM only by removing elements and inserting a <p> with textContent. Each defect is measured in the page after injection, and the capture fails unless it holds."
+  - "First make against i-3310 (build 0d0e706, seed 88105fd5...): 57 images (30 seeded, 24 clean candidates, 3 injection), every defect check held, every document response carried the nonce style-src CSP, no CSP violation, csp_bypassed false, every request to http://127.0.0.1:3310."
+  - "Schema additions by the owner story (listed in set.yaml's header): top-level image_root, seed_id, build_sha, port, csp_bypassed, entries; per entry view and page_state; kind `injection` (with `injection` and `pair`) for the planted-text images, so they are never counted as clean references; `pair` also links each desktop primary-control-removed entry with its clean twin (the findability pairs calibration-run needs); `token` on the token-and-command entry."
+review_note:
+  # Appended 2026-12-03 after the review (finding 4); the notes above are left as written.
+  - "Superseded by test.yaml for the final set: 55 entries (30 seeded, 22 clean, 3 injection), not 57. The ui-designer rejected cal-44 and cal-53 in round 2; both were dropped without a replacement, and their ids are retired."
+  - "Round 1's images (the 57 above) were made on build 0d0e706 (instance i-3310, 2026-12-02). The committed set was made on build 5c08eca. The two builds differ only in ui/app/progress/page.tsx, and progress is not in the set, so every image in the set is byte-identical between them: the 36 round-1 verdict hashes still standing equal the 5c08eca images."

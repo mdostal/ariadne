@@ -1,0 +1,19 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T03:40:00Z"
+artifacts:
+  - scripts/ui-quality/simman-pre-push.sh
+  - scripts/ui-quality/simman-public-check.ts
+  - test/ui-quality-simman-public.test.ts
+  - "simman:engine/judge.mjs"
+  - "simman:engine/__tests__/judge.test.mjs"
+  - "simman:engine/__tests__/judge-fakes.helpers.mjs"
+  - "simman:engine/__tests__/judge-child-fetch.helpers.mjs"
+simman_head_sha: c81d15e14d65111ec0b39f18e9b9c79a30298ee1
+supersedes_pin: 9600fbaab8a3ec94722f66c2ded16da925ede2b4
+notes:
+  - "proof-grade-home pins c81d15e14d65111ec0b39f18e9b9c79a30298ee1 (integrate marker, simman.head_sha), not the 9600fba the review marker names; see integrate.yaml proof_grade_home_guidance for the reviewer's run guidance (clean environment, --thinking 0 or a small budget for gemini-2.5-flash, no gh release or gh api .../git/refs on SimMan)."
+  - "Hook: refuses the deletion of any branch; on refs/heads/integration/* refuses a remote SHA that is not an ancestor of the pushed SHA, or is not in the local repository; runs simman-public-check.ts on <remote SHA or merge-base with <remote>/main>..<pushed SHA> and on the destination ref name, and refuses on a hit or when the check cannot run."
+  - "Public check: refuses every added or changed binary, image or compressed file unless its path and blob are on BINARY_ALLOWLIST (empty); vault entry names (name and sm_name only) read from `portunus reg json` with no stdin, joined with PLAN_VAULT_NAMES; fails closed with neither; new rules for the bare word pantheon, escaped slashes before it, backslash paths, localhost:<port>, and ghp_, github_pat_ and npm_ tokens."
+  - "Deviation: `portunus list` takes one --project and returns an empty list (exit 0) for an unknown one, so it cannot list every name; the registry dump `portunus reg json` is read instead, and only its name and sm_name fields are kept. An empty or unreadable registry counts as 'cannot read'."
+  - "GOOGLE_GENERATIVE_AI_API_KEY is a vault entry name and also the AI SDK's standard variable, already in SimMan's main branch; it is exempt (PUBLIC_VAULT_NAMES)."

@@ -1,0 +1,30 @@
+# Contract C1, one view of plan ui-quality-passes. Owner: view-manifest; from Step 6 this view's fix
+# story owns this file. Read only through scripts/ui-quality/manifest.ts. Personas are not listed here:
+# the rubric's applicability table (C2) alone says which persona sees which view. `primary` is the
+# main content of the loaded page state; where it does not match (an empty, error or not-found panel),
+# check 11 and capture use #main instead (scripts/ui-quality/manifest.ts, PRIMARY_FALLBACK).
+#
+# View: the Priorities editor of one target (G1 item 8).
+# Page states (brief rule (g)):
+# - loaded; empty (the target's overlay has no priority rules); error (the overlay fails validation or
+#   is from a newer version: "Could not read the overlay").
+# - not-measured, stale and partial coverage do not apply: the view shows overlay rules only.
+# Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
+# 7567073, so neither is a page state here.
+# Checks left out: 4 (the rules table has no sticky column) and 6 (no screenshot or thumbnail).
+# Tests: no keyboard; the view's keyboard assertions are in ui/e2e/priorities.spec.ts, not one of the
+# seven new keyboard specs.
+schema: 1
+id: priorities
+kind: route
+source: ui/app/targets/[target]/priorities/page.tsx
+route: /targets/{target}/priorities
+seed: worst-case
+page_states: { loaded: priorities.loaded, empty: priorities.empty, error: priorities.error }
+primary: ".prio-editor"
+scroll_stops: [0, 0.5, 1]
+sizes: [desktop, phone, tablet, half-window]
+checks: [1, 2, 3, 5, 7, 8, 9, 10, 11]
+tests: [tree, modes]
+exceptions: []
+budgets: []

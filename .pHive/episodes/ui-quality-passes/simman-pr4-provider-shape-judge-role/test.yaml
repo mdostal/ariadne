@@ -1,0 +1,25 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T17:40:00Z"
+artifacts:
+  - "simman:engine/__tests__/providers.test.mjs (+14: return shape per adapter x4, no usage x4, empty reply, odd values, judge role request, redactKey, providerKeys, thrown error scrub)"
+  - "simman:cli/__tests__/config.test.mjs (+6: judge in ROLES, judge block, judge settings checked, [SEC MAJ-3] judge endpoint rejected, [SEC MAJ-3] judge fixed host/header key, run key check ignores judge)"
+  - "simman:cli/__tests__/report-file.test.mjs (+7: usage total with stdout unchanged, no usage without calls, failed call counted, canary with hosted judge and echoed key, URL cap, format characters, query values and credentials)"
+  - "simman:engine/__tests__/phone-auth-block.test.mjs (+2, real Chromium: write while parsing, write after open, splitText; control)"
+  - "test/ui-sandbox.test.ts (+9 in 'simman-pr4-provider-shape-judge-role'; the PR 3 '[C5]' reader assertions moved to a full report; stand-in simman pr4 mode)"
+existing_tests: "Only cli/__tests__/report-file.test.mjs '[SEC MAJ-1] the report holds exactly the allowlisted keys ...' changed (title and 4 assertions): it asserted models = grounding, synth, verify and no usage on a run that makes 2 faked verify calls, which AC 4 and AC 5 contradict. Every other existing test is unchanged (git diff -U0 of the test files shows removals in that test only)."
+negative_controls:
+  - "splitText wrap removed: the [SEC] write/splitText test fails with 'GET /prefetch-split-text' reaching B; restored."
+  - "without the allowlist the three routes do prefetch from B (control test), and document.write/writeln write."
+commands:
+  - {cmd: "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 lane-env.sh ops npm --prefix <feat/provider-return-shape> ci --ignore-scripts", exit: 0}
+  - {cmd: "lane-env.sh ops npm --prefix <feat/provider-return-shape> test @b46c245 (code identical; docs edited after)", exit: 0, pass: "390/390 (361 at 281a421 + 29)"}
+  - {cmd: "node --test engine/__tests__/providers.test.mjs", exit: 0, pass: "51/51"}
+  - {cmd: "node --test cli/__tests__/config.test.mjs", exit: 0, pass: "28/28"}
+  - {cmd: "node --test cli/__tests__/report-file.test.mjs", exit: 0, pass: "31/31"}
+  - {cmd: "node --test --test-name-pattern='write and splitText|document.write' engine/__tests__/phone-auth-block.test.mjs (real Chromium)", exit: 0, pass: "2/2"}
+  - {cmd: "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 lane-env.sh ops npm --prefix <integration-judge> ci --ignore-scripts; npm test @92a3e7c", exit: 0, pass: "441/441 (412 at c7b23e3 + 29), judge canary passed"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "69/69 (60 before + 9)"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+metric: {name: simman.runs_reporting_token_usage, value: 1, target: 1, source: "the PR 4 smoke run's report: usage calls 2, input 2327, output 39 (1 of 1); unit tests assert the shape for every adapter"}

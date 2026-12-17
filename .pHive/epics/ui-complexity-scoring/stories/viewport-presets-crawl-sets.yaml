@@ -1,0 +1,155 @@
+id: viewport-presets-crawl-sets
+epic: ui-complexity-scoring
+title: Viewport presets (desktop/tablet/mobile, WxH) and a crawl-set runner holding one lock via LockHandle
+status: complete
+complexity: high
+methodology: bdd
+step: 1c
+core: true
+depends_on: [screenshot-capture, excluded-route-edges]
+metric:
+  applies: false
+  justification: "Presets and the set runner are verified by exact set.json contents and a single-lock-acquisition counter on the fixture; the real three-viewport crawl that proves them on flayr is counted by flayr-signed-out-recrawl."
+description: |
+  Make viewports configurable and group a multi-viewport crawl into one crawl set, so that
+  `ariadne crawl --viewports desktop,tablet,mobile` writes one snapshot per viewport under one lock
+  acquisition and one set id, with a `runs/sets/<setId>/set.json` manifest.
+  Implements contract C10 (ViewportSpec, ResolvedViewport, CrawlSetManifest) and the C9 parts that
+  shape the set runner: `CrawlSetOptions`, `runCrawlSet(opts & { lockHeld?: LockHandle })` and the
+  single-lock-owner rule (R22: `acquireLock` is not re-entrant). The lock call moves out of
+  `src/cli.ts:45` into the runner; the runner skips acquiring when it is handed a `LockHandle`, which
+  is how the 2a queue worker (`crawl-run-queue`) will call it.
+  It fills the C1 fields `Snapshot.viewport.class` and `Snapshot.crawlSet` (added nullable by
+  `schema-v2-contract`; this story adds no field).
+  This story is a link in the serialized crawler chain (it edits `src/crawler.ts`):
+  excluded-route-edges -> viewport-presets-crawl-sets -> statematcher-flow-config.
+  `auto` viewports are parsed here but resolved by `breakpoints-auto`; modes and the frontier are 2a.
+acceptance_criteria:
+  - "Given no viewports in the config, when the config loads, then DEFAULT_VIEWPORTS is exactly desktop 1440x900, tablet 768x1024 (isMobile true, hasTouch true) and mobile 390x844 (isMobile true, hasTouch true), and `phone` resolves to the mobile preset with class 'mobile'."
+  - "Given `--viewports desktop,1000x700,1200x800,touch`, when the list is split (a bare `touch` token attaches to the WxH before it), then it yields three ResolvedViewports: desktop (class desktop, source preset), 1000x700 (class custom, source custom, no touch) and 1200x800 (class custom, source custom, isMobile and hasTouch true); an invalid spec ('0x700', 'huge', a leading 'touch') fails with ConfigError before any browser launches."
+  - "Given the fixture app and `runCrawlSet` with viewports desktop,tablet,mobile and no lockHeld, when it runs, then acquireLock is called exactly once for the whole set, three member snapshots are written in that order, each has `crawlSet` equal to the set id and the right `viewport.class`, and `runs/sets/<setId>/set.json` validates against CrawlSetManifest with status 'complete' and three member entries."
+  - "Given a LockHandle passed as `lockHeld`, when `runCrawlSet` runs, then acquireLock is never called (counter test via the injected deps seam) and the handle is not released by the runner."
+  - "Given another live process holds the crawl lock, when `ariadne crawl --viewports desktop,mobile` starts, then it exits non-zero with the LockError message and writes no set.json."
+  - "Given a set whose second member was stopped by `--session-limit`, when the runner exits, then that member's status is 'interrupted', later members stay 'pending', set status is 'unfinished', and `ariadne crawl --config <cfg> --resume-set <setId>` resumes that member from its checkpoint and then runs the pending ones."
+  - "Given the fixture at all three viewports, when the set crawl finishes, then the fixture request log shows the risky controls (the wizard's Publish, /deleted, /signup-done, /checkout) were never requested at any viewport and every request that reached the server was GET (mutating requests aborted)."
+  - "Given `npm test` and `npm run typecheck` run through `scripts/env.sh`, then both pass, every test uses a temp ARIADNE_LOCK (never the machine lock), and the sandbox HOME is still empty afterwards (host rule)."
+steps:
+  - {id: research, description: "Read src/config.ts (DEFAULT_VIEWPORTS :97-100, validate), src/cli.ts (:45 lock), src/lock.ts, src/crawler.ts (constructor viewport lookup, launch() device choice, newSnapshot()), and the 1a/1b changes already on the branch; confirm Playwright device names 'Desktop Chrome', 'iPad (gen 7)', 'iPhone 13' exist in the installed playwright 1.64.1", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: preset resolution, WxH parsing, one lock per set, lockHeld skips acquiring, lock-held refusal, unfinished set + --resume-set, crawl-safety at every viewport", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Presets + ViewportSpec parsing + configHash helper in src/config.ts; LockHandle + acquireLockHandle() in src/lock.ts; new src/crawl/crawl-set.ts with runCrawlSet and set.json writer; crawler accepts a ResolvedViewport and crawlSet and stamps them; CLI --viewports / --resume-set dispatch with the lock moved into the runner", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive tests from the behavior specs (test/viewports.test.ts, test/crawl-set.test.ts, test/config.test.ts additions, crawl-safety assertions in test/crawl-set.test.ts); run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check the single-lock-owner rule (exactly one acquire site per unit of work, never inside a lockHeld path), C10 field names verbatim, crawl-safety checklist, docs D9 + D4 amended", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/config.ts, purpose: "DEFAULT_VIEWPORTS (:97-100), CrawlConfig.viewports, validate(), loadConfig()"}
+    - {path: src/cli.ts, purpose: "crawl subcommand; acquireLock at :45 moves into the runner"}
+    - {path: src/lock.ts, purpose: "acquireLock (wx open, live-pid check, NOT re-entrant), defaultLockPath (amended by host-rule-env)"}
+    - {path: src/crawler.ts, purpose: "Crawler constructor viewport lookup, launch() device + context options, newSnapshot() id and viewport, SIGINT/SIGTERM requestStop"}
+    - {path: src/model.ts, purpose: "C1 SnapshotMeta.viewport (Viewport & {class}), crawlSet, ViewportClass (from schema-v2-contract)"}
+    - {path: src/paths.ts, purpose: "runs root resolution (ARIADNE_RUNS else config outDir), created by host-rule-env"}
+    - {path: test/crawler.test.ts, purpose: "pattern: fixture server, cfgFor(), fx.hits request log, crawl-safety assertions"}
+    - {path: test/lock.test.ts, purpose: "pattern: temp lock path, LockError assertions"}
+files_to_modify:
+  - {file: src/config.ts, change: "DEFAULT_VIEWPORTS -> desktop 1440x900, tablet 768x1024 touch, mobile 390x844 touch; `phone` alias; parseViewportSpec()/resolveViewports(specs, cfg, auto?) per C10; configHash(cfg) = sha256 of canonical JSON of the resolved config minus outDir and role.storageState (reuse unchanged if an earlier story already exported it)"}
+  - {file: src/lock.ts, change: "add `export interface LockHandle { readonly path: string; release(): void }` (C9 shape verbatim) and `acquireLockHandle(path?, info?): LockHandle` wrapping acquireLock (crawl-run-queue reuses it; it must import LockHandle from src/lock.ts, not redeclare it); acquireLock itself unchanged"}
+  - {file: src/crawl/crawl-set.ts, change: "NEW: runCrawlSet(opts: CrawlSetOptions & { lockHeld?: LockHandle }, _deps?) running members in sequence under one lock, writing runs/sets/<setId>/set.json atomically (writeFileAtomic) after every member transition"}
+  - {file: src/crawler.ts, change: "CrawlOptions gains resolvedViewport?: ResolvedViewport and crawlSet?: string | null; newSnapshot() stamps viewport.class and crawlSet; launch() picks the UA base by class (desktop/custom-non-touch: 'Desktop Chrome', tablet: 'iPad (gen 7)', mobile and custom touch: 'iPhone 13'); nothing else in the crawl loop changes"}
+  - {file: src/cli.ts, change: "crawl: --viewports <spec,...> (and --viewport kept as a one-item alias), --resume-set <setId>, --member <viewportName>; calls runCrawlSet; no acquireLock call left in the CLI (if the CLI was already split into src/cli/crawl.ts, edit that file instead)"}
+  - {file: test/viewports.test.ts, change: "NEW: preset, alias, WxH, touch, invalid-spec tests"}
+  - {file: test/crawl-set.test.ts, change: "NEW: fixture set of 3 under one lock, lockHeld counter test, lock-held refusal, unfinished + resume-set, crawl-safety request-log assertions per viewport"}
+  - {file: test/config.test.ts, change: "default viewport assertions updated to the new presets"}
+  - {file: docs/decisions.md, change: "D9 (viewports, presets, crawl sets, set.json); D4 amended: lock acquired once per unit of work in the set runner, LockHandle, never re-entrant"}
+  - {file: docs/graph-schema.md, change: "set.json (CrawlSetManifest) format; Snapshot.viewport.class and crawlSet now filled"}
+  - {file: README.md, change: "crawl --viewports / --resume-set / --member usage"}
+code_examples:
+  - title: "Today's lock site in the CLI (moves into the runner)"
+    file: src/cli.ts
+    snippet: |
+      validate(cfg);
+      const release = acquireLock(undefined, `${cfg.target}/${cfg.role.name}/${values.viewport}`);
+      try {
+        const { graph, runDir } = await crawl({
+          config: cfg,
+          viewport: values.viewport!,
+          resumeDir: values.resume,
+      ...
+      } finally {
+        release();
+      }
+  - title: "Today's presets (replaced)"
+    file: src/config.ts
+    snippet: |
+      export const DEFAULT_VIEWPORTS: Record<string, Viewport> = {
+        desktop: { name: 'desktop', width: 1280, height: 800 },
+        phone: { name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true },
+      };
+  - title: "Device choice in launch() (extended with a tablet branch)"
+    file: src/crawler.ts
+    snippet: |
+      this.browser = await chromium.launch({ headless: this.cfg.headless });
+      const base = this.vp.isMobile ? devices['iPhone 13'] : devices['Desktop Chrome'];
+      this.context = await this.browser.newContext({
+        viewport: { width: this.vp.width, height: this.vp.height },
+        isMobile: this.vp.isMobile ?? false,
+        hasTouch: this.vp.hasTouch ?? false,
+        deviceScaleFactor: 1,
+design_decisions:
+  - {decision: "Every `ariadne crawl` goes through runCrawlSet; a single `--viewport x` is a set of one with its own set id.", rationale: "One code path owns the lock (R22) and every new snapshot has a crawlSet, so the UI never special-cases loose snapshots."}
+  - {decision: "LockHandle and acquireLockHandle() live in src/lock.ts (C9 shape verbatim) and this story owns them; crawl-run-queue (2a) imports both from src/lock.ts and must not redeclare them.", rationale: "The set runner needs the type in 1c, before the queue exists; one declaration, no duplicate shapes."}
+  - {decision: "acquireLock stays non-re-entrant; runCrawlSet calls acquireLockHandle() exactly once when lockHeld is absent and never when it is present; it releases only a handle it acquired.", rationale: "Outline R22: making the lock re-entrant would hide double-acquisition bugs."}
+  - {decision: "`--viewports` is split on commas and a bare `touch` token is folded into the preceding `WxH` token, giving the C10 literal `${W}x${H},touch`.", rationale: "C10's touch spec itself contains a comma; this keeps the comma-separated flag unambiguous."}
+  - {decision: "Name resolution order for a spec: config `viewports` key first, then built-in presets; class = the name when it is desktop/tablet/mobile, 'mobile' for phone, 'custom' otherwise. `WxH` -> class custom, source custom; `WxH,touch` adds isMobile and hasTouch.", rationale: "Target configs can override a preset without losing its class (curves are keyed by class)."}
+  - {decision: "`auto` is parsed but resolveViewports throws ConfigError('viewport \"auto\" needs breakpoints-auto') unless an auto resolver is injected.", rationale: "breakpoints-auto supplies the resolver; this story stays inside its slice."}
+  - {decision: "Members run in the given order; sessionLimitSec bounds each member's session; a member stopped by signal stops the set (later members stay pending). Set status: complete when every member is complete or budget-exhausted, unfinished otherwise once the runner exits, running while it runs.", rationale: "Matches C9 (a chunk is one member session) and gives the UI an honest unfinished badge."}
+  - {decision: "Set id `${target}-${role}-set-${UTC stamp}` (crawler stamp() format); member snapshot ids and run dirs keep today's `${target}-${role}-${viewport}-${stamp}` under the runs root; set.json at <runsRoot>/sets/<setId>/set.json. Mode is always 'bounded' in 1c and `breakpoints` is null.", rationale: "C10 verbatim; modes arrive in 2a."}
+  - {decision: "DO NOT: add a --mode flag, touch the BFS loop or checkpoint format, add schema fields, resolve `auto`, register jobs, or change safety rules.", rationale: "Scope boundary: those belong to 2a, breakpoints-auto, schema-v2-contract and the queue."}
+cross_cutting:
+  - {concern: crawl-safety, action: "Run the crawl-safety checklist at all three viewports: risky controls still activated:false and never requested (fixture hits log), non-GET/HEAD/OPTIONS still aborted, typing never presses Enter, politeness delay and load wait still apply before each member. Touch contexts must not add tap actions."}
+  - {concern: snapshot-schema-sync, action: "Fill only (Snapshot.viewport.class, Snapshot.crawlSet); no new field. Extend the store round-trip test so both fields survive graph.json and graph.sqlite with real values."}
+  - {concern: documentation, action: "docs/decisions.md D9 (new) and D4 amended (one lock owner, LockHandle); docs/graph-schema.md set.json format and filled fields; README crawl --viewports/--resume-set/--member."}
+risks:
+  - {severity: high, description: "R22: a second acquireLock in the same pid throws LockError that looks like 'another crawl is running'.", mitigation: "Counter test via the _deps seam: one acquire per CLI set, zero with lockHeld."}
+  - {severity: medium, description: "R25: this story edits src/crawler.ts while other crawler stories are in flight.", mitigation: "It sits on the serialized chain after excluded-route-edges; re-run the full crawl-safety fixture suite."}
+  - {severity: medium, description: "Tests taking the machine lock collide with a real crawl on dragon (flayr-signed-out-recrawl).", mitigation: "Every test sets ARIADNE_LOCK to a temp file."}
+  - {severity: low, description: "Tablet emulation UA may make some sites serve the phone layout.", mitigation: "Class comes from the spec, not the served layout; documented in D9."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type ViewportSpec = 'desktop' | 'tablet' | 'mobile' | 'phone' | 'auto'
+        | `${number}x${number}` | `${number}x${number},touch`;
+      export interface ResolvedViewport extends Viewport { class: ViewportClass; source: 'preset' | 'custom' | 'auto' }
+      export interface CrawlSetManifest {        // runs/sets/<setId>/set.json
+        setVersion: 1; id: string;               // `${target}-${role}-set-${UTC stamp}`
+        target: string; role: string; mode: CrawlMode; configPath: string; configHash: string;
+        createdAt: string; viewports: ResolvedViewport[];
+        members: { viewportName: string; snapshotId: string | null; runDir: string | null;
+                   status: SnapshotMeta['status'] | 'pending' }[];
+        status: 'pending' | 'running' | 'complete' | 'unfinished';
+        breakpoints: BreakpointReport | null;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface LockHandle { readonly path: string; release(): void }   // proof the caller holds the lock
+      export interface CrawlSetOptions {
+        config: CrawlConfig; viewports: ViewportSpec[]; mode: CrawlMode; flowsFirst: boolean;
+        resumeSetId: string | null; member: string | null;     // member: run only this viewport (queue cycles)
+        sessionLimitSec: number | null; totals: { states: number | null; timeSec: number | null };
+      }
+      export function runCrawlSet(opts: CrawlSetOptions & { lockHeld?: LockHandle }): Promise<CrawlSetManifest>;
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Single lock owner. acquireLock (src/lock.ts) is not re-entrant: a second call from the same live pid
+      throws LockError (R22). The worker acquires once per cycle and passes the LockHandle to
+      runCrawlSet({ lockHeld }), and the runner skips acquiring when it gets one. `ariadne crawl` without a
+      handle acquires for itself (the call moves from src/cli.ts:45 into the runner).
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 1c: DEFAULT_VIEWPORTS (:97-100; desktop 1280x800 and phone today) becomes desktop 1440x900,
+      tablet 768x1024 (touch) and mobile 390x844 (touch), with `phone` as an alias for mobile.
+      src/crawl/crawl-set.ts runs the viewports in sequence under one lock acquisition ... stamps crawlSet
+      and viewport.class into each member and writes runs/sets/<setId>/set.json (C10).
+      Validation: a set groups 3 snapshots under one lock and one id; a custom WxH is honoured; the
+      wizard's Publish is never pressed at any viewport.

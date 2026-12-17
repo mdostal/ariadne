@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "state-detail",
+  "check": "check-11",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-state-detail",
+  "recorded": "2026-12-16",
+  "note": "At phone the labelled header is 49px; with the back link, h1, the verdict, Skip to findings and the overlay controls before it, .state-detail starts 382 to 629px down (45 to 75% of 844), over chrome_max_fraction_phone (40%)."
+}

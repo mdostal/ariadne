@@ -1,0 +1,121 @@
+id: ui-viewport-switcher
+epic: ui-complexity-scoring
+title: Viewport switcher on state detail - jump to the "same route" in other viewports, with match, no-match and several-matches states
+status: complete
+complexity: medium
+methodology: bdd
+step: 1d
+core: true
+depends_on: [ui-state-detail, viewport-presets-crawl-sets]
+metric:
+  applies: true
+  name: ui.axe_violations.viewport_switcher
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/viewport-switcher.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans (match, no-match, several-matches and not-crawled states)"
+  verify_at: test
+  owner: tester
+description: |
+  Build the switcher half of G1 item 3: on state detail, a `ViewportSwitcher` lists every other member
+  of the state's crawl set and jumps to the state with the same route there. It is labelled "same route",
+  never "same state", because a route can render differently per viewport (mobile hamburger menus).
+  It implements the C11 read function `sameRoute(setId, snapshotId, stateId)` in `src/read/sets.ts`,
+  using the pure key and builder from `src/measure/same-route.ts` (from `measure-crawl-set-input`), so
+  the UI and `scores-set.json` (C2 `SetScoresFile.sameRoute`) agree by construction.
+  Three designed states from G1: one match (a link), no match ("no same-route state in <viewport>") and
+  several matches (a chooser). Pending members show "not crawled"; a snapshot outside any set shows no
+  switcher. `ui-viewport-compare` (3b) reuses this component and its three states.
+  Consumes the G1 handoff for item 3 (switcher part).
+acceptance_criteria:
+  - "Given unit tests over a hand-built 3-member set, when sameRoute(setId, desktopId, stateId) runs, then it returns one key per OTHER member (the current snapshot excluded) mapping to the sorted state ids whose sameRouteKey equals the source state's key, with [] for members with no match; it reads scores-set.json's sameRoute when that file exists and every member graphHash matches the current graph.json bytes, else computes with buildSameRoute from the member graphs, and both paths return identical results."
+  - "Given the e2e synthetic set C (written by make-runs.ts: desktop, tablet, mobile; desktop state S2 on route '/b' has two same-key states in tablet and none in mobile), when S2's detail page loads from the prod standalone build, then the switcher shows desktop as current (aria-current), tablet as a several-matches chooser listing both states (title, dialogs/tabs, short id) as links, and mobile as the text 'no same-route state in mobile' with no link."
+  - "Given set C's desktop state S1 on route '/a' (exactly one same-key state in tablet and in mobile), when its detail page loads, then each other member is a single link labelled with the viewport name and size that opens /snapshots/<memberId>/states/<matchId>, and following it shows that member's state detail with the switcher again."
+  - "Given set B (mobile pending), when a desktop state's detail page loads, then the mobile entry reads 'mobile: not crawled'; given a snapshot with crawlSet null, then no switcher renders."
+  - "Given the switcher, when its text is inspected, then the heading and entries say 'same route' and never 'same state'."
+  - "Given keyboard-only use, when the user tabs to the switcher, then every link and the chooser are reachable, the chooser opens with Enter/Space, its options are navigable with arrow keys and Escape closes it returning focus to its button."
+  - "Given the state detail page with the switcher in each of its states (match, no match, several matches, not crawled), when scanned with @axe-core/playwright (wcag2a, wcag2aa, wcag21a, wcag21aa), then there are zero violations."
+  - "Given `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck`, `scripts/env.sh npm --prefix ui run build` and `scripts/env.sh npm --prefix ui run test:e2e`, then all pass and the sandbox HOME stays empty (host rule)."
+  - "[SEC MOD-1] Given the hostile synthetic state (ui-read-lib-bridge's make-runs.ts), when this view renders it on the production build, then `window.__xss` is undefined, no dialog event fired, and the payload is visible as literal text; a crawled URL is a link only when its protocol is http: or https: (otherwise plain text) and carries `rel=\"noopener noreferrer\"`."
+  - "[SEC MOD-4] Given sameRoute(setId, snapshotId, stateId), when it is called, then all three ids are validated with the exported validators (src/read/validate.ts) and every file is resolved through confine(); an id of '../x' or a set or member directory that is a symlink resolving outside the runs root is not-found and nothing outside the runs root is read (its row is added to READ_INPUT_CASES in test/read.test.ts)."
+steps:
+  - {id: research, description: "Read src/measure/same-route.ts and scores-set.json writer (measure-crawl-set-input), src/read/sets.ts (ui-crawl-sets-list), ui/app/snapshots/[id]/states/[stateId]/page.tsx and its switcher slot (ui-state-detail), ui/e2e/fixtures/make-runs.ts, test/helpers.ts, and the G1 brief's switcher states", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: sameRoute both sources, match, no match, several matches, not crawled, no set, wording, keyboard, axe", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for item 3's ViewportSwitcher (match / no-match / several-matches chooser, labelling); do not start implement until the .pHive/design/index.yaml entry 'ariadne-ui-g1' exists", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "sameRoute in src/read/sets.ts, ViewportSwitcher component, wire it into the state detail slot, extend make-runs.ts with synthetic set C", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Derive tests from the behavior specs: test/read-same-route.test.ts and ui/e2e/viewport-switcher.spec.ts (prod build, axe); run via scripts/env.sh (npm test, typecheck, ui build, ui test:e2e)", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check one same-route rule (imported, not re-implemented), 'same route' wording, three designed states, keyboard behaviour, no node:sqlite in src/read, axe-clean, docs", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "next 16.3.0 standalone, react 19"}
+  key_files:
+    - {path: src/measure/same-route.ts, purpose: "sameRouteKey() and buildSameRoute() (measure-crawl-set-input); pure, no node:sqlite"}
+    - {path: src/read/sets.ts, purpose: "listCrawlSets and summaries (ui-crawl-sets-list); gains sameRoute"}
+    - {path: src/crawl/crawl-set.ts, purpose: "CrawlSetManifest members and viewports (viewport-presets-crawl-sets)"}
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "state detail with the empty switcher slot (ui-state-detail)"}
+    - {path: ui/e2e/fixtures/make-runs.ts, purpose: "e2e sets A and B (ui-crawl-sets-list); gains synthetic set C"}
+    - {path: test/helpers.ts, purpose: "graph builders for hand-built members"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "G1 item 3 switcher states and wording"}
+files_to_modify:
+  - {file: src/read/sets.ts, change: "add sameRoute(setId, snapshotId, stateId): Record<string, string[]> per the pinned source rule; re-exported from src/read/index.ts"}
+  - {file: ui/app/components/ViewportSwitcher.tsx, change: "NEW: props { current: snapshotId, entries: { viewportName, viewportClass, width, height, snapshotId | null, matches: { id, title, dialogs, selectedTabs }[] }[] }; renders current, match link, no-match text, several-matches chooser, not crawled"}
+  - {file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", change: "fill the switcher slot (server-side data via ui/lib/read.ts); hidden when crawlSet is null"}
+  - {file: ui/e2e/fixtures/make-runs.ts, change: "synthetic set C via writeGraphJson + set.json: desktop S1 '/a' (one match in tablet and mobile) and S2 '/b' (two matches in tablet, none in mobile); screenshot files copied from set A's start state"}
+  - {file: test/read-same-route.test.ts, change: "NEW: both sources, exclusion of the current member, empty arrays, sorting"}
+  - {file: ui/e2e/viewport-switcher.spec.ts, change: "NEW: four switcher states, navigation, wording, keyboard, axe. SEC MOD-1: the hostile-state case, using ui/e2e/fixtures/hostile.ts and expectNoXss(page)"}
+  - {file: README.md, change: "UI: viewport switcher and what 'same route' means (route + open dialogs + selected tabs)"}
+code_examples:
+  - title: "State fields that make the same-route key (src/model.ts)"
+    file: src/model.ts
+    snippet: |
+      /** Normalized route, e.g. /u/:id?tab=posts */
+      route: string;
+      title: string;
+      headings: string[];
+      dialogs: string[];
+      selectedTabs: string[];
+design_decisions:
+  - {decision: "The same-route key is sameRouteKey() from src/measure/same-route.ts: `${route}|${sorted dialogs}|${sorted selectedTabs}`. src/read imports it; nothing re-implements it.", rationale: "One rule for scores-set.json and the UI (C2 sameRoute, C11 sameRoute)."}
+  - {decision: "sameRoute source: scores-set.json when present and all member graphHashes match current graph.json bytes; otherwise buildSameRoute over member graphs (parsed graphs cached per process by file mtime+size).", rationale: "Works before a set is measured and never serves a stale index."}
+  - {decision: "Return shape: one key per other member snapshot (current excluded), value = sorted state ids, [] for no match; pending members (snapshotId null) are rendered from the set manifest as 'not crawled' by the page, not returned by sameRoute.", rationale: "C11 return type Record<string, string[]>; the UI needs explicit empties to draw the no-match state."}
+  - {decision: "Chooser = a disclosure button opening a list of links (title, dialogs/tabs, first 8 chars of the state id); Escape closes and returns focus. Labels say 'same route' only.", rationale: "G1 several-matches state; 'same route' not 'same state' (vertical plan 1d)."}
+  - {decision: "No score, quantile or score-palette colour; entries differ by text and icon, not colour.", rationale: "Scores enter the UI in 3a; colour never carries meaning alone."}
+  - {decision: "DO NOT build side-by-side compare, per-viewport leaf values or cross-viewport deltas.", rationale: "ui-viewport-compare (3b) owns them and reuses this component."}
+cross_cutting:
+  - {concern: documentation, action: "README UI section: the viewport switcher, its states, and the same-route definition (route + open dialogs + selected tabs, sorted); docs/measure.md same-route section gains one line that the UI uses the same function."}
+  - {concern: security, action: "Verdict MOD-1 and MOD-4: hostile-state e2e for the switcher (routes and state labels render as literal text); sameRoute validates its ids and resolves through confine()."}
+risks:
+  - {severity: medium, description: "Users read 'same route' as 'same screen' across viewports.", mitigation: "Wording pinned and tested; the several-matches chooser shows the differing dialogs/tabs."}
+  - {severity: low, description: "Parsing three flayr-sized graph.json files per request is slow when the set is unmeasured.", mitigation: "Per-process cache keyed by file mtime+size; scores-set.json path when measured."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface ReadApi { ...
+        sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]>;
+      }
+      export interface SetScoresFile { ...
+        sameRoute: Record<string, Record<string, string[]>>;      // route+dialogs+tabs key -> snapshotId -> state ids
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      ViewportSwitcher implements the match, no-match and several-matches states.
+      Viewport switcher (G1 brief). Designed states for a match, no match ("no same-route state in tablet")
+      and several matches (a chooser).
+      Validation: the switcher's no-match and several-matches states render.
+  - path: .pHive/epics/ui-complexity-scoring/docs/vertical-plan.md
+    relevant_excerpt: |
+      | ui-viewport-switcher | 1d | [ui-state-detail, viewport-presets-crawl-sets] | "same route", not "same state" |
+      State detail shows the screenshot with the control-box overlay and a fold line, and a viewport switcher
+      jumps to the "same route" in other viewports.
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."

@@ -1,0 +1,4 @@
+step_id: test
+status: completed
+timestamp: "2026-11-23T18:32:49Z"
+artifacts: [test/modes.test.ts, test/config.test.ts, test/crawler.test.ts, test/schema-v2.test.ts, test/matcher.test.ts]

@@ -1,0 +1,164 @@
+id: measure-skeleton
+epic: ui-complexity-scoring
+title: Measure skeleton - raw member scores.json + scores.sqlite, staleness, leaf registry, items.controls (fold, page), `ariadne measure`
+status: complete
+complexity: high
+methodology: bdd
+step: 1a
+core: true
+depends_on: [read-lib-core]
+metric:
+  applies: false
+  justification: "The measure skeleton defines scores.json, staleness and the first leaf (items.controls), verified by hand counts and exact file shape on the fixture; it is the substrate later leaves fill, with no quantity to compare before and after."
+description: |
+  Push one raw leaf end to end: `ariadne measure <run-dir>` reads a v2 snapshot, measures
+  `items.controls` at fold and page scope for every state, writes a raw `scores.json` (C2 member file,
+  `app` block empty) plus its `scores.sqlite` mirror, and prints states ranked by the leaf, read back
+  through src/read. This pins the C2 member contract that every later leaf, the read-time tree (C3) and
+  Epic 2's calibration build on: raw values only, no curves name, no scores.
+  Implements C2: FamilyId, LeafLevel, LeafId, QualifiedLeafId, LeafScope, Coverage, CoverageCounts,
+  LeafValue, LeafDef, LeafRegistry, ResolvedMeasureConfig, ScoresFile, FlowRecord, SetScoresFile (type
+  only) and StaleReason with read-time staleness detection. Also the pinned fold rule
+  (src/measure/leaves/fold.ts) that every fold-scope leaf uses.
+  Measure never takes the crawl lock (D4 amended: only crawls lock), so it runs while a crawl holds it.
+  A throwing leaf becomes status 'failed' with its error; the run continues (Part 3b error handling).
+  Every subcommand has `--json` returning the C11 CliEnvelope; this story creates that helper.
+acceptance_criteria:
+  - "Given a fixture crawl's run dir, when `scripts/env.sh npx tsx src/cli.ts measure <run-dir>` runs, then <run-dir>/scores.json exists with scoresVersion 1, snapshotId, crawlSet, viewportClass from the snapshot, graphHash = sha256 of graph.json bytes, measureConfigHash, measureConfig (ResolvedMeasureConfig with flows [], presets {}, sourcePath null), measureVersion, registryVersion 1, measuredAt, one states entry per state (route, title, coverage, leaves['items.controls'].fold and .page), flows {} and app { leaves: {}, completenessByFeature: {} }, and no key named curves, score or scores anywhere in the file."
+  - "Given each fixture state, when items.controls is compared with a hand count, then page = number of controls with visibility !== 'hidden' and fold = number of those with box.y < viewport.height && box.x < viewport.width (the pinned fold rule; Control.visibility 'folded' is never read), status 'ok', coverage null, error null."
+  - "Given the CLI output, then states are printed ranked by items.controls page value descending (ties: route ascending, then state id), the ranking is obtained via src/read (readScoresFile), and it equals a hand-ranked list for the fixture; with --json the output is a CliEnvelope { ok: true, data: { snapshotId, ranking } }."
+  - "Given an injected leaf implementation that throws, when measureGraph runs with it, then that leaf's LeafValue is { value: null, status: 'failed', error: <message> } for every state, items.controls is still 'ok', and scores.json is written."
+  - "Given scores.json from a run, when graph.json is then rewritten (e.g. after `crawl --resume`), then staleness() returns 'graph-changed' and `ariadne measure <run-dir> --show` exits non-zero with envelope error code 'stale-graph' and prints no ranking; when only registryVersion is older it returns 'leaves-added' and --show prints the ranking with a warning; precedence is graph-changed > measure-config-changed > measure-version-changed > leaves-added."
+  - "Given scores.sqlite, when queried, then table leaf_values has one row per (state, leaf, scope) with columns snapshot_id, level, subject_id, leaf_id, scope, value, status, coverage, error matching scores.json, and an empty flows table exists; the file is built under a temp name and renamed."
+  - "Given another process holds the crawl lock at ARIADNE_LOCK, when `ariadne measure <run-dir>` runs, then it succeeds (measure never calls acquireLock); given a run dir without graph.json, it exits non-zero with envelope error code 'not-found'."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, then both pass, the read-lib import-graph test still finds no node:sqlite under src/read (src/read/scores.ts imports only src/measure/scores.ts and registry.ts, never src/measure/index.ts), and the posttest sandbox-HOME guard passes."
+steps:
+  - id: research
+    description: "Read the C2 excerpt, src/read/index.ts and graph-json.ts (read-lib-core), src/store.ts writeFileAtomic and writeGraphSqlite (temp-then-rename pattern), src/cli.ts dispatch, src/summary.ts, src/config.ts canonicalJson (schema-v2-contract), test/crawler.test.ts fixture crawl pattern"
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: scores.json shape (raw only), items.controls hand counts with the fold rule, ranking via src/read, failed-leaf isolation, staleness reasons and precedence, scores.sqlite mirror, lock independence, not-found"
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "Create src/measure/{scores,index}.ts, src/measure/leaves/{registry,fold,items}.ts, src/read/scores.ts, src/cli/json.ts; add the measure subcommand (measure, --show, --json) to src/cli.ts; summary labels depth as discovery depth; create docs/measure.md; README"
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/measure.test.ts from the behavior specs (fixture crawl into a temp outDir, hand counts, injected failing leaf, graph rewrite for staleness, lock held via acquireLock on a temp ARIADNE_LOCK while spawning the CLI); run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`"
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Diff types against C2 verbatim; confirm no curves/score fields in scores.json; fold rule used, visibility 'folded' never read; node:sqlite only in src/measure/index.ts; measure never locks; docs/measure.md matches"
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/read/index.ts, purpose: "createReadApi and the no-node:sqlite rule (read-lib-core)"}
+    - {path: src/read/graph-json.ts, purpose: "JSON-only readGraphJson with the version check"}
+    - {path: src/store.ts, purpose: "writeFileAtomic (:9) and the temp-file-then-rename SQLite writer writeGraphSqlite (:113) to mirror"}
+    - {path: src/cli.ts, purpose: "parseArgs-based dispatch for crawl/summarize; add measure"}
+    - {path: src/summary.ts, purpose: "depth column label becomes 'discovery depth'"}
+    - {path: src/config.ts, purpose: "canonicalJson() from schema-v2-contract, reused for measureConfigHash"}
+    - {path: src/model.ts, purpose: "v2 Graph, State, Control (box, visibility), SnapshotMeta.viewport (width/height/class)"}
+    - {path: test/crawler.test.ts, purpose: "fixture crawl pattern (cfgFor, temp outDir)"}
+files_to_modify:
+  - {file: src/measure/scores.ts, change: "NEW: C2 types verbatim (incl. FlowRecord, SetScoresFile, StaleReason); verbatim placeholder copies of the referenced C4/C5/C7 types (FlowId, FeatureId, TextPattern, StateMatcher, FlowDecl, JoinedFlowDecl, EnginePreset, PathStep, FlowPath, Operator, PathTiming) each commented 'placeholder: statematcher-flow-config / feature-inventory replace with an import'; MEASURE_VERSION = 'measure@1'; resolvedMeasureConfig(target); measureConfigHash(rmc) = sha256(canonicalJson(rmc minus sourcePath)); staleness(scores, graphBytes, currentConfigHash, measureVersion, registryVersion); writeScoresJson(path, scores) via writeFileAtomic. No node:sqlite import."}
+  - {file: src/measure/leaves/registry.ts, change: "NEW: LeafRegistry { registryVersion: 1, leaves: [items.controls: family items, level state, unit 'count', scopes ['fold','page'], curve 'log-normal', informational false, since 1] } and lookup helpers"}
+  - {file: src/measure/leaves/fold.ts, change: "NEW: inFold(control, viewport) = visibility !== 'hidden' && box.y < viewport.height && box.x < viewport.width"}
+  - {file: src/measure/leaves/items.ts, change: "NEW: items.controls implementation (page: non-hidden count; fold: inFold count)"}
+  - {file: src/measure/index.ts, change: "NEW: measureGraph(graph, graphBytes, { leaves? }) -> ScoresFile with per-leaf try/catch; measureRun(runDir) writing scores.json and scores.sqlite (leaf_values + flows tables, temp then rename, same pattern as writeGraphSqlite)"}
+  - {file: src/read/scores.ts, change: "NEW: readScoresFile(runDir): ScoresFile | null (scoresVersion check) and scoresStaleness(runDir) using staleness(); exported from src/read/index.ts"}
+  - {file: src/cli/json.ts, change: "NEW: CliEnvelope<T> and JobErrorCode types verbatim (C11/C9) and printEnvelope()"}
+  - {file: src/cli.ts, change: "measure <run-dir> [--show] [--json] [--top N]; never acquires the lock; summarize unchanged apart from reading v2"}
+  - {file: src/summary.ts, change: "label the depth column 'discovery depth'"}
+  - {file: test/measure.test.ts, change: "NEW: all ACs"}
+  - {file: docs/measure.md, change: "NEW: scores.json member format (raw only, no curves), staleness reasons, leaf registry and registryVersion vs measureVersion, the fold rule, items.controls, scores.sqlite tables"}
+  - {file: README.md, change: "`ariadne measure <run-dir> [--show] [--json]` usage; measure runs alongside a crawl"}
+code_examples:
+  - title: "Atomic write helper to reuse for scores.json (src/store.ts:8-14)"
+    file: src/store.ts
+    snippet: |
+      /** Atomic write: a crash mid-write never leaves a half-written file behind. */
+      export function writeFileAtomic(path: string, data: string): void {
+        mkdirSync(dirname(path), { recursive: true });
+        const tmp = `${path}.tmp-${process.pid}`;
+        writeFileSync(tmp, data);
+        renameSync(tmp, path);
+      }
+  - title: "CLI dispatch pattern (src/cli.ts:60-65)"
+    file: src/cli.ts
+    snippet: |
+      if (cmd === 'summarize') {
+        const { values, positionals } = parseArgs({
+          args: rest,
+          allowPositionals: true,
+          options: { out: { type: 'string' }, top: { type: 'string', default: '20' } },
+        });
+design_decisions:
+  - decision: "scores.json holds raw LeafValues only: no curves name, no scores, no family or complexity values."
+    rationale: "Continuous calibration (founder): a new curves version re-grades with no re-measure, so scores are applied at read time (C3)."
+  - decision: "items.controls counts every non-hidden control (risky ones included); fold uses inFold() from leaves/fold.ts."
+    rationale: "It is the 'interactive controls' leaf; risk is a crawl concern, not a complexity one. One fold rule for every leaf (pinned)."
+  - decision: "MEASURE_VERSION lives in src/measure/scores.ts and changes only when extraction code changes; adding a leaf bumps registryVersion."
+    rationale: "C2 staleness: older snapshots show leaves-added (still valid), not stale."
+  - decision: "node:sqlite is imported only in src/measure/index.ts; src/read/scores.ts imports scores.ts and registry.ts only."
+    rationale: "R6: the read lib must never reach node:sqlite."
+  - decision: "`measure <run-dir>` always re-measures and overwrites; `measure <run-dir> --show` prints the ranking from the existing scores.json and refuses (code 'stale-graph') when it is stale."
+    rationale: "Vertical plan 1a: re-measure after a resume is refused as stale when reading old scores; re-measuring itself is the fix."
+  - decision: "In 1a the ResolvedMeasureConfig is { measureConfigVersion: 1, target, sourcePath: null, flows: [], presets: {}, presetFor: { desktop: 'none', tablet: 'none', mobile: 'none', custom: 'none' }, levelsK: 3 }."
+    rationale: "No measure config exists until statematcher-flow-config / path-cost-engine-a; the shape is pinned so the hash is stable now."
+  - decision: "State coverage in scores.json uses the one coverage rule from the start (it is interim only in where it lives: coverage-flags moves it into src/measure/coverage.ts): unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped. items.controls carries coverage null (not structural)."
+    rationale: "C2 requires a per-state Coverage. Planner decision B pins one rule everywhere (State.depthCapped comes from schema-v2-contract); coverage-flags (3b) moves this code into src/measure/coverage.ts without changing the rule."
+  - decision: "C4/C5/C7 types referenced by C2 are verbatim placeholder copies in scores.ts until their owning stories create the real modules."
+    rationale: "C2 FlowRecord/ResolvedMeasureConfig reference them; copies keep the shapes exact and statematcher-flow-config swaps them for imports."
+  - decision: "Scope. DO: the files listed, one leaf, member file only. DO NOT: add other leaves, curves, the tree, set-level measure (measure-crawl-set-input), jobs registration (3a), or edit src/crawler.ts / src/browser/collect.js."
+    rationale: "Keeps the skeleton thin; later stories fill the registry."
+cross_cutting:
+  - {concern: documentation, action: "Create docs/measure.md (member scores.json, staleness, registry, fold rule, scores.sqlite); README.md gains the measure subcommand; scores.json is documented in docs/measure.md, not docs/graph-schema.md"}
+risks:
+  - {severity: medium, description: "R6 variant: src/read/scores.ts reaches node:sqlite through src/measure/index.ts.", mitigation: "Writer split: SQLite only in index.ts; the read-lib import-graph test covers the new module."}
+  - {severity: medium, description: "Staleness misfires (graphHash over parsed JSON instead of bytes, or a hash including sourcePath).", mitigation: "graphHash is sha256 of the raw graph.json bytes; tests rewrite the file and flip each reason."}
+  - {severity: low, description: "Placeholder type copies drift from C4/C5 before their stories land.", mitigation: "Verbatim copies with a placeholder comment; statematcher-flow-config replaces them with imports and no shape change."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type FamilyId = 'items' | 'groupings' | 'levels' | 'connectivity' | 'path' | 'accessibility' | 'consistency' | 'visual';
+      export type LeafLevel = 'state' | 'flow' | 'app';
+      export type LeafId = `${FamilyId}.${string}`;  export type QualifiedLeafId = `${LeafId}@${LeafLevel}`;
+      export type LeafScope = 'fold' | 'page' | 'whole';  export type Coverage = 'complete' | 'partial' | 'unexplored';
+      export interface LeafValue { value: number | null; status: 'ok' | 'n/a' | 'failed'; coverage: Coverage | null; error: string | null; }
+      export interface LeafDef { id: LeafId; family: FamilyId; level: LeafLevel; unit: string;
+        scopes: LeafScope[]; curve: 'log-normal' | 'linear-clamped'; bounds?: [number, number]; informational: boolean; since: number; }
+      export interface LeafRegistry { registryVersion: number; leaves: LeafDef[] }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface ResolvedMeasureConfig { measureConfigVersion: 1; target: string; sourcePath: string | null;
+        flows: (FlowDecl | JoinedFlowDecl)[]; presets: Record<string, EnginePreset>; presetFor: Record<ViewportClass, string>; levelsK: number; }
+      export interface ScoresFile { scoresVersion: 1; snapshotId: string; crawlSet: string | null; viewportClass: ViewportClass;
+        graphHash: string; measureConfigHash: string; measureConfig: ResolvedMeasureConfig; measureVersion: string;
+        registryVersion: number; measuredAt: string;
+        states: Record<string, { route: string; title: string; coverage: Coverage; leaves: Record<LeafId, Partial<Record<LeafScope, LeafValue>>>; }>;
+        flows: Record<FlowId, FlowRecord>;
+        app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> }; }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface FlowRecord { id: FlowId; name: string; kind: 'auto' | 'config' | 'joined'; status: 'resolved' | 'not-found';
+        path: FlowPath | null; fewestHops: number | null; leaves: Record<LeafId, LeafValue>; timings: Record<string, PathTiming>; }
+      export type StaleReason = 'graph-changed' | 'measure-config-changed' | 'measure-version-changed' | 'leaves-added';
+      scores.json carries no curves version and no leaf scores ... scores.sqlite mirrors the file (one leaf_values table with a
+      level column, plus flows), is built fresh and renamed per D2, and has no other consumer in Epic 1.
+      Only extraction-code changes bump measureVersion. Adding a leaf bumps registryVersion, so older snapshots show leaves-added.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
+        error?: { code: JobErrorCode; message: string } }               // every subcommand's --json output
+      export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
+        | 'running' | 'cancelled' | 'crashed' | 'internal';
+      Fold rule: a control is in the fold when visibility !== 'hidden' && box.y < viewport.height && box.x < viewport.width.

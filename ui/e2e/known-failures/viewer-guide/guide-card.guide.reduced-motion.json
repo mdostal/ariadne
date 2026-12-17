@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "viewer-guide",
+  "view": "guide-card",
+  "check": "guide.reduced-motion",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "guide-fixes",
+  "recorded": "2026-12-02",
+  "note": "Under reduced motion the ring keeps transition: all 0.15s (guide.js:147); the card has none."
+}

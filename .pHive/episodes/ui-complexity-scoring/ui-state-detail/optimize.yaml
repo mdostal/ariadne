@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-23T00:07:49Z"
+artifacts: [ui/app/components/ScreenshotOverlay.tsx, src/read/screenshot.ts, ui/e2e/state-detail.spec.ts]

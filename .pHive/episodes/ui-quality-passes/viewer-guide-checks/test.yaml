@@ -1,0 +1,12 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T05:08:12Z"
+artifacts: [test/chart-site-quality.test.ts, test/guide-client-quality.test.ts, test/known-failures.ts]
+metric: {name: ui_quality.viewer_guide_views_under_axe, baseline: 0, value: 3, views: [viewer-graph, viewer-table, guide-card]}
+notes:
+  - "scripts/env.sh npm test (lane wrapper): exit 0; 1152 tests, 1152 pass, 0 fail, 0 cancelled, 0 skipped; 7196.4 s, 2026-12-02T03:08:02Z to 05:07:59Z, 1-minute load 64.30 at start, 30.55 at end (32 cores). pretest and posttest checks held (sandbox-home empty; no new Chromium or Playwright entries in /tmp, /var/tmp)."
+  - "test/chart-site.test.ts (2 tests) and test/guide-client.test.ts (5 tests) passed unchanged in that run."
+  - "scripts/env.sh npm run typecheck: exit 0."
+  - "test/chart-site-quality.test.ts alone: 18/18 pass; test/guide-client-quality.test.ts alone: 8/8 pass."
+  - "Negative proof (files restored afterwards): a planted guide-card.guide.card-width.json listing reflow made that check fail with 'holds, but ... says it fails there. Delete ...'; with guide-card.check-2.json moved aside, check 2 failed with 'no known-failure file viewer-guide/guide-card.check-2.json expects it'. Exit 1, 6 pass / 2 fail."
+  - "Metric: 3 of 3 non-route views have an axe test that ran (viewer-graph and viewer-table failing as their C8 files expect, guide-card holding)."

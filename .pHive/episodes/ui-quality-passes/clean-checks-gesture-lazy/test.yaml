@@ -1,0 +1,64 @@
+step_id: test
+status: completed
+timestamp: "2026-12-03T18:22:00Z"
+artifacts:
+  - ui/e2e/mobile/gesture-lazy.spec.ts
+  - ui/e2e/known-failures/gesture-lazy/ (6 files; state-detail.check-5.json re-recorded at the review fixes)
+  - scenarios/ui-quality/thresholds.yaml (lazy_distance_px: 3000)
+metric:
+  name: ui_quality.gesture_lazy.unstable_results_in_20_runs
+  value: 0
+  known_failure_files_at_landing: 6
+  measured_at: "6172e7a (review fixes), build 6172e7a387f58592bf92ad5ba72abaec00384ca2, seed 88105fd5; see review_fix_runs"
+  note: "Measured again at the review-fix commit, because finding 1 changed the spec. The earlier PRE-REBASE count (21bf185) is superseded; its note, corrected (review finding 5): between 21bf185 and the rebased 4367228 the spec, its C8 files, ui/app, ui/lib and the sandbox config were byte-identical, and the upstream changes were (a) the BrowserInputs type of ui/e2e/mobile/inputs.ts gaining primary_fallback, and scripts/ui-quality/browser-inputs.ts gaining primary_fallback to fill it, and (b) the check-4 line in scenarios/ui-quality/thresholds.yaml check_sizes (check-4: [phone, tablet], planner decision 25, with check 4 dropped from the header comment's list of checks where the file is silent). Checks 5 and 6 read neither."
+rebase:
+  from: "eeadd21 on cbb46d8 (originally 21bf185 on 1b44969)"
+  onto: "08ad60f (feat/ui-quality-passes: a11y-tree-snapshots, clean-checks-geometry)"
+  result: 43672288c32021da895d8af77e6b7ac99afba9b2
+  conflicts:
+    - "test/ui-quality-thresholds.test.ts:95-96: upstream added `assert.equal(out.primary_fallback, '#main')` beside the `lazy_distance_px, null` line this story changed to 3000. Both kept: lazy_distance_px 3000 and the primary_fallback assertion."
+  kept_from_upstream: "thresholds.yaml check_sizes check-4: [phone, tablet]; known-failure families a11y-tree, geometry, viewer-guide, sweep untouched"
+  kept_from_story: "checks 5 and 6 (gesture-lazy.spec.ts), the 6 gesture-lazy C8 files, lazy_distance_px: 3000"
+review_fix_runs:
+  # At 6172e7a387f58592bf92ad5ba72abaec00384ca2 (review fixes for findings 1-4, on 1b1c9ff, planner decision 26),
+  # through /pantheon/scratch/ariadne/execute/lane-env.sh ops, one heavy command at a time, uptime checked first.
+  - {command: "npm run typecheck", exit: 0}
+  - {command: "npm --prefix ui run typecheck", exit: 0}
+  - {command: "node --import tsx --test test/ui-quality-thresholds.test.ts", exit: 0, pass: 15, fail: 0}
+  - {command: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0}
+  - {command: "node --import tsx --test test/ui-quality-simman-public.test.ts", exit: 0, pass: 25, fail: 0}
+  - {command: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 35, fail: 0, note: "also reads thresholds.yaml, whose comment changed"}
+  - {command: "scripts/ui-sandbox.sh build", exit: 0, build: 6172e7a387f58592bf92ad5ba72abaec00384ca2, wall_s: 23, load_1m: "5.59 -> 7.16"}
+  - {command: "scripts/ui-sandbox.sh start --build 6172e7a387f58592bf92ad5ba72abaec00384ca2 --mode look", exit: 0, instance: i-3310, port: 3310, seed: 88105fd5}
+  - {command: "cd ui && ARIADNE_SANDBOX_STATE=<i-3310>/state.json npx playwright test --config playwright.sandbox.config.ts e2e/mobile/gesture-lazy.spec.ts", exit: 0, tests: 55, passed: 43, skipped: 12, unexpected: 0, flaky: 0, wall: "77.9 s", when: "2026-12-03T17:52:49Z-17:54:08Z", load_1m: "7.15 -> 8.24", note: "43 passed = 26 held + 17 check runs that failed as the 6 C8 files expect (state-detail check-5 now tablet only); 12 skipped nothing-measured (check-5 at tablet on app-overview, features, flows-table, home, job, not-found, priorities, progress, set, states-table, suggestions, viewport-compare). No file holds while it exists: the C8 rule would fail the run. git status --porcelain empty afterwards."}
+  - {command: "same, --repeat-each 20 (criterion 6)", exit: 0, runs: 1100, passed: 860, skipped: 240, unexpected: 0, flaky: 0, wall: "1522.9 s (25.4 m)", when: "2026-12-03T17:54:17Z-18:19:40Z", load_1m: "7.98 at start, 27.40 at end (32 cores; 5-min 27.05, other lanes and the flayr crawl)", per_test: "26 held 20 of 20; 17 failed as their file expects 20 of 20; 12 skipped nothing-measured 20 of 20; unstable 0"}
+  - {command: "scripts/ui-sandbox.sh stop <i-3310>/state.json", exit: 0}
+  - "Unit shards not rerun: `git diff --stat 1b1c9ff 6172e7a -- src scripts test` lists only test/ui-quality-thresholds.test.ts (the story's original lazy_distance_px edit, run directly above), and the review-fix commit itself touches nothing under src/, scripts/ or test/. No file was added under test/, so the shard split is unchanged. The post-rebase shard results below stand."
+outcome_changes_old_to_new_measure:
+  - "state-detail check-5 at phone: failed -> held. Old: 2 owners on loaded (the document and .items-scroll at y 1883, inside the 956x2067 layout viewport, below the 390x844 screen) and a drag on the screenshot left window.scrollY at 0. New: 1 owner (the document, 5398/844); the drag moves visualViewport.pageTop on loaded 736 -> 875, stale and not-measured 435 -> 574. state-detail.check-5.json now lists [tablet] only."
+  - "12 check-5 runs at tablet with no canvas or screenshot: passed (vacuously) -> skipped nothing-measured (finding 2, not the measure)."
+  - "Every other outcome is unchanged: app-graph and flow-detail check-5 at phone and tablet, state-detail check-5 at tablet, every check-6 run, the margin and unit tests. Their pages fill the screen (visual viewport = layout viewport), so pageTop equals scrollY; state-detail loaded at tablet overflows sideways (955 behind 768) and still fails, on the screenshot region (1121/817)."
+superseded:
+  - "The sandbox run at 4367228 (53 passed) and the PRE-REBASE 20-run count at 21bf185 below: superseded by review_fix_runs (finding 1 changed the spec)."
+runs:
+  # SUPERSEDED for the sandbox run (see review_fix_runs). Every run below is POST-REBASE, at 4367228 (43672288c32021da895d8af77e6b7ac99afba9b2), through
+  # /pantheon/scratch/ariadne/execute/lane-env.sh ops, one heavy command at a time.
+  - {command: "npm run typecheck", exit: 0, when: "2026-12-03T15:14Z"}
+  - {command: "npm --prefix ui run typecheck", exit: 0, when: "2026-12-03T15:14Z"}
+  - {command: "node --import tsx --test test/ui-quality-thresholds.test.ts", exit: 0, pass: 15, fail: 0}
+  - {command: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0}
+  - {command: "node --import tsx --test test/ui-quality-simman-public.test.ts", exit: 0, pass: 25, fail: 0}
+  - {command: "node scripts/test-shard.mjs 2/3", exit: 0, files: "29 of 88", pass: 539, fail: 0, skipped: 0, when: "2026-12-03T15:14Z-15:48Z", load_1m_start: 11.69}
+  - {command: "scripts/ui-sandbox.sh build", exit: 0, build: 43672288c32021da895d8af77e6b7ac99afba9b2, wall_s: 28, load_1m: "14.37 -> 18.49"}
+  - {command: "scripts/ui-sandbox.sh start --build 43672288c32021da895d8af77e6b7ac99afba9b2 --mode look", exit: 0, instance: i-3310, port: 3310, seed: 88105fd5}
+  - {command: "cd ui && ARIADNE_SANDBOX_STATE=<i-3310>/state.json npx playwright test --config playwright.sandbox.config.ts e2e/mobile/gesture-lazy.spec.ts", exit: 0, pass: 53, fail: 0, wall: "1.4 m", when: "2026-12-03T15:49:09Z-15:50:32Z", load_1m: "16.85 -> 11.91", note: "6 gesture-lazy C8 files in place; the C8 rule fails the run on a hold with a file or a failure without one, so exit 0 means the 18 check runs under the 6 files failed as expected and every other run held. git status --porcelain empty and no file under ui/ (node_modules, .next excepted) newer than the run's marker."}
+  - {command: "scripts/ui-sandbox.sh stop <i-3310>/state.json", exit: 0, note: "server pid gone afterwards"}
+  - {command: "node scripts/test-shard.mjs 1/3", exit: 0, files: "30 of 88", pass: 451, fail: 0, skipped: 0, when: "2026-12-03T15:50:43Z-16:42:26Z", load_1m: "11.63 -> 9.54"}
+  - {command: "node scripts/test-shard.mjs 3/3", exit: 0, files: "29 of 88", pass: 646, fail: 0, skipped: 0, when: "2026-12-03T16:42:37Z-17:30:20Z", load_1m: "8.98 -> 25.05 (5-min 83.31: other jobs on the host)"}
+  - "Unit suite total, post-rebase: 88 files, 1636 tests, 1636 pass, 0 fail, 0 skipped, all three shards exit 0."
+pre_rebase_runs:
+  # SUPERSEDED. Not counted as evidence; listed so the record is complete.
+  - "20-run stability (--repeat-each 20, 3 workers, one look instance of build 21bf185, seed 88105fd5), 2026-12-02T18:28:41Z-18:53:36Z: exit 0, 53 tests x 20 = 1060 expected, 0 unexpected, 0 flaky, unstable 0; wall 1493.6 s; 1-minute load 6.67 at start, 24.37 at end (32 cores). Per test: 35 held 20 of 20; 18 check runs under the 6 C8 files failed as expected 20 of 20 (check-5 app-graph, state-detail, flow-detail at phone and tablet; check-6 viewport-compare, flow-detail, state-detail at desktop, phone, tablet, half-window)."
+  - "Unit shards at 21bf185 (87 files): 1/3 426 pass, 3/3 438 pass, 2/3 failed only on test/ui-quality-simman-public.test.ts (flayr-judge-once story id, fixed upstream by 2a99f35). Superseded: the rebase added test/ui-quality-capture.test.ts (87 -> 88 files), which moved the last five or six files of every shard to another shard, and upstream changed scripts/ui-quality/{browser-inputs,capture,gen-scenarios,instance,judge-session,simman-smoke}.ts, which those tests import, so all three shards were rerun above."
+notes:
+  - "AC8's `scripts/env.sh npm test` was run as the three shards the brief prescribes (together exactly the files npm test runs, with the same host-rule checks). The story defect recorded in implement.yaml stands: two tests outside AC8's file list (test/ui-quality-thresholds.test.ts, ui/e2e/mobile/sweep.spec.ts) change because the real lazy_distance_px is no longer null."

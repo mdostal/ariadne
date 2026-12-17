@@ -1,0 +1,142 @@
+id: coverage-flags
+epic: ui-complexity-scoring
+title: Per-state coverage (complete/partial/unexplored) from explored, actionsCapped and depthCapped, plus completeness by feature
+status: complete
+complexity: low
+methodology: bdd
+step: 3b
+core: true
+depends_on: [measure-skeleton, feature-inventory, measure-crawl-set-input]
+metric:
+  applies: false
+  justification: "Coverage is a pure rule over explored, actionsCapped and depthCapped that the tests assert state by state; the counts it produces describe each crawl and are not a target this story is meant to reach."
+description: |
+  Lands src/measure/coverage.ts first in step 3b, before the structural leaves, so that they can consume it
+  (outline Part 6: coverage-flags precedes leaves-levels-connectivity). Coverage is computed from three stored
+  snapshot facts only, State.explored, State.actionsCapped and State.depthCapped (planner decision B: depth-capped
+  states are not complete). The one rule, used everywhere:
+  unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped.
+  measure then fills the existing C2 slots: ScoresFile.states[id].coverage, ScoresFile.app.completenessByFeature
+  (CoverageCounts per FeatureId, from features.json), and SetScoresFile.featureCompleteness across members
+  (scores-set.json is written by measure-crawl-set-input, which is why this story depends on it).
+  It also exports graphCoverage() and leafCoverage helpers, which leaves-levels-connectivity uses for
+  LeafValue.coverage on structural leaves. Coverage is R8's mitigation: partial crawls must never pass for
+  app structure (grill H1). feature-inventory keeps one coverage definition by calling stateCoverage.
+  DO: coverage.ts, measure wiring, the features.ts call-site swap, test/coverage.test.ts, docs.
+  DO NOT: read edges, depth or budgets (only explored, actionsCapped and depthCapped); add Levels/Connectivity leaves
+  (leaves-levels-connectivity); edit src/crawler.ts; add C1/C2 fields.
+acceptance_criteria:
+  - "Given states {explored: false}, {explored: true, actionsCapped: 3, depthCapped: false}, {explored: true, actionsCapped: 0, depthCapped: true} and {explored: true, actionsCapped: 0, depthCapped: false}, when stateCoverage runs, then they are 'unexplored', 'partial', 'partial' and 'complete' respectively (unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped), and the function reads no State field other than explored, actionsCapped and depthCapped (asserted with a Proxy that throws on any other property access)."
+  - "Given a bounded fixture crawl with budget.maxDepth 1 measured, when scores.json is read, then every state the depth cap stopped (depthCapped true) has coverage 'partial', never 'complete'."
+  - "Given a state list, when graphCoverage runs, then it is 'complete' iff every state is complete, 'unexplored' iff no state is explored, else 'partial'; coverageCounts returns the three counts summing to the state count."
+  - "Given a partial-crawl fixture graph (bounded crawl of fixture-app-v2 stopped by a small maxStates into a TMPDIR run dir) measured, when scores.json is read, then every state's coverage equals stateCoverage of its graph state, and unexplored states are listed as such."
+  - "Given features.json with feature F covering states [a, b, c] where a is complete, b partial and c unexplored, when measure runs, then scores.json app.completenessByFeature[F] = {complete: 1, partial: 1, unexplored: 1}; when features.json is absent, completenessByFeature is {}."
+  - "Given a crawl set of 3 members, when `ariadne measure <crawl-set>` runs, then scores-set.json featureCompleteness[F][snapshotId] equals each member's app.completenessByFeature[F]."
+  - "Given features.ts computing Feature.coverage, when this story lands, then it calls stateCoverage/coverageCounts from src/measure/coverage.ts (one definition), and test/features.test.ts still passes unchanged."
+  - "Given an older scores.json measured before this story, when loadScores reads it, then stale is 'measure-version-changed' (measureVersion bumped because coverage extraction changed)."
+  - "Given the change, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh node --import tsx --test test/coverage.test.ts` run, then all exit 0, the host-rule guard test still passes, and the partial-crawl fixture log shows risky controls unpressed and mutating requests aborted."
+steps:
+  - id: research
+    description: >-
+      Read src/measure/index.ts and scores.ts (measure-skeleton: how states[id].coverage and the app block are written
+      today), src/measure/features.ts (feature-inventory: how Feature.coverage is computed), measure-crawl-set-input's
+      scores-set writer, and src/crawler.ts lines around explore()/loop() (read-only) to confirm when explored,
+      actionsCapped and depthCapped (schema-v2-contract) are set.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: three coverage classes incl. the depth-capped case, field-access restriction, graph coverage, completeness by feature, set completeness, one definition, measureVersion staleness."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write src/measure/coverage.ts (stateCoverage, coverageCounts, graphCoverage, completenessByFeature), wire it into
+      src/measure/index.ts for states[id].coverage, app.completenessByFeature and scores-set featureCompleteness,
+      swap features.ts onto it, bump measureVersion, document in docs/measure.md and docs/graph-schema.md.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs into test/coverage.test.ts (synthetic states + one partial fixture crawl); run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Confirm only explored/actionsCapped/depthCapped are read, one coverage definition repo-wide (grep), measureVersion bumped, no crawler edits, C2 fields filled not added."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/model.ts, purpose: "State.explored ('every candidate action tried or capped'), State.actionsCapped and State.depthCapped (schema-v2-contract)"}
+    - {path: src/crawler.ts, purpose: "read-only: explored set in loop() (:577), actionsCapped set in explore() (:609), depthCapped set in explore()'s depth-cap branch (:601-604, added by schema-v2-contract)"}
+    - {path: src/measure/index.ts, purpose: "measure orchestration that writes scores.json, and measureSet() from measure-crawl-set-input that writes scores-set.json (this story fills featureCompleteness through it)"}
+    - {path: src/measure/features.ts, purpose: "C7 features from feature-inventory; Feature.coverage must call stateCoverage"}
+    - {path: src/measure/scores.ts, purpose: "C2 ScoresFile/SetScoresFile types and measureVersion"}
+files_to_modify:
+  - {file: src/measure/coverage.ts, change: "new: stateCoverage (reads explored, actionsCapped, depthCapped only), coverageCounts, graphCoverage, completenessByFeature"}
+  - {file: src/measure/index.ts, change: "fill states[id].coverage, app.completenessByFeature, scores-set featureCompleteness"}
+  - {file: src/measure/features.ts, change: "use stateCoverage/coverageCounts for Feature.coverage"}
+  - {file: src/measure/scores.ts, change: "bump measureVersion"}
+  - {file: test/coverage.test.ts, change: "new"}
+  - {file: docs/measure.md, change: "'Coverage' section: definitions, graph coverage, completeness by feature"}
+code_examples:
+  - title: "Where the three facts are set (src/crawler.ts, read-only; the depthCapped line comes from schema-v2-contract)"
+    file: src/crawler.ts
+    snippet: |
+      this.queue.shift();
+      st.explored = true;
+      this.checkpoint();
+      // ... in explore():
+      if (st.depth >= b.maxDepth) { st.depthCapped = true; /* log */ return true; }
+      if (candidates.length > b.maxActionsPerState) {
+        st.actionsCapped = candidates.length - b.maxActionsPerState;
+        candidates = candidates.slice(0, b.maxActionsPerState);
+      }
+  - title: "C2 coverage types (structured-outline Part 2)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      export type Coverage = 'complete' | 'partial' | 'unexplored';
+      export interface CoverageCounts { complete: number; partial: number; unexplored: number }
+      app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
+      featureCompleteness: Record<FeatureId, Record<string, CoverageCounts>>;   // in SetScoresFile
+design_decisions:
+  - decision: "The one coverage rule: unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped. As code: stateCoverage(s) = !s.explored ? 'unexplored' : (s.actionsCapped > 0 || s.depthCapped) ? 'partial' : 'complete'. graphCoverage(states) = all complete ? 'complete' : none explored ? 'unexplored' : 'partial'."
+    rationale: "Outline 3b: coverage reads only snapshot facts. Planner decision B adds State.depthCapped to them, so a state stopped by bounded mode's maxDepth is partial, not complete. graphCoverage is what whole-graph and app leaves carry."
+  - decision: "SetScoresFile.featureCompleteness inner key = member snapshotId."
+    rationale: "Matches sameRoute's snapshotId keying; the UI maps snapshotId -> viewportName via the members list."
+  - decision: "Bump measureVersion (extraction changed); registryVersion unchanged (no new leaf)."
+    rationale: "C2 staleness rules."
+cross_cutting:
+  - {concern: documentation, action: "docs/measure.md 'Coverage' section with the one rule (unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped). docs/graph-schema.md: scores.json states[].coverage, app.completenessByFeature and scores-set featureCompleteness documented as filled. docs/decisions.md D7: one line that structural leaves carry coverage and dead ends count only on complete states."}
+  - {concern: snapshot-schema-sync, action: "Fills existing C2 fields only; no change to src/model.ts, SQL_SCHEMA or the scores types. If scores.sqlite mirrors states.coverage, the existing writer carries it and the round-trip test asserts it."}
+  - {concern: crawl-safety, action: "No crawler or collector edits. The partial-crawl fixture run in the test asserts risky controls stay activated: false and the fixture request log shows no mutating request reached the server."}
+risks:
+  - {severity: low, description: "This story writes scores-set.json featureCompleteness through measure-crawl-set-input's writer.", mitigation: "depends_on now names measure-crawl-set-input (planner decision C); the research step reads its writer and this story never adds a second scores-set writer."}
+  - {severity: medium, description: "Grill H1: a state at the bounded-mode depth cap is explored: true with actionsCapped 0 and only blocked edges, so it would read 'complete' and leaves-levels-connectivity would count it as a dead end.", mitigation: "Resolved by planner decision B: schema-v2-contract adds State.depthCapped, the crawler sets it in explore(), and the one rule makes such a state 'partial'. The depth-capped ACs here prove it on synthetic states and on a maxDepth 1 fixture crawl."}
+  - {severity: medium, description: "R8: partial crawls distort structural leaves.", mitigation: "Coverage on every state and on structural leaves; completeness by feature on the overview."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      src/measure/coverage.ts (new) lands first. It reads only snapshot facts (explored, actionsCapped), assigns
+      complete | partial | unexplored per state, and computes complete-by-feature from features.json. The structural
+      leaves consume it.
+      coverage-flags now comes before leaves-levels-connectivity: it reads only explored and actionsCapped.
+      [Planner decision B adds State.depthCapped to the facts read: unexplored = !explored;
+      partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped.]
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface Feature {
+        id: FeatureId; name: string; routePrefix: string; navLabel: string | null;
+        states: string[]; flows: FlowId[];
+        coverage: CoverageCounts & { ratio: number };
+      }
+      export interface FeaturesFile { featuresVersion: 1; snapshotId: string; graphHash: string;
+        derivedAt: string; features: Feature[]; unassigned: string[] }
+  - path: .pHive/epics/ui-complexity-scoring/docs/grill-record.md
+    relevant_excerpt: |
+      H1: The draft treats an unexplored state as app structure. On the flayr runs only 37 of 104 desktop states and 44 of
+      113 phone states were explored. explore() is the only place that adds a state's out-edges. Every unexplored state
+      therefore has zero out-edges, and a state at the depth cap has only blocked edges.

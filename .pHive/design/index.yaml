@@ -1,0 +1,29 @@
+updated_at: "2026-12-04T00:00:00Z"
+briefs:
+  - topic: "ariadne-ui-g1"
+    surface_kind: "flow"
+    linked_story: "ui-design-pass"
+    brief_path: ".pHive/design/ariadne-ui-g1/brief.md"
+    # Frame0 needs a display and cannot run headless on dragon; the founder accepted the
+    # HTML/PNG/ASCII fallback as the wireframe of record (2026-11-21).
+    wireframe_path: ".pHive/design/ariadne-ui-g1/wireframe.txt"
+    wireframe_html_path: ".pHive/design/ariadne-ui-g1/wireframes.html"
+    export_paths:
+      - ".pHive/design/ariadne-ui-g1/v1.png"
+    per_view_exports_dir: ".pHive/design/ariadne-ui-g1/v1-views/"
+    # Mobile addendum (story mobile-addendum, plan ui-quality-passes): adds to the brief, replaces none of it.
+    mobile_addendum_path: ".pHive/design/ariadne-ui-g1/mobile-addendum.md"
+    mobile_addendum_html_path: ".pHive/design/ariadne-ui-g1/mobile-addendum.html"
+    mobile_addendum_linked_story: "mobile-addendum"
+    selected_rendition: 1
+    source: "plan-delegated"
+    created_at: "2026-11-21T00:00:00Z"
+    sign_off:
+      wireframes: "approved v1 (founder, 2026-11-21)"
+      brief: "signed off as written, including OS-following dark mode (founder, 2026-11-21)"
+      # The owner signs after the architect's verdict and the independent design review;
+      # the five brief edits marked "proposed" are pending with it.
+      mobile_addendum: "pending"
+    fidelity:
+      full: "Epic 1 views (items 1-11, item 12 control-box layer, item 18 app graph, app shell, job progress)"
+      wireframe_only: "Epic 2 views (items 13-17, item 12 a11y/contrast layers, item 18 Visual A/B); re-review at Epic 2's gate"

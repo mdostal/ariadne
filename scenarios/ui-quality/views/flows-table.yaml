@@ -1,0 +1,37 @@
+# Contract C1, one view of plan ui-quality-passes. Owner: view-manifest; from Step 6 this view's fix
+# story owns this file. Read only through scripts/ui-quality/manifest.ts. Personas are not listed here:
+# the rubric's applicability table (C2) alone says which persona sees which view. `primary` is the
+# main content of the loaded page state; where it does not match (an empty, error or not-found panel),
+# check 11 and capture use #main instead (scripts/ui-quality/manifest.ts, PRIMARY_FALLBACK).
+#
+# View: the Flows table of a crawl set (G1 view 10a).
+# Page states (brief rule (g)):
+# - loaded; empty (no flows to list); stale (the Stale scores badge); not-measured (a member is not
+#   measured: the "Not measured yet" notice).
+# - No error page state: no stored seed can produce it. A damaged set.json reads as not-found (the 404
+#   page) and a damaged member graph is skipped; the designed error panel ("Could not read this crawl
+#   set") appears only on an I/O error inside the reader, which no stored file causes. That panel stays
+#   covered by the read library's unit tests, not by capture (planner ruling, seed-worst-case-fixture).
+# - No partial-coverage notice on this view.
+# Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
+# 7567073, so neither is a page state here.
+# Checks left out: 6 (no screenshot or thumbnail). Check 4 applies: the table uses states-table.css,
+# whose row header is sticky. Tests: keyboard is gated by ui/e2e/keyboard/flows.spec.ts (the flows
+# table; a11y-keyboard-specs maps engine-ab to flow-detail).
+# Primary (self-redesign pass 3): the route opens on its verdict view, the ranked flow rows (each opens
+# its sheet); the full table is one button away. `primary` names that first view, so check 11 and
+# capture measure it, not #main.
+schema: 1
+id: flows-table
+kind: route
+source: ui/app/sets/[setId]/flows/page.tsx
+route: /sets/{setId}/flows
+seed: worst-case
+page_states: { loaded: flows-table.loaded, empty: flows-table.empty, stale: flows-table.stale, not-measured: flows-table.not-measured }
+primary: "[data-ranked-flows]"
+scroll_stops: [0, 0.5, 1]
+sizes: [desktop, phone, tablet, half-window]
+checks: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11]
+tests: [tree, modes, keyboard]
+exceptions: []
+budgets: []

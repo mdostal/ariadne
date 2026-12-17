@@ -1,0 +1,20 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T09:40:00Z"
+artifacts:
+  - test/ui-sandbox.test.ts
+  - test/ui-quality-scenario-lint.test.ts
+results:
+  - "test/ui-sandbox.test.ts, proof-grade-home part (--test-name-pattern proof-grade-home): 30 of 30"
+  - "test/ui-sandbox.test.ts, whole file, alone: 67 of 67, exit 0"
+  - "test/ui-quality-scenario-lint.test.ts: 12 of 12"
+  - "scripts/env.sh npm run typecheck: exit 0"
+  - "scripts/env.sh npm test: stopped by the 2-hour background limit at 1,257 tests (1,252 passed, 0 failed, 5 cancelled by the stop, inside test/ui-sandbox.test.ts); the five files it had not finished were run with the same command form: 121 tests, 110 passed, 0 failed, 11 cancelled, posttest checks held (sandbox-home empty, no new Chromium or Playwright entries in /tmp, /var/tmp)"
+notes: >-
+  The 11 cancelled in the second run are sandbox-start-fail-closed's 'fixture instances started from a
+  hostile caller' suite: its before() start lost port 3310 to another lane's instance under the default
+  sandbox root (port locks are per root), and ui-sandbox.sh refused [not-group-leader]. Rerun alone, the file
+  passed 67 of 67. Checked by hand: the image exists and its SHA-256 is in proof.md; the C4 file parses with
+  five scored cells and a region on every finding; every host ledger line parses as C14 and the committed
+  copy is byte-identical; the pin equals the SimMan worktree's HEAD, and that worktree lists only
+  node_modules/.

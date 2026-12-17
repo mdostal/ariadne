@@ -1,0 +1,39 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T12:05:00Z"
+artifacts:
+  - test/ui-sandbox-seed.test.ts
+  - scenarios/ui-quality/seed.id
+  - scenarios/ui-quality/seed-index.json
+seed:
+  seed_id: 88105fd51c50c4f3bea731cec38141bd0bb05b082609038afc00e3de7708891d
+  folder: /pantheon/scratch/ariadne/ui-sandbox/seed
+  archive: /pantheon/shared/ariadne/ui-quality/seed-archive/88105fd51c50c4f3bea731cec38141bd0bb05b082609038afc00e3de7708891d.tar
+  archive_sha256: 7c65bf90fdb00b5970abe8808f2cb8d86f7a926c491f984d75c9e505284aa6a5
+  sets: {worst-case: 54 keys (only job.running restamped), default: 20 keys}
+record:
+  disk_budget_bytes: 2147483648   # written to <root>/seed-build.json before the generator ran
+  free_bytes_at_start: 35420897280 # under /pantheon (root and archive share the filesystem); 2x budget required
+  crawl_budget: {maxStates: 30, maxDepth: 4, timeLimitSec: 600, perRouteCap: 6, maxActionsPerState: 40, maxSelectOptions: 2}
+  crawl: {target: seedapp, setId: seedapp-signed-out-set-20261202T093015Z, status: complete, wall_s: 386.7, load_avg_start: [9.78, 18.3, 30.71], load_avg_end: [7.62, 10.72, 22.96]}
+  states_per_member: {desktop: 20, tablet: 20, mobile: 20}
+  metric: {name: sandbox.seed_states_per_member, baseline: 5, target: 6, measured: 20}
+  seed_total_wall_s: 625      # all generators plus the crawl; load 1/5/15 13.26 28.37 36.77 -> 7.62 10.72 22.96
+  generators_wall_s: {make-runs: 236.4, each other generator: 0.1 to 0.2}
+  seed_bytes_on_disk: 16396288
+  archive_bytes: 16711680
+checks:
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox-seed.test.ts: exit 0, 24/24 pass (after the real seed: includes the committed index copy byte-equal to the real seed's)"
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox.test.ts: exit 0, 37/37 pass (file unchanged)"
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox-build.test.ts: exit 0, 20/20 pass (file unchanged)"
+  - "lane-env.sh ui2 npm run typecheck: exit 0; npm --prefix ui run typecheck: exit 0"
+  - "lane-env.sh ui2 npm test: stopped by the 2-hour command limit at 7200 s (load 30+ from other lanes): 1253 pass, 0 fail, 5 files cancelled by the stop (ui-sandbox, ui-source-guards, ui-states-columns, unrouted-requests, viewports). Those were then run one at a time: 37/37, 7/7, 9/9, 31/31, 7/7, all exit 0. posttest checks run by hand: check-sandbox-home empty, check-tmp-spill no new entries"
+  - "real seed crawl: a watcher sampled the generator's environ every 10 s (62 samples): ARIADNE_LOCK, ARIADNE_HOME and ARIADNE_RUNS always <ws>/seed/{crawl.lock,home,runs}; /pantheon/shared/ariadne/home/crawl.lock absent in every sample"
+  - "no file of the seed holds an absolute /pantheon path (grep -r); every set.json runDir is the snapshot id"
+  - "seed run again: exit 0, 'verifies ... nothing to do'; sha256sum -c of the archive: OK"
+  - "build 0d0e706 into the default root, then two look instances from the real seed at once (ports 3310 and 3311): both seed_id 88105fd5..., content_sha256 equal to a fresh hash of each, only home/jobs/20261201T001500Z-runn.json differs from the seed (heartbeatAt = start time), no set.json path outside the instance. /, /sets/<worst-case>, /sets/<seedapp>, /snapshots/<seedapp desktop>/states, /jobs/<failed>, /graph/<seedapp desktop>: 200 on both, same length, bodies equal once the per-request CSP nonce and the page's own host:port are normalized (two requests to one instance also differ by the nonce). Both stopped and their folders removed"
+notes: >-
+  The first real `seed` printed the id and finished every step (archive, rename, record), then exited 2 with a bash syntax
+  error: the script's header was edited while bash was still reading the running file. A second `seed` verified the
+  seed as a no-op (exit 0). The kept build folder /pantheon/scratch/ariadne/ui-sandbox/builds/0d0e706... is the
+  commit before the step markers; it serves the same code.

@@ -1,0 +1,28 @@
+# Contract C1, one view of plan ui-quality-passes. Owner: view-manifest; from Step 6 this view's fix
+# story owns this file. Read only through scripts/ui-quality/manifest.ts. Personas are not listed here:
+# the rubric's applicability table (C2) alone says which persona sees which view. `primary` is the
+# main content of the loaded page state; where it does not match (an empty, error or not-found panel),
+# check 11 and capture use #main instead (scripts/ui-quality/manifest.ts, PRIMARY_FALLBACK).
+#
+# View: the guide client's card over the fixture host page, at guide_host_url. At 7567073 the card
+# appears only after AriadneGuide.start; sandbox-viewer-guide serves / with the card already open.
+# primary names the card of the built-in highlighter and of Driver.js, whichever the host page loads.
+# Non-route view: route is the path under the instance URL of its kind in the sandbox state file (C6),
+# which sandbox-viewer-guide makes answer with the view already open. seed: default is the set name
+# sandbox-seed-freeze gives the fixture-app crawl. Checks are the ones C1 gives for this view; tests
+# is empty because the tree, modes and keyboard specs cover route views only (the viewer and guide
+# tests of viewer-guide-checks are C8 test ids, not gate tests of this entry).
+schema: 1
+id: guide-card
+kind: guide
+source: src/guide-client/guide.js
+route: /
+seed: default
+page_states: { loaded: guide-card.loaded }
+primary: "[data-ariadne-guide=\"card\"], .driver-popover"
+scroll_stops: [0]
+sizes: [desktop, phone]
+checks: [1, 2, 3, 7]
+tests: []
+exceptions: []
+budgets: []
