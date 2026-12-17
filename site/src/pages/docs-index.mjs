@@ -45,7 +45,7 @@ export function docsIndexBody(b, md) {
 
 <h2 id="getting-started">Getting started</h2>
 <ol class="path">
- <li><strong>Install.</strong> Clone <a href="${SITE.repo}">the repository</a>, run <code>npm install</code> and <code>npx playwright install chromium</code>. You need Node 22.5 or newer. The <a href="${b}#quickstart">quickstart</a> has every command.</li>
+ <li><strong>Install.</strong> Clone <a href="${SITE.repo}">the repository</a>, run <code>npm install</code> and <code>npx playwright install chromium</code>. You need Node 24 or newer. The <a href="${b}#quickstart">quickstart</a> has every command.</li>
  <li><strong>Crawl.</strong> Copy a config from <a href="${SITE.tree('configs')}"><code>configs/</code></a>, point <code>startUrl</code> at your app and run <code>crawl</code>. The <a href="${b}docs/graph-schema/">graph schema</a> says what a run writes. For a signed-in role, read <a href="${b}docs/auth/">Signed-in crawls</a> first.</li>
  <li><strong>Measure.</strong> Run <code>digest</code> for the per-screen measures and the 0-100 score (<a href="${b}docs/measures/">Measures</a>). Declare the tasks that matter as <a href="${b}docs/flows/">flows</a> to get steps, clicks and predicted time per task.</li>
  <li><strong>Read it.</strong> Build the <a href="${b}docs/chart/">chart</a> to see the whole app, or open the review UI with <code>ariadne ui</code>.</li>

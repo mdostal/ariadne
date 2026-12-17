@@ -16,19 +16,15 @@ concurrency:
 
 jobs:
   test:
-    name: test (node ${{ matrix.node }})
+    name: test (node 24)
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [24, 22]
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             package-lock.json

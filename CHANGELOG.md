@@ -3,6 +3,12 @@
 Ariadne follows [semantic versioning](https://semver.org/). Before 1.0, a minor version can change
 the CLI or the snapshot format; the change is listed here.
 
+## Unreleased
+
+### Changed
+
+- Node 24 or later is required (was 22.5). CI runs on Node 24 only.
+
 ## 0.3.0 (2026-12-16): first public release
 
 Ariadne is now open source under the MIT licence.

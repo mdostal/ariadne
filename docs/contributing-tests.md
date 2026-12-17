@@ -52,6 +52,6 @@ The UI end-to-end suite (`npm run test:ui`) needs a production build of `ui/` an
 
 ## CI
 
-`.github/workflows/ci.yml` runs the same steps on `ubuntu-latest` with Node 24 and 22: `npm ci`,
+`.github/workflows/ci.yml` runs the same steps on `ubuntu-latest` with Node 24: `npm ci`,
 Playwright Chromium with its system packages, both typechecks, then `scripts/env.sh npm test`. It
 uses no secrets; the runner has no `/pantheon`, so the root is `.scratch/host`.
