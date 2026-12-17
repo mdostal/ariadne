@@ -3,6 +3,8 @@ import { SITE } from '../templates.mjs';
 
 /** Short sidebar labels and one-line summaries for the top-level docs, in reading order. */
 export const DOC_INFO = {
+  reference: { label: 'CLI and config reference', group: 'Start', blurb: 'Every command, crawl mode, config key and safety rule in one place; the project README until 0.3.0.' },
+  'contributing-tests': { label: 'Running the tests', group: 'Background', blurb: 'Run the test suite on any machine: `scripts/env.sh`, `ARIADNE_HOST_ROOT` and CI.' },
   measures: { label: 'Measures', group: 'Measure', blurb: '`ariadne digest`: every per-screen and per-flow measure, the 0-100 complexity score and why the weights are what they are.' },
   measure: { label: 'Measure stage', group: 'Measure', blurb: 'The raw leaves per state, flow resolution and timing, `scores.json` and crawl-set scores.' },
   flows: { label: 'Flows', group: 'Measure', blurb: 'Declaring the tasks people do as start, stops and goal; how each flow becomes one path and how long it takes.' },
