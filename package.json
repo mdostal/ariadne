@@ -1,6 +1,6 @@
 {
   "name": "ariadne",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Map every UI flow of an app, measure each screen, chart it, and guide users through it.",
   "license": "MIT",

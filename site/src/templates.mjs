@@ -1,11 +1,15 @@
 // Shared page chrome: the head (meta, Open Graph, Twitter), header, footer and the logo SVGs.
+import { readFileSync } from 'node:fs';
+
+/** The released version: the root package.json, so the site never names a stale one. */
+const VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 
 export const SITE = {
   name: 'Ariadne',
-  version: '0.3.0',
+  version: VERSION,
   url: 'https://mdostal.github.io/ariadne/',
   repo: 'https://github.com/mdostal/ariadne',
-  release: 'https://github.com/mdostal/ariadne/releases/tag/v0.3.0',
+  release: `https://github.com/mdostal/ariadne/releases/tag/v${VERSION}`,
   description:
     'Ariadne crawls a running web app per role and viewport, measures every screen and flow, charts the app as a graph, guides people and agents through it, and diffs each release. Open source, MIT.',
 };

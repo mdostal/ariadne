@@ -16,8 +16,12 @@ concurrency:
 
 jobs:
   test:
-    name: test (node 24)
+    name: test (node 24, shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
@@ -50,5 +54,5 @@ jobs:
       - name: Typecheck ui/
         run: scripts/env.sh npm --prefix ui run typecheck
 
-      - name: Unit tests
-        run: scripts/env.sh npm test
+      - name: Unit tests (shard ${{ matrix.shard }} of 3)
+        run: scripts/env.sh node scripts/test-shard.mjs ${{ matrix.shard }}/3

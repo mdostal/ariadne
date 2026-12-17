@@ -160,7 +160,7 @@ or exposes the map as data.
 
 ## Status
 
-Version 0.3.0 is the first public release. Ariadne has been run on real apps, a production social-media product among them, and on its
+Version 0.3 is the first public release. Ariadne has been run on real apps, a production social-media product among them, and on its
 own UI. The CLI and the snapshot format are stable enough to build on, but expect
 changes before 1.0.
 
