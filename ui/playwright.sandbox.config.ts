@@ -47,7 +47,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { hostRoot, underHostRoot } from "../src/host-root.mjs";
+import { hostRoot, underHostRoot } from "./e2e/host-root";
 import { defineConfig, devices, type Project } from "@playwright/test";
 import { loadBrowserInputs } from "./e2e/mobile/inputs";
 import { readSandboxState } from "./e2e/sandbox-state";

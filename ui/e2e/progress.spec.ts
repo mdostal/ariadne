@@ -13,7 +13,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { underHostRoot } from "../../src/host-root.mjs";
+import { underHostRoot } from "./host-root";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import type { JobErrorCode, JobStatus } from "../../src/jobs.ts";
 import type { Graph } from "../../src/model.ts";

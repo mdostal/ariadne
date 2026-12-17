@@ -273,6 +273,21 @@ test('hostRoot: ARIADNE_HOST_ROOT first (canonical), else /pantheon when it exis
   assert.match(readFileSync(join(REPO, '.gitignore'), 'utf8'), /^\.scratch\/$/m, '.scratch/ is ignored');
 });
 
+test('ui/e2e/host-root.ts (CommonJS for Playwright) resolves the root as src/host-root.mjs does', async () => {
+  const ui = await import('../ui/e2e/host-root.ts');
+  const base = tmp('uiroot');
+  symlinkSync(base, join(base, 'link'));
+  for (const env of [{}, { ARIADNE_HOST_ROOT: '' }, { ARIADNE_HOST_ROOT: join(base, 'a', '..', 'r') }, { ARIADNE_HOST_ROOT: join(base, 'link', 'r') }]) {
+    assert.equal(ui.hostRoot(env), hostRoot(env), JSON.stringify(env));
+  }
+  for (const bad of ['relative', '/']) {
+    assert.throws(() => ui.hostRoot({ ARIADNE_HOST_ROOT: bad }));
+    assert.throws(() => hostRoot({ ARIADNE_HOST_ROOT: bad }));
+  }
+  assert.equal(ui.underHostRoot(join(HOST_ROOT, 'x'), HOST_ROOT), true);
+  assert.equal(ui.underHostRoot(HOST_ROOT, HOST_ROOT), false);
+});
+
 test('env.sh exports the defaults under the root, creates them and keeps the caller HOME for reference', () => {
   const r = envSh(['env'], callerEnv());
   assert.equal(r.status, 0, r.stderr);

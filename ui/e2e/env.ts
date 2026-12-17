@@ -4,7 +4,7 @@
 // directory per slot, so the web server and every worker agree on it.
 import os from "node:os";
 import path from "node:path";
-import { hostRoot } from "../../src/host-root.mjs";
+import { hostRoot } from "./host-root";
 
 /**
  * The slot: ARIADNE_E2E_SLOT, 1 when it is not set. Only 1, 2 and 3 exist: a slot takes three ports

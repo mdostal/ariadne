@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { realUnderHostRoot } from "../../src/host-root.mjs";
+import { realUnderHostRoot } from "./host-root";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { JobErrorCode } from "../../src/jobs.ts";
 import { ERROR_TEXT } from "../lib/job-messages";
