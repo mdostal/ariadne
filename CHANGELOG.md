@@ -9,6 +9,12 @@ the CLI or the snapshot format; the change is listed here.
 
 - Node 24 or later is required (was 22.5). CI runs on Node 24 only.
 
+### Fixed
+
+- `ariadne --help`, `-h` and `ariadne help` print the usage on stdout and exit 0 (they exited 2).
+  `ariadne <command> --help` and `ariadne help <command>` print that command's usage; they were an
+  "Unknown option '--help'" error.
+
 ## 0.3.0 (2026-12-16): first public release
 
 Ariadne is now open source under the MIT licence.

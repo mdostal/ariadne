@@ -385,7 +385,36 @@ async function crawlCommand(rest: string[]): Promise<number> {
   return 0;
 }
 
+/**
+ * The usage lines of one command: each block that starts `  ariadne <cmd>` and the indented lines under
+ * it, up to the next `  ariadne ` line. The whole USAGE when `cmd` names no command.
+ */
+function usageFor(cmd: string | undefined): string {
+  const lines = USAGE.split('\n');
+  const out: string[] = [];
+  let inBlock = false;
+  for (const line of lines.slice(1)) {
+    if (line.startsWith('  ariadne ')) inBlock = cmd !== undefined && (line === `  ariadne ${cmd}` || line.startsWith(`  ariadne ${cmd} `));
+    if (inBlock) out.push(line);
+  }
+  return out.length > 0 ? `Usage:\n${out.join('\n')}` : USAGE;
+}
+
+/** `help`, `--help` or `-h` before any `--`: print the usage (of the command, when one is named) and succeed. */
+function helpRequest(argv: string[]): { cmd: string | undefined } | null {
+  const end = argv.indexOf('--');
+  const head = end < 0 ? argv : argv.slice(0, end);
+  if (head[0] === 'help') return { cmd: head[1] };
+  if (head.includes('--help') || head.includes('-h')) return { cmd: head[0]?.startsWith('-') ? undefined : head[0] };
+  return null;
+}
+
 async function main(argv: string[]): Promise<number> {
+  const help = helpRequest(argv);
+  if (help) {
+    console.log(usageFor(help.cmd));
+    return 0;
+  }
   const [cmd, ...rest] = argv;
   if (cmd === 'crawl') return crawlCommand(rest);
   if (cmd === 'summarize') {
