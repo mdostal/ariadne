@@ -13,11 +13,13 @@ export const DOC_INFO = {
   chart: { label: 'Chart', group: 'Chart, guide and diff', blurb: '`ariadne chart`: the whole app as a static, publishable graph site.' },
   guide: { label: 'Guide', group: 'Chart, guide and diff', blurb: '`ariadne guide`: shortest routes to a goal, on-page highlighting and the MCP server for agents.' },
   diff: { label: 'Release diff', group: 'Chart, guide and diff', blurb: '`ariadne diff`: what got simpler or heavier, and which flows got longer, release to release.' },
+  parity: { label: 'Feature parity', group: 'Redesign', blurb: '`ariadne parity`: is every feature still there after a redesign? Found where it was, found elsewhere, or signed off.' },
+  forecast: { label: 'Forecast', group: 'Redesign', blurb: '`ariadne forecast`: the scores a planned change should lead to, then the measured run next to them.' },
   decisions: { label: 'Decisions', group: 'Background', blurb: 'Every design decision, D0 onwards, with the evidence and the alternatives that lost.' },
 };
 
 /** Sidebar group order. Docs not listed in DOC_INFO land in "More"; sub-folders in "Notes and runs". */
-export const GROUPS = ['Start', 'Map', 'Measure', 'Chart, guide and diff', 'Background', 'More', 'Notes and runs'];
+export const GROUPS = ['Start', 'Map', 'Measure', 'Chart, guide and diff', 'Redesign', 'Background', 'More', 'Notes and runs'];
 
 export const FOLDER_INFO = {
   'ui-quality': { label: 'UI quality passes', blurb: 'The plan that judged Ariadne-crawled UIs: base measurements, calibration, proof, performance budgets and owner decisions.' },
@@ -46,6 +48,7 @@ export function docsIndexBody(b, md) {
  <li><strong>Measure.</strong> Run <code>digest</code> for the per-screen measures and the 0-100 score (<a href="${b}docs/measures/">Measures</a>). Declare the tasks that matter as <a href="${b}docs/flows/">flows</a> to get steps, clicks and predicted time per task.</li>
  <li><strong>Read it.</strong> Build the <a href="${b}docs/chart/">chart</a> to see the whole app, or open the review UI with <code>ariadne ui</code>.</li>
  <li><strong>Use it.</strong> Serve <a href="${b}docs/guide/">guide</a> routes to a help dock or an agent, and run the <a href="${b}docs/diff/">release diff</a> after every deploy.</li>
+ <li><strong>Redesign safely.</strong> <a href="${b}docs/forecast/">Forecast</a> the scores a planned change should reach, then check the new branch with <a href="${b}docs/parity/">feature parity</a>.</li>
 </ol>
 
 <h2 id="map">Map</h2>
@@ -54,6 +57,8 @@ export function docsIndexBody(b, md) {
 <ul class="doc-cards">${group('Measure')}</ul>
 <h2 id="chart-guide-diff">Chart, guide and diff</h2>
 <ul class="doc-cards">${group('Chart, guide and diff')}</ul>
+<h2 id="redesign">Redesign</h2>
+<ul class="doc-cards">${group('Redesign')}</ul>
 <h2 id="background">Background</h2>
 <ul class="doc-cards">${group('Background')}</ul>
 <h2 id="notes-and-runs">Notes and runs</h2>

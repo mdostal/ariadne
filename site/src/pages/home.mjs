@@ -104,9 +104,9 @@ npx tsx src/cli.ts ui`;
   <div class="parity">
    <div>
     <h3>Redesigning? Check nothing was lost</h3>
-    <p><code>ariadne parity</code> reads a Next.js app's source, keeps a register of every feature, and checks a branch against it. A redesign cannot quietly drop a page, a dialog or a setting: every retirement has to be named.</p>
+    <p><code>ariadne parity</code> reads the app's source, gives each feature a permanent id, and finds each one again on the new branch. A feature must be where it was, be found somewhere else, or be signed off by a person; anything else fails. The self-redesign lost none in three passes.</p>
    </div>
-   <a class="btn btn-line" href="${b}story/#method">See it in the story</a>
+   <a class="btn btn-line" href="${b}docs/parity/">How parity works</a>
   </div>
  </div>
 </section>
