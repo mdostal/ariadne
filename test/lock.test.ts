@@ -23,14 +23,14 @@ function withEnv<T>(vars: Record<string, string | undefined>, fn: () => T): T {
 }
 
 test('defaultLockPath resolves ARIADNE_LOCK, then ARIADNE_HOME/crawl.lock, then ~/.ariadne/crawl.lock', () => {
-  withEnv({ ARIADNE_LOCK: undefined, ARIADNE_HOME: '/pantheon/scratch/x' }, () => {
-    assert.equal(defaultLockPath(), '/pantheon/scratch/x/crawl.lock');
+  withEnv({ ARIADNE_LOCK: undefined, ARIADNE_HOME: '/srv/ariadne/scratch/x' }, () => {
+    assert.equal(defaultLockPath(), '/srv/ariadne/scratch/x/crawl.lock');
   });
-  withEnv({ ARIADNE_LOCK: '/pantheon/scratch/y/my.lock', ARIADNE_HOME: '/pantheon/scratch/x' }, () => {
-    assert.equal(defaultLockPath(), '/pantheon/scratch/y/my.lock');
+  withEnv({ ARIADNE_LOCK: '/srv/ariadne/scratch/y/my.lock', ARIADNE_HOME: '/srv/ariadne/scratch/x' }, () => {
+    assert.equal(defaultLockPath(), '/srv/ariadne/scratch/y/my.lock');
   });
-  withEnv({ ARIADNE_LOCK: '/pantheon/scratch/y/my.lock', ARIADNE_HOME: undefined }, () => {
-    assert.equal(defaultLockPath(), '/pantheon/scratch/y/my.lock');
+  withEnv({ ARIADNE_LOCK: '/srv/ariadne/scratch/y/my.lock', ARIADNE_HOME: undefined }, () => {
+    assert.equal(defaultLockPath(), '/srv/ariadne/scratch/y/my.lock');
   });
   withEnv({ ARIADNE_LOCK: undefined, ARIADNE_HOME: undefined }, () => {
     assert.equal(defaultLockPath(), join(homedir(), '.ariadne', 'crawl.lock'));

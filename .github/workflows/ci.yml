@@ -1,0 +1,58 @@
+name: CI
+
+# Typecheck and the unit suite on a clean runner. There is no /pantheon here, so scripts/env.sh
+# puts every write under <repo>/.scratch/host (the host root; src/host-root.mjs). No secrets.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 22]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix ui --no-audit --no-fund
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: .scratch/host/scratch/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium and its system packages
+        run: scripts/env.sh npx playwright install --with-deps chromium
+
+      - name: Typecheck
+        run: scripts/env.sh npm run typecheck
+
+      - name: Typecheck ui/
+        run: scripts/env.sh npm --prefix ui run typecheck
+
+      - name: Unit tests
+        run: scripts/env.sh npm test

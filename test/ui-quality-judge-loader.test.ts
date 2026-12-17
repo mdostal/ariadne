@@ -10,13 +10,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { HOST_ROOT } from './helpers/host-root.ts';
 
 const REPO = resolve(fileURLToPath(import.meta.url), '..', '..');
 const UIQ = join(REPO, 'scenarios', 'ui-quality');
 const RUBRIC = join(UIQ, 'rubric.yaml');
 const PERSONAS = { 'desktop-operator': join(UIQ, 'personas', 'desktop-operator.yaml'), 'phone-check-in': join(UIQ, 'personas', 'phone-check-in.yaml') };
 const pin = readFileSync(join(UIQ, 'simman.pin'), 'utf8').trim();
-const WT = process.env.UIQ_SIMMAN_WT ? resolve(process.env.UIQ_SIMMAN_WT) : `/pantheon/code/worktrees/simman/pin-${pin.slice(0, 7)}`;
+const WT = process.env.UIQ_SIMMAN_WT ? resolve(process.env.UIQ_SIMMAN_WT) : join(HOST_ROOT, 'code/worktrees/simman', `pin-${pin.slice(0, 7)}`);
 const JUDGE = join(WT, 'engine', 'judge.mjs');
 
 type Judge = Record<string, (...a: never[]) => unknown> & Record<string, unknown>;

@@ -24,6 +24,7 @@ import { CHECKPOINT_HEAD_BYTES, chunksCompletedOf, listCrawlSetsIn, stateCoverag
 import { writeGraphJson } from '../src/store.ts';
 import { sampleGraph } from './helpers.ts';
 import { bareSpecifiers, walkImports } from './import-walk.ts';
+import { HOST_ROOT, underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = (...parts: string[]): string => join(REPO, 'src', ...parts);
@@ -542,7 +543,7 @@ test('loadScores throws NoScoresError only when the snapshot exists and has no s
   for (const id of ['no-such-snapshot', '../x', 'sets']) assert.throws(() => api.loadScores(id), plainNotFound, id);
 });
 
-test('every fixture of this file was written under os.tmpdir(), which is under /pantheon', () => {
-  assert.ok(tmpdir().startsWith('/pantheon/'), tmpdir());
+test('every fixture of this file was written under os.tmpdir(), which is under the host root', () => {
+  assert.ok(underRoot(tmpdir()), `${tmpdir()} is under ${HOST_ROOT}`);
   for (const d of made) assert.ok(d.startsWith(tmpdir()), d);
 });

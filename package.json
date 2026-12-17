@@ -1,8 +1,30 @@
 {
   "name": "ariadne",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Map every UI flow of an app, measure each screen, chart it, and guide users through it.",
+  "license": "MIT",
+  "author": "Mathew Dostal",
+  "homepage": "https://mdostal.github.io/ariadne/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mdostal/ariadne.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mdostal/ariadne/issues"
+  },
+  "keywords": [
+    "ui",
+    "ux",
+    "crawler",
+    "playwright",
+    "accessibility",
+    "complexity",
+    "state-graph",
+    "user-flows",
+    "mcp",
+    "design-review"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.5"
@@ -22,7 +44,8 @@
     "posttest": "node scripts/check-sandbox-home.mjs && node scripts/check-tmp-spill.mjs check",
     "typecheck": "tsc --noEmit",
     "ui": "tsx src/cli.ts ui",
-    "test:ui": "npm --prefix ui run test:e2e"
+    "test:ui": "npm --prefix ui run test:e2e",
+    "demo": "tsx scripts/demo.ts"
   },
   "dependencies": {
     "@axe-core/playwright": "4.14.0",

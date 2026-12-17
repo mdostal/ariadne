@@ -19,6 +19,7 @@ import {
   TriageSecError,
 } from '../src/quality/triage.ts';
 import { checkCommand } from '../src/quality/cli.ts';
+import { HOST_ROOT, HOST_SCRATCH } from './helpers/host-root.ts';
 
 const REPO = process.cwd();
 const TMP = mkdtempSync(join(tmpdir(), 'ariadne-triage-test-'));
@@ -462,7 +463,7 @@ describe('triage-and-judge [AC2]: reproduction of research triage.mjs', () => {
   });
 
   test('[AC2] reproduces triage.mjs on host stored signed-in sample (20 states / 21 tiles) when present', (t) => {
-    const sample = '/pantheon/scratch/ariadne/lanes/signin/live-runs/flayr-trial-desktop-20261204T231033Z';
+    const sample = `${HOST_SCRATCH}/ariadne/lanes/signin/live-runs/flayr-trial-desktop-20261204T231033Z`;
     if (!existsSync(join(sample, 'graph.json'))) {
       t.skip('host signed-in sample not present');
       return;
@@ -474,9 +475,9 @@ describe('triage-and-judge [AC2]: reproduction of research triage.mjs', () => {
   });
 
   test('[AC2] reproduces triage.mjs on host flayr-trial runs and compares against check-stored-rules when present', (t) => {
-    const desk = '/pantheon/shared/ariadne/runs/flayr-trial-desktop-20261205T015150Z';
-    const tab = '/pantheon/shared/ariadne/runs/flayr-trial-tablet-20261205T022154Z';
-    const mob = '/pantheon/shared/ariadne/runs/flayr-trial-mobile-20261205T031205Z';
+    const desk = `${HOST_ROOT}/shared/ariadne/runs/flayr-trial-desktop-20261205T015150Z`;
+    const tab = `${HOST_ROOT}/shared/ariadne/runs/flayr-trial-tablet-20261205T022154Z`;
+    const mob = `${HOST_ROOT}/shared/ariadne/runs/flayr-trial-mobile-20261205T031205Z`;
     if (!existsSync(join(desk, 'findings.json'))) {
       t.skip('host flayr-trial runs not present');
       return;
@@ -652,7 +653,7 @@ describe('triage-and-judge [AC4]: capture-index form & earlier-session preservat
   });
 
   test('[AC4] selects 22 desktop and 22 phone images on host baseline capture index 4a8ab68 when present', (t) => {
-    const idx = '/pantheon/scratch/ariadne/ui-quality/captures/4a8ab68152862f39dfe70a25ba474eac157a75b6/index.json';
+    const idx = `${HOST_SCRATCH}/ariadne/ui-quality/captures/4a8ab68152862f39dfe70a25ba474eac157a75b6/index.json`;
     if (!existsSync(idx)) {
       t.skip('host baseline capture index 4a8ab68 not present');
       return;

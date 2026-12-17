@@ -6,13 +6,14 @@
 // designed state, and no tracked-file writes.
 // Spec: .pHive/epics/ui-complexity-scoring/specs/ui-priorities-editor.feature
 //
-// The overlay the page reads is E2E_HOME/targets/fixture/overlay.json (under $TMPDIR, so /pantheon on
+// The overlay the page reads is E2E_HOME/targets/fixture/overlay.json (under $TMPDIR, so the host root, /pantheon on
 // dragon). Tests plant it directly as fixture data; the UI only ever writes through the stub CLI.
 // afterAll removes it and the stub plan.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { realUnderHostRoot } from "./host-root";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { JobErrorCode } from "../../src/jobs.ts";
 import { ERROR_TEXT } from "../lib/job-messages";
@@ -616,9 +617,9 @@ test("the set tabs carry a Priorities tab to the set's target's editor; it is ne
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Priorities · ${TARGET}`);
 });
 
-test("AC6 / metric: no tracked file written, overlay writes only under the e2e ARIADNE_HOME in /pantheon; zero axe violations in total", () => {
+test("AC6 / metric: no tracked file written, overlay writes only under the e2e ARIADNE_HOME under the host root; zero axe violations in total", () => {
   expect(gitStatus()).toBe(gitBefore);
-  expect(fs.realpathSync(E2E_HOME).startsWith("/pantheon/")).toBe(true);
+  expect(realUnderHostRoot(E2E_HOME)).toBe(true);
   // Every overlay the stub wrote during this file is under E2E_HOME/targets (the only targets dir it knows).
   const dirs = fs.existsSync(path.join(E2E_HOME, "targets")) ? fs.readdirSync(path.join(E2E_HOME, "targets")) : [];
   expect(dirs.filter((d) => d !== TARGET)).toEqual([]);

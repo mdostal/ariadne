@@ -2,7 +2,7 @@
 // and scripts/ui-quality/make-calibration.ts. No browser is started here and no model is called: the set file
 // and the ui-designer's record are checked as committed, and the instance checks run against fake instances
 // with a stub renderer, so a refusal is shown to come before any page is opened.
-// Every file this test writes is under a temporary folder below /pantheon (the lane's TMPDIR).
+// Every file this test writes is under a temporary folder below the host root (the lane's TMPDIR).
 // Spec: .pHive/epics/ui-quality-passes/specs/calibration-set.feature
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,11 +18,12 @@ import {
   type Deps, type Job, type PwBrowser, type PwContextOptions, type PwLaunch, type PwPage, type RenderJob, type RenderResult,
 } from '../scripts/ui-quality/make-calibration.ts';
 import { instanceHash as judgeInstanceHash } from '../scripts/ui-quality/judge-session.ts';
+import { HOST_ROOT, underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SET = join(REPO, SET_REL);
 
-assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
+assert.ok(underRoot(resolve(tmpdir())), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-calibration-'));
 after(() => rmSync(BASE, { recursive: true, force: true }));
 let n = 0;
@@ -37,10 +38,10 @@ const scratch = (): string => {
 describe('set.yaml as committed', () => {
   const set = loadSet(SET);
 
-  test('top level: schema 1, the committed seed, an image root under /pantheon, CSP not bypassed', () => {
+  test('top level: schema 1, the committed seed, an image root under the host root, CSP not bypassed', () => {
     assert.equal(set.schema, 1);
     assert.equal(set.seed_id, committedSeedId(REPO));
-    assert.ok(set.image_root.startsWith('/pantheon/'));
+    assert.ok(set.image_root.startsWith('/pantheon/'), 'the committed set names the dragon image root');
     assert.equal(set.csp_bypassed, false);
     const text = readFileSync(SET, 'utf8');
     assert.match(text, /scripts\/ui-quality\/make-calibration\.ts/);
@@ -304,7 +305,7 @@ describe('make-calibration.ts refuses an instance before a page is opened', () =
     await refused({ ...f, inst: other, state: join(other, 'state.json') }, 'instance-outside-root');
   });
   test('a key variable in the environment', async () => refused(fake(), 'key-in-environment', { GEMINI_API_KEY: 'x' }));
-  test('a --root outside /pantheon', async () => {
+  test('a --root outside the host root', async () => {
     const f = fake();
     await refused({ ...f, out: '/var/tmp/uiq-calibration-refused' }, 'root-outside-pantheon');
     assert.ok(!existsSync('/var/tmp/uiq-calibration-refused'));
@@ -370,7 +371,7 @@ describe('make-calibration.ts refuses an instance before a page is opened', () =
     assert.ok(s0.existed, 'both folders exist while the browser runs');
     for (const p of [s0.home, s0.tmp]) {
       assert.ok(p.startsWith(`${f.out}/.browser-`), `${p} is under the root`);
-      assert.ok(p.startsWith('/pantheon/'));
+      assert.ok(underRoot(p));
       assert.ok(!existsSync(p), `${p} is removed`);
     }
     assert.deepEqual(readdirSync(f.out), [], 'nothing is left in the root');
@@ -478,8 +479,8 @@ describe('renderWith (a fake browser stands in for Playwright)', () => {
     assert.equal(l.tmpdirAtLaunch, rj.tmp, 'os.tmpdir() (where Playwright puts its profile) is the run\'s tmp at launch');
     assert.equal(process.env.TMPDIR, tmpBefore, 'TMPDIR is restored after the launch');
     assert.deepEqual(Object.keys(l.env).sort().filter((k) => !['PATH', 'PLAYWRIGHT_BROWSERS_PATH'].includes(k)), ['DBUS_SESSION_BUS_ADDRESS', 'HOME', 'TMPDIR']);
-    const env = browserEnv({ home: '/pantheon/x/home', tmp: '/pantheon/x/tmp' }, { HOME: '/home/someone', TMPDIR: '/tmp', PATH: '/usr/bin', GEMINI_API_KEY: 'k' });
-    assert.deepEqual(env, { DBUS_SESSION_BUS_ADDRESS: 'disabled:', HOME: '/pantheon/x/home', TMPDIR: '/pantheon/x/tmp', PATH: '/usr/bin' });
+    const env = browserEnv({ home: `${HOST_ROOT}/x/home`, tmp: `${HOST_ROOT}/x/tmp` }, { HOME: '/home/someone', TMPDIR: '/tmp', PATH: '/usr/bin', GEMINI_API_KEY: 'k' });
+    assert.deepEqual(env, { DBUS_SESSION_BUS_ADDRESS: 'disabled:', HOME: `${HOST_ROOT}/x/home`, TMPDIR: `${HOST_ROOT}/x/tmp`, PATH: '/usr/bin' });
   });
 
   test('[review 3] a CSP bypass in the desktop context does not skip the phone context\'s header check', async () => {

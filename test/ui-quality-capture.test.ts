@@ -32,9 +32,10 @@ import { checkCaptureIndex, checkInstance, instanceHash as stableBaseHash, STABL
 import { judgedImages } from '../scripts/ui-quality/judge-session.ts';
 import { decodeCssEscapes, decodeEntities, pageDenyHits, svgDataUrls } from '../scripts/ui-quality/simman-smoke.ts';
 import { readSandboxState } from '../ui/e2e/sandbox-state.ts';
+import { underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
+assert.ok(underRoot(resolve(tmpdir())), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-capture-'));
 const SREPO = join(BASE, 'repo');
 const SIMMAN_ROOT = join(BASE, 'simman');

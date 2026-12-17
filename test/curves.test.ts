@@ -18,6 +18,7 @@ import {
 import { leafDef } from '../src/measure/leaves/registry.ts';
 import { NotFoundError } from '../src/read/validate.ts';
 import { bareSpecifiers, buildTimePaths, importsOf, walkImports } from './import-walk.ts';
+import { HOST_ROOT, underRoot } from './helpers/host-root.ts';
 
 const REPO = resolvePath(dirname(fileURLToPath(import.meta.url)), '..');
 const src = (...parts: string[]): string => join(REPO, 'src', ...parts);
@@ -534,7 +535,7 @@ test('AC8: neither curves.ts nor curves-store.ts reaches node:sqlite or src/stor
 
 // ---------- AC9: host rule ----------
 
-test('AC9: every curves test writes under TMPDIR, which is under /pantheon', () => {
-  assert.ok(resolvePath(tmpdir()).startsWith('/pantheon/'), `TMPDIR ${tmpdir()} is under /pantheon`);
+test('AC9: every curves test writes under TMPDIR, which is under the host root', () => {
+  assert.ok(underRoot(resolvePath(tmpdir())), `TMPDIR ${tmpdir()} is under ${HOST_ROOT}`);
   for (const d of made) assert.ok(d.startsWith(resolvePath(tmpdir())), d);
 });

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="14 14 92 92" width="120" height="120"><style>@media (prefers-color-scheme:dark){.is{stroke:#e7e9ea}.if{fill:#e7e9ea}.ms{stroke:#e48dbf}.mf{fill:#e48dbf}}</style><defs><clipPath id="aclip"><rect x="0" y="20" width="120" height="80"/></clipPath><mask id="gap"><rect x="0" y="0" width="120" height="120" fill="#fff"/><path d="M67.5 66.2C58.5 65.4 47.2 67.6 47.4 75.4C47.6 82.6 53.6 84.6 58.2 82.0C65.6 77.8 71.0 66.4 78.2 60.6C82.6 57.0 87.0 55.6 91.2 55.4" stroke="#000" stroke-width="7.6000000000000005" stroke-linecap="round" fill="none"/></mask></defs>
+<g mask="url(#gap)"><g clip-path="url(#aclip)" class="is" stroke="#1e2225" stroke-width="10.3" fill="none">
+<path d="M20.6 111.6L66.03 6.26"/><path d="M99.6 111.6L54.18 6.26"/></g></g>
+<path class="ms" d="M67.5 66.2C58.5 65.4 47.2 67.6 47.4 75.4C47.6 82.6 53.6 84.6 58.2 82.0C65.6 77.8 71.0 66.4 78.2 60.6C82.6 57.0 87.0 55.6 91.2 55.4" stroke="#932c66" stroke-width="4.4" stroke-linecap="round" fill="none"/>
+<circle class="mf" cx="95.6" cy="55.2" r="4.6" fill="#932c66"/></svg>

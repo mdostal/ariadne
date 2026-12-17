@@ -449,7 +449,7 @@ test('canonicalJson sorts keys recursively and keeps arrays in order', () => {
 
 test('configHash is sha256 of the canonical config minus outDir and role.storageState', () => {
   const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
-  const cfg = buildConfig({ ...base, outDir: '/pantheon/scratch/tmp/a', role: { name: 'trial-user', storageState: '/pantheon/x/state.json' } });
+  const cfg = buildConfig({ ...base, outDir: '/srv/ariadne/scratch/tmp/a', role: { name: 'trial-user', storageState: '/srv/ariadne/x/state.json' } });
   const h = configHash(cfg);
   assert.match(h, /^[0-9a-f]{64}$/);
   // measureConfig is null here, and a null one is left out of the hash (statematcher-flow-config);
@@ -458,11 +458,11 @@ test('configHash is sha256 of the canonical config minus outDir and role.storage
   assert.equal(h, createHash('sha256').update(canonicalJson(hashedConfigFields(cfg))).digest('hex'));
   assert.deepEqual(hashedConfigFields(cfg).role, { name: 'trial-user' });
   // The input is not changed.
-  assert.equal(cfg.outDir, '/pantheon/scratch/tmp/a');
-  assert.equal(cfg.role.storageState, '/pantheon/x/state.json');
+  assert.equal(cfg.outDir, '/srv/ariadne/scratch/tmp/a');
+  assert.equal(cfg.role.storageState, '/srv/ariadne/x/state.json');
 
   // Ignored: where the run reads and writes on this machine, and key order.
-  assert.equal(configHash({ ...cfg, outDir: '/pantheon/scratch/tmp/b' }), h);
+  assert.equal(configHash({ ...cfg, outDir: '/srv/ariadne/scratch/tmp/b' }), h);
   assert.equal(configHash({ ...cfg, role: { name: 'trial-user', storageState: null } }), h);
   assert.equal(configHash({ ...cfg, role: { name: 'trial-user' } }), h);
   const reordered = Object.fromEntries(Object.entries(cfg).reverse()) as unknown as CrawlConfig;

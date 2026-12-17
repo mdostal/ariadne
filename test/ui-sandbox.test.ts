@@ -8,7 +8,7 @@
 // was given, a stand-in sandbox script serves a stand-in page, and a local bare repository is the remote.
 // No real key, no network and no real instance are used there.
 //
-// Everything lives in one folder under $TMPDIR (scripts/env.sh puts it under /pantheon), removed in
+// Everything lives in one folder under $TMPDIR (scripts/env.sh puts it under the host root, /pantheon on dragon), removed in
 // after(). The script is pointed at a sandbox root there (UIQ_SANDBOX_ROOT) and at a stand-in server.js
 // (UIQ_SANDBOX_BUILD), so no Next build is needed and ui/.next is never touched. The stand-in behaves as
 // the standalone server does where it matters here: it binds HOSTNAME (0.0.0.0 when unset, as Next does),
@@ -28,6 +28,7 @@ import { createServer, request } from 'node:http';
 import { tmpdir, userInfo as osUserInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { HOST_ROOT, HOST_SCRATCH, HOST_SHARED, underRoot } from './helpers/host-root.ts';
 import {
   asksWithScore, checkIndex, checkJudgeReport, checkOwnerDecision, checkState, EXIT, instanceHash, judgeConfigYaml, LEAK_MESSAGE, PORTUNUS_TOOL_REL, portunusPython,
   productionDeps, sanitizeBackendText, type InstanceState, type Session,
@@ -56,9 +57,9 @@ const C6_KEYS = [
   'build_sha', 'build_dir', 'seed_id', 'home', 'runs', 'viewer_url', 'guide_url', 'guide_host_url',
 ];
 const OUTSIDE = '/nonexistent-ariadne';
-const DEFAULT_ROOT = '/pantheon/scratch/ariadne/ui-sandbox'; // outside /pantheon, and not creatable, so a mistake spills nothing
+const DEFAULT_ROOT = `${HOST_SCRATCH}/ariadne/ui-sandbox`; // the real default root, never started here, so a mistake spills nothing
 
-assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
+assert.ok(underRoot(resolve(tmpdir())), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-ui-sandbox-'));
 const ROOT = join(BASE, 'root');
 const BUILD = join(BASE, 'build');
@@ -449,25 +450,25 @@ describe('ui-sandbox refusals (no server starts)', () => {
     assert.ok(!/PORT[A-Z_]*=3200|--port[= ]3200|:3200\b/.test(readFileSync(SCRIPT, 'utf8')));
   });
 
-  test('AC22 [SEC MIN-2]: HOME and TMPDIR must resolve under /pantheon/', () => {
+  test('AC22 [SEC MIN-2]: HOME and TMPDIR must resolve under the host root', () => {
     const before = instancePorts();
     assertRefused(run(['start'], scriptEnv({ HOME: `${OUTSIDE}/home` })), 'home-outside-pantheon', before);
     assertRefused(run(['start'], scriptEnv({ TMPDIR: `${OUTSIDE}/tmp` })), 'tmpdir-outside-pantheon', before);
     assertRefused(run(['start'], scriptEnv({ TMPDIR: undefined })), 'tmpdir-outside-pantheon', before);
-    // A link that leaves /pantheon counts as outside.
+    // A link that leaves the host root counts as outside.
     const link = join(BASE, 'home-link');
     symlinkSync('/', link);
     assertRefused(run(['start'], scriptEnv({ HOME: `${link}/x` })), 'home-outside-pantheon', before);
   });
 
-  test('the sandbox root must be under /pantheon/ and apart from the caller\'s home', () => {
+  test('the sandbox root must be under the host root and apart from the caller\'s home', () => {
     const before = instancePorts();
     assertRefused(run(['start'], scriptEnv({ UIQ_SANDBOX_ROOT: `${OUTSIDE}/root` })), 'root-outside-pantheon', before);
-    assertRefused(run(['start'], scriptEnv({ UIQ_SANDBOX_ROOT: '/pantheon/shared/ariadne/home/ui-sandbox' })), 'root-outside-pantheon', before);
+    assertRefused(run(['start'], scriptEnv({ UIQ_SANDBOX_ROOT: `${HOST_SHARED}/ariadne/home/ui-sandbox` })), 'root-outside-pantheon', before);
     assertRefused(run(['start'], scriptEnv({ ARIADNE_HOME: BASE })), 'root-overlaps-home', before);
     assertRefused(run(['start'], scriptEnv({ ARIADNE_RUNS: join(ROOT, 'i-3310', 'runs') })), 'root-overlaps-home', before);
     assertRefused(run(['start'], scriptEnv({ UIQ_SANDBOX_BUILD: join(BASE, 'no-build') })), 'no-build', before);
-    assert.ok(!existsSync('/pantheon/shared/ariadne/home/ui-sandbox'));
+    assert.ok(!existsSync(`${HOST_SHARED}/ariadne/home/ui-sandbox`));
   });
 
   test('review fix 3: UIQ_SANDBOX_BUILD is honoured only with a root other than the default', () => {
@@ -667,7 +668,7 @@ describe('ui-sandbox perf instances on local-real data', () => {
     const [n] = freePorts(1);
     // Another start, under another root, holding port n while it populates: its host-wide lock is all
     // that shows (nothing listens yet). This root's own per-root lock for n is free.
-    const hostLock = join('/pantheon/scratch/ariadne/ui-sandbox-ports', `${n}.lock`);
+    const hostLock = join(`${HOST_SCRATCH}/ariadne/ui-sandbox-ports`, `${n}.lock`);
     mkdirSync(dirname(hostLock), { recursive: true, mode: 0o700 });
     // Its own process group, so the kill below also ends the sleep that inherits the lock.
     const holder = spawn('flock', ['-n', hostLock, 'sleep', '60'], { stdio: 'ignore', detached: true });
@@ -747,9 +748,9 @@ describe('ui-sandbox perf instances on local-real data', () => {
     }
   });
 
-  test('review fix 1: stop refuses /pantheon/shared and the caller\'s own home', () => {
-    // Stand-in path strings only: nothing under /pantheon/shared is created, read or signalled.
-    const standin = `/pantheon/shared/uiq-standin-${randomBytes(6).toString('hex')}`;
+  test('review fix 1: stop refuses <host root>/shared and the caller\'s own home', () => {
+    // Stand-in path strings only: nothing under the host root's shared folder is created, read or signalled.
+    const standin = `${HOST_SHARED}/uiq-standin-${randomBytes(6).toString('hex')}`;
     assertStopRefused(run(['stop', `${standin}/i-3310`]), 'not-an-instance');
     assertStopRefused(run(['stop', standin]), 'not-an-instance');
     assertStopRefused(run(['stop', `${standin}/i-3310`], scriptEnv({ UIQ_SANDBOX_ROOT: standin })), 'root-outside-pantheon');
@@ -978,7 +979,7 @@ describe('ui-sandbox fixture instances started from a hostile caller', () => {
         const env = environ(p);
         assert.ok(env, `cannot read /proc/${p}/environ`);
         for (const k of [...KEYS, ...OTHERS]) assert.equal(envValue(env, k), undefined, `${k} reached pid ${p}`);
-        for (const k of ['HOME', 'TMPDIR']) assert.ok(resolve(envValue(env, k) ?? '/').startsWith('/pantheon/'), `${k} of pid ${p}`);
+        for (const k of ['HOME', 'TMPDIR']) assert.ok(underRoot(resolve(envValue(env, k) ?? '/')), `${k} of pid ${p}`);
         assert.equal(envValue(env, 'HOSTNAME'), '127.0.0.1');
         // Review fix 6: no home or temp folder on the PATH the stubs resolve node through.
         const path = envValue(env, 'PATH') ?? '';
@@ -1857,7 +1858,7 @@ catch (e) { console.log(e.rule); }`;
       setControl({ delayMs: 1200 });
       writeIndex(ANY_CONTENT);
       const hostile: Record<string, string> = {
-        NODE_OPTIONS: '--title=uiq-canary', NODE_EXTRA_CA_CERTS: '/pantheon/uiq-canary.pem', HTTPS_PROXY: 'http://127.0.0.1:9/uiq-canary',
+        NODE_OPTIONS: '--title=uiq-canary', NODE_EXTRA_CA_CERTS: `${HOST_ROOT}/uiq-canary.pem`, HTTPS_PROXY: 'http://127.0.0.1:9/uiq-canary',
         SIMMAN_MLX_URL: 'http://127.0.0.1:9/uiq-canary', MLX_URL: 'http://127.0.0.1:9/uiq-canary', BASE_URL: 'http://127.0.0.1:9/uiq-canary',
         ...Object.fromEntries(KEYS.map((k) => [k, `uiq-canary-${k}`])),
       };
@@ -2158,7 +2159,7 @@ catch (e) { console.log(e.rule); }`;
     test('[SEC MOD-9] page text: each denied string is found, and a captured page that shows one keeps no image', async () => {
       const page = readFileSync(UIQ_PAGE, 'utf8');
       const { hostname: host, userInfo: user } = await import('node:os');
-      const deny = ['/home/', user().username, host(), '/pantheon/shared/', '.portunus'];
+      const deny = ['/home/', user().username, host(), `${HOST_SHARED}/`, '.portunus'];
       for (const d of deny) assert.deepEqual(deniedIn(`<p>Run ${d.toUpperCase()} here</p>`, deny).length > 0, true, d);
       const server = createServer((q, s) => s.end('<html><body><script>"/home/x"</script><p>clean</p></body></html>'));
       await new Promise<void>((res) => server.listen(0, '127.0.0.1', () => res()));

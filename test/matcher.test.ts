@@ -677,7 +677,7 @@ test('hashMeasureConfig is sha256 of canonicalJson and equals measureConfigHash 
   // Key order does not matter.
   const reordered = JSON.parse(JSON.stringify({ levelsK: 3, presetFor: m.presetFor, presets: {}, flows: m.flows, target: 'fixture', measureConfigVersion: 1 })) as MeasureConfig;
   assert.equal(hashMeasureConfig(reordered), h);
-  assert.equal(measureConfigHash({ ...m, sourcePath: '/pantheon/x/fixture.measure.json' }), h);
+  assert.equal(measureConfigHash({ ...m, sourcePath: '/srv/ariadne/x/fixture.measure.json' }), h);
   // The placeholder resolved config (no file) hashes like the equivalent measure config.
   const empty = validateMeasureConfig(mc({ flows: [] }));
   assert.equal(hashMeasureConfig(empty), measureConfigHash(resolvedMeasureConfig('fixture')));

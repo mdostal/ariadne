@@ -14,9 +14,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GOTO_URL_ALLOWED, lintAll, lintScenario, VISION_ALLOWED } from '../scripts/ui-quality/simman-smoke.ts';
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
+import { HOST_SCRATCH, underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
+assert.ok(underRoot(resolve(tmpdir())), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-scenario-lint-'));
 after(() => rmSync(BASE, { recursive: true, force: true }));
 
@@ -51,7 +52,7 @@ const FAULTS: [string, string, string][] = [
   ['goto-url', 'scenarios/ui-quality/smoke/planted.yaml', STEP('{ goto: "http://127.0.0.1:3200/" }')],
   ['goto-url', 'scenarios/ui-quality/smoke/planted.yaml', STEP('{ goto: { url: "/x" } }')],
   ['wait-file', 'scenarios/ui-quality/smoke/planted.yaml', STEP('{ fill: { field: "name", value: "{{waitFile:/home/x}}" } }')],
-  ['storage-state', 'scenarios/ui-quality/personas/planted.yaml', 'id: planted\nstorage_state: /pantheon/scratch/state.json\n'],
+  ['storage-state', 'scenarios/ui-quality/personas/planted.yaml', `id: planted\nstorage_state: ${HOST_SCRATCH}/state.json\n`],
   ['storage-state', 'scenarios/ui-quality/smoke/planted.yaml', 'id: planted\nstorageState: ./state.json\nsteps: []\n'],
   ['vision-step', 'scenarios/ui-quality/smoke/planted.yaml', STEP('{ vision: "the Measure button" }')],
   ['vision-step', 'scenarios/ui-quality/proof/home.yaml', STEP('{ vision: "the Measure button" }')],

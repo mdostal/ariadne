@@ -1,0 +1,4090 @@
+{
+ "about": "Every figure the self-redesign story uses, with its source. Paths are relative to /pantheon/shared/ariadne/self-redesign/ unless marked 'brand worktree' (/pantheon/code/worktrees/ariadne/brand-self-redesign/.pHive/brand/). Panel figures are SIMULATED: 30 invented judges role-played by a model; directional, not user research.",
+ "method_caveats": [
+  "Same-definition mean score includes the Go to dialog states (about 100 of 260 per member from pass 1 on); the modals term adds about 1.7 per page. Page-only figures leave the dialog states out.",
+  "Every crawl is capped at 260 states, depth 4, 2 per route. From pass 1 on the cap is hit, so the mix of sampled pages shifts between passes; matched-route figures remove that mix.",
+  "All screens come from a sandbox instance with fixture data (seed 88105fd5...), the same in every pass."
+ ],
+ "passes_measured": [
+  "p0",
+  "p1",
+  "p2",
+  "p3"
+ ],
+ "series_source": "pass-3/judge/compare.json",
+ "perViewport": {
+  "p0": {
+   "1440": {
+    "heavyPages": 20,
+    "hOverflowPages": 12,
+    "axe": 66,
+    "scoreMeanPages": 21.1,
+    "states": 186,
+    "dialogStates": 0,
+    "scoreMean": 21.1,
+    "heavy": 20,
+    "hOverflow": 12,
+    "docWidthMax": 5323,
+    "bannerPxMean": 52,
+    "chromeShare": 0,
+    "tgtMajor": 594,
+    "tgtMajorPages": 594,
+    "tgtMinor": 0,
+    "tgtMinorPages": 0,
+    "textSize": 28,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 158,
+    "deadEnds": 0,
+    "screensMeanPages": 1.34,
+    "screensMax": 5.78,
+    "wordsWorst10Mean": 626
+   },
+   "720": {
+    "heavyPages": 20,
+    "hOverflowPages": 20,
+    "axe": 69,
+    "scoreMeanPages": 21.0,
+    "states": 186,
+    "dialogStates": 0,
+    "scoreMean": 21.0,
+    "heavy": 20,
+    "hOverflow": 20,
+    "docWidthMax": 5323,
+    "bannerPxMean": 111,
+    "chromeShare": 0,
+    "tgtMajor": 566,
+    "tgtMajorPages": 566,
+    "tgtMinor": 500,
+    "tgtMinorPages": 500,
+    "textSize": 175,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 158,
+    "deadEnds": 0,
+    "screensMeanPages": 1.59,
+    "screensMax": 10.44,
+    "wordsWorst10Mean": 626
+   },
+   "390": {
+    "heavyPages": 19,
+    "hOverflowPages": 66,
+    "axe": 191,
+    "scoreMeanPages": 20.7,
+    "states": 181,
+    "dialogStates": 0,
+    "scoreMean": 20.7,
+    "heavy": 19,
+    "hOverflow": 66,
+    "docWidthMax": 5323,
+    "bannerPxMean": 201,
+    "chromeShare": 71,
+    "tgtMajor": 528,
+    "tgtMajorPages": 528,
+    "tgtMinor": 499,
+    "tgtMinorPages": 499,
+    "textSize": 169,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 155,
+    "deadEnds": 0,
+    "screensMeanPages": 2.1,
+    "screensMax": 13.02,
+    "wordsWorst10Mean": 598
+   }
+  },
+  "p1": {
+   "1440": {
+    "heavyPages": 4,
+    "hOverflowPages": 0,
+    "axe": 70,
+    "scoreMeanPages": 19.3,
+    "states": 262,
+    "dialogStates": 107,
+    "scoreMean": 23.3,
+    "heavy": 7,
+    "hOverflow": 0,
+    "docWidthMax": null,
+    "bannerPxMean": 57,
+    "chromeShare": 0,
+    "tgtMajor": 44,
+    "tgtMajorPages": 40,
+    "tgtMinor": 0,
+    "tgtMinorPages": 0,
+    "textSize": 14,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 154,
+    "deadEnds": 0,
+    "screensMeanPages": 1.19,
+    "screensMax": 5.5,
+    "wordsWorst10Mean": 920
+   },
+   "720": {
+    "heavyPages": 4,
+    "hOverflowPages": 0,
+    "axe": 70,
+    "scoreMeanPages": 19.5,
+    "states": 262,
+    "dialogStates": 107,
+    "scoreMean": 23.5,
+    "heavy": 6,
+    "hOverflow": 0,
+    "docWidthMax": null,
+    "bannerPxMean": 57,
+    "chromeShare": 0,
+    "tgtMajor": 44,
+    "tgtMajorPages": 40,
+    "tgtMinor": 1823,
+    "tgtMinorPages": 443,
+    "textSize": 186,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 154,
+    "deadEnds": 0,
+    "screensMeanPages": 1.33,
+    "screensMax": 6.62,
+    "wordsWorst10Mean": 918
+   },
+   "390": {
+    "heavyPages": 4,
+    "hOverflowPages": 4,
+    "axe": 74,
+    "scoreMeanPages": 19.5,
+    "states": 262,
+    "dialogStates": 107,
+    "scoreMean": 23.5,
+    "heavy": 6,
+    "hOverflow": 4,
+    "docWidthMax": 569,
+    "bannerPxMean": 57,
+    "chromeShare": 0,
+    "tgtMajor": 33,
+    "tgtMajorPages": 29,
+    "tgtMinor": 1406,
+    "tgtMinorPages": 397,
+    "textSize": 186,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 154,
+    "deadEnds": 1,
+    "screensMeanPages": 1.52,
+    "screensMax": 10.14,
+    "wordsWorst10Mean": 916
+   }
+  },
+  "p2": {
+   "1440": {
+    "heavyPages": 2,
+    "hOverflowPages": 1,
+    "axe": 6,
+    "scoreMeanPages": 18.6,
+    "states": 261,
+    "dialogStates": 101,
+    "scoreMean": 22.8,
+    "heavy": 3,
+    "hOverflow": 1,
+    "docWidthMax": 1661,
+    "bannerPxMean": 57,
+    "chromeShare": 0,
+    "tgtMajor": 61,
+    "tgtMajorPages": 42,
+    "tgtMinor": 0,
+    "tgtMinorPages": 0,
+    "textSize": 27,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 160,
+    "deadEnds": 1,
+    "screensMeanPages": 1.18,
+    "screensMax": 5.5,
+    "wordsWorst10Mean": 579
+   },
+   "720": {
+    "heavyPages": 2,
+    "hOverflowPages": 3,
+    "axe": 6,
+    "scoreMeanPages": 18.7,
+    "states": 261,
+    "dialogStates": 100,
+    "scoreMean": 22.8,
+    "heavy": 2,
+    "hOverflow": 5,
+    "docWidthMax": 750,
+    "bannerPxMean": 57,
+    "chromeShare": 0,
+    "tgtMajor": 63,
+    "tgtMajorPages": 44,
+    "tgtMinor": 1779,
+    "tgtMinorPages": 462,
+    "textSize": 133,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 161,
+    "deadEnds": 0,
+    "screensMeanPages": 1.35,
+    "screensMax": 6.62,
+    "wordsWorst10Mean": 551
+   },
+   "390": {
+    "heavyPages": 2,
+    "hOverflowPages": 6,
+    "axe": 6,
+    "scoreMeanPages": 18.7,
+    "states": 261,
+    "dialogStates": 100,
+    "scoreMean": 22.8,
+    "heavy": 2,
+    "hOverflow": 9,
+    "docWidthMax": 742,
+    "bannerPxMean": 57,
+    "chromeShare": 2,
+    "tgtMajor": 61,
+    "tgtMajorPages": 42,
+    "tgtMinor": 1386,
+    "tgtMinorPages": 413,
+    "textSize": 134,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 161,
+    "deadEnds": 0,
+    "screensMeanPages": 1.57,
+    "screensMax": 10.14,
+    "wordsWorst10Mean": 564
+   }
+  },
+  "p3": {
+   "1440": {
+    "heavyPages": 1,
+    "hOverflowPages": 0,
+    "axe": 2,
+    "scoreMeanPages": 19.2,
+    "states": 268,
+    "dialogStates": 88,
+    "scoreMean": 22.6,
+    "heavy": 2,
+    "hOverflow": 0,
+    "docWidthMax": null,
+    "bannerPxMean": 57,
+    "chromeShare": 0,
+    "tgtMajor": 0,
+    "tgtMajorPages": 0,
+    "tgtMinor": 0,
+    "tgtMinorPages": 0,
+    "textSize": 0,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 180,
+    "deadEnds": 8,
+    "screensMeanPages": 1.21,
+    "screensMax": 5.5,
+    "wordsWorst10Mean": 489
+   },
+   "720": {
+    "heavyPages": 1,
+    "hOverflowPages": 0,
+    "axe": 4,
+    "scoreMeanPages": 19.0,
+    "states": 268,
+    "dialogStates": 77,
+    "scoreMean": 22.1,
+    "heavy": 2,
+    "hOverflow": 0,
+    "docWidthMax": null,
+    "bannerPxMean": 48,
+    "chromeShare": 0,
+    "tgtMajor": 0,
+    "tgtMajorPages": 0,
+    "tgtMinor": 242,
+    "tgtMinorPages": 100,
+    "textSize": 0,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 190,
+    "deadEnds": 1,
+    "screensMeanPages": 1.43,
+    "screensMax": 6.67,
+    "wordsWorst10Mean": 502
+   },
+   "390": {
+    "heavyPages": 1,
+    "hOverflowPages": 0,
+    "axe": 4,
+    "scoreMeanPages": 18.9,
+    "states": 268,
+    "dialogStates": 77,
+    "scoreMean": 22.0,
+    "heavy": 2,
+    "hOverflow": 0,
+    "docWidthMax": null,
+    "bannerPxMean": 49,
+    "chromeShare": 0,
+    "tgtMajor": 0,
+    "tgtMajorPages": 0,
+    "tgtMinor": 0,
+    "tgtMinorPages": 0,
+    "textSize": 0,
+    "contrastL": 0,
+    "contrastD": 0,
+    "contrastAudited": 191,
+    "deadEnds": 1,
+    "screensMeanPages": 1.61,
+    "screensMax": 10.07,
+    "wordsWorst10Mean": 515
+   }
+  }
+ },
+ "figures": [
+  {
+   "id": "p0.1440.heavyPages",
+   "value": 20,
+   "what": "page states marked heavy (Go to dialog states left out), pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.heavyPages)"
+  },
+  {
+   "id": "p0.1440.hOverflowPages",
+   "value": 12,
+   "what": "page states wider than the viewport (dialog states left out), pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.hOverflowPages)"
+  },
+  {
+   "id": "p0.1440.axe",
+   "value": 66,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.axe)"
+  },
+  {
+   "id": "p0.1440.scoreMeanPages",
+   "value": 21.1,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.scoreMeanPages)"
+  },
+  {
+   "id": "p0.1440.states",
+   "value": 186,
+   "what": "crawled states, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.states)"
+  },
+  {
+   "id": "p0.1440.dialogStates",
+   "value": 0,
+   "what": "Go to dialog states, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.dialogStates)"
+  },
+  {
+   "id": "p0.1440.scoreMean",
+   "value": 21.1,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.scoreMean)"
+  },
+  {
+   "id": "p0.1440.heavy",
+   "value": 20,
+   "what": "heavy states, all, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.heavy)"
+  },
+  {
+   "id": "p0.1440.hOverflow",
+   "value": 12,
+   "what": "horizontal-overflow states, all, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.hOverflow)"
+  },
+  {
+   "id": "p0.1440.docWidthMax",
+   "value": 5323,
+   "what": "widest document, px, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.docWidthMax)"
+  },
+  {
+   "id": "p0.1440.bannerPxMean",
+   "value": 52,
+   "what": "header (banner) height, mean px, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.bannerPxMean)"
+  },
+  {
+   "id": "p0.1440.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.chromeShare)"
+  },
+  {
+   "id": "p0.1440.tgtMajor",
+   "value": 594,
+   "what": "target-size majors, all, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.tgtMajor)"
+  },
+  {
+   "id": "p0.1440.tgtMajorPages",
+   "value": 594,
+   "what": "target-size majors, page-only, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.tgtMajorPages)"
+  },
+  {
+   "id": "p0.1440.tgtMinor",
+   "value": 0,
+   "what": "target-size minors, all, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.tgtMinor)"
+  },
+  {
+   "id": "p0.1440.tgtMinorPages",
+   "value": 0,
+   "what": "target-size minors, page-only, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.tgtMinorPages)"
+  },
+  {
+   "id": "p0.1440.textSize",
+   "value": 28,
+   "what": "text under minimum size, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.textSize)"
+  },
+  {
+   "id": "p0.1440.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.contrastL)"
+  },
+  {
+   "id": "p0.1440.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.contrastD)"
+  },
+  {
+   "id": "p0.1440.contrastAudited",
+   "value": 158,
+   "what": "states contrast-audited, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.contrastAudited)"
+  },
+  {
+   "id": "p0.1440.deadEnds",
+   "value": 0,
+   "what": "dead ends, main crawl, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.deadEnds)"
+  },
+  {
+   "id": "p0.1440.screensMeanPages",
+   "value": 1.34,
+   "what": "page length, mean screens (page-only), pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.screensMeanPages)"
+  },
+  {
+   "id": "p0.1440.screensMax",
+   "value": 5.78,
+   "what": "page length, max screens, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.screensMax)"
+  },
+  {
+   "id": "p0.1440.wordsWorst10Mean",
+   "value": 626,
+   "what": "mean words on the 10 worst page states, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (p0.1440x900.wordsWorst10Mean)"
+  },
+  {
+   "id": "p0.720.heavyPages",
+   "value": 20,
+   "what": "page states marked heavy (Go to dialog states left out), pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.heavyPages)"
+  },
+  {
+   "id": "p0.720.hOverflowPages",
+   "value": 20,
+   "what": "page states wider than the viewport (dialog states left out), pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.hOverflowPages)"
+  },
+  {
+   "id": "p0.720.axe",
+   "value": 69,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.axe)"
+  },
+  {
+   "id": "p0.720.scoreMeanPages",
+   "value": 21.0,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.scoreMeanPages)"
+  },
+  {
+   "id": "p0.720.states",
+   "value": 186,
+   "what": "crawled states, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.states)"
+  },
+  {
+   "id": "p0.720.dialogStates",
+   "value": 0,
+   "what": "Go to dialog states, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.dialogStates)"
+  },
+  {
+   "id": "p0.720.scoreMean",
+   "value": 21.0,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.scoreMean)"
+  },
+  {
+   "id": "p0.720.heavy",
+   "value": 20,
+   "what": "heavy states, all, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.heavy)"
+  },
+  {
+   "id": "p0.720.hOverflow",
+   "value": 20,
+   "what": "horizontal-overflow states, all, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.hOverflow)"
+  },
+  {
+   "id": "p0.720.docWidthMax",
+   "value": 5323,
+   "what": "widest document, px, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.docWidthMax)"
+  },
+  {
+   "id": "p0.720.bannerPxMean",
+   "value": 111,
+   "what": "header (banner) height, mean px, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.bannerPxMean)"
+  },
+  {
+   "id": "p0.720.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.chromeShare)"
+  },
+  {
+   "id": "p0.720.tgtMajor",
+   "value": 566,
+   "what": "target-size majors, all, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.tgtMajor)"
+  },
+  {
+   "id": "p0.720.tgtMajorPages",
+   "value": 566,
+   "what": "target-size majors, page-only, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.tgtMajorPages)"
+  },
+  {
+   "id": "p0.720.tgtMinor",
+   "value": 500,
+   "what": "target-size minors, all, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.tgtMinor)"
+  },
+  {
+   "id": "p0.720.tgtMinorPages",
+   "value": 500,
+   "what": "target-size minors, page-only, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.tgtMinorPages)"
+  },
+  {
+   "id": "p0.720.textSize",
+   "value": 175,
+   "what": "text under minimum size, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.textSize)"
+  },
+  {
+   "id": "p0.720.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.contrastL)"
+  },
+  {
+   "id": "p0.720.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.contrastD)"
+  },
+  {
+   "id": "p0.720.contrastAudited",
+   "value": 158,
+   "what": "states contrast-audited, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.contrastAudited)"
+  },
+  {
+   "id": "p0.720.deadEnds",
+   "value": 0,
+   "what": "dead ends, main crawl, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.deadEnds)"
+  },
+  {
+   "id": "p0.720.screensMeanPages",
+   "value": 1.59,
+   "what": "page length, mean screens (page-only), pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.screensMeanPages)"
+  },
+  {
+   "id": "p0.720.screensMax",
+   "value": 10.44,
+   "what": "page length, max screens, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.screensMax)"
+  },
+  {
+   "id": "p0.720.wordsWorst10Mean",
+   "value": 626,
+   "what": "mean words on the 10 worst page states, pass 0, 720",
+   "source": "pass-3/judge/compare.json (p0.720x900.wordsWorst10Mean)"
+  },
+  {
+   "id": "p0.390.heavyPages",
+   "value": 19,
+   "what": "page states marked heavy (Go to dialog states left out), pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.heavyPages)"
+  },
+  {
+   "id": "p0.390.hOverflowPages",
+   "value": 66,
+   "what": "page states wider than the viewport (dialog states left out), pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.hOverflowPages)"
+  },
+  {
+   "id": "p0.390.axe",
+   "value": 191,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.axe)"
+  },
+  {
+   "id": "p0.390.scoreMeanPages",
+   "value": 20.7,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.scoreMeanPages)"
+  },
+  {
+   "id": "p0.390.states",
+   "value": 181,
+   "what": "crawled states, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.states)"
+  },
+  {
+   "id": "p0.390.dialogStates",
+   "value": 0,
+   "what": "Go to dialog states, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.dialogStates)"
+  },
+  {
+   "id": "p0.390.scoreMean",
+   "value": 20.7,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.scoreMean)"
+  },
+  {
+   "id": "p0.390.heavy",
+   "value": 19,
+   "what": "heavy states, all, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.heavy)"
+  },
+  {
+   "id": "p0.390.hOverflow",
+   "value": 66,
+   "what": "horizontal-overflow states, all, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.hOverflow)"
+  },
+  {
+   "id": "p0.390.docWidthMax",
+   "value": 5323,
+   "what": "widest document, px, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.docWidthMax)"
+  },
+  {
+   "id": "p0.390.bannerPxMean",
+   "value": 201,
+   "what": "header (banner) height, mean px, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.bannerPxMean)"
+  },
+  {
+   "id": "p0.390.chromeShare",
+   "value": 71,
+   "what": "chrome-share states, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.chromeShare)"
+  },
+  {
+   "id": "p0.390.tgtMajor",
+   "value": 528,
+   "what": "target-size majors, all, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.tgtMajor)"
+  },
+  {
+   "id": "p0.390.tgtMajorPages",
+   "value": 528,
+   "what": "target-size majors, page-only, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.tgtMajorPages)"
+  },
+  {
+   "id": "p0.390.tgtMinor",
+   "value": 499,
+   "what": "target-size minors, all, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.tgtMinor)"
+  },
+  {
+   "id": "p0.390.tgtMinorPages",
+   "value": 499,
+   "what": "target-size minors, page-only, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.tgtMinorPages)"
+  },
+  {
+   "id": "p0.390.textSize",
+   "value": 169,
+   "what": "text under minimum size, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.textSize)"
+  },
+  {
+   "id": "p0.390.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.contrastL)"
+  },
+  {
+   "id": "p0.390.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.contrastD)"
+  },
+  {
+   "id": "p0.390.contrastAudited",
+   "value": 155,
+   "what": "states contrast-audited, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.contrastAudited)"
+  },
+  {
+   "id": "p0.390.deadEnds",
+   "value": 0,
+   "what": "dead ends, main crawl, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.deadEnds)"
+  },
+  {
+   "id": "p0.390.screensMeanPages",
+   "value": 2.1,
+   "what": "page length, mean screens (page-only), pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.screensMeanPages)"
+  },
+  {
+   "id": "p0.390.screensMax",
+   "value": 13.02,
+   "what": "page length, max screens, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.screensMax)"
+  },
+  {
+   "id": "p0.390.wordsWorst10Mean",
+   "value": 598,
+   "what": "mean words on the 10 worst page states, pass 0, 390",
+   "source": "pass-3/judge/compare.json (p0.390x844-touch.wordsWorst10Mean)"
+  },
+  {
+   "id": "p1.1440.heavyPages",
+   "value": 4,
+   "what": "page states marked heavy (Go to dialog states left out), pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.heavyPages)"
+  },
+  {
+   "id": "p1.1440.hOverflowPages",
+   "value": 0,
+   "what": "page states wider than the viewport (dialog states left out), pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.hOverflowPages)"
+  },
+  {
+   "id": "p1.1440.axe",
+   "value": 70,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.axe)"
+  },
+  {
+   "id": "p1.1440.scoreMeanPages",
+   "value": 19.3,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.scoreMeanPages)"
+  },
+  {
+   "id": "p1.1440.states",
+   "value": 262,
+   "what": "crawled states, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.states)"
+  },
+  {
+   "id": "p1.1440.dialogStates",
+   "value": 107,
+   "what": "Go to dialog states, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.dialogStates)"
+  },
+  {
+   "id": "p1.1440.scoreMean",
+   "value": 23.3,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.scoreMean)"
+  },
+  {
+   "id": "p1.1440.heavy",
+   "value": 7,
+   "what": "heavy states, all, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.heavy)"
+  },
+  {
+   "id": "p1.1440.hOverflow",
+   "value": 0,
+   "what": "horizontal-overflow states, all, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.hOverflow)"
+  },
+  {
+   "id": "p1.1440.docWidthMax",
+   "value": null,
+   "what": "widest document, px, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.docWidthMax)"
+  },
+  {
+   "id": "p1.1440.bannerPxMean",
+   "value": 57,
+   "what": "header (banner) height, mean px, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.bannerPxMean)"
+  },
+  {
+   "id": "p1.1440.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.chromeShare)"
+  },
+  {
+   "id": "p1.1440.tgtMajor",
+   "value": 44,
+   "what": "target-size majors, all, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.tgtMajor)"
+  },
+  {
+   "id": "p1.1440.tgtMajorPages",
+   "value": 40,
+   "what": "target-size majors, page-only, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.tgtMajorPages)"
+  },
+  {
+   "id": "p1.1440.tgtMinor",
+   "value": 0,
+   "what": "target-size minors, all, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.tgtMinor)"
+  },
+  {
+   "id": "p1.1440.tgtMinorPages",
+   "value": 0,
+   "what": "target-size minors, page-only, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.tgtMinorPages)"
+  },
+  {
+   "id": "p1.1440.textSize",
+   "value": 14,
+   "what": "text under minimum size, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.textSize)"
+  },
+  {
+   "id": "p1.1440.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.contrastL)"
+  },
+  {
+   "id": "p1.1440.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.contrastD)"
+  },
+  {
+   "id": "p1.1440.contrastAudited",
+   "value": 154,
+   "what": "states contrast-audited, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.contrastAudited)"
+  },
+  {
+   "id": "p1.1440.deadEnds",
+   "value": 0,
+   "what": "dead ends, main crawl, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.deadEnds)"
+  },
+  {
+   "id": "p1.1440.screensMeanPages",
+   "value": 1.19,
+   "what": "page length, mean screens (page-only), pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.screensMeanPages)"
+  },
+  {
+   "id": "p1.1440.screensMax",
+   "value": 5.5,
+   "what": "page length, max screens, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.screensMax)"
+  },
+  {
+   "id": "p1.1440.wordsWorst10Mean",
+   "value": 920,
+   "what": "mean words on the 10 worst page states, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (p1.1440x900.wordsWorst10Mean)"
+  },
+  {
+   "id": "p1.720.heavyPages",
+   "value": 4,
+   "what": "page states marked heavy (Go to dialog states left out), pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.heavyPages)"
+  },
+  {
+   "id": "p1.720.hOverflowPages",
+   "value": 0,
+   "what": "page states wider than the viewport (dialog states left out), pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.hOverflowPages)"
+  },
+  {
+   "id": "p1.720.axe",
+   "value": 70,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.axe)"
+  },
+  {
+   "id": "p1.720.scoreMeanPages",
+   "value": 19.5,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.scoreMeanPages)"
+  },
+  {
+   "id": "p1.720.states",
+   "value": 262,
+   "what": "crawled states, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.states)"
+  },
+  {
+   "id": "p1.720.dialogStates",
+   "value": 107,
+   "what": "Go to dialog states, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.dialogStates)"
+  },
+  {
+   "id": "p1.720.scoreMean",
+   "value": 23.5,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.scoreMean)"
+  },
+  {
+   "id": "p1.720.heavy",
+   "value": 6,
+   "what": "heavy states, all, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.heavy)"
+  },
+  {
+   "id": "p1.720.hOverflow",
+   "value": 0,
+   "what": "horizontal-overflow states, all, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.hOverflow)"
+  },
+  {
+   "id": "p1.720.docWidthMax",
+   "value": null,
+   "what": "widest document, px, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.docWidthMax)"
+  },
+  {
+   "id": "p1.720.bannerPxMean",
+   "value": 57,
+   "what": "header (banner) height, mean px, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.bannerPxMean)"
+  },
+  {
+   "id": "p1.720.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.chromeShare)"
+  },
+  {
+   "id": "p1.720.tgtMajor",
+   "value": 44,
+   "what": "target-size majors, all, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.tgtMajor)"
+  },
+  {
+   "id": "p1.720.tgtMajorPages",
+   "value": 40,
+   "what": "target-size majors, page-only, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.tgtMajorPages)"
+  },
+  {
+   "id": "p1.720.tgtMinor",
+   "value": 1823,
+   "what": "target-size minors, all, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.tgtMinor)"
+  },
+  {
+   "id": "p1.720.tgtMinorPages",
+   "value": 443,
+   "what": "target-size minors, page-only, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.tgtMinorPages)"
+  },
+  {
+   "id": "p1.720.textSize",
+   "value": 186,
+   "what": "text under minimum size, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.textSize)"
+  },
+  {
+   "id": "p1.720.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.contrastL)"
+  },
+  {
+   "id": "p1.720.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.contrastD)"
+  },
+  {
+   "id": "p1.720.contrastAudited",
+   "value": 154,
+   "what": "states contrast-audited, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.contrastAudited)"
+  },
+  {
+   "id": "p1.720.deadEnds",
+   "value": 0,
+   "what": "dead ends, main crawl, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.deadEnds)"
+  },
+  {
+   "id": "p1.720.screensMeanPages",
+   "value": 1.33,
+   "what": "page length, mean screens (page-only), pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.screensMeanPages)"
+  },
+  {
+   "id": "p1.720.screensMax",
+   "value": 6.62,
+   "what": "page length, max screens, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.screensMax)"
+  },
+  {
+   "id": "p1.720.wordsWorst10Mean",
+   "value": 918,
+   "what": "mean words on the 10 worst page states, pass 1, 720",
+   "source": "pass-3/judge/compare.json (p1.720x900.wordsWorst10Mean)"
+  },
+  {
+   "id": "p1.390.heavyPages",
+   "value": 4,
+   "what": "page states marked heavy (Go to dialog states left out), pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.heavyPages)"
+  },
+  {
+   "id": "p1.390.hOverflowPages",
+   "value": 4,
+   "what": "page states wider than the viewport (dialog states left out), pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.hOverflowPages)"
+  },
+  {
+   "id": "p1.390.axe",
+   "value": 74,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.axe)"
+  },
+  {
+   "id": "p1.390.scoreMeanPages",
+   "value": 19.5,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.scoreMeanPages)"
+  },
+  {
+   "id": "p1.390.states",
+   "value": 262,
+   "what": "crawled states, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.states)"
+  },
+  {
+   "id": "p1.390.dialogStates",
+   "value": 107,
+   "what": "Go to dialog states, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.dialogStates)"
+  },
+  {
+   "id": "p1.390.scoreMean",
+   "value": 23.5,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.scoreMean)"
+  },
+  {
+   "id": "p1.390.heavy",
+   "value": 6,
+   "what": "heavy states, all, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.heavy)"
+  },
+  {
+   "id": "p1.390.hOverflow",
+   "value": 4,
+   "what": "horizontal-overflow states, all, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.hOverflow)"
+  },
+  {
+   "id": "p1.390.docWidthMax",
+   "value": 569,
+   "what": "widest document, px, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.docWidthMax)"
+  },
+  {
+   "id": "p1.390.bannerPxMean",
+   "value": 57,
+   "what": "header (banner) height, mean px, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.bannerPxMean)"
+  },
+  {
+   "id": "p1.390.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.chromeShare)"
+  },
+  {
+   "id": "p1.390.tgtMajor",
+   "value": 33,
+   "what": "target-size majors, all, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.tgtMajor)"
+  },
+  {
+   "id": "p1.390.tgtMajorPages",
+   "value": 29,
+   "what": "target-size majors, page-only, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.tgtMajorPages)"
+  },
+  {
+   "id": "p1.390.tgtMinor",
+   "value": 1406,
+   "what": "target-size minors, all, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.tgtMinor)"
+  },
+  {
+   "id": "p1.390.tgtMinorPages",
+   "value": 397,
+   "what": "target-size minors, page-only, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.tgtMinorPages)"
+  },
+  {
+   "id": "p1.390.textSize",
+   "value": 186,
+   "what": "text under minimum size, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.textSize)"
+  },
+  {
+   "id": "p1.390.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.contrastL)"
+  },
+  {
+   "id": "p1.390.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.contrastD)"
+  },
+  {
+   "id": "p1.390.contrastAudited",
+   "value": 154,
+   "what": "states contrast-audited, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.contrastAudited)"
+  },
+  {
+   "id": "p1.390.deadEnds",
+   "value": 1,
+   "what": "dead ends, main crawl, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.deadEnds)"
+  },
+  {
+   "id": "p1.390.screensMeanPages",
+   "value": 1.52,
+   "what": "page length, mean screens (page-only), pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.screensMeanPages)"
+  },
+  {
+   "id": "p1.390.screensMax",
+   "value": 10.14,
+   "what": "page length, max screens, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.screensMax)"
+  },
+  {
+   "id": "p1.390.wordsWorst10Mean",
+   "value": 916,
+   "what": "mean words on the 10 worst page states, pass 1, 390",
+   "source": "pass-3/judge/compare.json (p1.390x844-touch.wordsWorst10Mean)"
+  },
+  {
+   "id": "p2.1440.heavyPages",
+   "value": 2,
+   "what": "page states marked heavy (Go to dialog states left out), pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.heavyPages)"
+  },
+  {
+   "id": "p2.1440.hOverflowPages",
+   "value": 1,
+   "what": "page states wider than the viewport (dialog states left out), pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.hOverflowPages)"
+  },
+  {
+   "id": "p2.1440.axe",
+   "value": 6,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.axe)"
+  },
+  {
+   "id": "p2.1440.scoreMeanPages",
+   "value": 18.6,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.scoreMeanPages)"
+  },
+  {
+   "id": "p2.1440.states",
+   "value": 261,
+   "what": "crawled states, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.states)"
+  },
+  {
+   "id": "p2.1440.dialogStates",
+   "value": 101,
+   "what": "Go to dialog states, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.dialogStates)"
+  },
+  {
+   "id": "p2.1440.scoreMean",
+   "value": 22.8,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.scoreMean)"
+  },
+  {
+   "id": "p2.1440.heavy",
+   "value": 3,
+   "what": "heavy states, all, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.heavy)"
+  },
+  {
+   "id": "p2.1440.hOverflow",
+   "value": 1,
+   "what": "horizontal-overflow states, all, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.hOverflow)"
+  },
+  {
+   "id": "p2.1440.docWidthMax",
+   "value": 1661,
+   "what": "widest document, px, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.docWidthMax)"
+  },
+  {
+   "id": "p2.1440.bannerPxMean",
+   "value": 57,
+   "what": "header (banner) height, mean px, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.bannerPxMean)"
+  },
+  {
+   "id": "p2.1440.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.chromeShare)"
+  },
+  {
+   "id": "p2.1440.tgtMajor",
+   "value": 61,
+   "what": "target-size majors, all, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.tgtMajor)"
+  },
+  {
+   "id": "p2.1440.tgtMajorPages",
+   "value": 42,
+   "what": "target-size majors, page-only, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.tgtMajorPages)"
+  },
+  {
+   "id": "p2.1440.tgtMinor",
+   "value": 0,
+   "what": "target-size minors, all, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.tgtMinor)"
+  },
+  {
+   "id": "p2.1440.tgtMinorPages",
+   "value": 0,
+   "what": "target-size minors, page-only, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.tgtMinorPages)"
+  },
+  {
+   "id": "p2.1440.textSize",
+   "value": 27,
+   "what": "text under minimum size, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.textSize)"
+  },
+  {
+   "id": "p2.1440.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.contrastL)"
+  },
+  {
+   "id": "p2.1440.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.contrastD)"
+  },
+  {
+   "id": "p2.1440.contrastAudited",
+   "value": 160,
+   "what": "states contrast-audited, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.contrastAudited)"
+  },
+  {
+   "id": "p2.1440.deadEnds",
+   "value": 1,
+   "what": "dead ends, main crawl, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.deadEnds)"
+  },
+  {
+   "id": "p2.1440.screensMeanPages",
+   "value": 1.18,
+   "what": "page length, mean screens (page-only), pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.screensMeanPages)"
+  },
+  {
+   "id": "p2.1440.screensMax",
+   "value": 5.5,
+   "what": "page length, max screens, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.screensMax)"
+  },
+  {
+   "id": "p2.1440.wordsWorst10Mean",
+   "value": 579,
+   "what": "mean words on the 10 worst page states, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (p2.1440x900.wordsWorst10Mean)"
+  },
+  {
+   "id": "p2.720.heavyPages",
+   "value": 2,
+   "what": "page states marked heavy (Go to dialog states left out), pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.heavyPages)"
+  },
+  {
+   "id": "p2.720.hOverflowPages",
+   "value": 3,
+   "what": "page states wider than the viewport (dialog states left out), pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.hOverflowPages)"
+  },
+  {
+   "id": "p2.720.axe",
+   "value": 6,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.axe)"
+  },
+  {
+   "id": "p2.720.scoreMeanPages",
+   "value": 18.7,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.scoreMeanPages)"
+  },
+  {
+   "id": "p2.720.states",
+   "value": 261,
+   "what": "crawled states, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.states)"
+  },
+  {
+   "id": "p2.720.dialogStates",
+   "value": 100,
+   "what": "Go to dialog states, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.dialogStates)"
+  },
+  {
+   "id": "p2.720.scoreMean",
+   "value": 22.8,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.scoreMean)"
+  },
+  {
+   "id": "p2.720.heavy",
+   "value": 2,
+   "what": "heavy states, all, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.heavy)"
+  },
+  {
+   "id": "p2.720.hOverflow",
+   "value": 5,
+   "what": "horizontal-overflow states, all, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.hOverflow)"
+  },
+  {
+   "id": "p2.720.docWidthMax",
+   "value": 750,
+   "what": "widest document, px, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.docWidthMax)"
+  },
+  {
+   "id": "p2.720.bannerPxMean",
+   "value": 57,
+   "what": "header (banner) height, mean px, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.bannerPxMean)"
+  },
+  {
+   "id": "p2.720.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.chromeShare)"
+  },
+  {
+   "id": "p2.720.tgtMajor",
+   "value": 63,
+   "what": "target-size majors, all, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.tgtMajor)"
+  },
+  {
+   "id": "p2.720.tgtMajorPages",
+   "value": 44,
+   "what": "target-size majors, page-only, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.tgtMajorPages)"
+  },
+  {
+   "id": "p2.720.tgtMinor",
+   "value": 1779,
+   "what": "target-size minors, all, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.tgtMinor)"
+  },
+  {
+   "id": "p2.720.tgtMinorPages",
+   "value": 462,
+   "what": "target-size minors, page-only, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.tgtMinorPages)"
+  },
+  {
+   "id": "p2.720.textSize",
+   "value": 133,
+   "what": "text under minimum size, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.textSize)"
+  },
+  {
+   "id": "p2.720.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.contrastL)"
+  },
+  {
+   "id": "p2.720.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.contrastD)"
+  },
+  {
+   "id": "p2.720.contrastAudited",
+   "value": 161,
+   "what": "states contrast-audited, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.contrastAudited)"
+  },
+  {
+   "id": "p2.720.deadEnds",
+   "value": 0,
+   "what": "dead ends, main crawl, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.deadEnds)"
+  },
+  {
+   "id": "p2.720.screensMeanPages",
+   "value": 1.35,
+   "what": "page length, mean screens (page-only), pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.screensMeanPages)"
+  },
+  {
+   "id": "p2.720.screensMax",
+   "value": 6.62,
+   "what": "page length, max screens, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.screensMax)"
+  },
+  {
+   "id": "p2.720.wordsWorst10Mean",
+   "value": 551,
+   "what": "mean words on the 10 worst page states, pass 2, 720",
+   "source": "pass-3/judge/compare.json (p2.720x900.wordsWorst10Mean)"
+  },
+  {
+   "id": "p2.390.heavyPages",
+   "value": 2,
+   "what": "page states marked heavy (Go to dialog states left out), pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.heavyPages)"
+  },
+  {
+   "id": "p2.390.hOverflowPages",
+   "value": 6,
+   "what": "page states wider than the viewport (dialog states left out), pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.hOverflowPages)"
+  },
+  {
+   "id": "p2.390.axe",
+   "value": 6,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.axe)"
+  },
+  {
+   "id": "p2.390.scoreMeanPages",
+   "value": 18.7,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.scoreMeanPages)"
+  },
+  {
+   "id": "p2.390.states",
+   "value": 261,
+   "what": "crawled states, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.states)"
+  },
+  {
+   "id": "p2.390.dialogStates",
+   "value": 100,
+   "what": "Go to dialog states, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.dialogStates)"
+  },
+  {
+   "id": "p2.390.scoreMean",
+   "value": 22.8,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.scoreMean)"
+  },
+  {
+   "id": "p2.390.heavy",
+   "value": 2,
+   "what": "heavy states, all, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.heavy)"
+  },
+  {
+   "id": "p2.390.hOverflow",
+   "value": 9,
+   "what": "horizontal-overflow states, all, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.hOverflow)"
+  },
+  {
+   "id": "p2.390.docWidthMax",
+   "value": 742,
+   "what": "widest document, px, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.docWidthMax)"
+  },
+  {
+   "id": "p2.390.bannerPxMean",
+   "value": 57,
+   "what": "header (banner) height, mean px, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.bannerPxMean)"
+  },
+  {
+   "id": "p2.390.chromeShare",
+   "value": 2,
+   "what": "chrome-share states, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.chromeShare)"
+  },
+  {
+   "id": "p2.390.tgtMajor",
+   "value": 61,
+   "what": "target-size majors, all, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.tgtMajor)"
+  },
+  {
+   "id": "p2.390.tgtMajorPages",
+   "value": 42,
+   "what": "target-size majors, page-only, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.tgtMajorPages)"
+  },
+  {
+   "id": "p2.390.tgtMinor",
+   "value": 1386,
+   "what": "target-size minors, all, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.tgtMinor)"
+  },
+  {
+   "id": "p2.390.tgtMinorPages",
+   "value": 413,
+   "what": "target-size minors, page-only, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.tgtMinorPages)"
+  },
+  {
+   "id": "p2.390.textSize",
+   "value": 134,
+   "what": "text under minimum size, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.textSize)"
+  },
+  {
+   "id": "p2.390.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.contrastL)"
+  },
+  {
+   "id": "p2.390.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.contrastD)"
+  },
+  {
+   "id": "p2.390.contrastAudited",
+   "value": 161,
+   "what": "states contrast-audited, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.contrastAudited)"
+  },
+  {
+   "id": "p2.390.deadEnds",
+   "value": 0,
+   "what": "dead ends, main crawl, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.deadEnds)"
+  },
+  {
+   "id": "p2.390.screensMeanPages",
+   "value": 1.57,
+   "what": "page length, mean screens (page-only), pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.screensMeanPages)"
+  },
+  {
+   "id": "p2.390.screensMax",
+   "value": 10.14,
+   "what": "page length, max screens, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.screensMax)"
+  },
+  {
+   "id": "p2.390.wordsWorst10Mean",
+   "value": 564,
+   "what": "mean words on the 10 worst page states, pass 2, 390",
+   "source": "pass-3/judge/compare.json (p2.390x844-touch.wordsWorst10Mean)"
+  },
+  {
+   "id": "p3.1440.heavyPages",
+   "value": 1,
+   "what": "page states marked heavy (Go to dialog states left out), pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.heavyPages)"
+  },
+  {
+   "id": "p3.1440.hOverflowPages",
+   "value": 0,
+   "what": "page states wider than the viewport (dialog states left out), pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.hOverflowPages)"
+  },
+  {
+   "id": "p3.1440.axe",
+   "value": 2,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.axe)"
+  },
+  {
+   "id": "p3.1440.scoreMeanPages",
+   "value": 19.2,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.scoreMeanPages)"
+  },
+  {
+   "id": "p3.1440.states",
+   "value": 268,
+   "what": "crawled states, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.states)"
+  },
+  {
+   "id": "p3.1440.dialogStates",
+   "value": 88,
+   "what": "Go to dialog states, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.dialogStates)"
+  },
+  {
+   "id": "p3.1440.scoreMean",
+   "value": 22.6,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.scoreMean)"
+  },
+  {
+   "id": "p3.1440.heavy",
+   "value": 2,
+   "what": "heavy states, all, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.heavy)"
+  },
+  {
+   "id": "p3.1440.hOverflow",
+   "value": 0,
+   "what": "horizontal-overflow states, all, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.hOverflow)"
+  },
+  {
+   "id": "p3.1440.docWidthMax",
+   "value": null,
+   "what": "widest document, px, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.docWidthMax)"
+  },
+  {
+   "id": "p3.1440.bannerPxMean",
+   "value": 57,
+   "what": "header (banner) height, mean px, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.bannerPxMean)"
+  },
+  {
+   "id": "p3.1440.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.chromeShare)"
+  },
+  {
+   "id": "p3.1440.tgtMajor",
+   "value": 0,
+   "what": "target-size majors, all, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.tgtMajor)"
+  },
+  {
+   "id": "p3.1440.tgtMajorPages",
+   "value": 0,
+   "what": "target-size majors, page-only, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.tgtMajorPages)"
+  },
+  {
+   "id": "p3.1440.tgtMinor",
+   "value": 0,
+   "what": "target-size minors, all, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.tgtMinor)"
+  },
+  {
+   "id": "p3.1440.tgtMinorPages",
+   "value": 0,
+   "what": "target-size minors, page-only, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.tgtMinorPages)"
+  },
+  {
+   "id": "p3.1440.textSize",
+   "value": 0,
+   "what": "text under minimum size, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.textSize)"
+  },
+  {
+   "id": "p3.1440.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.contrastL)"
+  },
+  {
+   "id": "p3.1440.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.contrastD)"
+  },
+  {
+   "id": "p3.1440.contrastAudited",
+   "value": 180,
+   "what": "states contrast-audited, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.contrastAudited)"
+  },
+  {
+   "id": "p3.1440.deadEnds",
+   "value": 8,
+   "what": "dead ends, main crawl, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.deadEnds)"
+  },
+  {
+   "id": "p3.1440.screensMeanPages",
+   "value": 1.21,
+   "what": "page length, mean screens (page-only), pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.screensMeanPages)"
+  },
+  {
+   "id": "p3.1440.screensMax",
+   "value": 5.5,
+   "what": "page length, max screens, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.screensMax)"
+  },
+  {
+   "id": "p3.1440.wordsWorst10Mean",
+   "value": 489,
+   "what": "mean words on the 10 worst page states, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (p3.1440x900.wordsWorst10Mean)"
+  },
+  {
+   "id": "p3.720.heavyPages",
+   "value": 1,
+   "what": "page states marked heavy (Go to dialog states left out), pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.heavyPages)"
+  },
+  {
+   "id": "p3.720.hOverflowPages",
+   "value": 0,
+   "what": "page states wider than the viewport (dialog states left out), pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.hOverflowPages)"
+  },
+  {
+   "id": "p3.720.axe",
+   "value": 4,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.axe)"
+  },
+  {
+   "id": "p3.720.scoreMeanPages",
+   "value": 19.0,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.scoreMeanPages)"
+  },
+  {
+   "id": "p3.720.states",
+   "value": 268,
+   "what": "crawled states, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.states)"
+  },
+  {
+   "id": "p3.720.dialogStates",
+   "value": 77,
+   "what": "Go to dialog states, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.dialogStates)"
+  },
+  {
+   "id": "p3.720.scoreMean",
+   "value": 22.1,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.scoreMean)"
+  },
+  {
+   "id": "p3.720.heavy",
+   "value": 2,
+   "what": "heavy states, all, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.heavy)"
+  },
+  {
+   "id": "p3.720.hOverflow",
+   "value": 0,
+   "what": "horizontal-overflow states, all, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.hOverflow)"
+  },
+  {
+   "id": "p3.720.docWidthMax",
+   "value": null,
+   "what": "widest document, px, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.docWidthMax)"
+  },
+  {
+   "id": "p3.720.bannerPxMean",
+   "value": 48,
+   "what": "header (banner) height, mean px, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.bannerPxMean)"
+  },
+  {
+   "id": "p3.720.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.chromeShare)"
+  },
+  {
+   "id": "p3.720.tgtMajor",
+   "value": 0,
+   "what": "target-size majors, all, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.tgtMajor)"
+  },
+  {
+   "id": "p3.720.tgtMajorPages",
+   "value": 0,
+   "what": "target-size majors, page-only, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.tgtMajorPages)"
+  },
+  {
+   "id": "p3.720.tgtMinor",
+   "value": 242,
+   "what": "target-size minors, all, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.tgtMinor)"
+  },
+  {
+   "id": "p3.720.tgtMinorPages",
+   "value": 100,
+   "what": "target-size minors, page-only, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.tgtMinorPages)"
+  },
+  {
+   "id": "p3.720.textSize",
+   "value": 0,
+   "what": "text under minimum size, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.textSize)"
+  },
+  {
+   "id": "p3.720.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.contrastL)"
+  },
+  {
+   "id": "p3.720.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.contrastD)"
+  },
+  {
+   "id": "p3.720.contrastAudited",
+   "value": 190,
+   "what": "states contrast-audited, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.contrastAudited)"
+  },
+  {
+   "id": "p3.720.deadEnds",
+   "value": 1,
+   "what": "dead ends, main crawl, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.deadEnds)"
+  },
+  {
+   "id": "p3.720.screensMeanPages",
+   "value": 1.43,
+   "what": "page length, mean screens (page-only), pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.screensMeanPages)"
+  },
+  {
+   "id": "p3.720.screensMax",
+   "value": 6.67,
+   "what": "page length, max screens, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.screensMax)"
+  },
+  {
+   "id": "p3.720.wordsWorst10Mean",
+   "value": 502,
+   "what": "mean words on the 10 worst page states, pass 3, 720",
+   "source": "pass-3/judge/compare.json (p3.720x900.wordsWorst10Mean)"
+  },
+  {
+   "id": "p3.390.heavyPages",
+   "value": 1,
+   "what": "page states marked heavy (Go to dialog states left out), pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.heavyPages)"
+  },
+  {
+   "id": "p3.390.hOverflowPages",
+   "value": 0,
+   "what": "page states wider than the viewport (dialog states left out), pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.hOverflowPages)"
+  },
+  {
+   "id": "p3.390.axe",
+   "value": 4,
+   "what": "in-crawl axe nodes, all states (rule: target-size only, every pass), pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.axe)"
+  },
+  {
+   "id": "p3.390.scoreMeanPages",
+   "value": 18.9,
+   "what": "mean digest score of page states, lower is better (dialog states left out), pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.scoreMeanPages)"
+  },
+  {
+   "id": "p3.390.states",
+   "value": 268,
+   "what": "crawled states, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.states)"
+  },
+  {
+   "id": "p3.390.dialogStates",
+   "value": 77,
+   "what": "Go to dialog states, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.dialogStates)"
+  },
+  {
+   "id": "p3.390.scoreMean",
+   "value": 22.0,
+   "what": "mean score, same definition as pass 0 (dialog states included), pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.scoreMean)"
+  },
+  {
+   "id": "p3.390.heavy",
+   "value": 2,
+   "what": "heavy states, all, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.heavy)"
+  },
+  {
+   "id": "p3.390.hOverflow",
+   "value": 0,
+   "what": "horizontal-overflow states, all, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.hOverflow)"
+  },
+  {
+   "id": "p3.390.docWidthMax",
+   "value": null,
+   "what": "widest document, px, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.docWidthMax)"
+  },
+  {
+   "id": "p3.390.bannerPxMean",
+   "value": 49,
+   "what": "header (banner) height, mean px, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.bannerPxMean)"
+  },
+  {
+   "id": "p3.390.chromeShare",
+   "value": 0,
+   "what": "chrome-share states, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.chromeShare)"
+  },
+  {
+   "id": "p3.390.tgtMajor",
+   "value": 0,
+   "what": "target-size majors, all, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.tgtMajor)"
+  },
+  {
+   "id": "p3.390.tgtMajorPages",
+   "value": 0,
+   "what": "target-size majors, page-only, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.tgtMajorPages)"
+  },
+  {
+   "id": "p3.390.tgtMinor",
+   "value": 0,
+   "what": "target-size minors, all, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.tgtMinor)"
+  },
+  {
+   "id": "p3.390.tgtMinorPages",
+   "value": 0,
+   "what": "target-size minors, page-only, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.tgtMinorPages)"
+  },
+  {
+   "id": "p3.390.textSize",
+   "value": 0,
+   "what": "text under minimum size, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.textSize)"
+  },
+  {
+   "id": "p3.390.contrastL",
+   "value": 0,
+   "what": "contrast failures, light, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.contrastL)"
+  },
+  {
+   "id": "p3.390.contrastD",
+   "value": 0,
+   "what": "contrast failures, dark, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.contrastD)"
+  },
+  {
+   "id": "p3.390.contrastAudited",
+   "value": 191,
+   "what": "states contrast-audited, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.contrastAudited)"
+  },
+  {
+   "id": "p3.390.deadEnds",
+   "value": 1,
+   "what": "dead ends, main crawl, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.deadEnds)"
+  },
+  {
+   "id": "p3.390.screensMeanPages",
+   "value": 1.61,
+   "what": "page length, mean screens (page-only), pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.screensMeanPages)"
+  },
+  {
+   "id": "p3.390.screensMax",
+   "value": 10.07,
+   "what": "page length, max screens, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.screensMax)"
+  },
+  {
+   "id": "p3.390.wordsWorst10Mean",
+   "value": 515,
+   "what": "mean words on the 10 worst page states, pass 3, 390",
+   "source": "pass-3/judge/compare.json (p3.390x844-touch.wordsWorst10Mean)"
+  },
+  {
+   "id": "matched.p0.1440",
+   "value": 17.6,
+   "what": "mean score on the 61 routes matched in every pass, page states, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p1.1440",
+   "value": 19.8,
+   "what": "mean score on the 61 routes matched in every pass, page states, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p2.1440",
+   "value": 18.3,
+   "what": "mean score on the 61 routes matched in every pass, page states, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p3.1440",
+   "value": 18.7,
+   "what": "mean score on the 61 routes matched in every pass, page states, pass 3, 1440",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p0.720",
+   "value": 18.4,
+   "what": "mean score on the 73 routes matched in every pass, page states, pass 0, 720",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p1.720",
+   "value": 20.1,
+   "what": "mean score on the 73 routes matched in every pass, page states, pass 1, 720",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p2.720",
+   "value": 18.4,
+   "what": "mean score on the 73 routes matched in every pass, page states, pass 2, 720",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p3.720",
+   "value": 18.8,
+   "what": "mean score on the 73 routes matched in every pass, page states, pass 3, 720",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p0.390",
+   "value": 18.3,
+   "what": "mean score on the 73 routes matched in every pass, page states, pass 0, 390",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p1.390",
+   "value": 20.1,
+   "what": "mean score on the 73 routes matched in every pass, page states, pass 1, 390",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p2.390",
+   "value": 18.4,
+   "what": "mean score on the 73 routes matched in every pass, page states, pass 2, 390",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "matched.p3.390",
+   "value": 18.7,
+   "what": "mean score on the 73 routes matched in every pass, page states, pass 3, 390",
+   "source": "pass-3/judge/compare.json (matched012)"
+  },
+  {
+   "id": "p2.rebuilt.states-table.1440.score",
+   "value": [
+    32.0,
+    22.3
+   ],
+   "what": "states-table: mean score pass 1 -> pass 2 on 3 matched routes, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.states-table.1440.words",
+   "value": [
+    1592,
+    246
+   ],
+   "what": "states-table: words pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.states-table.1440.controls",
+   "value": [
+    21,
+    29
+   ],
+   "what": "states-table: controls pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.states-table.720.score",
+   "value": [
+    32.2,
+    22.1
+   ],
+   "what": "states-table: mean score pass 1 -> pass 2 on 3 matched routes, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.states-table.720.words",
+   "value": [
+    1590,
+    232
+   ],
+   "what": "states-table: words pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.states-table.720.controls",
+   "value": [
+    21,
+    29
+   ],
+   "what": "states-table: controls pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.states-table.390.score",
+   "value": [
+    32.2,
+    21.7
+   ],
+   "what": "states-table: mean score pass 1 -> pass 2 on 3 matched routes, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.states-table.390.words",
+   "value": [
+    1589,
+    231
+   ],
+   "what": "states-table: words pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.states-table.390.controls",
+   "value": [
+    21,
+    29
+   ],
+   "what": "states-table: controls pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.progress.1440.score",
+   "value": [
+    29.6,
+    24.3
+   ],
+   "what": "progress: mean score pass 1 -> pass 2 on 2 matched routes, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.progress.1440.words",
+   "value": [
+    382,
+    360
+   ],
+   "what": "progress: words pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.progress.1440.controls",
+   "value": [
+    18,
+    19
+   ],
+   "what": "progress: controls pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.progress.720.score",
+   "value": [
+    29.2,
+    23.9
+   ],
+   "what": "progress: mean score pass 1 -> pass 2 on 2 matched routes, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.progress.720.words",
+   "value": [
+    380,
+    348
+   ],
+   "what": "progress: words pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.progress.720.controls",
+   "value": [
+    18,
+    19
+   ],
+   "what": "progress: controls pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.progress.390.score",
+   "value": [
+    28.9,
+    23.5
+   ],
+   "what": "progress: mean score pass 1 -> pass 2 on 2 matched routes, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.progress.390.words",
+   "value": [
+    379,
+    348
+   ],
+   "what": "progress: words pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.progress.390.controls",
+   "value": [
+    18,
+    19
+   ],
+   "what": "progress: controls pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flows-table.1440.score",
+   "value": [
+    23.6,
+    17.5
+   ],
+   "what": "flows-table: mean score pass 1 -> pass 2 on 17 matched routes, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flows-table.1440.words",
+   "value": [
+    228,
+    145
+   ],
+   "what": "flows-table: words pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flows-table.1440.controls",
+   "value": [
+    18.2,
+    18.4
+   ],
+   "what": "flows-table: controls pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flows-table.720.score",
+   "value": [
+    23.8,
+    17.6
+   ],
+   "what": "flows-table: mean score pass 1 -> pass 2 on 17 matched routes, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flows-table.720.words",
+   "value": [
+    226,
+    137
+   ],
+   "what": "flows-table: words pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flows-table.720.controls",
+   "value": [
+    18.2,
+    18.4
+   ],
+   "what": "flows-table: controls pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flows-table.390.score",
+   "value": [
+    23.8,
+    17.6
+   ],
+   "what": "flows-table: mean score pass 1 -> pass 2 on 17 matched routes, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flows-table.390.words",
+   "value": [
+    225,
+    136
+   ],
+   "what": "flows-table: words pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flows-table.390.controls",
+   "value": [
+    18.2,
+    18.4
+   ],
+   "what": "flows-table: controls pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.app-graph.1440.score",
+   "value": [
+    33.7,
+    27.1
+   ],
+   "what": "app-graph: mean score pass 1 -> pass 2 on 1 matched routes, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.app-graph.1440.words",
+   "value": [
+    384,
+    320
+   ],
+   "what": "app-graph: words pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.app-graph.1440.controls",
+   "value": [
+    42,
+    39
+   ],
+   "what": "app-graph: controls pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.app-graph.720.score",
+   "value": [
+    33.8,
+    27
+   ],
+   "what": "app-graph: mean score pass 1 -> pass 2 on 1 matched routes, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.app-graph.720.words",
+   "value": [
+    382,
+    294
+   ],
+   "what": "app-graph: words pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.app-graph.720.controls",
+   "value": [
+    42,
+    39
+   ],
+   "what": "app-graph: controls pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.app-graph.390.score",
+   "value": [
+    33.5,
+    28.2
+   ],
+   "what": "app-graph: mean score pass 1 -> pass 2 on 1 matched routes, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.app-graph.390.words",
+   "value": [
+    381,
+    429
+   ],
+   "what": "app-graph: words pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.app-graph.390.controls",
+   "value": [
+    42,
+    39
+   ],
+   "what": "app-graph: controls pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.state-detail.1440.score",
+   "value": [
+    29.8,
+    25.6
+   ],
+   "what": "state-detail: mean score pass 1 -> pass 2 on 3 matched routes, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.state-detail.1440.words",
+   "value": [
+    562,
+    300
+   ],
+   "what": "state-detail: words pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.state-detail.1440.controls",
+   "value": [
+    28.5,
+    26.7
+   ],
+   "what": "state-detail: controls pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.state-detail.720.score",
+   "value": [
+    29.7,
+    25.3
+   ],
+   "what": "state-detail: mean score pass 1 -> pass 2 on 3 matched routes, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.state-detail.720.words",
+   "value": [
+    560,
+    284
+   ],
+   "what": "state-detail: words pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.state-detail.720.controls",
+   "value": [
+    28.5,
+    26.7
+   ],
+   "what": "state-detail: controls pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.state-detail.390.score",
+   "value": [
+    29.8,
+    25.3
+   ],
+   "what": "state-detail: mean score pass 1 -> pass 2 on 3 matched routes, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.state-detail.390.words",
+   "value": [
+    559,
+    283
+   ],
+   "what": "state-detail: words pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.state-detail.390.controls",
+   "value": [
+    28.5,
+    26.7
+   ],
+   "what": "state-detail: controls pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.set.1440.score",
+   "value": [
+    17.6,
+    18.9
+   ],
+   "what": "set: mean score pass 1 -> pass 2 on 17 matched routes, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.set.1440.words",
+   "value": [
+    138,
+    176
+   ],
+   "what": "set: words pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.set.1440.controls",
+   "value": [
+    16.6,
+    19
+   ],
+   "what": "set: controls pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.set.720.score",
+   "value": [
+    17.8,
+    18.9
+   ],
+   "what": "set: mean score pass 1 -> pass 2 on 17 matched routes, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.set.720.words",
+   "value": [
+    136,
+    161
+   ],
+   "what": "set: words pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.set.720.controls",
+   "value": [
+    16.6,
+    19
+   ],
+   "what": "set: controls pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.set.390.score",
+   "value": [
+    17.8,
+    18.8
+   ],
+   "what": "set: mean score pass 1 -> pass 2 on 17 matched routes, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.set.390.words",
+   "value": [
+    135,
+    160
+   ],
+   "what": "set: words pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.set.390.controls",
+   "value": [
+    16.6,
+    19
+   ],
+   "what": "set: controls pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flow-detail.1440.score",
+   "value": [
+    16.9,
+    20.3
+   ],
+   "what": "flow-detail: mean score pass 1 -> pass 2 on 1 matched routes, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flow-detail.1440.words",
+   "value": [
+    371,
+    371
+   ],
+   "what": "flow-detail: words pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flow-detail.1440.controls",
+   "value": [
+    19,
+    19
+   ],
+   "what": "flow-detail: controls pass 1 -> pass 2, 1440",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flow-detail.720.score",
+   "value": [
+    16.9,
+    20.4
+   ],
+   "what": "flow-detail: mean score pass 1 -> pass 2 on 1 matched routes, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flow-detail.720.words",
+   "value": [
+    369,
+    369
+   ],
+   "what": "flow-detail: words pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flow-detail.720.controls",
+   "value": [
+    19,
+    19
+   ],
+   "what": "flow-detail: controls pass 1 -> pass 2, 720",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flow-detail.390.score",
+   "value": [
+    16.9,
+    20.4
+   ],
+   "what": "flow-detail: mean score pass 1 -> pass 2 on 1 matched routes, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flow-detail.390.words",
+   "value": [
+    368,
+    368
+   ],
+   "what": "flow-detail: words pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.rebuilt.flow-detail.390.controls",
+   "value": [
+    19,
+    19
+   ],
+   "what": "flow-detail: controls pass 1 -> pass 2, 390",
+   "source": "pass-2/judge/compare.json (matched12)"
+  },
+  {
+   "id": "p2.matched12.1440",
+   "value": [
+    19.6,
+    18.1
+   ],
+   "what": "all matched routes pass 1 -> pass 2 (118 routes), 1440",
+   "source": "pass-2/judge/compare.json (matched12.all)"
+  },
+  {
+   "id": "p2.matched12.720",
+   "value": [
+    19.8,
+    18.2
+   ],
+   "what": "all matched routes pass 1 -> pass 2 (119 routes), 720",
+   "source": "pass-2/judge/compare.json (matched12.all)"
+  },
+  {
+   "id": "p2.matched12.390",
+   "value": [
+    19.7,
+    18.1
+   ],
+   "what": "all matched routes pass 1 -> pass 2 (119 routes), 390",
+   "source": "pass-2/judge/compare.json (matched12.all)"
+  },
+  {
+   "id": "p0.page.home.1440.mean",
+   "value": 30.3,
+   "what": "home page mean, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.1440.words",
+   "value": 1951,
+   "what": "home page words, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.1440.controls",
+   "value": 69,
+   "what": "home page controls, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.1440.screens",
+   "value": 5.78,
+   "what": "home page screens, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.720.mean",
+   "value": 29.6,
+   "what": "home page mean, pass 0, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.720.words",
+   "value": 1951,
+   "what": "home page words, pass 0, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.720.controls",
+   "value": 69,
+   "what": "home page controls, pass 0, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.720.screens",
+   "value": 10.44,
+   "what": "home page screens, pass 0, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.390.mean",
+   "value": 30,
+   "what": "home page mean, pass 0, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.390.words",
+   "value": 1951,
+   "what": "home page words, pass 0, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.390.controls",
+   "value": 69,
+   "what": "home page controls, pass 0, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.home.390.screens",
+   "value": 13.02,
+   "what": "home page screens, pass 0, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.1440.mean",
+   "value": 25,
+   "what": "inbox page mean, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.1440.words",
+   "value": 438,
+   "what": "inbox page words, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.1440.controls",
+   "value": 46,
+   "what": "inbox page controls, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.1440.screens",
+   "value": 1.6,
+   "what": "inbox page screens, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.720.mean",
+   "value": 24.2,
+   "what": "inbox page mean, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.720.words",
+   "value": 436,
+   "what": "inbox page words, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.720.controls",
+   "value": 46,
+   "what": "inbox page controls, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.720.screens",
+   "value": 2.78,
+   "what": "inbox page screens, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.390.mean",
+   "value": 23.9,
+   "what": "inbox page mean, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.390.words",
+   "value": 435,
+   "what": "inbox page words, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.390.controls",
+   "value": 46,
+   "what": "inbox page controls, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.inbox.390.screens",
+   "value": 3.58,
+   "what": "inbox page screens, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.1440.mean",
+   "value": 26.9,
+   "what": "sets-list page mean, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.1440.words",
+   "value": 462,
+   "what": "sets-list page words, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.1440.controls",
+   "value": 43,
+   "what": "sets-list page controls, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.1440.screens",
+   "value": 1.85,
+   "what": "sets-list page screens, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.720.mean",
+   "value": 26.2,
+   "what": "sets-list page mean, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.720.words",
+   "value": 460,
+   "what": "sets-list page words, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.720.controls",
+   "value": 43,
+   "what": "sets-list page controls, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.720.screens",
+   "value": 4.12,
+   "what": "sets-list page screens, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.390.mean",
+   "value": 25.8,
+   "what": "sets-list page mean, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.390.words",
+   "value": 459,
+   "what": "sets-list page words, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.390.controls",
+   "value": 43,
+   "what": "sets-list page controls, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.sets-list.390.screens",
+   "value": 5.49,
+   "what": "sets-list page screens, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.1440.mean",
+   "value": 24.6,
+   "what": "inbox page mean, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.1440.words",
+   "value": 413,
+   "what": "inbox page words, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.1440.controls",
+   "value": 44,
+   "what": "inbox page controls, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.1440.screens",
+   "value": 1.51,
+   "what": "inbox page screens, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.720.mean",
+   "value": 24.2,
+   "what": "inbox page mean, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.720.words",
+   "value": 436,
+   "what": "inbox page words, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.720.controls",
+   "value": 46,
+   "what": "inbox page controls, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.720.screens",
+   "value": 2.77,
+   "what": "inbox page screens, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.390.mean",
+   "value": 23.9,
+   "what": "inbox page mean, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.390.words",
+   "value": 435,
+   "what": "inbox page words, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.390.controls",
+   "value": 46,
+   "what": "inbox page controls, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.inbox.390.screens",
+   "value": 3.57,
+   "what": "inbox page screens, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.1440.mean",
+   "value": 26.9,
+   "what": "sets-list page mean, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.1440.words",
+   "value": 462,
+   "what": "sets-list page words, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.1440.controls",
+   "value": 43,
+   "what": "sets-list page controls, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.1440.screens",
+   "value": 1.85,
+   "what": "sets-list page screens, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.720.mean",
+   "value": 26.2,
+   "what": "sets-list page mean, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.720.words",
+   "value": 460,
+   "what": "sets-list page words, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.720.controls",
+   "value": 43,
+   "what": "sets-list page controls, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.720.screens",
+   "value": 4.12,
+   "what": "sets-list page screens, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.390.mean",
+   "value": 25.8,
+   "what": "sets-list page mean, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.390.words",
+   "value": 459,
+   "what": "sets-list page words, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.390.controls",
+   "value": 43,
+   "what": "sets-list page controls, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.sets-list.390.screens",
+   "value": 5.49,
+   "what": "sets-list page screens, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.1440.mean",
+   "value": 31.7,
+   "what": "app-graph page mean, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.1440.words",
+   "value": 383,
+   "what": "app-graph page words, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.1440.controls",
+   "value": 42,
+   "what": "app-graph page controls, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.1440.screens",
+   "value": 1.37,
+   "what": "app-graph page screens, pass 0, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.720.mean",
+   "value": 31.6,
+   "what": "app-graph page mean, pass 0, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.720.words",
+   "value": 383,
+   "what": "app-graph page words, pass 0, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.720.controls",
+   "value": 42,
+   "what": "app-graph page controls, pass 0, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.720.screens",
+   "value": 2.82,
+   "what": "app-graph page screens, pass 0, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.390.mean",
+   "value": 31,
+   "what": "app-graph page mean, pass 0, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.390.words",
+   "value": 383,
+   "what": "app-graph page words, pass 0, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.390.controls",
+   "value": 42,
+   "what": "app-graph page controls, pass 0, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.page.app-graph.390.screens",
+   "value": 3.47,
+   "what": "app-graph page screens, pass 0, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.1440.mean",
+   "value": 33.7,
+   "what": "app-graph page mean, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.1440.words",
+   "value": 384,
+   "what": "app-graph page words, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.1440.controls",
+   "value": 42,
+   "what": "app-graph page controls, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.1440.screens",
+   "value": 1.47,
+   "what": "app-graph page screens, pass 1, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.720.mean",
+   "value": 33.8,
+   "what": "app-graph page mean, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.720.words",
+   "value": 382,
+   "what": "app-graph page words, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.720.controls",
+   "value": 42,
+   "what": "app-graph page controls, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.720.screens",
+   "value": 2.84,
+   "what": "app-graph page screens, pass 1, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.390.mean",
+   "value": 33.5,
+   "what": "app-graph page mean, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.390.words",
+   "value": 381,
+   "what": "app-graph page words, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.390.controls",
+   "value": 42,
+   "what": "app-graph page controls, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p1.page.app-graph.390.screens",
+   "value": 3.3,
+   "what": "app-graph page screens, pass 1, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.1440.mean",
+   "value": 27.1,
+   "what": "app-graph page mean, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.1440.words",
+   "value": 320,
+   "what": "app-graph page words, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.1440.controls",
+   "value": 39,
+   "what": "app-graph page controls, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.1440.screens",
+   "value": 1.67,
+   "what": "app-graph page screens, pass 2, 1440",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.720.mean",
+   "value": 27,
+   "what": "app-graph page mean, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.720.words",
+   "value": 294,
+   "what": "app-graph page words, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.720.controls",
+   "value": 39,
+   "what": "app-graph page controls, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.720.screens",
+   "value": 2.96,
+   "what": "app-graph page screens, pass 2, 720",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.390.mean",
+   "value": 28.2,
+   "what": "app-graph page mean, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.390.words",
+   "value": 429,
+   "what": "app-graph page words, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.390.controls",
+   "value": 39,
+   "what": "app-graph page controls, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p2.page.app-graph.390.screens",
+   "value": 3.45,
+   "what": "app-graph page screens, pass 2, 390",
+   "source": "pass-3/judge/compare.json (pageCells)"
+  },
+  {
+   "id": "p0.set.states",
+   "value": 553,
+   "what": "pass 0 set level: states",
+   "source": "pass-0/scorecard.json (setLevel)"
+  },
+  {
+   "id": "p0.set.scoreMean",
+   "value": 20.9,
+   "what": "pass 0 set level: scoreMean",
+   "source": "pass-0/scorecard.json (setLevel)"
+  },
+  {
+   "id": "p0.set.heavy",
+   "value": 59,
+   "what": "pass 0 set level: heavy",
+   "source": "pass-0/scorecard.json (setLevel)"
+  },
+  {
+   "id": "p0.set.deadEnds",
+   "value": 0,
+   "what": "pass 0 set level: deadEnds",
+   "source": "pass-0/scorecard.json (setLevel)"
+  },
+  {
+   "id": "p0.set.states.md",
+   "value": 553,
+   "what": "pass 0 states measured (3 members)",
+   "source": "pass-0/scorecard.md"
+  },
+  {
+   "id": "p0.set.heavy.md",
+   "value": 59,
+   "what": "pass 0 heavy states, set level",
+   "source": "pass-0/scorecard.md"
+  },
+  {
+   "id": "p0.set.overflow.md",
+   "value": 98,
+   "what": "pass 0 states with horizontal overflow, set level",
+   "source": "pass-0/scorecard.md"
+  },
+  {
+   "id": "p0.set.axe.md",
+   "value": 326,
+   "what": "pass 0 axe nodes, set level (target-size only)",
+   "source": "pass-0/scorecard.md"
+  },
+  {
+   "id": "p0.home.tables",
+   "value": 21,
+   "what": "pass 0 home: full tables (one per crawl set)",
+   "source": "pass-0/scorecard.md (critique 5)"
+  },
+  {
+   "id": "p0.flows.width",
+   "value": 5323,
+   "what": "pass 0 flows table width in px at every viewport",
+   "source": "pass-0/scorecard.md (critique 3)",
+   "unit": "px"
+  },
+  {
+   "id": "p0.graph.inferred",
+   "value": 47,
+   "what": "pass 0 app graph: dashed inferred edges",
+   "source": "pass-0/scorecard.md (critique 9)"
+  },
+  {
+   "id": "p0.header.390",
+   "value": 200,
+   "what": "pass 0 phone header height, about",
+   "source": "pass-0/scorecard.md (critique 6)",
+   "unit": "px"
+  },
+  {
+   "id": "budget",
+   "value": {
+    "maxStates": 260,
+    "maxDepth": 4,
+    "perRouteCap": 2
+   },
+   "what": "crawl budget, every pass",
+   "source": "pass-0/scorecard.md; pass-1/judge/scorecard.md; pass-2/judge/compare.md"
+  },
+  {
+   "id": "panel.p1.A",
+   "value": {
+    "name": "Thread rail",
+    "findability": 5.13,
+    "clarity": 4.7,
+    "calm": 5.7,
+    "trust": 4.9,
+    "viewport_fit": 5.57,
+    "overall": 5.2,
+    "favourites": 6
+   },
+   "what": "SIMULATED panel (30 invented judges, directional, not user research), pass 1, option A Thread rail",
+   "source": "pass-1/panel/judges.json (recomputed); pass-1/panel/results.md"
+  },
+  {
+   "id": "panel.p1.B",
+   "value": {
+    "name": "Scope bar + Go to",
+    "findability": 5.13,
+    "clarity": 4.47,
+    "calm": 5.67,
+    "trust": 4.9,
+    "viewport_fit": 5.57,
+    "overall": 5.15,
+    "favourites": 10
+   },
+   "what": "SIMULATED panel (30 invented judges, directional, not user research), pass 1, option B Scope bar + Go to",
+   "source": "pass-1/panel/judges.json (recomputed); pass-1/panel/results.md"
+  },
+  {
+   "id": "panel.p1.C",
+   "value": {
+    "name": "Inbox first",
+    "findability": 5.4,
+    "clarity": 5.47,
+    "calm": 4.27,
+    "trust": 5.1,
+    "viewport_fit": 5.83,
+    "overall": 5.21,
+    "favourites": 14
+   },
+   "what": "SIMULATED panel (30 invented judges, directional, not user research), pass 1, option C Inbox first",
+   "source": "pass-1/panel/judges.json (recomputed); pass-1/panel/results.md"
+  },
+  {
+   "id": "panel.p2.A",
+   "value": {
+    "name": "Split view",
+    "findability": 4.43,
+    "clarity": 4.1,
+    "calm": 5.07,
+    "trust": 4.2,
+    "viewport_fit": 5.23,
+    "overall": 4.61,
+    "favourites": 7
+   },
+   "what": "SIMULATED panel (30 invented judges, directional, not user research), pass 2, option A Split view",
+   "source": "pass-2/panel/judges.json (recomputed); pass-2/panel/results.md"
+  },
+  {
+   "id": "panel.p2.B",
+   "value": {
+    "name": "Route groups",
+    "findability": 4.23,
+    "clarity": 4.17,
+    "calm": 3.6,
+    "trust": 4.6,
+    "viewport_fit": 4.6,
+    "overall": 4.24,
+    "favourites": 9
+   },
+   "what": "SIMULATED panel (30 invented judges, directional, not user research), pass 2, option B Route groups",
+   "source": "pass-2/panel/judges.json (recomputed); pass-2/panel/results.md"
+  },
+  {
+   "id": "panel.p2.C",
+   "value": {
+    "name": "Verdict first",
+    "findability": 5.1,
+    "clarity": 5.27,
+    "calm": 4.87,
+    "trust": 4.57,
+    "viewport_fit": 5.1,
+    "overall": 4.98,
+    "favourites": 14
+   },
+   "what": "SIMULATED panel (30 invented judges, directional, not user research), pass 2, option C Verdict first",
+   "source": "pass-2/panel/judges.json (recomputed); pass-2/panel/results.md"
+  },
+  {
+   "id": "panel.p3.A",
+   "value": {
+    "name": "Reflow by container",
+    "findability": 4.63,
+    "clarity": 5.23,
+    "calm": 3.03,
+    "trust": 5.07,
+    "viewport_fit": 4.57,
+    "overall": 4.51,
+    "favourites": 6
+   },
+   "what": "SIMULATED panel (30 invented judges, directional, not user research), pass 3, option A Reflow by container",
+   "source": "pass-3/panel/judges.json (recomputed); pass-3/panel/results.md"
+  },
+  {
+   "id": "panel.p3.B",
+   "value": {
+    "name": "Bottom bar + sheets (docked pane at desktop)",
+    "findability": 5.4,
+    "clarity": 4.87,
+    "calm": 5.17,
+    "trust": 4.6,
+    "viewport_fit": 5.5,
+    "overall": 5.11,
+    "favourites": 14
+   },
+   "what": "SIMULATED panel (30 invented judges, directional, not user research), pass 3, option B Bottom bar + sheets (docked pane at desktop)",
+   "source": "pass-3/panel/judges.json (recomputed); pass-3/panel/results.md"
+  },
+  {
+   "id": "panel.p3.C",
+   "value": {
+    "name": "One column, sticky verdict, folds",
+    "findability": 4.63,
+    "clarity": 4.47,
+    "calm": 6.13,
+    "trust": 4.57,
+    "viewport_fit": 4.77,
+    "overall": 4.91,
+    "favourites": 10
+   },
+   "what": "SIMULATED panel (30 invented judges, directional, not user research), pass 3, option C One column, sticky verdict, folds",
+   "source": "pass-3/panel/judges.json (recomputed); pass-3/panel/results.md"
+  },
+  {
+   "id": "p1.mock.C.homeControls",
+   "value": 35,
+   "what": "pass-1 option C mockup: home controls at 1440 (pass 0: 69)",
+   "source": "pass-1/options/README.md"
+  },
+  {
+   "id": "p1.mock.A.homeControls",
+   "value": 27,
+   "what": "pass-1 option A mockup: home controls at 1440",
+   "source": "pass-1/options/README.md"
+  },
+  {
+   "id": "p1.mock.B.homeControls",
+   "value": 41,
+   "what": "pass-1 option B mockup: home controls at 1440",
+   "source": "pass-1/options/README.md"
+  },
+  {
+   "id": "p1.mock.C.homeScreens",
+   "value": [
+    1.4,
+    2.4,
+    3.1
+   ],
+   "what": "pass-1 option C mockup: home length in screens 1440/720/390",
+   "source": "pass-1/options/README.md"
+  },
+  {
+   "id": "p1.mock.C.chrome390",
+   "value": 56,
+   "what": "pass-1 option C mockup: chrome at 390, px",
+   "source": "pass-1/options/README.md"
+  },
+  {
+   "id": "p1.panel.grafts",
+   "value": {
+    "Go to palette": 4,
+    "metric explanations": 4,
+    "impact-first inbox": 4,
+    "earlier sets per target": 3,
+    "compact rows + filter": 2
+   },
+   "what": "SIMULATED panel grafts with judge counts, pass 1",
+   "source": "pass-1/panel/results.md"
+  },
+  {
+   "id": "p2.panel.grafts",
+   "value": {
+    "route structure": 4,
+    "cut noise": 4,
+    "explain terms": 3,
+    "export / raw access": 3,
+    "delta vs previous crawl": 3
+   },
+   "what": "SIMULATED panel grafts with judge counts, pass 2",
+   "source": "pass-2/panel/results.md"
+  },
+  {
+   "id": "p2.mock.C.predicted1440",
+   "value": {
+    "states": 21.3,
+    "graph": 20.1,
+    "flows": 18.4,
+    "state": 19.6,
+    "set": 23.2,
+    "jobs": 18.4
+   },
+   "what": "pass-2 option C predicted digest score at 1440 (mockup collector swap)",
+   "source": "pass-2/options/README.md"
+  },
+  {
+   "id": "p2.mock.sums",
+   "value": {
+    "A": 367.6,
+    "B": 388.1,
+    "C": 361.0
+   },
+   "what": "pass-2 predicted score, sum of 18 cells",
+   "source": "pass-2/options/README.md"
+  },
+  {
+   "id": "p1.e2e",
+   "value": "340 passed, 0 failed",
+   "what": "pass-1 UI e2e final run",
+   "source": "pass-1/build.md"
+  },
+  {
+   "id": "p1.commits",
+   "value": 4,
+   "what": "pass-1 commits (24d3aae..89dbc97)",
+   "source": "pass-1/build.md"
+  },
+  {
+   "id": "p2.e2e",
+   "value": "352 passed, 0 failed",
+   "what": "pass-2 UI e2e final run",
+   "source": "pass-2/build.md"
+  },
+  {
+   "id": "p2.unit",
+   "value": "2216 / 2216",
+   "what": "pass-2 unit suite, every file",
+   "source": "pass-2/build.md"
+  },
+  {
+   "id": "p2.commits",
+   "value": 6,
+   "what": "pass-2 commits (58db530..362f7ca)",
+   "source": "pass-2/build.md"
+  },
+  {
+   "id": "parity.p0p1.register",
+   "value": 262,
+   "what": "pass-0 feature register size",
+   "source": "pass-1/judge/parity.md"
+  },
+  {
+   "id": "parity.p0p1.gone",
+   "value": 29,
+   "what": "pass 0 -> 1 'unexplained' in the source check, every one an intended IA retirement",
+   "source": "pass-1/judge/parity.md"
+  },
+  {
+   "id": "parity.p0p1.new",
+   "value": 50,
+   "what": "pass 0 -> 1 new source features",
+   "source": "pass-1/judge/parity.md"
+  },
+  {
+   "id": "parity.p1p2.register",
+   "value": 277,
+   "what": "pass-1 feature register size",
+   "source": "pass-2/judge/parity.md"
+  },
+  {
+   "id": "parity.p1p2.unexplained",
+   "value": 0,
+   "what": "pass 1 -> 2 unexplained (PASS)",
+   "source": "pass-2/judge/parity.md"
+  },
+  {
+   "id": "parity.p1p2.new",
+   "value": 36,
+   "what": "pass 1 -> 2 new source features",
+   "source": "pass-2/judge/parity.md"
+  },
+  {
+   "id": "parity.inventory",
+   "value": [
+    292,
+    346,
+    399
+   ],
+   "what": "distinct live controls (role, name) pass 0/1/2",
+   "source": "pass-2/judge/parity.md"
+  },
+  {
+   "id": "p1.dialogStates",
+   "value": 107,
+   "what": "pass 1: Go to dialog states per member (of 260)",
+   "source": "pass-1/judge/compare.md"
+  },
+  {
+   "id": "p1.modalsTerm",
+   "value": 1.7,
+   "what": "pass 1: score added per page by the modals term (Go to one action away), matched routes",
+   "source": "pass-1/judge/scorecard.md"
+  },
+  {
+   "id": "p1.sampling.stateDetail",
+   "value": [
+    22,
+    9,
+    3
+   ],
+   "what": "state-detail states sampled pass 0/1/2 (budget cap)",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "p2.flowDetailStates",
+   "value": 33,
+   "what": "pass 2: flow-detail page states per member now reached by the crawl",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "p2.broke.flowsWidth",
+   "value": [
+    1661,
+    750,
+    742
+   ],
+   "what": "pass 2 ranked flow cards: document width 1440/720/390, px",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "p2.broke.statesButton",
+   "value": 401,
+   "what": "pass 2 states verdict view: 'All 20 states' button width at 390, px",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "p2.broke.setPage",
+   "value": 1.2,
+   "what": "pass 2 set page score rise on matched routes, about",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "p2.sets.heaviest",
+   "value": {
+    "controls": 43,
+    "screens390": 5.49
+   },
+   "what": "/sets: heaviest page body no pass has rebuilt",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "p1.mock.A.chrome390",
+   "value": 112,
+   "what": "pass-1 option A mockup: chrome at 390, px",
+   "source": "pass-1/options/README.md"
+  },
+  {
+   "id": "p1.mock.B.chrome390",
+   "value": 52,
+   "what": "pass-1 option B mockup: chrome at 390, px",
+   "source": "pass-1/options/README.md"
+  },
+  {
+   "id": "p1.mock.C.inboxItems",
+   "value": 14,
+   "what": "pass-1 option C mockup: inbox items",
+   "source": "pass-1/options/README.md"
+  },
+  {
+   "id": "p1.inbox.items",
+   "value": 22,
+   "what": "pass-1 built inbox: items on the fixture data ('22 items, worst first')",
+   "source": "pass-1/judge/key-screens/d-inbox.png"
+  },
+  {
+   "id": "p1.tabs.px",
+   "value": 56,
+   "what": "pass-1 primary tab height, px",
+   "source": "pass-1/build.md"
+  },
+  {
+   "id": "p1.sameDefRise",
+   "value": 2.3,
+   "what": "pass-1 same-definition mean score rise, about",
+   "source": "pass-1/judge/compare.md"
+  },
+  {
+   "id": "p1.iaPromisesOpen",
+   "value": 3,
+   "what": "pass-1 IA-map promises not built yet",
+   "source": "pass-1/judge/parity.md"
+  },
+  {
+   "id": "p0.frontier",
+   "value": "175-180",
+   "what": "pass 0 crawl frontier ran dry at, states per member",
+   "source": "pass-1/judge/scorecard.md"
+  },
+  {
+   "id": "p1.stateTags.axe",
+   "value": "70-74",
+   "what": "pass-1 axe target-size nodes per viewport, all from the overlapping C1-C12 tags",
+   "source": "pass-2/options/README.md"
+  },
+  {
+   "id": "p2.stateTags",
+   "value": [
+    15,
+    3
+   ],
+   "what": "state page tags shown: Controls layer vs Risky-first layer",
+   "source": "pass-2/options/C/rationale.md; pass-2/build.md"
+  },
+  {
+   "id": "p2.stateVerdict",
+   "value": {
+    "controls": 12,
+    "aboveFold": 11,
+    "risky": 3
+   },
+   "what": "pass-2 state page verdict on the fixture start state",
+   "source": "pass-2/judge/key-screens/d-state.png"
+  },
+  {
+   "id": "p2.broke.cardLink",
+   "value": "8x17",
+   "what": "busiest-card route link '/' size, px",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "p2.broke.flowTitle",
+   "value": 21,
+   "what": "flow card title link height, px",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "p2.broke.routeChars",
+   "value": 120,
+   "what": "unbroken route length on a flow card, characters",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "p2.broke.chromeLinks",
+   "value": 6,
+   "what": "member links stacked on flow pages at 390",
+   "source": "pass-2/judge/compare.md"
+  },
+  {
+   "id": "brand.candidates",
+   "value": 12,
+   "what": "logo candidates, 3 directions x 4",
+   "source": "logo-explorations/20261216T004044Z/contact-sheet.html (brand worktree)"
+  },
+  {
+   "id": "brand.mazes",
+   "value": 4,
+   "what": "built solvable SVG mazes for 1.1",
+   "source": "logo-explorations/20261216T004044Z/edits/built-mazes (brand worktree)"
+  },
+  {
+   "id": "brand.edits",
+   "value": 3,
+   "what": "image edits of 1.1",
+   "source": "logo-explorations/20261216T004044Z/prompts.md (brand worktree)"
+  },
+  {
+   "id": "brand.fold.ms",
+   "value": 2800,
+   "what": "fold animation length, ms",
+   "source": ".pHive/brand/tokens.css (--duration-fold)"
+  },
+  {
+   "id": "brand.primary",
+   "value": {
+    "light": "#932c66",
+    "dark": "#e48dbf"
+   },
+   "what": "Rose Madder, the thread",
+   "source": ".pHive/brand/brand-system.yaml"
+  },
+  {
+   "id": "p3.mock.controls390",
+   "value": {
+    "A": 218,
+    "B": 149,
+    "C": 178
+   },
+   "what": "pass-3 mockups: controls across 8 views at 390",
+   "source": "pass-3/options/README.md"
+  },
+  {
+   "id": "p3.mock.screens390",
+   "value": {
+    "A": 18.9,
+    "B": 12.3,
+    "C": 11.9
+   },
+   "what": "pass-3 mockups: screens across 8 views at 390",
+   "source": "pass-3/options/README.md"
+  },
+  {
+   "id": "p3.panel.byViewport",
+   "value": {
+    "1440": [
+     4.64,
+     5.13,
+     4.69
+    ],
+    "720+360z": [
+     4.26,
+     4.91,
+     5.37
+    ],
+    "390": [
+     4.2,
+     5.4,
+     5.33
+    ]
+   },
+   "what": "SIMULATED panel, pass 3, overall A/B/C by judge viewport",
+   "source": "pass-3/panel/results.md"
+  },
+  {
+   "id": "p3.panel.grafts",
+   "value": {
+    "set sections as one tab row": 7,
+    "cut FIXED/NEW tags": 4,
+    "full verdict sentence": 3,
+    "no icon-only meaning": 3,
+    "change since previous crawl": 3,
+    "actions on Needs-you rows": 2
+   },
+   "what": "SIMULATED panel grafts with judge counts, pass 3",
+   "source": "pass-3/panel/results.md"
+  },
+  {
+   "id": "p3.e2e",
+   "value": "368 passed, 0 failed",
+   "what": "pass-3 UI e2e final run",
+   "source": "pass-3/build.md"
+  },
+  {
+   "id": "p3.unit",
+   "value": "2220 / 2220",
+   "what": "pass-3 unit suite, every file (one timing failure under load passed 21/21 alone)",
+   "source": "pass-3/build.md"
+  },
+  {
+   "id": "p3.sandbox",
+   "value": {
+    "a11y-tree": "20 passed",
+    "geometry": "226 passed",
+    "sweep": "198 passed, 22 skipped",
+    "gesture-lazy": "43 passed, 12 skipped"
+   },
+   "what": "pass-3 sandbox test families",
+   "source": "pass-3/build.md"
+  },
+  {
+   "id": "p3.commits",
+   "value": 13,
+   "what": "pass-3 commits (cdc5408..9478832)",
+   "source": "pass-3/build.md"
+  },
+  {
+   "id": "p3.inbox390",
+   "value": {
+    "controls": [
+     46,
+     31
+    ],
+    "screens": [
+     3.57,
+     2.06
+    ],
+    "words": [
+     436,
+     245
+    ]
+   },
+   "what": "inbox at 390, pass 2 -> pass 3",
+   "source": "pass-3/judge/compare.md"
+  },
+  {
+   "id": "p3.inbox720.screens",
+   "value": [
+    2.77,
+    1.78
+   ],
+   "what": "inbox length at 720, screens, pass 2 -> pass 3",
+   "source": "pass-3/judge/compare.md"
+  },
+  {
+   "id": "p3.sets390.screens",
+   "value": [
+    5.49,
+    3.43
+   ],
+   "what": "/sets length at 390, screens, pass 2 -> pass 3",
+   "source": "pass-3/judge/compare.md"
+  },
+  {
+   "id": "p3.jobs390",
+   "value": {
+    "screens": [
+     2.72,
+     1.59
+    ],
+    "words": [
+     270,
+     199
+    ]
+   },
+   "what": "Jobs at 390, pass 2 -> pass 3",
+   "source": "pass-3/judge/compare.md"
+  },
+  {
+   "id": "p3.jobs1440.score",
+   "value": [
+    24.3,
+    26.6
+   ],
+   "what": "Jobs at 1440, score pass 2 -> pass 3 (regression: docked sheet repeats facts)",
+   "source": "pass-3/judge/compare.md"
+  },
+  {
+   "id": "p3.chrome720",
+   "value": {
+    "p2": 57,
+    "p3": 105
+   },
+   "what": "fixed chrome at 720 in px (top bar 48 + bottom bar 57)",
+   "source": "pass-3/judge/compare.md"
+  },
+  {
+   "id": "p3.header390",
+   "value": [
+    57,
+    49
+   ],
+   "what": "header at 390, px, pass 2 -> pass 3",
+   "source": "pass-3/judge/compare.md"
+  },
+  {
+   "id": "p3.zoom360",
+   "value": {
+    "views": 19,
+    "overflow": 0,
+    "fieldsPx": 16,
+    "minTargetPx": 24
+   },
+   "what": "200 % zoom (360 x 450 CSS px) probe",
+   "source": "pass-3/judge/compare.md (live probe)"
+  },
+  {
+   "id": "p3.state320.overflow",
+   "value": 29,
+   "what": "State detail at 320 px: px too wide (the only view)",
+   "source": "pass-3/judge/compare.md"
+  },
+  {
+   "id": "p3.bottombar.clearance",
+   "value": [
+    24.6,
+    25.5
+   ],
+   "what": "bottom bar clearance at the end of each page at 720, px",
+   "source": "pass-3/judge/bottom-bar.md"
+  },
+  {
+   "id": "p3.bottombar.reserve",
+   "value": {
+    "bar": 57,
+    "reserved": 56
+   },
+   "what": "bottom bar height vs body padding, px",
+   "source": "pass-3/judge/bottom-bar.md"
+  },
+  {
+   "id": "parity.p0p3.unexplained",
+   "value": 28,
+   "what": "pass 0 -> 3 unexplained, all pass-1 intended retirements",
+   "source": "pass-3/judge/parity.md"
+  },
+  {
+   "id": "parity.p2p3.flagged",
+   "value": 6,
+   "what": "pass 2 -> 3 flagged: 3 inbox side column retired, 1 moved into Sets sheets, 2 renamed live labels",
+   "source": "pass-3/judge/parity.md"
+  },
+  {
+   "id": "p3.load",
+   "value": "50-124",
+   "what": "host load average during the pass-3 crawl",
+   "source": "pass-3/judge/compare.md"
+  }
+ ]
+}

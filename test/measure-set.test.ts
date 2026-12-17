@@ -195,7 +195,7 @@ test('AC2: `measure <setId>` resolves the set under the runs root; output equals
 test('AC2: by path and by id with the same clock give byte-identical scores-set.json', () => {
   const { root, setDir } = handSet();
   const now = new Date('2026-11-22T12:00:00.000Z');
-  const viaPath = crawlSetRefFor(setDir, '/pantheon/nowhere');
+  const viaPath = crawlSetRefFor(setDir, '/srv/ariadne/nowhere');
   assert.deepEqual(viaPath, { root, setId: SET_ID });
   measureSet(viaPath!, { now });
   const a = readFileSync(join(setDir, 'scores-set.json'));

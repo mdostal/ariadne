@@ -88,7 +88,7 @@
 #         seed_id: SHA-256 (hex) over the lines "<path> <file SHA-256 hex>\n", one per regular file under
 #         home/ and runs/ (<path> relative to the seed folder, sorted by its UTF-8 bytes), followed by the line
 #         "seed-index.json <SHA-256 hex of seed-index.json with its seed_id value blanked to "">\n".
-#         The archive folder is /pantheon/shared/ariadne/ui-quality/seed-archive (outside the working scratch).
+#         The archive folder is <host root>/shared/ariadne/ui-quality/seed-archive (outside the working scratch).
 # start   Creates the instance <root>/i-<port> with home/ and runs/, populates it, starts the standalone
 #         server of a build folder as the leader of its own process group, waits for a 200 on /, writes
 #         <instance>/state.json (contract C6) and prints that file's absolute path as its last line of stdout.
@@ -181,22 +181,22 @@
 #   local-real-needs-perf    --data local-real without --mode perf
 #   local-real-needs-source  --data local-real without --source
 #   source-needs-local-real  --source without --data local-real
-#   source-not-folder        the --source of --data local-real is not a folder under /pantheon/
+#   source-not-folder        the --source of --data local-real is not a folder under <host root>/
 #   source-copy-failed       copying the --source of --data local-real into <instance>/runs failed
 #   port-out-of-range        --port outside 3310 to 3399 (3200 and 3301 to 3309 included)
 #   port-in-use              --port N has a listener, a live instance or another start holding its lock
 #   no-free-port             no port from 3310 to 3399 is free
 #   port-locks-not-private   the host-wide port-lock folder is a link, not a folder, not ours or not 0700
-#   root-outside-pantheon    the sandbox root does not resolve under /pantheon/, has characters other than
-#                            [A-Za-z0-9._/-], or lies under /pantheon/shared/
+#   root-outside-pantheon    the sandbox root does not resolve under <host root>/, has characters other than
+#                            [A-Za-z0-9._/-], or lies under <host root>/shared/
 #   root-overlaps-home       the sandbox root is inside the caller's ARIADNE_HOME or ARIADNE_RUNS, or holds it
 #   root-not-private         an existing sandbox root is not a folder of this user with mode 0700 (start never
 #                            changes the mode of a root it did not create)
 #   build-override-needs-root  UIQ_SANDBOX_BUILD without a UIQ_SANDBOX_ROOT other than the default
 #   no-node-on-path          no node 22.5 or later on the server's PATH, so the stubs could not run
-#   home-outside-pantheon    HOME does not resolve under /pantheon/
-#   tmpdir-outside-pantheon  TMPDIR is unset or does not resolve under /pantheon/
-#   browsers-outside-pantheon  PLAYWRIGHT_BROWSERS_PATH is set and does not resolve under /pantheon/
+#   home-outside-pantheon    HOME does not resolve under <host root>/
+#   tmpdir-outside-pantheon  TMPDIR is unset or does not resolve under <host root>/
+#   browsers-outside-pantheon  PLAYWRIGHT_BROWSERS_PATH is set and does not resolve under <host root>/
 #   no-build                 the build folder to serve, its server.js or one of its two stubs is missing (run
 #                            `build` at that commit first), or HEAD names no commit (start without --build)
 #   build-not-in-root        a --build folder that does not resolve to <root>/builds/<40-character SHA>
@@ -252,7 +252,7 @@
 #   archive-not-private      (seed) the archive folder is a link, another user's or open to group or others
 #                            (checked before an archive is listed, read or written)
 #   archive-in-root          the archive folder lies inside the sandbox root, or holds it
-#   archive-outside-pantheon the archive folder does not resolve under /pantheon/
+#   archive-outside-pantheon the archive folder does not resolve under <host root>/
 #   archive-override-needs-root    UIQ_SANDBOX_ARCHIVE without a root other than the default
 #   generator-override-needs-root  UIQ_SANDBOX_SEED_GENERATOR without a root other than the default, or not a file
 #   disk-budget              (seed) less than twice the seed's disk budget is free under the root or the archive
@@ -291,15 +291,15 @@
 # starts "home/" or "runs/"), the lines sorted by the UTF-8 bytes of <path>. Paths the UI server itself
 # writes are left out; they are listed in HASH_EXCLUDE below, and at this commit that list is empty.
 #
-# Variables: UIQ_SANDBOX_ROOT (default /pantheon/scratch/ariadne/ui-sandbox) is the folder that holds the
+# Variables: UIQ_SANDBOX_ROOT (default <host root>/scratch/ariadne/ui-sandbox) is the folder that holds the
 # instances, their port locks <root>/i-<port>.lock, the build folders <root>/builds/<sha> and the seed
-# <root>/seed. Test-only, honoured only with a root other than the default and under /pantheon/:
+# <root>/seed. Test-only, honoured only with a root other than the default and under <host root>/:
 # UIQ_SANDBOX_ARCHIVE (the archive folder), UIQ_SANDBOX_SEED_GENERATOR (a script `seed` runs with node in place
 # of make-sandbox-seed.ts, with the same environment), and <root>/seed.id (the committed id of that root).
 # UIQ_SANDBOX_BUILD is a test-only override: a folder whose server.js `start` serves with the working
 # tree's stubs (<repo>/ui/e2e/fixtures/bin). It is honoured only together with a UIQ_SANDBOX_ROOT other
 # than the default, never with --build. UIQ_SANDBOX_TEST_HOOKS (test-only, same condition) names a folder
-# for start's pause points before-guard and before-server (see hook()). All must resolve under /pantheon/; the tests point them at
+# for start's pause points before-guard and before-server (see hook()). All must resolve under <host root>/; the tests point them at
 # $TMPDIR and at a stand-in server.js. None reaches the server. An act instance's
 # home/stub-measure.json is written by start (before content_sha256) with the outcome done-simulated, so a
 # measure job ends done and nothing runs.
@@ -321,7 +321,25 @@ umask 077
 
 PROG="ui-sandbox.sh"
 REPO="$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"
-DEFAULT_ROOT="/pantheon/scratch/ariadne/ui-sandbox"
+# The host root every path stays under (the host rule; "<host root>" in the comments below, /pantheon on dragon): ARIADNE_HOST_ROOT when set (absolute, canonicalized, not /),
+# else /pantheon when that folder exists (the owner's host), else <repo>/.scratch/host. scripts/env.sh and
+# src/host-root.mjs resolve the same root.
+resolve_host_root() {
+  local r="${ARIADNE_HOST_ROOT:-}"
+  if [ -n "$r" ]; then
+    case "$r" in /*) ;; *) echo "$PROG: ARIADNE_HOST_ROOT=$r is not an absolute path" >&2; exit 2 ;; esac
+    if command -v realpath >/dev/null 2>&1; then r="$(realpath -m -- "$r")"; fi
+    [ "$r" != "/" ] || { echo "$PROG: ARIADNE_HOST_ROOT=/ is not allowed" >&2; exit 2; }
+  elif [ -d /pantheon ]; then
+    r=/pantheon
+  else
+    r="$REPO/.scratch/host"
+    if command -v realpath >/dev/null 2>&1; then r="$(realpath -m -- "$r")"; fi
+  fi
+  printf '%s' "${r%/}"
+}
+HOST_ROOT="$(resolve_host_root)"
+DEFAULT_ROOT="$HOST_ROOT/scratch/ariadne/ui-sandbox"
 PORT_MIN=3310
 PORT_MAX=3399
 # Paths (relative to the instance folder) the UI server itself writes, left out of content_sha256. Empty.
@@ -942,13 +960,13 @@ if (role === 'viewer') {
 JS
 
 # Prints the canonical form of $2 (symbolic links and ".." resolved, the tail may be missing) when it lies
-# under /pantheon/; otherwise refuses with rule $1.
+# under <host root>/; otherwise refuses with rule $1.
 under_pantheon() {
   local abs=""
   case "$2" in /*) abs="$(realpath -m -- "$2" 2>/dev/null || true)" ;; esac
   case "$abs" in
-    /pantheon/?*) printf '%s\n' "$abs" ;;
-    *) die "$1" "${3:-$2} does not resolve under /pantheon/" ;;
+    "$HOST_ROOT"/?*) printf '%s\n' "$abs" ;;
+    *) die "$1" "${3:-$2} does not resolve under $HOST_ROOT/" ;;
   esac
 }
 
@@ -961,8 +979,8 @@ check_home_tmp() {
 # UIQ_SANDBOX_ROOT names a root other than the default).
 resolve_root() {
   ROOT="$(under_pantheon root-outside-pantheon "${UIQ_SANDBOX_ROOT:-$DEFAULT_ROOT}" "UIQ_SANDBOX_ROOT=${UIQ_SANDBOX_ROOT:-$DEFAULT_ROOT}")"
-  [[ "$ROOT" =~ ^/pantheon/[A-Za-z0-9._/-]+$ ]] || die root-outside-pantheon "the sandbox root $ROOT has characters other than [A-Za-z0-9._/-]"
-  case "$ROOT/" in /pantheon/shared/*) die root-outside-pantheon "the sandbox root $ROOT lies under /pantheon/shared/" ;; esac
+  [[ "${ROOT#"$HOST_ROOT"}" =~ ^/[A-Za-z0-9._/-]+$ ]] || die root-outside-pantheon "the sandbox root $ROOT has characters other than [A-Za-z0-9._/-]"
+  case "$ROOT/" in "$HOST_ROOT"/shared/*) die root-outside-pantheon "the sandbox root $ROOT lies under $HOST_ROOT/shared/" ;; esac
   ROOT_OVERRIDDEN=0
   if [ "$ROOT" != "$(realpath -m -- "$DEFAULT_ROOT")" ]; then ROOT_OVERRIDDEN=1; fi
 }
@@ -1155,7 +1173,7 @@ cmd_build() {
 
 # ----------------------------------------------------------------------------------------------- seed
 # The seed (story sandbox-seed-freeze, contract C16): <root>/seed, its archive folder, the committed id.
-DEFAULT_ARCHIVE="/pantheon/shared/ariadne/ui-quality/seed-archive"
+DEFAULT_ARCHIVE="$HOST_ROOT/shared/ariadne/ui-quality/seed-archive"
 SEED_ID_FILE="scenarios/ui-quality/seed.id"
 # The disk budget of one seed (written to seed-build.json before the crawl). Free space must hold the seed
 # and its archive: twice the budget, on the root's filesystem and on the archive's.
@@ -1172,7 +1190,7 @@ node_path() {
 }
 
 # SEED_DIR and ARCHIVE_DIR (canonical) for the resolved root. UIQ_SANDBOX_ARCHIVE is test-only: honoured
-# with a root other than the default, under /pantheon/. The archive never lies inside the sandbox root.
+# with a root other than the default, under <host root>/. The archive never lies inside the sandbox root.
 resolve_seed_paths() {
   SEED_DIR="$ROOT/seed"
   if [ -n "${UIQ_SANDBOX_ARCHIVE:-}" ]; then
@@ -1181,7 +1199,7 @@ resolve_seed_paths() {
   else
     ARCHIVE_DIR="$(realpath -m -- "$DEFAULT_ARCHIVE")"
   fi
-  [[ "$ARCHIVE_DIR" =~ ^/pantheon/[A-Za-z0-9._/-]+$ ]] || die archive-outside-pantheon "the archive folder $ARCHIVE_DIR has characters other than [A-Za-z0-9._/-]"
+  [[ "${ARCHIVE_DIR#"$HOST_ROOT"}" =~ ^/[A-Za-z0-9._/-]+$ ]] || die archive-outside-pantheon "the archive folder $ARCHIVE_DIR has characters other than [A-Za-z0-9._/-]"
   case "$ARCHIVE_DIR/" in "$ROOT"/*) die archive-in-root "the archive folder $ARCHIVE_DIR lies inside the sandbox root $ROOT, which is working scratch" ;; esac
   case "$ROOT/" in "$ARCHIVE_DIR"/*) die archive-in-root "the sandbox root $ROOT lies inside the archive folder $ARCHIVE_DIR" ;; esac
 }
@@ -1608,7 +1626,7 @@ start_cleanup() {
 # or a test root and the default one) could otherwise both pick a port while each is still populating,
 # before anything listens, and the second one's readiness probe would reach the other's server. The
 # host lock lives at one fixed private folder, whatever the root.
-HOST_PORT_LOCKS=/pantheon/scratch/ariadne/ui-sandbox-ports
+HOST_PORT_LOCKS="$HOST_ROOT/scratch/ariadne/ui-sandbox-ports"
 
 # Tries the kernel locks of one port, the host-wide one first; on success HOST_LOCK_FD and LOCK_FD hold them.
 take_lock() {
@@ -1751,7 +1769,7 @@ cmd_start() {
       ;;
   esac
 
-  # 2. Where things go, all under /pantheon/.
+  # 2. Where things go, all under the host root ($HOST_ROOT; /pantheon on dragon).
   check_home_tmp
   local browsers=""
   if [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then browsers="$(under_pantheon browsers-outside-pantheon "$PLAYWRIGHT_BROWSERS_PATH")"; fi
@@ -2183,7 +2201,7 @@ cmd_stop() {
   if [ "$port" -lt "$PORT_MIN" ] || [ "$port" -gt "$PORT_MAX" ]; then die not-an-instance "$1: port $port is outside $PORT_MIN to $PORT_MAX"; fi
   [ -d "$inst" ] && [ ! -L "$inst" ] && [ "$(realpath -- "$inst")" = "$inst" ] || die not-an-instance "$inst is not a real folder"
   local home="$inst/home" v
-  case "$home/" in /pantheon/shared/*) die not-an-instance "$home lies under /pantheon/shared/" ;; esac
+  case "$home/" in "$HOST_ROOT"/shared/*) die not-an-instance "$home lies under $HOST_ROOT/shared/" ;; esac
   for v in ARIADNE_HOME ARIADNE_RUNS; do
     if [ -n "${!v:-}" ] && [ "$(realpath -m -- "${!v}")" = "$(realpath -m -- "$home")" ]; then
       die not-an-instance "$home is the caller's $v"
