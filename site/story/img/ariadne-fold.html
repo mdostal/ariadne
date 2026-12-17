@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ariadne — fold</title><style>
+:root{--ink:#1e2225;--mad:#932c66}
+@media (prefers-color-scheme:dark){:root{--ink:#e7e9ea;--mad:#e48dbf}}
+.wrap{display:flex;flex-direction:column;align-items:center;gap:8px}
+svg{width:min(320px,80vw);height:auto;cursor:pointer;overflow:visible}
+.hint{font:12px system-ui,sans-serif;opacity:.6}
+</style></head><body><div class="wrap">
+<svg id="s" viewBox="14 14 92 92" role="img" aria-label="Ariadne logo: a tangle of lines folds into the letter A and a thread">
+<defs><clipPath id="c"><rect id="cr" x="-60" y="-60" width="240" height="240"/></clipPath>
+<mask id="gap"><rect x="-60" y="-60" width="240" height="240" fill="#fff"/><path id="gp" d="" stroke="#000" stroke-width="7.6" stroke-linecap="round" fill="none" opacity="0"/></mask></defs>
+<g mask="url(#gap)"><g clip-path="url(#c)" fill="none" stroke="var(--ink)" stroke-linecap="butt" stroke-linejoin="round">
+<path id="L"/><path id="R"/></g></g>
+<path id="T" fill="none" stroke="var(--mad)" stroke-linecap="round" stroke-linejoin="round"/>
+<circle id="K" cx="95.6" cy="55.2" r="0" fill="var(--mad)"/>
+<path id="fT" d="M67.5 66.2C58.5 65.4 47.2 67.6 47.4 75.4C47.6 82.6 53.6 84.6 58.2 82.0C65.6 77.8 71.0 66.4 78.2 60.6C82.6 57.0 87.0 55.6 91.2 55.4" visibility="hidden"/>
+</svg><div class="hint">click to replay</div></div>
+<script>
+const N=40, $=id=>document.getElementById(id);
+const ext=(a,b,k)=>[a,[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]];
+const line=(a,b)=>Array.from({length:N},(_,i)=>[a[0]+(b[0]-a[0])*i/(N-1),a[1]+(b[1]-a[1])*i/(N-1)]);
+const L1=line(...ext([20.6,111.6],[60.1,20],1.15)), R1=line(...ext([99.6,111.6],[60.1,20],1.15));
+const fT=$('fT'), tl=fT.getTotalLength();
+const T1=Array.from({length:N},(_,i)=>{const p=fT.getPointAtLength(tl*i/(N-1));return[p.x,p.y]});
+function rng(s){return()=>(s=(s*16807)%2147483647)/2147483647}
+function tangle(seed,ph){const r=rng(seed);const a=[...Array(4)].map(()=>[r()*3+1,r()*6.28,r()*14+6]);const b=[...Array(4)].map(()=>[r()*3+1,r()*6.28,r()*14+6]);
+ return Array.from({length:N},(_,i)=>{const t=i/(N-1)*6.28;let x=60,y=60;for(const[f,p,m]of a)x+=m*Math.sin(f*t+p+ph);for(const[f,p,m]of b)y+=m*Math.cos(f*t+p+ph*0.7);return[x,y]})}
+function cr(P){let d=`M${P[0][0].toFixed(2)} ${P[0][1].toFixed(2)}`;for(let i=0;i<P.length-1;i++){const p0=P[i-1]||P[i],p1=P[i],p2=P[i+1],p3=P[i+2]||p2;
+ d+=`C${(p1[0]+(p2[0]-p0[0])/6).toFixed(2)} ${(p1[1]+(p2[1]-p0[1])/6).toFixed(2)} ${(p2[0]-(p3[0]-p1[0])/6).toFixed(2)} ${(p2[1]-(p3[1]-p1[1])/6).toFixed(2)} ${p2[0].toFixed(2)} ${p2[1].toFixed(2)}`}return d}
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2, cl=t=>Math.max(0,Math.min(1,t));
+function fold(m,f,t,stag){return m.map((p,i)=>{const k=ease(cl((t-stag*i/(N-1))/(1-stag)));return[p[0]+(f[i][0]-p[0])*k,p[1]+(f[i][1]-p[1])*k]})}
+// timeline (ms): tangle wiggle 0-600; left leg 500-1400; right 900-1800; thread 1400-2500; node 2450-2750; clip 1300-2000
+const D={L:[500,900],R:[900,900],T:[1400,1100],K:[2450,300],C:[1300,700]};
+const ph=(k,ms)=>cl((ms-D[k][0])/D[k][1]);
+let t0;
+function frame(now){const ms=now-t0, w=ms/1000;
+ const mL=tangle(7,w*1.4), mR=tangle(19,w*1.2), mT=tangle(31,w*1.6);
+ const pl=ph('L',ms), pr=ph('R',ms), pt=ph('T',ms);
+ $('L').setAttribute('d',cr(fold(mL,L1,pl,.5)));$('L').setAttribute('stroke-width',(2.4+7.9*ease(pl)).toFixed(2));
+ $('R').setAttribute('d',cr(fold(mR,R1,pr,.5)));$('R').setAttribute('stroke-width',(2.4+7.9*ease(pr)).toFixed(2));
+ $('T').setAttribute('d',cr(fold(mT,T1,pt,.6)));$('T').setAttribute('stroke-width',(2.2+2.2*ease(pt)).toFixed(2));
+ const pc=ease(ph('C',ms));const cr_=$('cr');cr_.setAttribute('x',-60+60*pc);cr_.setAttribute('width',240-120*pc);cr_.setAttribute('y',-60+80*pc);cr_.setAttribute('height',240-160*pc);
+ $('gp').setAttribute('opacity',pt>=1?1:0);
+ const pk=ph('K',ms);$('K').setAttribute('r',(4.6*(pk<1?Math.sin(pk*Math.PI/2)*1.15-(pk>.8?(pk-.8)*.75:0):1)).toFixed(2));
+ if(ms<2800)requestAnimationFrame(frame)}
+$('gp').setAttribute('d',fT.getAttribute('d'));
+function play(){t0=performance.now();requestAnimationFrame(frame)}
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){t0=performance.now()-5000;frame(performance.now())}else play();
+$('s').addEventListener('click',play);
+</script></body></html>
