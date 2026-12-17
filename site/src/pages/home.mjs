@@ -117,7 +117,7 @@ npx tsx src/cli.ts ui`;
   <h2 id="qs-title">From clone to chart</h2>
   <div class="qs">
    <div>
-    <p class="needs">You need Node 22.5 or newer, Git, and a web app running somewhere your machine can reach.</p>
+    <p class="needs">You need Node 24 or newer, Git, and a web app running somewhere your machine can reach.</p>
     <ol>
      <li>Clone the repository and install it, with Playwright's Chromium.</li>
      <li>Write a crawl config: copy one from <a href="${SITE.tree('configs')}"><code>configs/</code></a>, then set <code>startUrl</code>, the role and the budget.</li>

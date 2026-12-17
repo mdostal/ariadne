@@ -64,7 +64,7 @@ simulated personas, so read their verdicts as directional rather than as user re
 
 ## Quick start
 
-You need Node 22.5 or later, git, and a Linux or macOS machine. Chromium comes from Playwright.
+You need Node 24 or later, git, and a Linux or macOS machine. Chromium comes from Playwright.
 
 ```sh
 git clone https://github.com/mdostal/ariadne.git && cd ariadne
@@ -160,7 +160,7 @@ or exposes the map as data.
 
 ## Status
 
-Version 0.3.0 is the first public release. Ariadne has been run on real apps, a production social-media product among them, and on its
+Version 0.3 is the first public release. Ariadne has been run on real apps, a production social-media product among them, and on its
 own UI. The CLI and the snapshot format are stable enough to build on, but expect
 changes before 1.0.
 

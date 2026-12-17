@@ -92,7 +92,7 @@ Run summaries live in [docs/runs/](runs/).
 
 ## Using the crawler
 
-Needs Node 22+ and Playwright's Chromium.
+Needs Node 24+ and Playwright's Chromium.
 
 **Host rule.** On dragon, run everything as `scripts/env.sh <command>`: `npm install`, the
 Playwright install, the tests and every crawl. It exports `TMPDIR`, `ARIADNE_HOME`,

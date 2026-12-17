@@ -3,6 +3,28 @@
 Ariadne follows [semantic versioning](https://semver.org/). Before 1.0, a minor version can change
 the CLI or the snapshot format; the change is listed here.
 
+## 0.3.1 (2026-12-17)
+
+Verified on a clean machine: a fresh clone in a sandbox with no host folders, running the README quick
+start as written, both typechecks, the whole unit suite, the site build and its links, and the review UI.
+
+### Changed
+
+- Node 24 or later is required (was 22.5). CI runs on Node 24 only, in three parallel shards.
+
+### Fixed
+
+- `ariadne --help`, `-h` and `ariadne help` print the usage on stdout and exit 0 (they exited 2).
+  `ariadne <command> --help` and `ariadne help <command>` print that command's usage; they were an
+  "Unknown option '--help'" error.
+- The test suite on a machine without `/pantheon`, where the host root is `<repo>/.scratch/host`:
+  - scripts written under the root are CommonJS again: `scripts/env.sh` ends the package scope with a
+    `package.json` of `{}` at a root inside the repository;
+  - the spend ledger accepts a file that its git worktree ignores (it refused any file in a worktree).
+- Tests that start a child with a minimal environment pass `ARIADNE_HOST_ROOT` on, so a root set by
+  hand is the child's root too.
+- The site reads its version from `package.json`.
+
 ## 0.3.0 (2026-12-16): first public release
 
 Ariadne is now open source under the MIT licence.

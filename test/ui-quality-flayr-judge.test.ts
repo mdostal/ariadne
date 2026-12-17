@@ -237,7 +237,7 @@ interface Run { status: number | null; stderr: string }
 function runner(args: string[], ledgerHost = LEDGER, hooks: Record<string, unknown> = {}): Promise<Run> & { child: ReturnType<typeof spawn> } {
   const cfg = join(BASE, `cfg-${randomBytes(4).toString('hex')}.json`);
   writeFileSync(cfg, JSON.stringify({ hooks, repoRoot: R, ledgerHost, sandboxRoot: join(BASE, 'sandbox'), simmanRoot: SIMMAN, scratchRoot: SCRATCH, resolver: RESOLVER, childPath: `${dirname(process.execPath)}:/usr/bin:/bin` }));
-  const child = spawn(process.execPath, ['--import', TSX, ENTRY, cfg, '--', ...args], { cwd: R, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '' }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn(process.execPath, ['--import', TSX, ENTRY, cfg, '--', ...args], { cwd: R, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', ...(process.env.ARIADNE_HOST_ROOT ? { ARIADNE_HOST_ROOT: process.env.ARIADNE_HOST_ROOT } : {}) }, stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
   child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
   const p = new Promise<Run>((res) => child.on('close', (status, signal) => res({ status: status ?? (signal ? -1 : null), stderr }))) as Promise<Run> & { child: ReturnType<typeof spawn> };

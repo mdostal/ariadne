@@ -4,7 +4,7 @@ Thanks for helping. Bug reports, docs fixes and pull requests are all welcome.
 
 ## Set up
 
-You need Node 22.5 or later and git. Chromium comes from Playwright.
+You need Node 24 or later and git. Chromium comes from Playwright.
 
 ```sh
 git clone https://github.com/mdostal/ariadne.git && cd ariadne

@@ -16,19 +16,19 @@ concurrency:
 
 jobs:
   test:
-    name: test (node ${{ matrix.node }})
+    name: test (node 24, shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        node: [24, 22]
+        shard: [1, 2, 3]
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             package-lock.json
@@ -54,5 +54,5 @@ jobs:
       - name: Typecheck ui/
         run: scripts/env.sh npm --prefix ui run typecheck
 
-      - name: Unit tests
-        run: scripts/env.sh npm test
+      - name: Unit tests (shard ${{ matrix.shard }} of 3)
+        run: scripts/env.sh node scripts/test-shard.mjs ${{ matrix.shard }}/3
