@@ -68,7 +68,22 @@ function realOfNearest(abs: string): string {
     // realpath throws for a dangling or looping symlink: there is no way to tell where a write
     // through it would land, so the caller refuses the path. The native one: Node's own collapses a
     // `..` inside a link's target before it follows the links in front of it, the file system does not.
-    if (exists) return join(realpathSync.native(cur), ...tail);
+    if (exists) {
+      try {
+        return join(realpathSync.native(cur), ...tail);
+      } catch (e) {
+        // Removed between the lstat and the realpath (another process released a lock file): it is
+        // simply missing now, so keep walking up. Still there means a dangling or looping link: refused.
+        if (!['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+        let still = true;
+        try {
+          lstatSync(cur);
+        } catch {
+          still = false;
+        }
+        if (still) throw e;
+      }
+    }
     if (dirname(cur) === cur) return abs;
     tail.unshift(basename(cur));
   }

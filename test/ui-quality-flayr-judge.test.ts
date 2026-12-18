@@ -41,6 +41,9 @@ import { HOST_ROOT, HOST_SCRATCH, reEscape } from './helpers/host-root.ts';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
 const MAGICK = '/usr/bin/magick';
+/** The tiler cuts images with ImageMagick 7 at /usr/bin/magick (scripts/ui-quality/flayr-tiles.ts MAGICK); without it (an
+ * Ubuntu runner ships ImageMagick 6, no `magick`) these suites are skipped, saying why. */
+const NO_MAGICK: string | false = existsSync(MAGICK) ? false : 'needs ImageMagick 7 at /usr/bin/magick, the flayr tiler\'s own dependency';
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-flayr-judge-'));
 const R = join(BASE, 'repo');
 /** The scratch ledger the tile sessions use; [R2-M1] a new one for every fresh chain, as the story allows one per ledger. */
@@ -481,7 +484,7 @@ after(() => rmSync(BASE, { recursive: true, force: true }));
 
 // ------------------------------------------------------------------------------------------ eligibility
 
-describe('flayr-judge-once: run eligibility [SEC]', () => {
+describe('flayr-judge-once: run eligibility [SEC]', { skip: NO_MAGICK }, () => {
   test('a signed-in pin run is eligible; its member is the snapshot viewport; the pin record is its own home\'s; the address is never copied', () => {
     const dir = makeRun('desktop', 40, 30, [{ id: 'a', route: '/home', h: 30 }]);
     const run = checkRunEligibility(dir);
@@ -601,7 +604,7 @@ describe('flayr-judge-once: run eligibility [SEC]', () => {
 
 // ------------------------------------------------------------------------------------------ tiling
 
-describe('flayr-judge-once: tiling (decision 31)', () => {
+describe('flayr-judge-once: tiling (decision 31)', { skip: NO_MAGICK }, () => {
   test('allTiles: top-aligned while a viewport remains, then one bottom-aligned tile; a remainder under min_last_fraction gives none; no padding', () => {
     assert.deepEqual(allTiles(70, 30, 0.25), [
       { k: 0, y: 0, aligned: 'top', overlap: 0 }, { k: 1, y: 30, aligned: 'top', overlap: 0 }, { k: 2, y: 40, aligned: 'bottom', overlap: 20 },
@@ -756,7 +759,7 @@ describe('flayr-judge-once: tiling (decision 31)', () => {
 
 // ------------------------------------------------------------------------------------------ the overlay
 
-describe('flayr-judge-once: the rubric overlay', () => {
+describe('flayr-judge-once: the rubric overlay', { skip: NO_MAGICK }, () => {
   test('the committed confirmed overlay: a persona per member, rubric criteria only, cleanliness on tile 0 only, readability flagged_only, no touch-comfort, min_last_fraction 0.25', () => {
     const rubric = join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml');
     const criteria = rubricCriteria(rubric);
@@ -809,7 +812,7 @@ describe('flayr-judge-once: the rubric overlay', () => {
 
 // ------------------------------------------------------------------------------------------ projection, options, gate
 
-describe('flayr-judge-once: the projection, the stop for the owner and the gate', () => {
+describe('flayr-judge-once: the projection, the stop for the owner and the gate', { skip: NO_MAGICK }, () => {
   const settings = () => readJudgeSettings(SETTINGS);
   const limits = { schema: 1 as const, ceiling_usd: 100, max_cost_per_call_usd: 0.06 };
 
@@ -928,7 +931,7 @@ function forge(edit: (l: TileList, root: string) => void): string {
   return f;
 }
 
-describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
+describe('flayr-judge-once: the tile mode of judge-session.ts', { skip: NO_MAGICK }, () => {
   beforeEach(() => newLedger());
   test('parse: --tiles is tile mode; it needs the gate, the overlay, the set and its personas; tile flags are refused elsewhere', () => {
     const p = parseJudgeArgs(tileArgs());
@@ -1428,7 +1431,7 @@ const jobsIn = (root: string, gate: string, flags: string[] = []) => {
 };
 const refusedWith = (rule: string) => (e: Error): boolean => e instanceof Refusal && e.message.includes(`[${rule}]`);
 
-describe('flayr-judge-once: [R2-M1] the ledger is the authority; the markers are the readable record', () => {
+describe('flayr-judge-once: [R2-M1] the ledger is the authority; the markers are the readable record', { skip: NO_MAGICK }, () => {
   beforeEach(() => newLedger());
 
   test('a fresh session is refused once the ledger holds the story: marker deleted, git clean, git stash -u, a fresh clone, a second checkout', async () => {
@@ -1597,7 +1600,7 @@ describe('flayr-judge-once: [R2-M1] the ledger is the authority; the markers are
 
 // ------------------------------------------------------------------------------------------ review round 3
 
-describe('flayr-judge-once: review round 3 (the label, the reservation window, the race, the lock files)', () => {
+describe('flayr-judge-once: review round 3 (the label, the reservation window, the race, the lock files)', { skip: NO_MAGICK }, () => {
   beforeEach(() => newLedger());
 
   test('[R3-M1] the story label outside tile mode is refused before any ledger line: set mode, list-models, the smoke script, reserve() and settle() without the guard', async () => {
@@ -1723,7 +1726,7 @@ describe('flayr-judge-once: review round 3 (the label, the reservation window, t
 
 // ------------------------------------------------------------------------------------------ findings, record, report
 
-describe('flayr-judge-once: findings, the record and the report', () => {
+describe('flayr-judge-once: findings, the record and the report', { skip: NO_MAGICK }, () => {
   beforeEach(() => newLedger());
   test('the finding id: the findings.ts rule with a target; text, region and severity never change it; routes are paths', () => {
     const base = { target: 'flayr' as const, source: 'judge' as const, route: '/home', state_id: 's1', member: 'desktop', criterion: 'cleanliness', pin_commit: COMMIT, tile_sha256: 'a'.repeat(64) };
@@ -1827,7 +1830,7 @@ describe('flayr-judge-once: findings, the record and the report', () => {
 // Planner decision 32, rulings 4 and 6: tile mode reserves images x 1.5 x the measured cost per image and stops itself
 // at its own reservation; a resume reserves anew; the one-run label is flayr-full. Fake provider, temp ledger, no key.
 
-describe('ledger-reservation-rule: tile mode, the self-stop and its resume, the settlement bound, the label', () => {
+describe('ledger-reservation-rule: tile mode, the self-stop and its resume, the settlement bound, the label', { skip: NO_MAGICK }, () => {
   beforeEach(() => newLedger());
   const C = 0.055717;
   const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
@@ -1959,7 +1962,7 @@ describe('ledger-reservation-rule: tile mode, the self-stop and its resume, the 
 
 // ------------------------------------------------------------------------------------------ triage-and-judge (AC5 - AC13)
 
-describe('triage-and-judge [AC5-AC13]: triage tiler, 3-class eligibility, per-tile criteria, Q3, walk triage + scorecard, overlays, projection, SEC', () => {
+describe('triage-and-judge [AC5-AC13]: triage tiler, 3-class eligibility, per-tile criteria, Q3, walk triage + scorecard, overlays, projection, SEC', { skip: NO_MAGICK }, () => {
   beforeEach(() => newLedger());
 
   test('[AC5] tiler with --triage cuts only listed tiles, re-derives via verifyTiles, and leaves run folders unchanged', () => {
@@ -2322,7 +2325,7 @@ describe('triage-and-judge [AC5-AC13]: triage tiler, 3-class eligibility, per-ti
 
 // ------------------------------------------------------------------------------------------ review round 1 regressions
 
-describe('triage-and-judge review round 1 regressions', () => {
+describe('triage-and-judge review round 1 regressions', { skip: NO_MAGICK }, () => {
   beforeEach(() => newLedger());
 
   test('[review F1] signed-in flayr tile list labelled e2e-self-grade (no gate) or paired with wrong overlay is refused before reservation and key', async () => {
@@ -2712,7 +2715,7 @@ describe('triage-and-judge review round 1 regressions', () => {
 
 // ------------------------------------------------------------------------------------------ review round 2 regressions
 
-describe('triage-and-judge review round 2 regressions', () => {
+describe('triage-and-judge review round 2 regressions', { skip: NO_MAGICK }, () => {
   beforeEach(() => newLedger());
 
   const listedRuns = (): string[] => readTileList(LIST).list.runs.map((x) => x.dir);
@@ -3291,7 +3294,7 @@ describe('triage-and-judge review round 2 regressions', () => {
 
 // ------------------------------------------------------------------------------------------ what the viewer reads of a session
 
-describe('viewer-findings: the viewer over what a tile session stored', () => {
+describe('viewer-findings: the viewer over what a tile session stored', { skip: NO_MAGICK }, () => {
   beforeEach(() => newLedger());
 
   const listed = (): string[] => readTileList(LIST).list.runs.map((x) => x.dir);
