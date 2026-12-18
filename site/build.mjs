@@ -21,6 +21,7 @@ import diff from 'highlight.js/lib/languages/diff';
 import { SITE, esc, page, foldSvg } from './src/templates.mjs';
 import { homeBody } from './src/pages/home.mjs';
 import { DOC_INFO, FOLDER_INFO, GROUPS, docsIndexBody } from './src/pages/docs-index.mjs';
+import { casesBody, resolveCase } from './src/pages/cases.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..');
@@ -55,19 +56,24 @@ cpSync(join(HERE, 'public'), OUT, { recursive: true });
 const tokens = readFileSync(join(HERE, 'src/tokens.css'), 'utf8');
 const brandTokens = join(REPO, '.pHive/brand/tokens.css');
 if (existsSync(brandTokens) && readFileSync(brandTokens, 'utf8') !== tokens) warn('src/tokens.css differs from .pHive/brand/tokens.css: copy it again');
-const siteCss = `${tokens}\n${readFileSync(join(HERE, 'src/site.css'), 'utf8')}`;
+const siteCss = `${tokens}\n${readFileSync(join(HERE, 'src/site.css'), 'utf8')}\n${readFileSync(join(HERE, 'src/motion-kit.css'), 'utf8')}`;
 const homeCss = readFileSync(join(HERE, 'src/home.css'), 'utf8');
 const storyCss = readFileSync(join(HERE, 'story/story.css'), 'utf8');
 const siteJs = readFileSync(join(HERE, 'src/site.js'), 'utf8');
 const foldJs = readFileSync(join(HERE, 'src/fold.js'), 'utf8');
 const storyJs = readFileSync(join(HERE, 'story/story.js'), 'utf8');
-const assetVersion = createHash('sha256').update(siteCss + homeCss + storyCss + siteJs + foldJs + storyJs).digest('hex').slice(0, 10);
+const motionJs = readFileSync(join(HERE, 'src/motion.js'), 'utf8');
+const motionKitJs = readFileSync(join(HERE, 'src/motion-kit.js'), 'utf8');
+const assetVersion = createHash('sha256').update(siteCss + homeCss + storyCss + siteJs + foldJs + storyJs + motionJs + motionKitJs).digest('hex').slice(0, 10);
 writeFileSync(join(OUT, 'assets/site.css'), siteCss);
 writeFileSync(join(OUT, 'assets/home.css'), homeCss);
 writeFileSync(join(OUT, 'assets/story.css'), storyCss);
 writeFileSync(join(OUT, 'assets/site.js'), siteJs);
 writeFileSync(join(OUT, 'assets/fold.js'), foldJs);
 writeFileSync(join(OUT, 'assets/story.js'), storyJs);
+// motion.js imports ./motion-kit.js; the version query keeps the pair in step after a release.
+writeFileSync(join(OUT, 'assets/motion.js'), motionJs.replace("from './motion-kit.js'", `from './motion-kit.js?v=${assetVersion}'`));
+writeFileSync(join(OUT, 'assets/motion-kit.js'), motionKitJs);
 
 const pages = []; // sitemap entries
 function emit(path, html) {
@@ -355,6 +361,32 @@ emit(
     head: `<link rel="stylesheet" href="${BASE}assets/story.css?v=${assetVersion}">\n`,
     body: `<div class="story"><nav class="story-nav" aria-label="Story sections"><div class="wrap">${storyNav}</div></nav>\n${storyContent}\n<section class="story-sources">${storySources}</section></div>\n<div class="tip" id="tip" role="tooltip"></div>`,
     scripts: `<script src="${BASE}assets/fold.js?v=${assetVersion}" defer></script>\n<script src="${BASE}assets/story.js?v=${assetVersion}" defer></script>\n`,
+  }),
+);
+
+// ---------- case studies ----------
+// A card shows only figures it can look up, with a source, in its case's numbers file; anything else
+// stops the build rather than publish a number nobody can check.
+const casesData = JSON.parse(readFileSync(join(HERE, 'cases/cases.json'), 'utf8'));
+const cases = casesData.cases
+  .filter((c) => c.status === 'published')
+  .map((c) => {
+    const nums = JSON.parse(readFileSync(join(HERE, c.numbers), 'utf8'));
+    const { metrics, missing } = resolveCase(c, new Map(nums.figures.map((f) => [f.id, f])));
+    if (missing.length) throw new Error(`cases: ${c.id} names figures ${missing.join(', ')}, which ${c.numbers} does not have`);
+    const unsourced = metrics.filter((m) => m.sources.length < 2).map((m) => m.label);
+    if (unsourced.length) throw new Error(`cases: ${c.id} has figures without a source: ${unsourced.join(', ')}`);
+    return { ...c, metrics };
+  });
+emit(
+  'cases/',
+  P({
+    path: 'cases/',
+    title: 'Case studies',
+    description: 'Apps Ariadne crawled, measured, redesigned and crawled again, with the numbers from each crawl and how they were measured.',
+    nav: 'cases',
+    head: `<link rel="stylesheet" href="${BASE}assets/home.css?v=${assetVersion}">\n`,
+    body: casesBody(BASE, cases),
   }),
 );
 

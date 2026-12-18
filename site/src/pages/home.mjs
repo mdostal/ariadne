@@ -138,13 +138,13 @@ npx tsx src/cli.ts ui`;
    <h2 id="story-title">It judged its own UI, then rebuilt it</h2>
    <p>We pointed Ariadne at its own review UI. Each pass it measured the problems, drew three designs, had a simulated panel pick one, rebuilt the UI with tests, measured again with the same crawl, and checked that no feature was lost. Three passes, pass 0 to pass 3:</p>
    <div class="tiles">
-    <div class="tile"><p class="lab">Heavy page states, desktop</p><div class="num">20<span class="arrow">→</span>1</div><p class="note">page-only</p></div>
-    <div class="tile"><p class="lab">Phone pages wider than the screen</p><div class="num">66<span class="arrow">→</span>0</div><p class="note">0 at 720 and 200 % zoom too</p></div>
-    <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span>0</div><p class="note">major target-size findings</p></div>
-    <div class="tile"><p class="lab">Features lost</p><div class="num">0</div><p class="note">parity check, all three passes</p></div>
+    <div class="tile"><p class="lab">Heavy page states, desktop</p><div class="num">20<span class="arrow">→</span><span data-roll-from="20">1</span></div><p class="note">page-only</p></div>
+    <div class="tile"><p class="lab">Phone pages wider than the screen</p><div class="num">66<span class="arrow">→</span><span data-roll-from="66">0</span></div><p class="note">0 at 720 and 200 % zoom too</p></div>
+    <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span><span data-roll-from="528">0</span></div><p class="note">major target-size findings</p></div>
+    <div class="tile"><p class="lab">Features lost</p><div class="num"><span data-check></span>0</div><p class="note">parity check, all three passes</p></div>
    </div>
    <p><span class="sim">Simulated panel</span> The judges were thirty invented personas, role-played by a model: directional, not user research.</p>
-   <a class="btn btn-solid" href="${b}story/">Read the story ${ICON.arrow}</a>
+   <p class="cta"><a class="btn btn-solid" href="${b}story/">Read the story ${ICON.arrow}</a> <a class="btn btn-line" href="${b}cases/">All case studies</a></p>
   </div>
   <figure class="shot">${img('story-home-pair', 1772, 596, 'Desktop 1440: before, the home page with stacked tables of crawl sets; after, the Needs attention inbox with a verdict line.')}<figcaption>Pass 1 at 1440 px: before, the home page as stacked tables of crawl sets; after, the "Needs attention" inbox.</figcaption></figure>
  </div>

@@ -421,3 +421,52 @@ a.release:hover {
   }
 }
 
+
+/* case studies page (loaded with this file) */
+.cases-hero .wrap {
+  display: block;
+}
+.cases-hero .lead {
+  margin-bottom: 0;
+}
+.case {
+  max-width: 880px;
+  padding: var(--space-8) 0 var(--space-12);
+  border-bottom: 1px solid var(--hair);
+}
+.case:first-child {
+  padding-top: 0;
+}
+.case:last-child {
+  border-bottom: 0;
+}
+.case .lede {
+  font-size: var(--text-lg);
+  line-height: 1.55;
+  color: var(--ink-soft);
+  max-width: 65ch;
+}
+.case .tiles {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.case h3 {
+  margin: var(--space-8) 0 var(--space-2);
+}
+.case .changed {
+  margin: 0;
+  padding-inline-start: 1.25em;
+  max-width: 65ch;
+}
+.case .changed li + li {
+  margin-top: var(--space-2);
+}
+.case .caveat {
+  color: var(--ink-soft);
+  max-width: 65ch;
+  margin: var(--space-6) 0;
+}
+.case .case-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
