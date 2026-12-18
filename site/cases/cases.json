@@ -1,0 +1,32 @@
+{
+  "about": "Case studies on the site. A case is published only when its work is merged and every number on its card resolves to a figure, with a source, in its numbers file. Panel results are always marked simulated. Keep screenshots of signed-in or private apps off the site unless the owner says otherwise.",
+  "cases": [
+    {
+      "id": "ariadne",
+      "status": "published",
+      "name": "Ariadne",
+      "what": "Its own review UI",
+      "date": "2026-12-16",
+      "repo": "https://github.com/mdostal/ariadne",
+      "numbers": "story/numbers.json",
+      "summary": "We pointed Ariadne at its own review UI. It crawled every screen at 1440, 720 and 390 px and scored each one. Then we redesigned the UI three times. Each pass, three options were drawn and a simulated panel chose one. Each rebuild was crawled again with the same budget and checked for lost features.",
+      "metrics": [
+        { "label": "Heavy page states, desktop", "before": "p0.1440.heavyPages", "after": "p3.1440.heavyPages", "note": "page states only" },
+        { "label": "Phone pages wider than the screen", "before": "p0.390.hOverflowPages", "after": "p3.390.hOverflowPages", "note": "390 px" },
+        { "label": "Small targets on phone", "before": "p0.390.tgtMajorPages", "after": "p3.390.tgtMajorPages", "note": "major target-size findings" },
+        { "label": "Mean page score, phone", "before": "p0.390.scoreMeanPages", "after": "p3.390.scoreMeanPages", "note": "0 to 100, lower is calmer" }
+      ],
+      "changed": [
+        "The home page became an inbox of what needs attention, in place of 21 stacked tables.",
+        "Phone got its own layout: a bottom bar and sheets in place of the desktop UI squeezed down.",
+        "The flows table that was 5,323 px wide at every width now fits the screen."
+      ],
+      "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Dead ends in the last crawl were replays that failed under host load.",
+      "links": [
+        { "label": "Read the full story", "href": "story/" },
+        { "label": "Caveats", "href": "story/#caveats" },
+        { "label": "Release 0.3.0", "href": "https://github.com/mdostal/ariadne/releases/tag/v0.3.0" }
+      ]
+    }
+  ]
+}

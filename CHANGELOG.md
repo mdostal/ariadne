@@ -3,6 +3,20 @@
 Ariadne follows [semantic versioning](https://semver.org/). Before 1.0, a minor version can change
 the CLI or the snapshot format; the change is listed here.
 
+## Unreleased
+
+### Site
+
+- A case studies page (`/cases/`), linked from the header, the footer and the home page. A case is
+  published only when its work is merged; every number on a card is looked up by figure id in the
+  case's numbers file, with its source, or the build stops. Ariadne on its own review UI is the first.
+- Light motion from the dostal-tools motion kit, each with a still end state and none under reduced
+  motion: the new theme spreads from the theme button; the hero's "before your users do" decodes once;
+  the story and case tiles roll from their before value to their after value when they come into view;
+  the "Features lost: 0" tiles draw a check. Screen readers get the final values throughout.
+- On phones (430 px and narrower) the header shows the logo mark without the word, so the four nav
+  items and the theme button fit.
+
 ## 0.3.1 (2026-12-17)
 
 Verified on a clean machine: a fresh clone in a sandbox with no host folders, running the README quick

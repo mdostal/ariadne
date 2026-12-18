@@ -101,6 +101,7 @@ ${o.head ?? ''}<script>try{var t=localStorage.getItem('ariadne-theme');if(t==='l
   <nav class="site-nav" aria-label="Main">
    <a href="${b}docs/"${cur('docs')}>Docs</a>
    <a href="${b}story/"${cur('story')}>Story</a>
+   <a href="${b}cases/"${cur('cases')}>Cases</a>
    <a href="${SITE.repo}">${ICON.github}<span class="gh-text">GitHub</span><span class="vh"> (Ariadne on GitHub)</span></a>
   </nav>
   <button class="theme-btn" type="button" data-theme-btn aria-label="Colour theme: auto. Change theme">${ICON.theme}<span class="lbl">Theme: auto</span></button>
@@ -138,6 +139,7 @@ ${o.body}
     <h2>Read</h2>
     <ul>
      <li><a href="${b}story/">The self-redesign story</a></li>
+     <li><a href="${b}cases/">Case studies</a></li>
      <li><a href="${b}docs/decisions/">Decisions</a></li>
      <li><a href="${b}docs/research/">Build-vs-buy research</a></li>
     </ul>
@@ -147,6 +149,7 @@ ${o.body}
  </div>
 </footer>
 <script src="${b}assets/site.js?v=${o.assetVersion}" defer></script>
+<script type="module" src="${b}assets/motion.js?v=${o.assetVersion}"></script>
 ${o.scripts ?? ''}</body>
 </html>
 `;

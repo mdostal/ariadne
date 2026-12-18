@@ -276,7 +276,9 @@ samp {
     gap: var(--space-2);
   }
 }
-@media (max-width: 360px) {
+/* Phones: four nav items and the theme button need the room, so the logo mark stands alone (the link
+   keeps its "Ariadne home" name). */
+@media (max-width: 430px) {
   .brand .word {
     display: none;
   }
@@ -960,4 +962,13 @@ pre:focus-visible {
 /* docs pages use the full 1440 grid, so the header and footer line up with it */
 .is-docs .wrap {
   max-width: 1440px;
+}
+
+/* Motion-kit pieces in the site's colours (the kit itself is appended after this file). */
+.tile .num .mk-check {
+  color: var(--ok);
+  width: 0.8em;
+  height: 0.8em;
+  margin-inline-end: 0.2em;
+  vertical-align: -0.04em;
 }
