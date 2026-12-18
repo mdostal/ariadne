@@ -114,16 +114,22 @@ function sleepSync(ms: number): void {
 
 function lockPid(path: string): number | null {
   try {
-    const pid = Number(readFileSync(path, 'utf8').trim());
+    const pid = Number(readFileSync(path, 'utf8').split('\n')[0].trim());
     return Number.isInteger(pid) && pid > 0 ? pid : null;
   } catch {
     return null;
   }
 }
 
-function inodeOf(path: string): number | null {
+/**
+ * The identity of the lock file at `path`: its inode and its whole content (the holder's pid on the first
+ * line, a random token on the second). The inode alone is not enough: a file system such as ext4 hands
+ * a freed inode number to the next file at once, so a fresh lock made after a takeover can carry the
+ * number of the one it replaced. Null when there is no file.
+ */
+function lockIdentity(path: string): string | null {
   try {
-    return lstatSync(path).ino;
+    return `${lstatSync(path).ino}:${readFileSync(path, 'utf8')}`;
   } catch {
     return null;
   }
@@ -137,8 +143,10 @@ function inodeOf(path: string): number | null {
  */
 function takeOverStale(path: string): void {
   let st;
+  let judged: string | null;
   try {
     st = lstatSync(path);
+    judged = lockIdentity(path);
   } catch {
     return; // released meanwhile
   }
@@ -152,7 +160,7 @@ function takeOverStale(path: string): void {
   } catch {
     return; // another waiter renamed it first
   }
-  if (inodeOf(aside) !== st.ino) {
+  if (judged === null || lockIdentity(aside) !== judged) {
     try {
       linkSync(aside, path);
     } catch {
@@ -181,17 +189,19 @@ export function withRegisterLock<T>(fn: () => T): T {
       sleepSync(50);
       continue;
     }
-    let ino: number;
+    const body = `${process.pid}\n${randomBytes(8).toString('hex')}\n`;
+    let mine: string;
     try {
-      writeSync(fd, `${process.pid}\n`);
-      ino = fstatSync(fd).ino;
+      writeSync(fd, body);
+      mine = `${fstatSync(fd).ino}:${body}`;
     } finally {
       closeSync(fd);
     }
     try {
       return fn();
     } finally {
-      if (inodeOf(path) === ino) rmSync(path, { force: true });
+      // Removed only while it is still this holder's file: same inode and the same pid and token.
+      if (lockIdentity(path) === mine) rmSync(path, { force: true });
     }
   }
 }
