@@ -392,6 +392,8 @@ function nothingHappened(calls: number, lines: number): void {
 }
 
 before(() => {
+  // The fixtures below are drawn with ImageMagick; with no `magick` every suite is skipped, so build nothing.
+  if (NO_MAGICK) return;
   for (const d of [join(R, 'scenarios', 'ui-quality', 'personas'), join(R, 'scenarios', 'ui-quality', 'calibration'), join(R, 'docs', 'ui-quality'), dirname(LEDGER), SIMMAN, OUT, join(IMAGES, 'images'), RUNS]) mkdirSync(d, { recursive: true });
   mkdirSync(join(LANE, 'home', 'pins'), { recursive: true, mode: 0o700 });
   chmodSync(join(LANE, 'home', 'pins'), 0o700);
