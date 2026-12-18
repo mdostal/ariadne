@@ -34,6 +34,9 @@ import { decodeCssEscapes, decodeEntities, pageDenyHits, svgDataUrls } from '../
 import { readSandboxState } from '../ui/e2e/sandbox-state.ts';
 import { underRoot } from './helpers/host-root.ts';
 
+/** ARIADNE_HOST_ROOT for a child given a minimal environment, so it resolves the same root as this run. */
+const hostRootEnv = (): Record<string, string> => (process.env.ARIADNE_HOST_ROOT ? { ARIADNE_HOST_ROOT: process.env.ARIADNE_HOST_ROOT } : {});
+
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 assert.ok(underRoot(resolve(tmpdir())), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-capture-'));
@@ -169,7 +172,7 @@ function capture(args: string[], env: Record<string, string> = {}): Promise<Run>
     childPath: `${dirname(process.execPath)}:/usr/bin:/bin`,
   }));
   const child = spawn(process.execPath, ['--import', TSX, ENTRY, cfg, '--', ...args], {
-    cwd: SREPO, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: SREPO, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', ...hostRootEnv(), ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
   let stderr = '';

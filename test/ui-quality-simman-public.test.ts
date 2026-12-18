@@ -44,7 +44,7 @@ after(() => {
 
 const GIT_HOME = tmp('git-home');
 const LANE_ENV = Object.fromEntries(
-  ['TMPDIR', 'ARIADNE_HOME', 'ARIADNE_SANDBOX_HOME', 'ARIADNE_REAL_HOME', 'npm_config_cache', 'PLAYWRIGHT_BROWSERS_PATH', 'UV_CACHE_DIR']
+  ['ARIADNE_HOST_ROOT', 'TMPDIR', 'ARIADNE_HOME', 'ARIADNE_SANDBOX_HOME', 'ARIADNE_REAL_HOME', 'npm_config_cache', 'PLAYWRIGHT_BROWSERS_PATH', 'UV_CACHE_DIR']
     .flatMap((k) => (process.env[k] ? [[k, process.env[k] as string]] : [])),
 );
 function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {

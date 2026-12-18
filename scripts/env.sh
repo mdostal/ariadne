@@ -120,6 +120,20 @@ _ariadne_env() {
     echo "scripts/env.sh: cannot make $_ae_home and $_ae_sandbox private (0700); nothing was run" >&2
     return 1
   }
+  # A root inside a Node package (the default <repo>/.scratch/host) gets a package.json of its own, {}, so
+  # the package scope ends there: a .js file written under the root (a test's stand-in script) is CommonJS,
+  # as it is under /pantheon, not an ES module of the repository's "type": "module".
+  _ae_up="$(dirname -- "$_ae_root")"
+  while [ "$_ae_up" != / ] && [ -n "$_ae_up" ]; do
+    if [ -f "$_ae_up/package.json" ]; then
+      [ -f "$_ae_root/package.json" ] || printf '{}\n' > "$_ae_root/package.json" || {
+        echo "scripts/env.sh: cannot write $_ae_root/package.json; nothing was run" >&2
+        return 1
+      }
+      break
+    fi
+    _ae_up="$(dirname -- "$_ae_up")"
+  done
 
   # 3. Export.
   export ARIADNE_REAL_HOME="${ARIADNE_REAL_HOME:-${HOME:-}}"
@@ -155,6 +169,16 @@ _ariadne_env() {
       *) unset "$_ae_xdg" ;;
     esac
   done
+  # Caches go under the root too: with no XDG_CACHE_HOME, fontconfig in every Chromium a test launches
+  # writes $HOME/.cache/fontconfig whenever the system font cache does not cover every installed font
+  # (a fresh machine or CI runner), and the sandbox HOME must stay empty (check-sandbox-home).
+  if [ -z "${XDG_CACHE_HOME:-}" ]; then
+    mkdir -p -- "$_ae_root/cache/xdg" || {
+      echo "scripts/env.sh: cannot create $_ae_root/cache/xdg; nothing was run" >&2
+      return 1
+    }
+    export XDG_CACHE_HOME="$_ae_root/cache/xdg"
+  fi
   return 0
 }
 

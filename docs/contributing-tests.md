@@ -27,6 +27,7 @@ place a tool writes at it before it runs the command:
 | `PLAYWRIGHT_BROWSERS_PATH` | `<root>/scratch/ms-playwright` |
 | `npm_config_cache` | `<root>/cache/npm` |
 | `UV_CACHE_DIR` | `<root>/cache/uv` |
+| `XDG_CACHE_HOME` | `<root>/cache/xdg` (one the caller set outside the root is dropped) |
 | `ARIADNE_SANDBOX_HOME`, and `HOME` | `<root>/scratch/ariadne/sandbox-home` |
 
 You may pre-set any of them, but only to a path under the root; anything else is refused and nothing
@@ -45,13 +46,16 @@ To keep the files somewhere else, set the root, for example
 
 A few tests drive the SimMan judge or real browsers against an external checkout, or need a key.
 When their prerequisite is missing (as on a CI runner) they are skipped, and the skip reason names
-what is missing. Nothing in the unit suite calls a paid API or needs a secret.
+what is missing. The flayr tiler's tests (`test/ui-quality-flayr-judge.test.ts`) need ImageMagick 7
+at `/usr/bin/magick`; Ubuntu ships ImageMagick 6, so they are skipped there. Nothing in the unit suite
+calls a paid API or needs a secret.
 
 The UI end-to-end suite (`npm run test:ui`) needs a production build of `ui/` and is not part of
 `npm test`.
 
 ## CI
 
-`.github/workflows/ci.yml` runs the same steps on `ubuntu-latest` with Node 24 and 22: `npm ci`,
-Playwright Chromium with its system packages, both typechecks, then `scripts/env.sh npm test`. It
+`.github/workflows/ci.yml` runs the same steps on `ubuntu-latest` with Node 24: `npm ci`,
+Playwright Chromium with its system packages, both typechecks, then the unit suite in three parallel
+jobs (`scripts/env.sh node scripts/test-shard.mjs k/3`, which together run exactly the files of `npm test`). It
 uses no secrets; the runner has no `/pantheon`, so the root is `.scratch/host`.

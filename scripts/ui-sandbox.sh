@@ -193,7 +193,7 @@
 #   root-not-private         an existing sandbox root is not a folder of this user with mode 0700 (start never
 #                            changes the mode of a root it did not create)
 #   build-override-needs-root  UIQ_SANDBOX_BUILD without a UIQ_SANDBOX_ROOT other than the default
-#   no-node-on-path          no node 22.5 or later on the server's PATH, so the stubs could not run
+#   no-node-on-path          no node 24 or later on the server's PATH, so the stubs could not run
 #   home-outside-pantheon    HOME does not resolve under <host root>/
 #   tmpdir-outside-pantheon  TMPDIR is unset or does not resolve under <host root>/
 #   browsers-outside-pantheon  PLAYWRIGHT_BROWSERS_PATH is set and does not resolve under <host root>/
@@ -1847,12 +1847,12 @@ cmd_start() {
   fi
   check_root_private
   # The server's PATH: the folder of the node that runs it, unless that lies under a home or temp folder,
-  # then /usr/bin and /bin. The stubs' "#!/usr/bin/env node" must find a node (22.5 or later, as package.json requires) on it.
+  # then /usr/bin and /bin. The stubs' "#!/usr/bin/env node" must find a node (24 or later, as package.json requires) on it.
   local server_path stub_node
   server_path="$(node_path)"
   stub_node="$(env -i PATH="$server_path" sh -c 'command -v node' || true)"
-  [ -n "$stub_node" ] && env -i PATH="$server_path" "$stub_node" -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 5) ? 0 : 1)' ||
-    die no-node-on-path "no node 22.5 or later on the server's PATH $server_path, so the stubs could not run"
+  [ -n "$stub_node" ] && env -i PATH="$server_path" "$stub_node" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' ||
+    die no-node-on-path "no node 24 or later on the server's PATH $server_path, so the stubs could not run"
   if [ "$data" = local-real ]; then
     [ -d "$source" ] || die source-not-folder "--source $source is not a folder"
     source="$(under_pantheon source-not-folder "$source")"

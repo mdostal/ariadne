@@ -44,6 +44,9 @@ import {
 } from '../scripts/ui-quality/ledger.ts';
 import { loadSizes, readYaml } from '../scripts/ui-quality/manifest.ts';
 
+/** ARIADNE_HOST_ROOT for a child given a minimal environment, so it resolves the same root as this run. */
+const hostRootEnv = (): Record<string, string> => (process.env.ARIADNE_HOST_ROOT ? { ARIADNE_HOST_ROOT: process.env.ARIADNE_HOST_ROOT } : {});
+
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'ui-sandbox.sh');
 const ENV_SH = join(REPO, 'scripts', 'env.sh');
@@ -1382,7 +1385,7 @@ function runRunner(which: 'judge' | 'smoke', args: string[], env: Record<string,
     prlimit: entryPrlimit, confinedSince: entryConfinedSince,
   }));
   const child = spawn(process.execPath, ['--import', TSX, UIQ_ENTRY, cfgFile, '--', ...args], {
-    cwd, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', npm_config_cache: process.env.npm_config_cache ?? '', ...env },
+    cwd, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', ...hostRootEnv(), npm_config_cache: process.env.npm_config_cache ?? '', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';

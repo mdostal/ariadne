@@ -22,7 +22,9 @@
 // the launch while it answers. The pid is only ever killed when it is still a child of this process
 // (its parent pid, from /proc) and leads its own process group (Playwright launches browsers detached,
 // so the group is exactly that browser and its helpers): never a pid found by name, never a reused pid.
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
 import { chromium, type Browser, type LaunchOptions } from 'playwright';
 import { PRODUCTION_SECRET_ENV } from '../clerk.ts';
 
@@ -52,12 +54,26 @@ export function launchChromium(opts: Omit<LaunchOptions, 'handleSIGINT' | 'handl
 }
 
 /**
- * Launch options that keep the production secret key out of a browser's environment: it is used from Node
- * alone (src/clerk.ts signInTicket). Nothing when the key is not set: the browser inherits as before.
+ * The per-user cache folder a launched browser gets when the caller set no XDG_CACHE_HOME:
+ * <tmpdir>/ariadne-browser-cache-<user>, private (0700). Without it, fontconfig in Chromium writes
+ * ~/.cache/fontconfig whenever the system font cache does not cover every installed font (a fresh CI
+ * runner, a fresh machine), and a crawl must leave HOME as it found it.
  */
-export function browserEnv(env: NodeJS.ProcessEnv = process.env): { env?: Record<string, string> } {
-  if (env[PRODUCTION_SECRET_ENV] === undefined) return {};
-  return { env: Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[0] !== PRODUCTION_SECRET_ENV && e[1] !== undefined)) };
+export function browserCacheHome(): string {
+  const dir = join(tmpdir(), `ariadne-browser-cache-${userInfo().username}`);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+/**
+ * The environment of a launched browser: the caller's, without the production secret key (it is used from
+ * Node alone, src/clerk.ts signInTicket), and with XDG_CACHE_HOME set to browserCacheHome() when the
+ * caller set none, so the browser writes no cache into HOME.
+ */
+export function browserEnv(env: NodeJS.ProcessEnv = process.env, cacheHome: () => string = browserCacheHome): { env: Record<string, string> } {
+  const out = Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[0] !== PRODUCTION_SECRET_ENV && e[1] !== undefined));
+  if (!out.XDG_CACHE_HOME) out.XDG_CACHE_HOME = cacheHome();
+  return { env: out };
 }
 
 /** A step was cut short: 'stuck', it did not settle within its time limit; 'stopped', a stop came due (boundedStep, stopCheck). */
