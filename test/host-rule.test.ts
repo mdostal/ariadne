@@ -447,12 +447,15 @@ test('the pretest check measures HOME and TMPDIR against ARIADNE_HOST_ROOT', () 
   assert.match(rel.stderr, /not an absolute path/);
 });
 
-test('env.sh drops an XDG base directory that points outside the root', () => {
+test('env.sh drops an XDG base directory that points outside the root; the cache one falls back to <root>/cache/xdg', () => {
   const r = envSh(
-    ['sh', '-c', 'echo "cache=${XDG_CACHE_HOME:-unset} config=${XDG_CONFIG_HOME:-unset}"'],
-    callerEnv({ XDG_CACHE_HOME: `${OUTSIDE}/.cache`, XDG_CONFIG_HOME: `${DEFAULTS.TMPDIR}/xdg-config` }),
+    ['sh', '-c', 'echo "cache=${XDG_CACHE_HOME:-unset} config=${XDG_CONFIG_HOME:-unset} data=${XDG_DATA_HOME:-unset}"'],
+    callerEnv({ XDG_CACHE_HOME: `${OUTSIDE}/.cache`, XDG_CONFIG_HOME: `${DEFAULTS.TMPDIR}/xdg-config`, XDG_DATA_HOME: `${OUTSIDE}/.local/share` }),
   );
-  assert.equal(r.stdout.trim(), `cache=unset config=${DEFAULTS.TMPDIR}/xdg-config`);
+  assert.equal(r.stdout.trim(), `cache=${join(HOST_ROOT, 'cache', 'xdg')} config=${DEFAULTS.TMPDIR}/xdg-config data=unset`);
+  // A cache folder under the root is kept as the caller set it.
+  const kept = envSh(['sh', '-c', 'echo "cache=$XDG_CACHE_HOME"'], callerEnv({ XDG_CACHE_HOME: `${DEFAULTS.TMPDIR}/xdg-cache` }));
+  assert.equal(kept.stdout.trim(), `cache=${DEFAULTS.TMPDIR}/xdg-cache`);
 });
 
 test('env.sh disables D-Bus session autolaunch unless the caller set one unix:path socket under the root', () => {

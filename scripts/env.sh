@@ -169,6 +169,16 @@ _ariadne_env() {
       *) unset "$_ae_xdg" ;;
     esac
   done
+  # Caches go under the root too: with no XDG_CACHE_HOME, fontconfig in every Chromium a test launches
+  # writes $HOME/.cache/fontconfig whenever the system font cache does not cover every installed font
+  # (a fresh machine or CI runner), and the sandbox HOME must stay empty (check-sandbox-home).
+  if [ -z "${XDG_CACHE_HOME:-}" ]; then
+    mkdir -p -- "$_ae_root/cache/xdg" || {
+      echo "scripts/env.sh: cannot create $_ae_root/cache/xdg; nothing was run" >&2
+      return 1
+    }
+    export XDG_CACHE_HOME="$_ae_root/cache/xdg"
+  fi
   return 0
 }
 

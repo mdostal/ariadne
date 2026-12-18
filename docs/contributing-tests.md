@@ -27,6 +27,7 @@ place a tool writes at it before it runs the command:
 | `PLAYWRIGHT_BROWSERS_PATH` | `<root>/scratch/ms-playwright` |
 | `npm_config_cache` | `<root>/cache/npm` |
 | `UV_CACHE_DIR` | `<root>/cache/uv` |
+| `XDG_CACHE_HOME` | `<root>/cache/xdg` (one the caller set outside the root is dropped) |
 | `ARIADNE_SANDBOX_HOME`, and `HOME` | `<root>/scratch/ariadne/sandbox-home` |
 
 You may pre-set any of them, but only to a path under the root; anything else is refused and nothing
