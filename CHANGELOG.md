@@ -48,6 +48,8 @@ start as written, both typechecks, the whole unit suite, the site build and its 
   resolved; it keeps walking up. A dangling or looping link is still refused.
 - The flayr judge tests are skipped, with the reason, on a machine without ImageMagick 7 at
   `/usr/bin/magick`, which the flayr tiler needs.
+- The flayr judge test file builds no fixture images when ImageMagick 7 is missing; its setup step
+  drew them even though every suite in it was skipped (#30).
 
 ## 0.3.0 (2026-12-16): first public release
 
