@@ -562,6 +562,19 @@ test('register lock: a holder never removes a lock that is no longer the file it
   assert.equal(readFileSync(lock, 'utf8'), '424242\n');
 });
 
+test('register lock: a lock with the same inode but another holder in it is not removed (ext4 reuses a freed inode at once)', () => {
+  const e = env();
+  const lock = join(e.home, 'jobs', 'measure-register.lock');
+  withHome(e.vars, () => withRegisterLock(() => {
+    // The file the holder made, rewritten in place by another holder: same inode, other content. This is what
+    // a takeover looks like on a file system that hands the freed inode number to the next file.
+    const ino = statSync(lock).ino;
+    writeFileSync(lock, '424242\n');
+    assert.equal(statSync(lock).ino, ino);
+  }));
+  assert.equal(readFileSync(lock, 'utf8'), '424242\n');
+});
+
 test('[SEC MOD-7] targets compare by real path: a symlinked alias of an active run is refused', () => {
   const e = env({ 'run-r': 2 });
   const real = join(e.root, 'run-r');

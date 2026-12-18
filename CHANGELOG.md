@@ -24,6 +24,16 @@ start as written, both typechecks, the whole unit suite, the site build and its 
 - Tests that start a child with a minimal environment pass `ARIADNE_HOST_ROOT` on, so a root set by
   hand is the child's root too.
 - The site reads its version from `package.json`.
+- The measure-job register lock is told apart by its inode and a random token, not the inode alone.
+  On ext4 a freed inode is reused at once, so a process could remove a lock another process had just
+  taken.
+- The browser no longer writes a font cache to `~/.cache`: it gets its own `XDG_CACHE_HOME` under the
+  temp folder unless the caller set one. `scripts/env.sh` now sets `XDG_CACHE_HOME` to
+  `<root>/cache/xdg` when it is unset.
+- The confined path check no longer fails when a folder on the path is removed while it is being
+  resolved; it keeps walking up. A dangling or looping link is still refused.
+- The flayr judge tests are skipped, with the reason, on a machine without ImageMagick 7 at
+  `/usr/bin/magick`, which the flayr tiler needs.
 
 ## 0.3.0 (2026-12-16): first public release
 

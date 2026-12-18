@@ -131,8 +131,10 @@ test('the default mode is unchanged: test-email unless said otherwise, and no ne
   const c = buildConfig(base);
   assert.deepEqual(c.role.signIn, { email: 'a+clerk_test@x.test' });
   assert.equal(configHash(c), configHash(buildConfig(base)));
-  assert.deepEqual(browserEnv({ PATH: '/bin' }), {}, 'no change to a browser launch without the production key');
-  assert.deepEqual(browserEnv({ PATH: '/bin', ARIADNE_CLERK_SECRET_KEY: SECRET }), { env: { PATH: '/bin' } }, 'the production key never reaches a browser');
+  const cache = (): string => '/cache-for-test';
+  assert.deepEqual(browserEnv({ PATH: '/bin' }, cache), { env: { PATH: '/bin', XDG_CACHE_HOME: '/cache-for-test' } }, 'the caller environment, and a cache folder outside HOME');
+  assert.deepEqual(browserEnv({ PATH: '/bin', ARIADNE_CLERK_SECRET_KEY: SECRET }, cache), { env: { PATH: '/bin', XDG_CACHE_HOME: '/cache-for-test' } }, 'the production key never reaches a browser');
+  assert.deepEqual(browserEnv({ PATH: '/bin', XDG_CACHE_HOME: '/mine' }, cache), { env: { PATH: '/bin', XDG_CACHE_HOME: '/mine' } }, "the caller's own XDG_CACHE_HOME is kept");
 });
 
 test('keys: sk_live_ only in mode "ticket", sk_test_ only outside it; pk_live_ only in mode "ticket" and only for the configured origin', async () => {
