@@ -45,6 +45,9 @@ export interface MeasuresFlowLike {
   branches?: number;
   long?: boolean;
   longReasons?: string[];
+  /** Result goals (src/result-goal.ts); absent in measures.json written before them. */
+  resultStatus?: string;
+  result?: { status: string; signal: string | null; detail?: string | null; reason: string | null; resultMs: number | null; timeToResultMs: number | null } | null;
 }
 
 export interface MeasuresLike {
@@ -120,6 +123,13 @@ export interface ChartFlow {
   edges: string[];
   /** Final mapped-but-never-pressed step, if the flow ends on one (e.g. "Publish"). */
   endsOnBlocked: string | null;
+  /** 'route-only', or the result goal's status (reached, result-timeout, final-action-not-found, blocked-by-safety, not-reached, not-probed). */
+  resultStatus: string;
+  /** Press to result and flow start to result, ms (a reached result goal only). */
+  resultMs: number | null;
+  timeToResultMs: number | null;
+  /** The result signal that fired (a reached result goal only). */
+  resultSignal: string | null;
 }
 
 export interface ChartSection {
@@ -250,6 +260,10 @@ function chartFlow(f: MeasuresFlowLike, edgeIds: Set<string>): ChartFlow {
     states,
     edges,
     endsOnBlocked,
+    resultStatus: f.resultStatus ?? 'route-only',
+    resultMs: f.result?.resultMs ?? null,
+    timeToResultMs: f.result?.timeToResultMs ?? null,
+    resultSignal: f.result?.signal ?? null,
   };
 }
 

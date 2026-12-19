@@ -425,8 +425,11 @@
     }
     if (st.flow) f.appendChild(el('button', { text: 'Clear highlight', on: { click: function () { showFlow(null); } } }));
     f.appendChild(el('ul', null, st.snap.flows.map(function (fl) {
-      var txt = fl.found ? ' · ' + plural(fl.steps, 'step') + (fl.long ? ' · long: ' + fl.longReasons.join(', ') : '') + (fl.endsOnBlocked ? ' · ends at "' + fl.endsOnBlocked + '" (not pressed)' : '')
-        : ' · not found' + (fl.reason ? ': ' + fl.reason : '');
+      var res = fl.resultStatus && fl.resultStatus !== 'route-only'
+        ? (fl.resultStatus === 'reached' ? ' · result in ' + fl.resultMs + ' ms (' + fl.timeToResultMs + ' ms from the start; ' + fl.resultSignal + ')' : '')
+        : '';
+      var txt = fl.found ? ' · ' + plural(fl.steps, 'step') + res + (fl.long ? ' · long: ' + fl.longReasons.join(', ') : '') + (fl.endsOnBlocked ? ' · ends at "' + fl.endsOnBlocked + '" (not pressed)' : '')
+        : (fl.resultStatus && fl.resultStatus !== 'route-only' ? ' · not measurable (' + fl.resultStatus + ')' : ' · not found') + (fl.reason ? ': ' + fl.reason : '');
       return el('li', null, [fl.found ? el('button', { class: 'link', text: fl.name, on: { click: function () { showFlow(fl.name); } } }) : el('span', { text: fl.name }), txt]);
     })));
     var cur = st.flow && st.snap.flows.filter(function (x) { return x.name === st.flow; })[0];

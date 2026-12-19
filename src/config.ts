@@ -9,6 +9,7 @@ import { loadMeasureConfig, loadPriorities, MAX_PRIORITY_WEIGHT, validateMeasure
 import { ariadneHome, isSlug, SLUG_RE } from './paths.ts';
 import { isTicketMode, orgGuardErrors, resolveSignIn, signInErrors, ticketConfigErrors, type OrgGuardConfig, type SignInConfig } from './clerk.ts';
 import { PinError, pinInputErrors, resolvePin, type PinConfigInput, type ResolvedPin } from './pin.ts';
+import { resultGoalErrors, type ResultGoal } from './result-goal.ts';
 
 export type { OrgGuardConfig, ProductionSignIn, SignInConfig } from './clerk.ts';
 
@@ -259,6 +260,9 @@ export type ScreenMeasureKey = (typeof SCREEN_MEASURE_KEYS)[number];
 
 export const FLOW_MEASURE_KEYS = ['steps', 'clicks', 'typingFields', 'screens', 'branches', 'deadEnds'] as const;
 export type FlowMeasureKey = (typeof FLOW_MEASURE_KEYS)[number];
+/** Measures only a flow with a result goal has (src/result-goal.ts): press to result, and flow start to result, in ms. */
+export const RESULT_MEASURE_KEYS = ['resultMs', 'timeToResultMs'] as const;
+export type ResultMeasureKey = (typeof RESULT_MEASURE_KEYS)[number];
 
 /** Matches a state. Every given field must match (regex sources, case-insensitive; `id` is exact). */
 export interface StateMatch {
@@ -269,15 +273,23 @@ export interface StateMatch {
   dialog?: string;
 }
 
+/** A flow's goal: the state to reach and, optionally, the result that must appear there after the
+ * final action is pressed (`result`, src/result-goal.ts). A goal with only `result` is reached on the
+ * start state. */
+export interface FlowGoal extends StateMatch {
+  result?: ResultGoal;
+}
+
 /** A key flow. Either `goal` (shortest path from `start`, through each `via` in order) or `steps`
  * (edge-label regexes followed in order from `start`). `finalAction` is a mapped-but-never-pressed
- * edge on the last state that completes the flow (e.g. "Get started", "Publish"). */
+ * edge on the last state that completes the flow (e.g. "Get started", "Publish"). With `goal.result`
+ * the crawler presses it after the crawl and waits for the result (docs/measures.md "Result goals"). */
 export interface FlowSpec {
   name: string;
   description?: string;
   start?: StateMatch;
   via?: StateMatch[];
-  goal?: StateMatch;
+  goal?: FlowGoal;
   steps?: string[];
   finalAction?: string;
 }
@@ -294,8 +306,9 @@ export interface DigestConfig {
   thresholds: {
     /** A screen is "heavy" when its score, or any listed measure, reaches the threshold. */
     screen: { score: number } & Partial<Record<ScreenMeasureKey, number>>;
-    /** A flow is "long" when any listed measure reaches the threshold. */
-    flow: Partial<Record<FlowMeasureKey, number>>;
+    /** A flow is "long" when any listed measure reaches the threshold. `resultMs` and
+     * `timeToResultMs` apply to flows with a result goal only. */
+    flow: Partial<Record<FlowMeasureKey | ResultMeasureKey, number>>;
   };
   flows: FlowSpec[];
 }
@@ -393,6 +406,13 @@ export interface CrawlConfig {
   /** Full-page screenshot per state. In a config file, a bare `true` or `false` sets only `enabled`. */
   screenshots: ScreenshotsConfig;
   headless: boolean;
+  /**
+   * Launch Chromium with a fake camera and microphone that it grants without asking
+   * (`--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`), so a "Start preview" or
+   * "Listen" button works in a headless crawl and its result goal can be measured. Default false.
+   * Part of configHash only when true.
+   */
+  fakeMediaDevices: boolean;
   userAgentSuffix: string;
   /**
    * The target's measure config (C4), or null. loadConfig fills it from `--measure-config`, else from
@@ -548,6 +568,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   outDir: 'runs',
   screenshots: { enabled: true, maskSelectors: [], maxHeightPx: 32000 },
   headless: true,
+  fakeMediaDevices: false,
   userAgentSuffix: 'Ariadne-crawler (+https://github.com/mdostal/ariadne)',
   measureConfig: null,
   frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1, plateau: DEFAULT_PLATEAU },
@@ -569,7 +590,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     },
     thresholds: {
       screen: { score: 55, controls: 100, controlsAboveFold: 40, words: 1500, fields: 12, contrastFailures: 10 },
-      flow: { steps: 10, clicks: 10, typingFields: 8, screens: 6 },
+      flow: { steps: 10, clicks: 10, typingFields: 8, screens: 6, resultMs: 3000 },
     },
     flows: [],
   },
@@ -706,13 +727,14 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   if (!SCREEN_MEASURE_KEYS.some((k) => cfg.measure.weights[k] > 0)) errs.push('measure.weights: at least one weight must be > 0');
   for (const k of Object.keys(cfg.measure.weights)) if (!(SCREEN_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.weights.${k}: unknown measure`);
   for (const k of Object.keys(cfg.measure.thresholds.screen)) if (k !== 'score' && !(SCREEN_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.thresholds.screen.${k}: unknown measure`);
-  for (const k of Object.keys(cfg.measure.thresholds.flow)) if (!(FLOW_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.thresholds.flow.${k}: unknown measure`);
+  for (const k of Object.keys(cfg.measure.thresholds.flow)) if (![...FLOW_MEASURE_KEYS, ...RESULT_MEASURE_KEYS].includes(k as FlowMeasureKey)) errs.push(`measure.thresholds.flow.${k}: unknown measure`);
   const flowNames = new Set<string>();
   for (const f of cfg.measure.flows) {
     if (!f.name) errs.push('measure.flows: every flow needs a name');
     else if (flowNames.has(f.name)) errs.push(`measure.flows: duplicate name "${f.name}"`);
     flowNames.add(f.name);
     if (!f.goal === !f.steps) errs.push(`measure.flows "${f.name}": give exactly one of goal or steps`);
+    if (f.goal?.result !== undefined) errs.push(...resultGoalErrors(f.goal.result, `measure.flows "${f.name}": goal.result`, selectorErrors));
   }
   const themeNames = new Set<string>();
   for (const t of cfg.contrast.themes) {
@@ -750,6 +772,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
       errs.push(`invalid regex: ${p}`);
     }
   }
+  if (typeof cfg.fakeMediaDevices !== 'boolean') errs.push('fakeMediaDevices must be true or false');
   if (typeof cfg.safety.respectRobots !== 'boolean') errs.push('safety.respectRobots must be true or false');
   const reason = cfg.safety.robotsOptOutReason;
   if (reason !== null && typeof reason !== 'string') errs.push('safety.robotsOptOutReason must be a string or null');
@@ -1091,11 +1114,12 @@ export function canonicalJson(v: unknown): string {
  * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main),
  * and `diff` (PANT-1392), are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
  * `safety.webSocketBlock` ([]), `safety.webSocketAllowActions` ([]) and `safety.clerkDevHandshake` (null) are left out at their defaults
- * (D16), and `pin` entirely (D17): the start URL already names the pinned deployment. `role.signIn`
+ * (D16), and `pin` entirely (D17): the start URL already names the pinned deployment. `fakeMediaDevices`
+ * counts only when true. `role.signIn`
  * and `role.orgGuard` count when present (who is signed in changes what is crawled).
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, quality, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, pin: _pin, safety: fullSafety, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, quality, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, pin: _pin, safety: fullSafety, fakeMediaDevices, ...rest } = cfg;
   // safety.webSocketBlock and safety.clerkDevHandshake (D16) are left out at their defaults ([] and
   // null), so a config that uses neither keeps the hash it had before they existed.
   let safety: Partial<SafetyConfig> | undefined = fullSafety;
@@ -1136,6 +1160,8 @@ export function configHash(cfg: CrawlConfig): string {
     ...(fr != null && canonicalJson(fr) !== canonicalJson(defaultWeights) ? { frontier: fr } : {}),
     ...(Object.keys(sg).length > 0 ? { suggest: sg } : {}),
     ...(Object.keys(ql).length > 0 ? { quality: ql } : {}),
+    // fakeMediaDevices (flow-result-goal): left out at its default, so older crawls keep their hash.
+    ...(fakeMediaDevices === true ? { fakeMediaDevices } : {}),
   };
   return createHash('sha256').update(canonicalJson({ ...rest, safety, budget, role, ...extra })).digest('hex');
 }

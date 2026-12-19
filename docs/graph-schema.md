@@ -979,7 +979,9 @@ screen_measures(snapshot_id, state_id, route, score, heavy, heavy_reasons_json, 
                 required_fields, optional_fields, depth, modals, links_out, contrast_json,
                 contrast_failures, dead_end, terms_json,  PK(snapshot_id, state_id))
 flow_measures(snapshot_id, name, found, reason, steps, clicks, typing_fields, screens, branches,
-              dead_ends, long, long_reasons_json, path_json,  PK(snapshot_id, name))
+              dead_ends, long, long_reasons_json, path_json, result_status, result_ms,
+              time_to_result_ms, result_json,  PK(snapshot_id, name))
+              -- result_status: 'route-only' or the result goal's status (docs/measures.md "Result goals")
 contrast_failures(snapshot_id, state_id, theme, target, html, x, y, width, height, fg, bg, ratio,
                   required, apca)
 ```

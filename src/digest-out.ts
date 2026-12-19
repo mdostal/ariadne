@@ -22,6 +22,11 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
   L.push(`- Snapshot: \`${r.snapshotId}\``);
   L.push(`- Screens (states): ${r.screens.length}; heavy: **${heavy.length}** (score >= ${r.config.thresholds.screen.score} or a measure over its threshold)`);
   L.push(`- Flows: ${r.flows.length}; found: ${r.flows.filter((f) => f.found).length}; long: **${long.length}**`);
+  const withResult = r.flows.filter((f) => f.result !== null && f.result !== undefined);
+  if (withResult.length) {
+    const unmeasured = withResult.filter((f) => f.result!.status !== 'reached');
+    L.push(`- Result goals: ${withResult.length}; reached: ${withResult.length - unmeasured.length}; not measurable: **${unmeasured.length}**${unmeasured.length ? ` (${unmeasured.map((f) => `${esc(f.name)}: ${f.result!.status}`).join(', ')})` : ''}`);
+  }
   L.push(`- Dead ends: ${r.deadEnds.length}`);
   L.push(`- Contrast themes: ${r.contrastThemes.length ? r.contrastThemes.join(', ') : 'not audited (score leaves contrast out)'}`);
   L.push(`- Weights: ${Object.entries(r.config.weights).map(([k, v]) => `${k}=${v}`).join(', ')}`);
@@ -50,6 +55,21 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
     for (const f of r.flows) {
       const path = f.found ? f.path.map((p) => `${esc(p.label)}${p.activated ? '' : ' (not pressed)'}`).join(' → ') : esc(f.reason ?? '');
       L.push(`| ${esc(f.name)} | ${f.found ? 'yes' : 'no'} | ${f.steps} | ${f.clicks} | ${f.typingFields} | ${f.screens} | ${f.branches} | ${f.deadEnds} | ${f.long ? `**yes**: ${esc(f.longReasons.join('; '))}` : ''} | ${path.slice(0, 200)} |`);
+    }
+    L.push('');
+  }
+
+  if (withResult.length) {
+    L.push('### Result goals');
+    L.push('');
+    L.push('Steps count the final press. Result ms: press to result; to result ms: flow start to result, without Ariadne\'s polite pauses (its settle waits are in it). docs/measures.md "Result goals".');
+    L.push('');
+    L.push('| Flow | Status | Steps | Result ms | To result ms | Signal | Pressed | Why not |');
+    L.push('|---|---|---|---|---|---|---|---|');
+    for (const f of withResult) {
+      const x = f.result!;
+      const ok = x.status === 'reached';
+      L.push(`| ${esc(f.name)} | ${ok ? 'reached' : `**${x.status}**`} | ${f.steps} | ${x.resultMs ?? ''} | ${x.timeToResultMs ?? ''} | ${x.signal ? esc(`${x.signal}${x.detail ? `: ${x.detail}` : ''}`).slice(0, 80) : ''} | ${x.pressed ? esc(x.pressed).slice(0, 60) : ''} | ${ok ? '' : esc(x.reason ?? '').slice(0, 200)} |`);
     }
     L.push('');
   }
@@ -106,7 +126,7 @@ CREATE TABLE screen_measures (
 CREATE TABLE flow_measures (
   snapshot_id TEXT NOT NULL, name TEXT NOT NULL, found INTEGER NOT NULL, reason TEXT, steps INTEGER, clicks INTEGER,
   typing_fields INTEGER, screens INTEGER, branches INTEGER, dead_ends INTEGER, long INTEGER, long_reasons_json TEXT,
-  path_json TEXT, PRIMARY KEY (snapshot_id, name)
+  path_json TEXT, result_status TEXT, result_ms INTEGER, time_to_result_ms INTEGER, result_json TEXT, PRIMARY KEY (snapshot_id, name)
 );
 CREATE TABLE contrast_failures (
   snapshot_id TEXT NOT NULL, state_id TEXT NOT NULL, theme TEXT NOT NULL, target TEXT, html TEXT,
@@ -129,11 +149,12 @@ export function writeMeasuresSqlite(r: MeasuresReport, path: string, contrast?: 
         m.deadEnd ? 1 : 0, JSON.stringify(m.terms),
       );
     }
-    const f = db.prepare(`INSERT INTO flow_measures VALUES (${Array(13).fill('?').join(',')})`);
+    const f = db.prepare(`INSERT INTO flow_measures VALUES (${Array(17).fill('?').join(',')})`);
     for (const m of r.flows) {
       f.run(
         r.snapshotId, m.name, m.found ? 1 : 0, m.reason, m.steps, m.clicks, m.typingFields, m.screens, m.branches,
         m.deadEnds, m.long ? 1 : 0, JSON.stringify(m.longReasons), JSON.stringify(m.path),
+        m.resultStatus ?? 'route-only', m.result?.resultMs ?? null, m.result?.timeToResultMs ?? null, m.result ? JSON.stringify(m.result) : null,
       );
     }
     if (contrast) {

@@ -5,6 +5,30 @@ the CLI or the snapshot format; the change is listed here.
 
 ## Unreleased
 
+### Added
+
+- **Result goals** for key flows (`measure.flows[].goal.result`): a flow can now end on a result
+  that changes neither the route nor the page's structure, such as a camera preview starting, an
+  `aria-live` status line, an `aria-pressed` toggle, a toast or a same-page `#quickstart` anchor.
+  Signals: `selector`, `text`, `role` (+ `name`), `liveRegion`, `attribute` and `urlHash`, plus
+  `timeoutMs`. A route goal and a result goal combine (route first). After a crawl that ends by
+  itself, the crawler replays each such flow, presses its `finalAction` with every safety layer in
+  force, waits for the signal and writes `results.json`. Each flow gets a status: `reached`,
+  `result-timeout`, `final-action-not-found`, `blocked-by-safety` (a risky control, or a press that
+  sent a write `blockMutatingRequests` refused), `not-reached`, `not-probed` or `route-only`. Steps
+  count the press. Press-to-result (`resultMs`) and start-to-result (`timeToResultMs`) feed the long
+  flow thresholds (new default `resultMs` 3000). They show in `measures.md` (a "Result goals"
+  table, which also lists every flow that is not measurable), `measures.json`, the `flow_measures`
+  table, `scores.json` (`results`) and the chart. Configs without `result` behave as before; their
+  flows report `resultStatus: "route-only"`. Rules: docs/measures.md "Result goals".
+
+  ```json
+  { "name": "check the camera", "goal": { "route": "^/camera", "result": { "selector": "video.preview", "timeoutMs": 8000 } }, "finalAction": "start preview" }
+  ```
+- `fakeMediaDevices` (crawl config, default false): launch Chromium with a fake camera and
+  microphone, granted without a prompt, so camera and microphone flows work in a headless crawl and
+  their result goals can be measured. Part of `configHash` only when true.
+
 ### Site
 
 - A case studies page (`/cases/`), linked from the header, the footer and the home page. A case is
