@@ -1,0 +1,601 @@
+{
+ "about": "Every figure the Tools hub case uses, with its source. Paths are relative to /pantheon/shared/ariadne/. Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
+ "generated": "2026-12-19",
+ "figures": [
+  {
+   "id": "app.p1.desktop.states",
+   "value": 1,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanComplexity",
+   "value": 33.7,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxComplexity",
+   "value": 33.7,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanControls",
+   "value": 62,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxControls",
+   "value": 62,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastLight",
+   "value": 7,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastFails",
+   "value": 7,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.mobile.states",
+   "value": 1,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanComplexity",
+   "value": 33.2,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxComplexity",
+   "value": 33.2,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanControls",
+   "value": 62,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxControls",
+   "value": 62,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastLight",
+   "value": 7,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastFails",
+   "value": 7,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.desktop.states",
+   "value": 25,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanComplexity",
+   "value": 21.5,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxComplexity",
+   "value": 27.1,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanControls",
+   "value": 25.8,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxControls",
+   "value": 65,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.mobile.states",
+   "value": 25,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanComplexity",
+   "value": 21.3,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxComplexity",
+   "value": 27,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanControls",
+   "value": 25.8,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxControls",
+   "value": 65,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.desktop.states",
+   "value": 25,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanComplexity",
+   "value": 23.2,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxComplexity",
+   "value": 29.3,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanControls",
+   "value": 30.4,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxControls",
+   "value": 66,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.desktop.flowSteps",
+   "value": 8,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p3.mobile.states",
+   "value": 25,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanComplexity",
+   "value": 22.3,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxComplexity",
+   "value": 29.3,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanControls",
+   "value": 30.4,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxControls",
+   "value": 66,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.mobile.flowSteps",
+   "value": 8,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, sum of mobile.flows step counts"
+  },
+  {
+   "id": "panel.app.p1.mean",
+   "value": 5.21,
+   "source": "cases/tools-hub/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.min",
+   "value": 4.33,
+   "source": "cases/tools-hub/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c1.mean",
+   "value": 5.3,
+   "source": "cases/tools-hub/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c2.mean",
+   "value": 4.63,
+   "source": "cases/tools-hub/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c3.mean",
+   "value": 5.53,
+   "source": "cases/tools-hub/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c4.mean",
+   "value": 5.47,
+   "source": "cases/tools-hub/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c5.mean",
+   "value": 5.3,
+   "source": "cases/tools-hub/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c6.mean",
+   "value": 5.0,
+   "source": "cases/tools-hub/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.mean",
+   "value": 6.49,
+   "source": "cases/tools-hub/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.min",
+   "value": 4.67,
+   "source": "cases/tools-hub/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c1.mean",
+   "value": 6.87,
+   "source": "cases/tools-hub/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c2.mean",
+   "value": 5.8,
+   "source": "cases/tools-hub/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c3.mean",
+   "value": 6.63,
+   "source": "cases/tools-hub/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c4.mean",
+   "value": 6.13,
+   "source": "cases/tools-hub/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c5.mean",
+   "value": 6.57,
+   "source": "cases/tools-hub/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c6.mean",
+   "value": 6.97,
+   "source": "cases/tools-hub/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.mean",
+   "value": 6.65,
+   "source": "cases/tools-hub/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.min",
+   "value": 5.33,
+   "source": "cases/tools-hub/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c1.mean",
+   "value": 7.13,
+   "source": "cases/tools-hub/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c2.mean",
+   "value": 6.4,
+   "source": "cases/tools-hub/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c3.mean",
+   "value": 6.67,
+   "source": "cases/tools-hub/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c4.mean",
+   "value": 6.3,
+   "source": "cases/tools-hub/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c5.mean",
+   "value": 7.03,
+   "source": "cases/tools-hub/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c6.mean",
+   "value": 6.37,
+   "source": "cases/tools-hub/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.wilcoxon.z",
+   "value": 4.62,
+   "source": "cases/tools-hub/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.wilcoxon.p",
+   "value": 3.8e-06,
+   "source": "cases/tools-hub/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.improved",
+   "value": 28,
+   "source": "cases/tools-hub/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "psi.home.mobile.performance",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/ mobile"
+  },
+  {
+   "id": "psi.home.mobile.accessibility",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/ mobile"
+  },
+  {
+   "id": "psi.home.mobile.bestPractices",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/ mobile"
+  },
+  {
+   "id": "psi.home.mobile.seo",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/ mobile"
+  },
+  {
+   "id": "psi.home.desktop.performance",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/ desktop"
+  },
+  {
+   "id": "psi.home.desktop.accessibility",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/ desktop"
+  },
+  {
+   "id": "psi.home.desktop.bestPractices",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/ desktop"
+  },
+  {
+   "id": "psi.home.desktop.seo",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/ desktop"
+  },
+  {
+   "id": "psi.mnemosyne.mobile.performance",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/mnemosyne/ mobile"
+  },
+  {
+   "id": "psi.mnemosyne.mobile.accessibility",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/mnemosyne/ mobile"
+  },
+  {
+   "id": "psi.mnemosyne.mobile.bestPractices",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/mnemosyne/ mobile"
+  },
+  {
+   "id": "psi.mnemosyne.mobile.seo",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/mnemosyne/ mobile"
+  },
+  {
+   "id": "psi.mnemosyne.desktop.performance",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/mnemosyne/ desktop"
+  },
+  {
+   "id": "psi.mnemosyne.desktop.accessibility",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/mnemosyne/ desktop"
+  },
+  {
+   "id": "psi.mnemosyne.desktop.bestPractices",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/mnemosyne/ desktop"
+  },
+  {
+   "id": "psi.mnemosyne.desktop.seo",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/mnemosyne/ desktop"
+  },
+  {
+   "id": "psi.allergy-locator.mobile.performance",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/allergy-locator/ mobile"
+  },
+  {
+   "id": "psi.allergy-locator.mobile.accessibility",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/allergy-locator/ mobile"
+  },
+  {
+   "id": "psi.allergy-locator.mobile.bestPractices",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/allergy-locator/ mobile"
+  },
+  {
+   "id": "psi.allergy-locator.mobile.seo",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/allergy-locator/ mobile"
+  },
+  {
+   "id": "psi.allergy-locator.desktop.performance",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/allergy-locator/ desktop"
+  },
+  {
+   "id": "psi.allergy-locator.desktop.accessibility",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/allergy-locator/ desktop"
+  },
+  {
+   "id": "psi.allergy-locator.desktop.bestPractices",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/allergy-locator/ desktop"
+  },
+  {
+   "id": "psi.allergy-locator.desktop.seo",
+   "value": 100.0,
+   "source": "cases/tools-hub/psi-production.txt: https://tools.mdostal.com/t/allergy-locator/ desktop"
+  },
+  {
+   "id": "route.home.desktop.p1",
+   "value": 33.7,
+   "source": "cases/tools-hub/route-compare.md: desktop, route /, P1"
+  },
+  {
+   "id": "route.home.desktop.p3",
+   "value": 29.3,
+   "source": "cases/tools-hub/route-compare.md: desktop, route /, P3"
+  },
+  {
+   "id": "route.home.mobile.p1",
+   "value": 33.2,
+   "source": "cases/tools-hub/route-compare.md: mobile, route /, P1"
+  },
+  {
+   "id": "route.home.mobile.p3",
+   "value": 29.3,
+   "source": "cases/tools-hub/route-compare.md: mobile, route /, P3"
+  },
+  {
+   "id": "flow.toolDetails.p1",
+   "value": "none",
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p1, desktop.flows['tool details'] is null (Ariadne found no path to a tool's page)"
+  },
+  {
+   "id": "flow.toolDetails.p3",
+   "value": 1.0,
+   "source": "cases/tools-hub/metrics.jsonl: label hub-p3, desktop.flows['tool details'] = 1 step"
+  }
+ ]
+}

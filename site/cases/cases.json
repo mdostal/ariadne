@@ -1506,6 +1506,76 @@
      "caption": "Pages site"
     }
    ]
+  },
+  {
+   "id": "tools-hub",
+   "status": "published",
+   "name": "Tools hub",
+   "what": "tools.mdostal.com, the public index of Pantheon and open-source tools",
+   "date": "2026-12-19",
+   "repo": "https://github.com/mdostal/mdostal-tools-hub",
+   "numbers": "cases/tools-hub/numbers.json",
+   "summary": "Ariadne crawled the tools hub (tools.mdostal.com) on desktop and phone, three measured passes, with a simulated 30-persona panel after every pass. The hub has no GitHub Pages site, so the live app is the only surface. The first crawl found one 4,800 px page with seven light-theme contrast failures and no page for any single tool.",
+   "metrics": [
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Landing page complexity",
+     "before": "route.home.desktop.p1",
+     "after": "route.home.desktop.p3",
+     "note": "0 to 100, lower is calmer; same route in both crawls"
+    },
+    {
+     "label": "Tool details flow, steps",
+     "before": "flow.toolDetails.p1",
+     "after": "flow.toolDetails.p3",
+     "note": "steps from the landing page to one tool's page; none = no path found"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "All seven light-theme contrast failures (the orange #ff6b00 accent on a light background) are gone: 7 light and 0 dark became 0 and 0. The light accent is now #b34a00.",
+    "Looking at one tool's details went from unreachable to one step. Every tool has its own page at /t/<mount>/ with features, quickstart, demo video and sourced before/after numbers; the second crawl reached 24 of them.",
+    "The landing page got calmer: 33.7 to 29.3 on the one route both crawls reached, even after adding a tool filter and a ripple theme toggle. A header that collided on a 390 px phone now wraps.",
+    "On production, PageSpeed Insights scores / and two tool pages 100 for performance, accessibility, best practices and SEO, on mobile and desktop."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. The hub has no GitHub Pages site, so there are no Pages passes. Mean complexity across all pages rose from 33.7 to 23.2 on desktop only because the second crawl reached 24 new tool pages; the like-for-like figure is the landing page (33.7 to 29.3). The landing page rose from 27.1 in P2 to 29.3 in P3 after a tool filter was added. The Lighthouse scores come from three production URLs, not every page.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/mdostal-tools-hub/pull/13"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/mdostal-tools-hub"
+    }
+   ],
+   "images": [
+    {
+     "name": "home-desktop",
+     "kind": "desktop",
+     "caption": "Landing page, desktop"
+    },
+    {
+     "name": "home-mobile",
+     "kind": "phone",
+     "caption": "Landing page, phone"
+    },
+    {
+     "name": "tool-desktop",
+     "kind": "desktop",
+     "caption": "One tool: a card, then its own page"
+    }
+   ]
   }
  ]
 }
