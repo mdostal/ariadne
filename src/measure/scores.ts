@@ -67,7 +67,19 @@ export interface ScoresFile {
    * Engine A's reason is also the error of the flow's path.seconds leaf; engine B's is only here.
    */
   timingErrors?: Record<FlowId, Record<string, string>>;
+  /**
+   * Additive to C2 (flow-result-goal): the crawler's result probe (<runDir>/results.json) of each
+   * digest flow with a result goal (`measure.flows[].goal.result`), keyed by the flow's name, as raw
+   * values. Present only when the run has a results.json for this snapshot. Not scored by a curve: the
+   * digest flags slow results (thresholds.flow.resultMs) and the chart shows them.
+   */
+  results?: Record<string, ResultRecord>;
   app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
+}
+/** One result-goal flow in scores.json (`results`): its status, steps (the final press included) and times in ms. */
+export interface ResultRecord {
+  status: string; signal: string | null; steps: number; routeSteps: number;
+  resultMs: number | null; timeToResultMs: number | null; reason: string | null;
 }
 export interface FlowRecord {
   id: FlowId; name: string; kind: 'auto' | 'config' | 'joined'; status: 'resolved' | 'not-found';

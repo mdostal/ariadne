@@ -13,6 +13,7 @@ import { overlayFlows, readOverlay } from '../crawl/overlay-format.ts';
 import type { Graph } from '../model.ts';
 import { isSlug, openPrivateExclusive, PathEscapeError, runsRoot } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
+import { readResults } from '../result-goal.ts';
 import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
 import { isFileIn, NotFoundError, readBytesIn, readTextIn, resolveIn } from '../read/validate.ts';
 import { loadMeasureConfig, measureConfigCandidates, withAcceptedFlows } from './config.ts';
@@ -583,7 +584,15 @@ function measureMember(runDir: string, graph: Graph, bytes: Uint8Array, opts: Me
       return lookup(configPath);
     },
   };
-  return measureGraph(graph, bytes, { ...opts, features, measureConfig, joined });
+  const scores = measureGraph(graph, bytes, { ...opts, features, measureConfig, joined });
+  // flow-result-goal: the crawler's result probe, as raw values (additive to C2).
+  const probed = readResults(runDir, graph.snapshot.id);
+  if (probed === null) return scores;
+  const results: NonNullable<ScoresFile['results']> = {};
+  for (const o of probed.flows) {
+    results[o.name] = { status: o.status, signal: o.signal, steps: o.steps, routeSteps: o.routeSteps, resultMs: o.resultMs, timeToResultMs: o.timeToResultMs, reason: o.reason };
+  }
+  return { ...scores, results };
 }
 
 /** Writes `scores` to `runDir`/scores.json and scores.sqlite, each replaced atomically. */

@@ -53,6 +53,12 @@ import {
   type Screenshot, type SnapshotMeta, type State, type StateAudits, type StyleSample,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
+import type { FlowSpec } from './config.ts';
+import { flowRoute } from './digest.ts';
+import {
+  brief, isBlockedWrite, RESULT_POLL_MS, RESULT_TIMEOUT_MS, RESULT_WATCH_SRC, RESULTS_FILE, RESULTS_VERSION, resultGoalOf, resultSpecHash,
+  type ResultGoal, type ResultOutcome, type ResultsFile, type ResultSignal,
+} from './result-goal.ts';
 import { hashMeasureConfig, isJoinedFlow, type FlowDecl, type FlowId } from './measure/config.ts';
 import { startState } from './measure/graph.ts';
 import { matchablePageFromRaw, matchablePageFromState, matches, type MatchablePage } from './measure/matcher.ts';
@@ -66,7 +72,7 @@ import { HostPauseClock } from './crawl/host-pause.ts';
 import {
   failedAxeAudits, QUALITY_FACTS_FILE, QUALITY_SRC, QualityFactsStore, runInPageAxe, safeAxeError, sanitizeStateFacts, type StateQualityFacts,
 } from './crawl/quality-facts.ts';
-import { confine, crawlRunsRoot, ensurePrivateDir, runsRoot } from './paths.ts';
+import { confine, crawlRunsRoot, ensurePrivateDir, runsRoot, writePrivateAtomic } from './paths.ts';
 
 const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -458,6 +464,12 @@ export function nonHtmlNote(url: string, type: string): string {
 /** A navigation the crawler itself refused or the interceptor aborted. */
 function isBlockedNavigation(e: unknown): boolean {
   return e instanceof RobotsBlockedError || /ERR_BLOCKED_BY_CLIENT/.test((e as Error)?.message ?? '');
+}
+
+/** The fragment of a URL, with its '#' ('' when there is none). */
+function hashOf(url: string): string {
+  const i = url.indexOf('#');
+  return i < 0 ? '' : url.slice(i);
 }
 
 function stripHash(url: string): string {
@@ -1236,6 +1248,8 @@ export class Crawler {
       }
       // t-044: the states recorded since the build was last confirmed are checked once more.
       if (!this.authStopped) await this.sessionEndVersionCheck();
+      // flow-result-goal: once the crawl is done, flows with a result goal press their final action.
+      if (!this.authStopped) await this.probeResults();
     } catch (err) {
       this.graph.snapshot.status = 'interrupted';
       this.graph.snapshot.stopReason = this.orgBreach ?? `error: ${(err as Error).message}`;
@@ -1339,6 +1353,7 @@ export class Crawler {
     if (!this.graph) return;
     this.stats.blockedRequests++;
     this.refused.add(what);
+    this.probeRefusals?.push(what);
   }
 
   /** What the page guard (src/browser/guard.js) refused in the page, through its binding: (kind, url). Both are the page's: sanitized. */
@@ -1864,6 +1879,8 @@ export class Crawler {
 
   /** A stop request, the session limit or the time limit is due: what politePause wakes for. */
   private hardStopDue(): boolean {
+    // The result probe runs after the crawl ended: only a stop request cuts it.
+    if (this.probing) return this.stoppedEarly;
     return this.stopRequested || this.sessionOver() || this.timeBudgetSpent();
   }
 
@@ -3084,6 +3101,225 @@ export class Crawler {
     }
   }
 
+  // ---------- result goals (flow-result-goal) ----------
+
+  /** True while result goals are probed (after the crawl): only a stop request cuts a pause or a step. */
+  private probing = false;
+  /** Polite pauses taken during the flow being probed, in ms: left out of timeToResultMs. */
+  private probePauseMs = 0;
+  /** Refusals counted (countRefused) since the final action was pressed, or null when no probe waits. */
+  private probeRefusals: string[] | null = null;
+
+  /**
+   * flow-result-goal: after a crawl session that ended by itself (not a stop, not the session limit),
+   * each measure.flows entry with `goal.result` is replayed on the crawled graph (flowRoute: the path
+   * the digest measures), its finalAction pressed through every safety layer the crawl uses, and its
+   * result signal awaited (probeFlow). The outcomes go to <runDir>/results.json, which the digest,
+   * `ariadne measure` and the chart read. Nothing is added to the graph. A failure is logged and never
+   * fails the crawl: the digest then reports those flows not-probed.
+   */
+  private async probeResults(): Promise<void> {
+    const flows = this.cfg.measure.flows.filter((f) => resultGoalOf(f) !== null);
+    if (flows.length === 0 || !this.graph || this.graph.states.length === 0) return;
+    if (this.stopRequested || this.abandon || this.orgBreach !== null || this.graph.snapshot.status !== 'running') {
+      this.log(`result goals: ${flows.length} flow(s) not probed (the session did not finish the crawl)`);
+      return;
+    }
+    this.log(`result goals: probing ${flows.length} flow(s)`);
+    this.probing = true;
+    this.stopCuts = 'request';
+    const out: ResultOutcome[] = [];
+    try {
+      if (!this.contextUp()) return;
+      if (this.cutMidStep || this.page.isClosed()) {
+        if (!(await this.endPage())) return;
+        this.cutMidStep = false;
+      }
+      for (const f of flows) {
+        if (this.stoppedEarly) break;
+        let o: ResultOutcome;
+        try {
+          o = await this.probeFlow(f, resultGoalOf(f)!);
+        } catch (e) {
+          if (e instanceof PauseInterrupted) break;
+          o = this.resultOutcome(f, 'not-reached', { reason: `the probe failed: ${brief((e as Error)?.message ?? String(e), 300)}` });
+          if (!this.contextUp()) {
+            out.push(o);
+            break;
+          }
+          if (e instanceof PageStepError && !(await this.endPage())) {
+            out.push(o);
+            break;
+          }
+        } finally {
+          this.probeRefusals = null;
+        }
+        out.push(o);
+        this.log(`  result "${f.name}": ${o.status}${o.signal ? ` (${o.signal}${o.detail ? `: ${o.detail}` : ''})` : ''}; ${o.steps} steps${o.resultMs !== null ? `, ${o.resultMs} ms after the press, ${o.timeToResultMs} ms from the start` : ''}${o.reason ? `; ${o.reason}` : ''}`);
+      }
+    } catch (e) {
+      if (!(e instanceof PauseInterrupted)) this.log(`  ! result goals: the probe stopped (${brief((e as Error)?.message ?? String(e), 300)})`);
+    } finally {
+      this.probing = false;
+      this.stopCuts = 'all';
+    }
+    const file: ResultsFile = { resultsVersion: RESULTS_VERSION, snapshotId: this.graph.snapshot.id, probedAt: new Date().toISOString(), flows: out };
+    try {
+      writePrivateAtomic(join(this.runDir, RESULTS_FILE), JSON.stringify(file, null, 2));
+    } catch (e) {
+      this.log(`  ! ${RESULTS_FILE} not written: ${(e as Error).message}`);
+    }
+  }
+
+  private resultOutcome(f: FlowSpec, status: ResultOutcome['status'], o: Partial<ResultOutcome> = {}): ResultOutcome {
+    return {
+      name: f.name, specHash: resultSpecHash(f), status, signal: null, detail: null, reason: null, steps: 0, routeSteps: 0, pressed: null,
+      resultMs: null, timeToResultMs: null, blockedRequests: [], ...o,
+    };
+  }
+
+  /** One flow of probeResults: replay the route, press the final action, wait for the result. */
+  private async probeFlow(f: FlowSpec, goal: ResultGoal): Promise<ResultOutcome> {
+    const route = flowRoute(this.graph, f);
+    if ('error' in route) return this.resultOutcome(f, 'not-reached', { reason: route.error });
+    const start = this.states.get(route.start);
+    if (!start) return this.resultOutcome(f, 'not-reached', { reason: `start state ${route.start} is not in this session's graph` });
+    this.probePauseMs = 0;
+    const t0 = performance.now();
+    let raw = await this.reach(start);
+    if (!raw) return this.resultOutcome(f, 'not-reached', { reason: `the start state ${start.id} could not be loaded` });
+    let at = start;
+    for (const [i, e] of route.path.entries()) {
+      const fail = (why: string) => this.resultOutcome(f, 'not-reached', { steps: i, routeSteps: i, reason: `step ${i + 1} (${e.label}) ${why}` });
+      if (!(await this.perform(e.action, at, true))) return fail(`failed: ${this.lastError}`);
+      raw = await this.settle({ afterAction: true });
+      const next = e.to ? this.states.get(e.to) : undefined;
+      if (!next || !this.isOn(next, raw)) return fail(`did not lead to ${e.to}`);
+      at = next;
+    }
+    const routeSteps = route.path.length;
+    let pressed: string | null = null;
+    let found: FoundControl | null = null;
+    if (f.finalAction) {
+      const re = new RegExp(f.finalAction, 'i');
+      const pick = raw.controls.find((c) => !c.disabled && c.visibility !== 'hidden' && (re.test(actionLabel({ type: 'click', controlKey: c.key, value: null }, c)) || re.test(c.name)));
+      if (!pick) return this.resultOutcome(f, 'final-action-not-found', { steps: routeSteps, routeSteps, reason: `no visible, enabled control on ${at.id} (${at.route}) matches /${f.finalAction}/` });
+      const live = toControl(pick, this.safety);
+      pressed = actionLabel({ type: 'click', controlKey: live.key, value: null }, live);
+      const refuse = (why: string) => this.resultOutcome(f, 'blocked-by-safety', { steps: routeSteps, routeSteps, pressed: null, reason: `${pressed} was not pressed: ${why}` });
+      if (live.risk) return refuse(`it is risky (${live.risk}: ${live.riskReason}); safety.allowPatterns can allow it`);
+      if (live.href && !live.href.startsWith('javascript:') && stripHash(live.href) !== stripHash(raw.url)) {
+        const pattern = this.excludedBy(live.href);
+        if (pattern !== null) return refuse(`it leads to an excluded route (excludeRoutes /${pattern}/)`);
+        if (this.robotsBlock(live.href) !== null) return refuse('robots.txt disallows where it leads');
+      }
+      await this.politePause();
+      found = await this.findControl(pick.key, pick.css, pick.href);
+      if (!found) return this.resultOutcome(f, 'final-action-not-found', { steps: routeSteps, routeSteps, reason: `${pressed} was gone when it was to be pressed` });
+    }
+    // The baseline: what is on the page before the press does not count as the result (no press:
+    // everything counts, the result may already be there).
+    const mode = found ? 'install' : 'fresh';
+    const base = { roleCount: 0, hash: null as string | null };
+    try {
+      await this.installResultWatch(goal, mode);
+      if (found) {
+        base.roleCount = goal.role ? await this.roleCount(goal) : 0;
+        base.hash = hashOf(this.pageUrl());
+      }
+    } catch (e) {
+      if (found) await this.release(found.el);
+      throw e;
+    }
+    this.probeRefusals = [];
+    const tPress = performance.now();
+    if (found) {
+      const el = found.el;
+      try {
+        await this.bounded('action', () => el.scrollIntoViewIfNeeded({ timeout: 3000 }), this.ownTimeoutStepMs(3000)).catch((e: unknown) => {
+          if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
+        });
+        await this.bounded('action', () => el.click({ timeout: 5000 }), this.ownTimeoutStepMs(5000));
+      } catch (e) {
+        if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
+        return this.resultOutcome(f, 'final-action-not-found', { steps: routeSteps, routeSteps, reason: `${pressed} could not be pressed: ${brief((e as Error).message, 200)}` });
+      } finally {
+        await this.release(el);
+      }
+    }
+    const steps = routeSteps + (found ? 1 : 0);
+    const timeout = goal.timeoutMs ?? RESULT_TIMEOUT_MS;
+    const blocked = () => (this.probeRefusals ?? []).filter(isBlockedWrite);
+    for (;;) {
+      const hit = await this.checkResult(goal, base);
+      const tHit = performance.now();
+      const writes = blocked();
+      if (writes.length > 0) {
+        return this.resultOutcome(f, 'blocked-by-safety', {
+          steps, routeSteps, pressed, blockedRequests: [...(this.probeRefusals ?? [])],
+          reason: `${found ? 'the press' : 'the goal screen'} sent a write that safety.blockMutatingRequests refused (${writes.slice(0, 3).join('; ')}); add it to safety.mutatingAllowPatterns only if it is safe`,
+        });
+      }
+      if (hit) {
+        return this.resultOutcome(f, 'reached', {
+          steps, routeSteps, pressed, signal: hit.signal, detail: hit.detail === null ? null : brief(hit.detail),
+          resultMs: Math.round(tHit - tPress), timeToResultMs: Math.max(0, Math.round(tHit - t0 - this.probePauseMs)),
+          blockedRequests: [...(this.probeRefusals ?? [])],
+        });
+      }
+      if (tHit - tPress >= timeout) {
+        return this.resultOutcome(f, 'result-timeout', {
+          steps, routeSteps, pressed, blockedRequests: [...(this.probeRefusals ?? [])],
+          reason: `no result signal within ${timeout} ms${found ? ` of pressing ${pressed}` : ''}`,
+        });
+      }
+      if (!(await interruptibleSleep(RESULT_POLL_MS, () => this.stoppedEarly))) throw new PauseInterrupted();
+    }
+  }
+
+  private async installResultWatch(goal: ResultGoal, mode: 'install' | 'fresh'): Promise<void> {
+    const g = { selector: goal.selector ?? null, text: goal.text ?? null, liveRegion: goal.liveRegion === true, attribute: goal.attribute ?? null };
+    await this.bounded('result watch', (p) => p.evaluate(`(${RESULT_WATCH_SRC})(${JSON.stringify({ goal: g, mode })})`));
+  }
+
+  private async roleCount(goal: ResultGoal): Promise<number> {
+    const role = goal.role as Parameters<Page['getByRole']>[0];
+    return await this.bounded('result check', (p) => p.getByRole(role, goal.name ? { name: new RegExp(goal.name, 'i') } : {}).count());
+  }
+
+  /**
+   * One poll for the result: the in-page watcher (liveRegion, selector, text, attribute), then role
+   * and urlHash from here. A page that navigated away from the watcher's document gets a new one with
+   * an empty baseline (everything on the new document is new). Null: nothing yet.
+   */
+  private async checkResult(goal: ResultGoal, base: { roleCount: number; hash: string | null }): Promise<{ signal: ResultSignal; detail: string | null } | null> {
+    let r: { installed: boolean; fired: ResultSignal | null; detail: string | null };
+    try {
+      r = (await this.bounded('result check', (p) => p.evaluate(`(${RESULT_WATCH_SRC})(${JSON.stringify({ goal: null, mode: 'check' })})`))) as typeof r;
+    } catch (e) {
+      if (e instanceof PauseInterrupted || e instanceof PageStepError || !isPageReloaded(e)) throw e;
+      return null;
+    }
+    if (!r.installed) {
+      await this.loadState('domcontentloaded');
+      try {
+        await this.installResultWatch(goal, 'fresh');
+      } catch (e) {
+        if (e instanceof PauseInterrupted || e instanceof PageStepError || !isPageReloaded(e)) throw e;
+      }
+      base.roleCount = 0;
+      base.hash = null;
+      return null;
+    }
+    if (r.fired) return { signal: r.fired, detail: r.detail };
+    if (goal.role && (await this.roleCount(goal)) > base.roleCount) return { signal: 'role', detail: `${goal.role}${goal.name ? ` /${goal.name}/` : ''}` };
+    if (goal.urlHash) {
+      const h = hashOf(this.pageUrl());
+      if (h !== base.hash && new RegExp(goal.urlHash, 'i').test(h)) return { signal: 'urlHash', detail: h };
+    }
+    return null;
+  }
+
   // ---------- page helpers ----------
 
   /**
@@ -3091,7 +3327,9 @@ export class Crawler {
    * session limit and the time limit, and then throws PauseInterrupted: the action is not taken.
    */
   private async politePause(): Promise<void> {
-    const done = await interruptibleSleep(this.delayMs, () => this.stopRequested || this.sessionOver() || this.timeBudgetSpent());
+    const t0 = performance.now();
+    const done = await interruptibleSleep(this.delayMs, () => this.hardStopDue());
+    if (this.probing) this.probePauseMs += performance.now() - t0;
     if (!done) throw new PauseInterrupted();
   }
 
