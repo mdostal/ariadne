@@ -1,0 +1,122 @@
+[
+  {
+    "viewport": "desktop",
+    "slug": "model3d",
+    "settleMs": 1690,
+    "initial": {
+      "jsBytes": 415528,
+      "glbBytes": 10446747,
+      "tifBytes": 0,
+      "totalResCount": 34,
+      "fcpMs": 112,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "desktop",
+    "slug": "voxel-terrain",
+    "settleMs": 2492,
+    "initial": {
+      "jsBytes": 393674,
+      "glbBytes": 0,
+      "tifBytes": 0,
+      "totalResCount": 30,
+      "fcpMs": 800,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "desktop",
+    "slug": "land-overlay",
+    "settleMs": 1897,
+    "initial": {
+      "jsBytes": 680870,
+      "glbBytes": 102165,
+      "tifBytes": 196611,
+      "totalResCount": 49,
+      "fcpMs": 60,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "desktop",
+    "slug": "layer-viewer",
+    "settleMs": 1877,
+    "initial": {
+      "jsBytes": 494324,
+      "glbBytes": 0,
+      "tifBytes": 196611,
+      "totalResCount": 45,
+      "fcpMs": 128,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "mobile",
+    "slug": "model3d",
+    "settleMs": 1630,
+    "initial": {
+      "jsBytes": 411350,
+      "glbBytes": 10446747,
+      "tifBytes": 0,
+      "totalResCount": 29,
+      "fcpMs": 112,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "mobile",
+    "slug": "voxel-terrain",
+    "settleMs": 2487,
+    "initial": {
+      "jsBytes": 392472,
+      "glbBytes": 0,
+      "tifBytes": 0,
+      "totalResCount": 27,
+      "fcpMs": 780,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "mobile",
+    "slug": "land-overlay",
+    "settleMs": 1889,
+    "initial": {
+      "jsBytes": 677894,
+      "glbBytes": 102165,
+      "tifBytes": 196611,
+      "totalResCount": 42,
+      "fcpMs": 56,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "mobile",
+    "slug": "layer-viewer",
+    "settleMs": 1684,
+    "initial": {
+      "jsBytes": 490146,
+      "glbBytes": 0,
+      "tifBytes": 196611,
+      "totalResCount": 36,
+      "fcpMs": 104,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  }
+]

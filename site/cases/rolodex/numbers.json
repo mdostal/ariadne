@@ -1,0 +1,926 @@
+{
+ "about": "Every figure the Rolodex case uses, with its source. Paths are relative to the case studies folder of this site (cases/<id>/ holds metrics.jsonl and the panel scores). Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
+ "generated": "2026-12-18",
+ "figures": [
+  {
+   "id": "app.p1.desktop.states",
+   "value": 12,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanComplexity",
+   "value": 20.3,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxComplexity",
+   "value": 29,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanControls",
+   "value": 17.3,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxControls",
+   "value": 23,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastLight",
+   "value": 4,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastDark",
+   "value": 4,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastFails",
+   "value": 8,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.mobile.states",
+   "value": 2,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanComplexity",
+   "value": 17.5,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxComplexity",
+   "value": 23.4,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanControls",
+   "value": 15,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxControls",
+   "value": 22,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastLight",
+   "value": 4,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastDark",
+   "value": 4,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastFails",
+   "value": 8,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.desktop.states",
+   "value": 114,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanComplexity",
+   "value": 29.1,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxComplexity",
+   "value": 33.9,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanControls",
+   "value": 24.6,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxControls",
+   "value": 31,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.desktop.flowSteps",
+   "value": 7,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p2.mobile.states",
+   "value": 110,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanComplexity",
+   "value": 28.7,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxComplexity",
+   "value": 33.4,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanControls",
+   "value": 24.6,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxControls",
+   "value": 31,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.mobile.flowSteps",
+   "value": 7,
+   "source": "cases/rolodex/metrics.jsonl: label app-p2r, sum of mobile.flows step counts"
+  },
+  {
+   "id": "app.p3.desktop.states",
+   "value": 148,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanComplexity",
+   "value": 28.4,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxComplexity",
+   "value": 32.6,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanControls",
+   "value": 24.7,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxControls",
+   "value": 30,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.desktop.flowSteps",
+   "value": 7,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p3.mobile.states",
+   "value": 144,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanComplexity",
+   "value": 28.2,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxComplexity",
+   "value": 33.4,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanControls",
+   "value": 24.7,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxControls",
+   "value": 30,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.mobile.flowSteps",
+   "value": 7,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p1.desktop.states",
+   "value": 1,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanComplexity",
+   "value": 28.9,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxComplexity",
+   "value": 28.9,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanControls",
+   "value": 15,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxControls",
+   "value": 15,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastLight",
+   "value": 16,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastDark",
+   "value": 3,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastFails",
+   "value": 19,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.mobile.states",
+   "value": 1,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanComplexity",
+   "value": 28.9,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxComplexity",
+   "value": 28.9,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanControls",
+   "value": 15,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxControls",
+   "value": 15,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastLight",
+   "value": 16,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastDark",
+   "value": 3,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastFails",
+   "value": 19,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.desktop.states",
+   "value": 5,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanComplexity",
+   "value": 33.4,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxComplexity",
+   "value": 34.7,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanControls",
+   "value": 36,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxControls",
+   "value": 36,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.mobile.states",
+   "value": 5,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanComplexity",
+   "value": 32.2,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxComplexity",
+   "value": 33.5,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanControls",
+   "value": 33,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxControls",
+   "value": 33,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.desktop.states",
+   "value": 5,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanComplexity",
+   "value": 33.8,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxComplexity",
+   "value": 35,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanControls",
+   "value": 37,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxControls",
+   "value": 37,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p3.mobile.states",
+   "value": 5,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanComplexity",
+   "value": 33.2,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxComplexity",
+   "value": 34.4,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanControls",
+   "value": 36,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxControls",
+   "value": 36,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/rolodex/metrics.jsonl: label pages-p3, sum of mobile.flows step counts"
+  },
+  {
+   "id": "panel.app.p1.mean",
+   "value": 4.71,
+   "source": "cases/rolodex/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.min",
+   "value": 3.17,
+   "source": "cases/rolodex/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c1.mean",
+   "value": 4.9,
+   "source": "cases/rolodex/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c2.mean",
+   "value": 4.33,
+   "source": "cases/rolodex/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c3.mean",
+   "value": 5.03,
+   "source": "cases/rolodex/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c4.mean",
+   "value": 4.37,
+   "source": "cases/rolodex/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c5.mean",
+   "value": 5.0,
+   "source": "cases/rolodex/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c6.mean",
+   "value": 4.6,
+   "source": "cases/rolodex/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.mean",
+   "value": 6.42,
+   "source": "cases/rolodex/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.min",
+   "value": 4.83,
+   "source": "cases/rolodex/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c1.mean",
+   "value": 6.93,
+   "source": "cases/rolodex/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c2.mean",
+   "value": 6.03,
+   "source": "cases/rolodex/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c3.mean",
+   "value": 6.33,
+   "source": "cases/rolodex/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c4.mean",
+   "value": 6.27,
+   "source": "cases/rolodex/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c5.mean",
+   "value": 6.67,
+   "source": "cases/rolodex/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c6.mean",
+   "value": 6.27,
+   "source": "cases/rolodex/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.mean",
+   "value": 6.49,
+   "source": "cases/rolodex/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.min",
+   "value": 4.5,
+   "source": "cases/rolodex/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c1.mean",
+   "value": 6.77,
+   "source": "cases/rolodex/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c2.mean",
+   "value": 5.97,
+   "source": "cases/rolodex/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c3.mean",
+   "value": 6.6,
+   "source": "cases/rolodex/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c4.mean",
+   "value": 6.33,
+   "source": "cases/rolodex/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c5.mean",
+   "value": 6.6,
+   "source": "cases/rolodex/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c6.mean",
+   "value": 6.67,
+   "source": "cases/rolodex/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.wilcoxon.z",
+   "value": 4.78,
+   "source": "cases/rolodex/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.wilcoxon.p",
+   "value": 1.7e-06,
+   "source": "cases/rolodex/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.improved",
+   "value": 30,
+   "source": "cases/rolodex/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.p1.mean",
+   "value": 5.69,
+   "source": "cases/rolodex/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.min",
+   "value": 4.5,
+   "source": "cases/rolodex/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c1.mean",
+   "value": 5.73,
+   "source": "cases/rolodex/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c2.mean",
+   "value": 5.13,
+   "source": "cases/rolodex/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c3.mean",
+   "value": 5.7,
+   "source": "cases/rolodex/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c4.mean",
+   "value": 5.77,
+   "source": "cases/rolodex/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c5.mean",
+   "value": 5.87,
+   "source": "cases/rolodex/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c6.mean",
+   "value": 5.97,
+   "source": "cases/rolodex/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.mean",
+   "value": 6.75,
+   "source": "cases/rolodex/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.min",
+   "value": 5.5,
+   "source": "cases/rolodex/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c1.mean",
+   "value": 7.1,
+   "source": "cases/rolodex/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c2.mean",
+   "value": 6.2,
+   "source": "cases/rolodex/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c3.mean",
+   "value": 6.63,
+   "source": "cases/rolodex/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c4.mean",
+   "value": 6.6,
+   "source": "cases/rolodex/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c5.mean",
+   "value": 6.9,
+   "source": "cases/rolodex/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c6.mean",
+   "value": 7.07,
+   "source": "cases/rolodex/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.mean",
+   "value": 6.83,
+   "source": "cases/rolodex/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.min",
+   "value": 5.17,
+   "source": "cases/rolodex/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c1.mean",
+   "value": 7.23,
+   "source": "cases/rolodex/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c2.mean",
+   "value": 6.1,
+   "source": "cases/rolodex/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c3.mean",
+   "value": 6.73,
+   "source": "cases/rolodex/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c4.mean",
+   "value": 6.53,
+   "source": "cases/rolodex/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c5.mean",
+   "value": 7.17,
+   "source": "cases/rolodex/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c6.mean",
+   "value": 7.23,
+   "source": "cases/rolodex/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.z",
+   "value": 4.7,
+   "source": "cases/rolodex/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.p",
+   "value": 2.6e-06,
+   "source": "cases/rolodex/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.improved",
+   "value": 29,
+   "source": "cases/rolodex/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "app.p1.mobile.flowsReached",
+   "value": 1.0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p1, mobile.flows entries that are not null"
+  },
+  {
+   "id": "app.p3.mobile.flowsReached",
+   "value": 6.0,
+   "source": "cases/rolodex/metrics.jsonl: label app-p3, mobile.flows entries that are not null"
+  },
+  {
+   "id": "app.p1.desktop.entryMatchedComplexity",
+   "value": 24.2,
+   "source": "cases/rolodex/route-compare.md: entry-state matched mean, desktop P1 (/, /new, /settings)"
+  },
+  {
+   "id": "app.p3.desktop.entryMatchedComplexity",
+   "value": 20.7,
+   "source": "cases/rolodex/route-compare.md: entry-state matched mean, desktop P3 (/, /new, /settings)"
+  }
+ ]
+}

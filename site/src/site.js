@@ -1,5 +1,5 @@
-// Site behaviour: the theme button (auto, light, dark; remembered in localStorage) and the docs'
-// "on this page" highlight. Everything works without it; it only adds to the page.
+// Site behaviour: the theme button (auto, light, dark; remembered in localStorage; motion.js adds the
+// wipe) and the docs' "on this page" highlight. Everything works without it; it only adds to the page.
 (function () {
   const KEY = 'ariadne-theme';
   const root = document.documentElement;
@@ -12,10 +12,15 @@
   }
   document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
     label(btn, current());
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (event) => {
       const next = order[(order.indexOf(current()) + 1) % order.length];
-      if (next === 'auto') root.removeAttribute('data-theme');
-      else root.setAttribute('data-theme', next);
+      const apply = () => {
+        if (next === 'auto') root.removeAttribute('data-theme');
+        else root.setAttribute('data-theme', next);
+      };
+      // motion.js spreads the new theme from the button; without it the theme just changes.
+      if (window.ariadneThemeWipe) window.ariadneThemeWipe(apply, event);
+      else apply();
       try {
         if (next === 'auto') localStorage.removeItem(KEY);
         else localStorage.setItem(KEY, next);

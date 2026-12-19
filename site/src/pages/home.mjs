@@ -1,7 +1,7 @@
 // The landing page.
 import { SITE, ICON, foldSvg } from '../templates.mjs';
 
-export function homeBody(b, hl) {
+export function homeBody(b, hl, { caseCount = 0 } = {}) {
   // Each screenshot links to the full-size file, for reading on a phone.
   const img = (name, w, h, alt) =>
     `<a href="${b}img/${name}.webp"><img src="${b}img/${name}.webp" width="${w}" height="${h}" alt="${alt}" loading="lazy" decoding="async"></a>`;
@@ -50,7 +50,7 @@ npx tsx src/cli.ts ui`;
   <h2 id="what-title">One thread through the labyrinth</h2>
   <p class="intro">Five stages, each a command. Every number Ariadne reports carries its unit, its scope and the leaves under it, so you can check how it was measured. Every screenshot below is Ariadne's own review UI, showing made-up fixture apps.</p>
   <ol class="stages">
-   <li class="stage" id="map">
+   <li class="stage" id="map" data-reveal>
     <div>
      <h3>Map<small>Crawl every role and viewport</small></h3>
      <p>Playwright drives a real browser through your running app: signed out, or as a test user for each role, at desktop, tablet, phone or any size. Each screen state is stored with every control's role, name, selector and box on the page, and every action that leads from one state to the next.</p>
@@ -60,7 +60,7 @@ npx tsx src/cli.ts ui`;
     </div>
     <figure class="shot">${img('map-state', 1200, 833, 'A state page in the Ariadne UI: a verdict line, 12 controls with 11 above the fold and 3 risky controls never pressed, the screenshot with the controls marked, and a findings list.')}<figcaption>One screen state: 12 controls, 11 above the fold, and 3 risky controls the crawl never pressed, marked on the screenshot.</figcaption></figure>
    </li>
-   <li class="stage" id="measure">
+   <li class="stage" id="measure" data-reveal>
     <div>
      <h3>Measure<small>Score every screen and flow</small></h3>
      <p>For each screen: controls in total and above the fold, words, sections, form fields (required and optional), depth from the start, dialogs, links out, and contrast in light and dark. These add up to a 0 to 100 complexity score, with the weights in config.</p>
@@ -70,7 +70,7 @@ npx tsx src/cli.ts ui`;
     </div>
     <figure class="shot">${img('measure-states', 1200, 890, 'The states page of a crawl: a verdict naming the busiest screen with 14 controls above the fold, and cards of the five busiest screens with their control, action and link counts.')}<figcaption>The five busiest screens of a crawl, ranked by controls above the fold.</figcaption></figure>
    </li>
-   <li class="stage" id="chart">
+   <li class="stage" id="chart" data-reveal>
     <div>
      <h3>Chart<small>See the whole app as one graph</small></h3>
      <p>Screens are nodes, coloured by complexity and sized by control count. Actions are edges. Filter for "controls &gt; 100", "flows &gt; 10 steps" or dead ends, search, and open any screen to see its screenshot, controls and measures.</p>
@@ -80,7 +80,7 @@ npx tsx src/cli.ts ui`;
     </div>
     <figure class="shot">${img('chart-graph', 1200, 1167, 'The app graph of a fixture app: a verdict that there are no dead ends and / is the hub, chips for the hub and the most reached page, a list of 20 states, the graph drawing and a legend.')}<figcaption>A fixture app as a graph: 20 states, 74 edges, and a one-line verdict. No dead ends; <code>/</code> is the hub.</figcaption></figure>
    </li>
-   <li class="stage" id="guide">
+   <li class="stage" id="guide" data-reveal>
     <div>
      <h3>Guide<small>Answer "how do I…" with a route</small></h3>
      <p>The graph becomes memory. Ask for a goal and get the shortest route from the current screen. Every step carries the control's selector, label, Playwright locator and placement.</p>
@@ -90,7 +90,7 @@ npx tsx src/cli.ts ui`;
     </div>
     <figure class="shot">${img('guide-flow', 1200, 917, 'A flow page: "Open the quarterly revenue breakdown", with two predicted times, steps, clicks and typing counts, and a table of each step: the screen, the link to click and its predicted time.')}<figcaption>A flow resolved to its route: each step's screen, the control to press and its predicted time.</figcaption></figure>
    </li>
-   <li class="stage" id="diff">
+   <li class="stage" id="diff" data-reveal>
     <div>
      <h3>Diff<small>Know what each release changed</small></h3>
      <p>Re-crawl after a release and compare with the last snapshot of the same target, role and viewport. The report names the screens and routes added or removed, the screens that got more or less complex, the flows that got longer or shorter, and new contrast failures, risky controls and dead ends.</p>
@@ -101,7 +101,7 @@ npx tsx src/cli.ts ui`;
     <figure class="shot">${img('diff-passes', 1200, 828, 'Four bar charts, pass 0 to pass 3 at three viewports: heavy page states fall from 20 to 1, pages wider than the screen from 66 to 0 on phone, axe issues from 191 to 4, and the mean score from 21.1 to 19.2.')}<figcaption>The same crawl after each redesign pass of Ariadne's own UI. Lower is better in all four.</figcaption></figure>
    </li>
   </ol>
-  <div class="parity">
+  <div class="parity" data-reveal>
    <div>
     <h3>Redesigning? Check nothing was lost</h3>
     <p><code>ariadne parity</code> reads the app's source, gives each feature a permanent id, and finds each one again on the new branch. A feature must be where it was, be found somewhere else, or be signed off by a person; anything else fails. The self-redesign lost none in three passes.</p>
@@ -132,19 +132,19 @@ npx tsx src/cli.ts ui`;
 </section>
 
 <section class="band" id="story" aria-labelledby="story-title">
- <div class="wrap teaser">
+ <div class="wrap teaser" data-reveal>
   <div>
    <p class="eyebrow">Dogfood</p>
    <h2 id="story-title">It judged its own UI, then rebuilt it</h2>
    <p>We pointed Ariadne at its own review UI. Each pass it measured the problems, drew three designs, had a simulated panel pick one, rebuilt the UI with tests, measured again with the same crawl, and checked that no feature was lost. Three passes, pass 0 to pass 3:</p>
    <div class="tiles">
-    <div class="tile"><p class="lab">Heavy page states, desktop</p><div class="num">20<span class="arrow">→</span>1</div><p class="note">page-only</p></div>
-    <div class="tile"><p class="lab">Phone pages wider than the screen</p><div class="num">66<span class="arrow">→</span>0</div><p class="note">0 at 720 and 200 % zoom too</p></div>
-    <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span>0</div><p class="note">major target-size findings</p></div>
-    <div class="tile"><p class="lab">Features lost</p><div class="num">0</div><p class="note">parity check, all three passes</p></div>
+    <div class="tile"><p class="lab">Heavy page states, desktop</p><div class="num">20<span class="arrow">→</span><span data-roll-from="20">1</span></div><p class="note">page-only</p></div>
+    <div class="tile"><p class="lab">Phone pages wider than the screen</p><div class="num">66<span class="arrow">→</span><span data-roll-from="66">0</span></div><p class="note">0 at 720 and 200 % zoom too</p></div>
+    <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span><span data-roll-from="528">0</span></div><p class="note">major target-size findings</p></div>
+    <div class="tile"><p class="lab">Features lost</p><div class="num"><span data-check></span>0</div><p class="note">parity check, all three passes</p></div>
    </div>
    <p><span class="sim">Simulated panel</span> The judges were thirty invented personas, role-played by a model: directional, not user research.</p>
-   <a class="btn btn-solid" href="${b}story/">Read the story ${ICON.arrow}</a>
+   <p class="cta"><a class="btn btn-solid" href="${b}story/">Read the story ${ICON.arrow}</a> <a class="btn btn-line" href="${b}cases/">${caseCount > 1 ? `All ${caseCount} case studies` : 'Case studies'}</a></p>
   </div>
   <figure class="shot">${img('story-home-pair', 1772, 596, 'Desktop 1440: before, the home page with stacked tables of crawl sets; after, the Needs attention inbox with a verdict line.')}<figcaption>Pass 1 at 1440 px: before, the home page as stacked tables of crawl sets; after, the "Needs attention" inbox.</figcaption></figure>
  </div>
@@ -154,7 +154,7 @@ npx tsx src/cli.ts ui`;
  <div class="wrap">
   <p class="eyebrow">Get it</p>
   <h2 id="links-title" class="vh">Links</h2>
-  <div class="links">
+  <div class="links" data-reveal>
    <a href="${SITE.repo}"><strong>${ICON.github} GitHub</strong><span>The source, issues and pull requests. MIT licence.</span></a>
    <a href="${b}docs/"><strong>Docs</strong><span>Crawling, measures, flows, the chart, the guide, the diff, and every decision.</span></a>
    <a href="${SITE.release}"><strong>Release ${SITE.version}</strong><span>Release notes and what changed.</span></a>

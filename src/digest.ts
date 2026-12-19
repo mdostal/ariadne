@@ -6,9 +6,10 @@
 // read time. This module reuses its two graph rules, so the two never disagree on what was explored
 // (stateCoverage) or on which edges a user can follow (isTraversable).
 import {
-  FLOW_MEASURE_KEYS, SCREEN_MEASURE_KEYS,
+  FLOW_MEASURE_KEYS, RESULT_MEASURE_KEYS, SCREEN_MEASURE_KEYS,
   type FlowMeasureKey, type FlowSpec, type DigestConfig, type ScreenMeasureKey, type StateMatch,
 } from './config.ts';
+import { outcomeFor, RESULT_TIMEOUT_MS, resultGoalOf, type ResultOutcome, type ResultsFile, type ResultSignal, type ResultStatus } from './result-goal.ts';
 import type { Control, Edge, Graph, State } from './model.ts';
 import type { ContrastReport } from './contrast.ts';
 import { stateCoverage } from './measure/coverage.ts';
@@ -100,6 +101,26 @@ export interface FlowMeasures {
   deadEndStates: string[];
   long: boolean;
   longReasons: string[];
+  /** 'route-only' for a flow without a result goal; else the result probe's status (docs/measures.md "Result goals"). */
+  resultStatus: ResultStatus;
+  /** The result probe's outcome, for a flow with a result goal; null for a route-only flow. */
+  result: FlowResult | null;
+}
+
+/** What the digest reports of a result goal (from results.json, src/result-goal.ts). */
+export interface FlowResult {
+  status: Exclude<ResultStatus, 'route-only'>;
+  signal: ResultSignal | null;
+  detail: string | null;
+  reason: string | null;
+  /** The control pressed, or null (none, or it was not pressed). */
+  pressed: string | null;
+  /** Press to result, ms (reached only). */
+  resultMs: number | null;
+  /** Flow start to result, ms, without Ariadne's polite pauses (reached only). */
+  timeToResultMs: number | null;
+  timeoutMs: number;
+  blockedRequests: string[];
 }
 
 export interface MeasuresReport {
@@ -323,20 +344,61 @@ function findPath(g: Graph, spec: FlowSpec, fwd: Map<string, Edge[]>): { start: 
   return { start: startState.id, path };
 }
 
-export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = deadEnds(g)): FlowMeasures {
+/**
+ * The route part of a flow over the graph: its start state and the edges to its goal (through each
+ * `via`), or why there is none. A goal with only a `result` is the start state itself. The crawler's
+ * result probe replays exactly this path (src/crawler.ts probeResults).
+ */
+export function flowRoute(g: Graph, spec: FlowSpec): { start: string; path: Edge[] } | { error: string } {
+  return findPath(g, spec, forwardEdges(g));
+}
+
+/**
+ * Measures one flow. A flow with a result goal (`goal.result`) takes its final press and its outcome
+ * from `results` (results.json, written by the crawler's result probe): its steps count the press,
+ * it is found only when the result appeared, and its press-to-result and start-to-result times feed
+ * the `resultMs` and `timeToResultMs` thresholds. Without a matching probe it is reported
+ * `not-probed`, never dropped. A flow without one is measured from the graph alone, as before.
+ */
+export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = deadEnds(g), results: ResultsFile | null = null): FlowMeasures {
   const fwd = forwardEdges(g);
   const byId = new Map(g.states.map((s) => [s.id, s]));
+  const goal = resultGoalOf(spec);
+  const outcome: ResultOutcome | null = goal ? outcomeFor(results, spec) : null;
+  const flowResult = (status: FlowResult['status'], reason: string | null): FlowResult => ({
+    status, signal: outcome?.signal ?? null, detail: outcome?.detail ?? null, reason, pressed: outcome?.pressed ?? null,
+    resultMs: outcome?.resultMs ?? null, timeToResultMs: outcome?.timeToResultMs ?? null, timeoutMs: goal?.timeoutMs ?? RESULT_TIMEOUT_MS,
+    blockedRequests: outcome?.blockedRequests ?? [],
+  });
   const base: FlowMeasures = {
     name: spec.name, description: spec.description ?? null, found: false, reason: null, path: [], states: [],
     steps: 0, clicks: 0, typingFields: 0, screens: 0, branches: 0, deadEnds: 0, deadEndStates: [], long: false, longReasons: [],
+    resultStatus: 'route-only', result: null,
   };
   const r = findPath(g, spec, fwd);
-  if ('error' in r) return { ...base, reason: r.error };
+  if ('error' in r) {
+    if (!goal) return { ...base, reason: r.error };
+    return { ...base, reason: r.error, resultStatus: 'not-reached', result: flowResult('not-reached', r.error) };
+  }
   const states = [r.start, ...r.path.map((e) => e.to!)];
   const steps: FlowStep[] = r.path.map((e) => ({ from: e.from, to: e.to, label: e.label, type: e.action.type, activated: e.activated }));
   const last = states[states.length - 1];
   let finEdge: Edge | null = null;
-  if (spec.finalAction) {
+  let result: FlowResult | null = null;
+  if (goal) {
+    // The probe, not the graph, says whether the final action was there and what it did: a press
+    // whose result changes neither the route nor the structure leaves no edge.
+    if (!outcome) {
+      result = flowResult('not-probed', results
+        ? 'results.json has no probe of this version of the flow (re-crawl to probe it)'
+        : 'no results.json in the run: the crawl did not finish, or ran without this result goal (re-crawl to probe it)');
+    } else {
+      result = flowResult(outcome.status, outcome.reason);
+      if (outcome.pressed !== null && outcome.status !== 'blocked-by-safety' && outcome.status !== 'final-action-not-found') {
+        steps.push({ from: last, to: last, label: outcome.pressed, type: 'click', activated: true });
+      }
+    }
+  } else if (spec.finalAction) {
     const re = new RegExp(spec.finalAction, 'i');
     const fin = g.edges.find((e) => e.from === last && re.test(e.label));
     finEdge = fin ?? null;
@@ -382,10 +444,24 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = 
     const limit = cfg.thresholds.flow[k];
     if (limit !== undefined && m[k] >= limit) longReasons.push(`${k} ${m[k]} >= ${limit}`);
   }
-  return { ...base, found: true, path: steps, states, ...m, deadEndStates, long: longReasons.length > 0, longReasons };
+  if (result === null) return { ...base, found: true, path: steps, states, ...m, deadEndStates, long: longReasons.length > 0, longReasons };
+  // A result flow is found only when its result appeared; otherwise it stays listed, with why.
+  const reached = result.status === 'reached';
+  if (reached) {
+    for (const k of RESULT_MEASURE_KEYS) {
+      const limit = cfg.thresholds.flow[k];
+      const v = result[k];
+      if (limit !== undefined && v !== null && v >= limit) longReasons.push(`${k} ${v} >= ${limit}`);
+    }
+  }
+  return {
+    ...base, found: reached, reason: reached ? null : `result ${result.status}${result.reason ? `: ${result.reason}` : ''}`, path: steps, states, ...m,
+    deadEndStates, long: longReasons.length > 0, longReasons, resultStatus: result.status, result,
+  };
 }
 
-export function measure(g: Graph, cfg: DigestConfig, contrast?: ContrastReport | null, allowedOrigins: string[] = []): MeasuresReport {
+/** `results`: the run's results.json (readResults, src/result-goal.ts), for flows with a result goal. */
+export function measure(g: Graph, cfg: DigestConfig, contrast?: ContrastReport | null, allowedOrigins: string[] = [], results: ResultsFile | null = null): MeasuresReport {
   if (contrast && contrast.snapshotId !== g.snapshot.id) {
     throw new Error(`contrast report is for ${contrast.snapshotId}, not ${g.snapshot.id}`);
   }
@@ -399,7 +475,7 @@ export function measure(g: Graph, cfg: DigestConfig, contrast?: ContrastReport |
     contrastThemes: contrast?.themes ?? [],
     config: cfg,
     screens: measureScreens(g, cfg, contrast, allowedOrigins),
-    flows: cfg.flows.map((f) => measureFlow(g, f, cfg, dead)),
+    flows: cfg.flows.map((f) => measureFlow(g, f, cfg, dead, results)),
     deadEnds: [...dead],
   };
 }

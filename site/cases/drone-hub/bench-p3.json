@@ -1,0 +1,158 @@
+[
+  {
+    "viewport": "desktop",
+    "slug": "model3d",
+    "settleMs": 666,
+    "initial": {
+      "jsBytes": 226511,
+      "glbBytes": 0,
+      "tifBytes": 0,
+      "totalResCount": 36,
+      "fcpMs": 120,
+      "canvasCount": 0,
+      "overflowPx": 0
+    },
+    "afterLaunch": {
+      "jsBytes": 482095,
+      "glbBytes": 10446747,
+      "tifBytes": 0,
+      "totalResCount": 46,
+      "fcpMs": 120,
+      "canvasCount": 1,
+      "overflowPx": 0,
+      "launchMs": 1903
+    }
+  },
+  {
+    "viewport": "desktop",
+    "slug": "voxel-terrain",
+    "settleMs": 700,
+    "initial": {
+      "jsBytes": 226511,
+      "glbBytes": 0,
+      "tifBytes": 0,
+      "totalResCount": 38,
+      "fcpMs": 120,
+      "canvasCount": 0,
+      "overflowPx": 0
+    },
+    "afterLaunch": {
+      "jsBytes": 460208,
+      "glbBytes": 0,
+      "tifBytes": 0,
+      "totalResCount": 43,
+      "fcpMs": 120,
+      "canvasCount": 1,
+      "overflowPx": 0,
+      "launchMs": 1846
+    }
+  },
+  {
+    "viewport": "desktop",
+    "slug": "land-overlay",
+    "settleMs": 1417,
+    "initial": {
+      "jsBytes": 747404,
+      "glbBytes": 102165,
+      "tifBytes": 196611,
+      "totalResCount": 63,
+      "fcpMs": 84,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "desktop",
+    "slug": "layer-viewer",
+    "settleMs": 1311,
+    "initial": {
+      "jsBytes": 560858,
+      "glbBytes": 0,
+      "tifBytes": 196611,
+      "totalResCount": 59,
+      "fcpMs": 52,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "mobile",
+    "slug": "model3d",
+    "settleMs": 594,
+    "initial": {
+      "jsBytes": 223131,
+      "glbBytes": 0,
+      "tifBytes": 0,
+      "totalResCount": 31,
+      "fcpMs": 36,
+      "canvasCount": 0,
+      "overflowPx": 0
+    },
+    "afterLaunch": {
+      "jsBytes": 478715,
+      "glbBytes": 10446747,
+      "tifBytes": 0,
+      "totalResCount": 41,
+      "fcpMs": 36,
+      "canvasCount": 1,
+      "overflowPx": 0,
+      "launchMs": 1955
+    }
+  },
+  {
+    "viewport": "mobile",
+    "slug": "voxel-terrain",
+    "settleMs": 642,
+    "initial": {
+      "jsBytes": 224955,
+      "glbBytes": 0,
+      "tifBytes": 0,
+      "totalResCount": 33,
+      "fcpMs": 120,
+      "canvasCount": 0,
+      "overflowPx": 0
+    },
+    "afterLaunch": {
+      "jsBytes": 458652,
+      "glbBytes": 0,
+      "tifBytes": 0,
+      "totalResCount": 40,
+      "fcpMs": 120,
+      "canvasCount": 1,
+      "overflowPx": 0,
+      "launchMs": 2726
+    }
+  },
+  {
+    "viewport": "mobile",
+    "slug": "land-overlay",
+    "settleMs": 1354,
+    "initial": {
+      "jsBytes": 745580,
+      "glbBytes": 102165,
+      "tifBytes": 196611,
+      "totalResCount": 54,
+      "fcpMs": 36,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  },
+  {
+    "viewport": "mobile",
+    "slug": "layer-viewer",
+    "settleMs": 1242,
+    "initial": {
+      "jsBytes": 557478,
+      "glbBytes": 0,
+      "tifBytes": 196611,
+      "totalResCount": 48,
+      "fcpMs": 72,
+      "canvasCount": 1,
+      "overflowPx": 0
+    },
+    "afterLaunch": null
+  }
+]

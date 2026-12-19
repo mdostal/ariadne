@@ -69,6 +69,9 @@ Enter pick a result; the graph centres on it and opens the panel.
 
 **Flows** lists the key flows from `measure` with their steps. Picking one highlights its path.
 A flow that ends on a not-pressed action (for example "Publish") says so.
+A flow with a result goal shows its time to the result (press to result, and from the start), or
+"not measurable" with its status and why (`resultStatus`, `resultMs`, `timeToResultMs` and
+`resultSignal` on each flow; docs/measures.md "Result goals").
 
 **Table** shows the same screens as a sortable table (the accessible view of the chart).
 

@@ -152,10 +152,16 @@ interface ScoresFile {
   flows: Record<FlowId, FlowRecord>;       // one per flow, see "Flows" below
   flowsError?: string;                     // only when the flows pass failed as a whole (flows is then {})
   timingErrors?: Record<FlowId, Record<string, string>>;   // only when an engine failed on a flow: flow id -> engine id -> why
+  results?: Record<string, ResultRecord>;  // only when the run has a results.json: digest flow name -> result goal outcome (raw values)
   app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
 }
 interface LeafValue { value: number | null; status: 'ok' | 'n/a' | 'failed'; coverage: Coverage | null; error: string | null }
 ```
+
+`results` (additive to C2) copies the crawler's result-goal probe (`results.json`, docs/measures.md
+"Result goals") as raw values per digest flow: `{ status, signal, steps, routeSteps, resultMs,
+timeToResultMs, reason }`, steps counting the final press, times in ms. It has no curve: the digest
+flags slow results (`measure.thresholds.flow.resultMs`) and the chart shows them.
 
 The types are in `src/measure/scores.ts`, verbatim from C2. `value` is in the leaf's unit and is
 null unless `status` is `'ok'`. `coverage` is set only by structural leaves. A leaf that throws on a

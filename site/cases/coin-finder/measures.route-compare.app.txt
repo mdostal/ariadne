@@ -1,0 +1,14 @@
+/                                                   18.2 ->  19.9
+/drive                                              19.4 ->  18.3
+/findings                                           11.2 ->  12.0
+/gmail                                              20.7 ->  22.0
+/jobs                                                8.5 ->  11.1
+/mounts                                             14.1 ->  14.2
+/network                                            20.5 ->  13.3
+/settings                                           13.9 ->  13.3
+/targets                                            24.0 ->  22.1
+/update                                              9.5 ->  12.1
+/wizard                                             17.2 ->  12.4
+/wizard/cloud                                       29.0 ->  24.1
+common-route mean 17.2 -> 16.2; routes A=12 B=14
+only in B: ['/scans', '/staged-files']

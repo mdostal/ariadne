@@ -9,10 +9,10 @@
    <h1>Ariadne judged its own UI, then rebuilt it, <span class="thread">three times</span></h1>
    <p class="lead">Ariadne is an open-source tool that crawls a web app, maps every screen and scores how complex each one is. We pointed it at its own interface. Each pass it measured the problems, drew three designs, had a simulated panel pick one, rebuilt the UI with tests, measured again with the same crawl, and checked that no feature was lost.</p>
    <div class="tiles">
-    <div class="tile"><p class="lab">Heavy page states, desktop</p><div class="num">20<span class="arrow">→</span>1</div><p class="note">pass 0 → pass 3, page-only</p></div>
-    <div class="tile"><p class="lab">Phone pages wider than the screen</p><div class="num">66<span class="arrow">→</span>0</div><p class="note">page states, pass 0 → pass 3; 0 at 720 and 200 % zoom too</p></div>
-    <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span>0</div><p class="note">major target-size findings, pass 0 → pass 3</p></div>
-    <div class="tile"><p class="lab">Features lost</p><div class="num">0</div><p class="note">parity check, all three passes; retirements named</p></div>
+    <div class="tile"><p class="lab">Heavy page states, desktop</p><div class="num">20<span class="arrow">→</span><span data-roll-from="20">1</span></div><p class="note">pass 0 → pass 3, page-only</p></div>
+    <div class="tile"><p class="lab">Phone pages wider than the screen</p><div class="num">66<span class="arrow">→</span><span data-roll-from="66">0</span></div><p class="note">page states, pass 0 → pass 3; 0 at 720 and 200 % zoom too</p></div>
+    <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span><span data-roll-from="528">0</span></div><p class="note">major target-size findings, pass 0 → pass 3</p></div>
+    <div class="tile"><p class="lab">Features lost</p><div class="num"><span data-check></span>0</div><p class="note">parity check, all three passes; retirements named</p></div>
    </div>
   </div>
  </div>

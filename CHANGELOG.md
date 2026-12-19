@@ -3,6 +3,56 @@
 Ariadne follows [semantic versioning](https://semver.org/). Before 1.0, a minor version can change
 the CLI or the snapshot format; the change is listed here.
 
+## Unreleased
+
+### Added
+
+- **Result goals** for key flows (`measure.flows[].goal.result`): a flow can now end on a result
+  that changes neither the route nor the page's structure, such as a camera preview starting, an
+  `aria-live` status line, an `aria-pressed` toggle, a toast or a same-page `#quickstart` anchor.
+  Signals: `selector`, `text`, `role` (+ `name`), `liveRegion`, `attribute` and `urlHash`, plus
+  `timeoutMs`. A route goal and a result goal combine (route first). After a crawl that ends by
+  itself, the crawler replays each such flow, presses its `finalAction` with every safety layer in
+  force, waits for the signal and writes `results.json`. Each flow gets a status: `reached`,
+  `result-timeout`, `final-action-not-found`, `blocked-by-safety` (a risky control, or a press that
+  sent a write `blockMutatingRequests` refused), `not-reached`, `not-probed` or `route-only`. Steps
+  count the press. Press-to-result (`resultMs`) and start-to-result (`timeToResultMs`) feed the long
+  flow thresholds (new default `resultMs` 3000). They show in `measures.md` (a "Result goals"
+  table, which also lists every flow that is not measurable), `measures.json`, the `flow_measures`
+  table, `scores.json` (`results`) and the chart. Configs without `result` behave as before; their
+  flows report `resultStatus: "route-only"`. Rules: docs/measures.md "Result goals".
+
+  ```json
+  { "name": "check the camera", "goal": { "route": "^/camera", "result": { "selector": "video.preview", "timeoutMs": 8000 } }, "finalAction": "start preview" }
+  ```
+- `fakeMediaDevices` (crawl config, default false): launch Chromium with a fake camera and
+  microphone, granted without a prompt, so camera and microphone flows work in a headless crawl and
+  their result goals can be measured. Part of `configHash` only when true.
+
+### Site
+
+- A case studies page (`/cases/`), linked from the header, the footer and the home page. A case is
+  published only when its work is merged; every number on a card is looked up by figure id in the
+  case's numbers file, with its source, or the build stops. Ariadne on its own review UI is the first.
+- Light motion from the dostal-tools motion kit, each with a still end state and none under reduced
+  motion: the new theme spreads from the theme button; the hero's "before your users do" decodes once;
+  the story and case tiles roll from their before value to their after value when they come into view;
+  the "Features lost: 0" tiles draw a check. Screen readers get the final values throughout.
+- On phones (430 px and narrower) the header shows the logo mark without the word, so the four nav
+  items and the theme button fit.
+- Twenty-one more case studies, the tool overhauls released on 2026-12-18 (Consus, Minerva, Gig Radar, Rolodex, Auriga,
+  Heimdall, Coin Finder, Fama, Mnemosyne, Portunus, Human Review, video-utils, Cleanup Tools, Dostal
+  Tools, Mercatus Liber, DT Forge, model-forge, Drone Hub, MapStack US, Allergy Locator and Medical
+  Study Tracker). `/cases/` is now an index of cards; each case has its own page at `/cases/<id>/` with
+  its before/after screenshots (fictional data only), its numbers file and the crawl metrics and panel
+  scores those numbers cite.
+- A case's before/after screens sit in a depth carousel (Previous/Next buttons, arrow keys on the
+  focused strip, a flat scrolling row under reduced motion). A failure count that reaches 0 draws a
+  check. Sections that start below the fold rise in once.
+- Every effect, the logo fold and smooth scrolling also stop under `<html data-motion="reduce">`.
+- Breadcrumbs and previous/next links on case pages, per-case titles and descriptions, `og:locale`
+  and `twitter:image:alt`, and a "More tools" link in the footer.
+
 ## 0.3.1 (2026-12-17)
 
 Verified on a clean machine: a fresh clone in a sandbox with no host folders, running the README quick
@@ -34,6 +84,8 @@ start as written, both typechecks, the whole unit suite, the site build and its 
   resolved; it keeps walking up. A dangling or looping link is still refused.
 - The flayr judge tests are skipped, with the reason, on a machine without ImageMagick 7 at
   `/usr/bin/magick`, which the flayr tiler needs.
+- The flayr judge test file builds no fixture images when ImageMagick 7 is missing; its setup step
+  drew them even though every suite in it was skipped (#30).
 
 ## 0.3.0 (2026-12-16): first public release
 

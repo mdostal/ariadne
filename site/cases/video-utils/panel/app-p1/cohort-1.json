@@ -1,0 +1,55 @@
+{
+ "cohort": 1,
+ "personas": [
+  {
+   "id": 1,
+   "name": "Busy Startup Founder",
+   "clarity": 3,
+   "flow_efficiency": 4,
+   "visual_craft_motion": 3,
+   "accessibility": 5,
+   "delight_fun": 1,
+   "would_recommend": 2
+  },
+  {
+   "id": 2,
+   "name": "Staff Engineer Peer",
+   "clarity": 4,
+   "flow_efficiency": 4,
+   "visual_craft_motion": 3,
+   "accessibility": 5,
+   "delight_fun": 2,
+   "would_recommend": 3
+  },
+  {
+   "id": 3,
+   "name": "Non-Technical Operator / COO",
+   "clarity": 2,
+   "flow_efficiency": 3,
+   "visual_craft_motion": 3,
+   "accessibility": 5,
+   "delight_fun": 1,
+   "would_recommend": 1
+  },
+  {
+   "id": 4,
+   "name": "Skeptical Open-Source Visitor",
+   "clarity": 3,
+   "flow_efficiency": 4,
+   "visual_craft_motion": 3,
+   "accessibility": 6,
+   "delight_fun": 1,
+   "would_recommend": 2
+  },
+  {
+   "id": 5,
+   "name": "Returning User After 30 Days",
+   "clarity": 4,
+   "flow_efficiency": 4,
+   "visual_craft_motion": 3,
+   "accessibility": 6,
+   "delight_fun": 2,
+   "would_recommend": 3
+  }
+ ]
+}

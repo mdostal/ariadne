@@ -1,0 +1,1511 @@
+{
+ "about": "Case studies on the site. A case is published only when its work is merged and every number on its card resolves to a figure, with a source, in its numbers file. Panel results are always marked simulated. Keep screenshots of signed-in or private apps off the site unless the owner says otherwise.",
+ "cases": [
+  {
+   "id": "ariadne",
+   "status": "published",
+   "name": "Ariadne",
+   "what": "Its own review UI",
+   "date": "2026-12-16",
+   "repo": "https://github.com/mdostal/ariadne",
+   "numbers": "story/numbers.json",
+   "summary": "We pointed Ariadne at its own review UI. It crawled every screen at 1440, 720 and 390 px and scored each one. Then we redesigned the UI three times. Each pass, three options were drawn and a simulated panel chose one. Each rebuild was crawled again with the same budget and checked for lost features.",
+   "metrics": [
+    {
+     "label": "Heavy page states, desktop",
+     "before": "p0.1440.heavyPages",
+     "after": "p3.1440.heavyPages",
+     "note": "page states only"
+    },
+    {
+     "label": "Phone pages wider than the screen",
+     "before": "p0.390.hOverflowPages",
+     "after": "p3.390.hOverflowPages",
+     "note": "390 px"
+    },
+    {
+     "label": "Small targets on phone",
+     "before": "p0.390.tgtMajorPages",
+     "after": "p3.390.tgtMajorPages",
+     "note": "major target-size findings"
+    },
+    {
+     "label": "Mean page score, phone",
+     "before": "p0.390.scoreMeanPages",
+     "after": "p3.390.scoreMeanPages",
+     "note": "0 to 100, lower is calmer"
+    }
+   ],
+   "changed": [
+    "The home page became an inbox of what needs attention, in place of 21 stacked tables.",
+    "Phone got its own layout: a bottom bar and sheets in place of the desktop UI squeezed down.",
+    "The flows table that was 5,323 px wide at every width now fits the screen."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Dead ends in the last crawl were replays that failed under host load.",
+   "links": [
+    {
+     "label": "Read the full story",
+     "href": "story/"
+    },
+    {
+     "label": "Caveats",
+     "href": "story/#caveats"
+    },
+    {
+     "label": "Release 0.3.0",
+     "href": "https://github.com/mdostal/ariadne/releases/tag/v0.3.0"
+    }
+   ],
+   "thumb": "img/story-home-pair.webp"
+  },
+  {
+   "id": "gigradar",
+   "status": "published",
+   "name": "Gig Radar",
+   "what": "Job-search dashboard",
+   "date": "2026-12-17",
+   "repo": "https://github.com/mdostal/gigradar",
+   "numbers": "cases/gigradar/numbers.json",
+   "summary": "Ariadne crawled Gig Radar's local dashboard and its GitHub Pages site on desktop and phone: three measured passes each, with a simulated 30-persona panel after every pass. The panel found a 14,000-pixel Today page with 500 controls and green links at 1.7:1 contrast.",
+   "metrics": [
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Today screen complexity",
+     "before": "app.route.home.desktop.p1",
+     "after": "app.route.home.desktop.p3",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Heaviest screen, phone",
+     "before": "app.p1.mobile.maxComplexity",
+     "after": "app.p3.mobile.maxComplexity",
+     "note": "max complexity, 390 px"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Today went from every alert, source and setting on one 14,000 px page to an at-a-glance strip, Needs you, Ready to send and the gig list; source and key config moved to a real Settings page.",
+    "Theme tokens replaced hard-coded colours: 98 desktop and 215 phone contrast failures went to 0 in light and dark.",
+    "Repeated source failures are grouped with a two-step Resolve all, and every action names its source.",
+    "Pipeline became stacked cards on phones; routes fade in, presses spring, and g-then-letter shortcuts reach every section, all off under reduced motion."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Not everything got calmer: on routes crawled both times, mean complexity rose from 26.1 to 29.6. Today and Pipeline dropped; Settings rose (16 to 41) because the automation and kill-switch controls moved there, and interview pages rose 3 to 7 points with the new shortcuts control.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/gigradar/pull/466"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/gigradar"
+    }
+   ],
+   "images": [
+    {
+     "name": "pages-desktop",
+     "kind": "desktop",
+     "caption": "Pages site, desktop"
+    },
+    {
+     "name": "pages-mobile",
+     "kind": "phone",
+     "caption": "Pages site, phone"
+    }
+   ]
+  },
+  {
+   "id": "rolodex",
+   "status": "published",
+   "name": "Rolodex",
+   "what": "Local-first relationship tracker",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/rolodex",
+   "numbers": "cases/rolodex/numbers.json",
+   "summary": "Ariadne crawled Rolodex on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop app"
+    },
+    {
+     "label": "Primary flows the crawler completes on a phone",
+     "before": "app.p1.mobile.flowsReached",
+     "after": "app.p3.mobile.flowsReached",
+     "note": "of 6, 390 px"
+    },
+    {
+     "label": "Complexity of the same screens on arrival",
+     "before": "app.p1.desktop.entryMatchedComplexity",
+     "after": "app.p3.desktop.entryMatchedComplexity",
+     "note": "list, add, settings; lower is calmer"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Contact page: a hidden \"+ Log interaction\" toggle became a log-a-touchpoint form that is open on arrival, with a timeline of past touchpoints underneath.",
+    "Navigation: hash routes and a back-link-only detail view became a persistent top bar with real paths, so every screen has a URL and the crawler reaches all six primary flows on desktop and phone (P1: 4 of 6 on desktop, 1 of 6 on phone).",
+    "Add and Edit contact: a 15-field form became five essentials up front, with Contact info and Context folded behind summaries that preview their contents.",
+    "Contrast: 8 app failures and 19 Pages failures (light + dark) went to 0, with a darker field-edge token measured at 3:1 or better on both themes."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Mean complexity over all crawled states rose (app desktop 20.3 to 28.4, Pages 28.9 to 33.8) because P3 reached ten times more screens, including every edit form, and the Pages quickstart tabs count as states; matched screens on arrival went down. The app panel barely moved from P2 to P3 (6.42 to 6.49) and its lowest persona dipped from 4.83 to 4.50. Panel requests for bulk actions, sortable columns and a dashboard were not built.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/rolodex/pull/74"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/rolodex"
+    }
+   ],
+   "images": [
+    {
+     "name": "contacts",
+     "kind": "desktop",
+     "caption": "Contacts list, desktop"
+    },
+    {
+     "name": "person",
+     "kind": "desktop",
+     "caption": "A person's page, desktop"
+    },
+    {
+     "name": "mobile",
+     "kind": "phone",
+     "caption": "Phone"
+    },
+    {
+     "name": "pages",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "auriga",
+   "status": "published",
+   "name": "Auriga",
+   "what": "Agent-routing dashboard and site",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/auriga",
+   "numbers": "cases/auriga/numbers.json",
+   "summary": "Ariadne crawled Auriga on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "App contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Pages contrast failures, light + dark",
+     "before": "pages.p1.desktop.contrastFails",
+     "after": "pages.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "App panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    },
+    {
+     "label": "Pages panel score",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "The dashboard went from state-driven navigation with clickable table rows (Ariadne reached 2 screens and none of the 3 primary flows) to real URLs and real links: 24 screens reached, Activity and Open epic in 1 step, Read story in 2, and 0 dead ends.",
+    "Contrast failures went from 11 light / 11 dark (app) and 10 / 10 (Pages) to 0 / 0, through generated design tokens and a test that fails the build when a text colour drops below WCAG AA.",
+    "A first-time visitor to the Pages site now gets a plain-English line, the install requirements and a 'read install.sh first' link next to the install command; the sample dashboard on the page is interactive and uses fictional data.",
+    "On phones the epic table becomes stacked cards that are one 44 px tap target each, and the tab bar stays in view."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Matched-route complexity got worse, not better: the board page went from 11.2 to 15.1 (desktop) because the baseline exposed about 3 controls and led nowhere, while the new one is 15 real links and controls. The Pages 'install' flow is still not found (a same-page anchor never counts as an edge), and the app panel's daily power-user cohort stays the lowest scorer (4.87 to 5.67) with no keyboard shortcuts or filtering added.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/auriga/pull/313"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/auriga"
+    }
+   ],
+   "images": [
+    {
+     "name": "app-desktop",
+     "kind": "desktop",
+     "caption": "Dashboard, desktop"
+    },
+    {
+     "name": "app-mobile",
+     "kind": "phone",
+     "caption": "Dashboard, phone"
+    },
+    {
+     "name": "pages-desktop",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "heimdall",
+   "status": "published",
+   "name": "Heimdall",
+   "what": "LLM lane gateway and dashboard",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/heimdall",
+   "numbers": "cases/heimdall/numbers.json",
+   "summary": "Ariadne crawled Heimdall on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Lanes page complexity, like for like",
+     "before": "route.lanes.p1",
+     "after": "route.lanes.p3",
+     "note": "route_compare.py, desktop, 0 to 100, lower is calmer"
+    },
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG AA across themes, desktop"
+    },
+    {
+     "label": "Simulated panel score, app",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    },
+    {
+     "label": "Pages contrast failures, phone",
+     "before": "pages.p1.mobile.contrastFails",
+     "after": "pages.p3.mobile.contrastFails",
+     "note": "GitHub Pages landing"
+    }
+   ],
+   "changed": [
+    "One crowded page became five views with real URLs (Lanes, Fleet, Models, Routing, Settings): the lanes page went from complexity 56.6 to 29.4 like for like, and from 88 to about 33 controls per screen.",
+    "Contrast failures fell from 16 light / 31 dark to 0 / 0 in every theme, enforced by a design-token test that checks WCAG AA for every text, status and badge colour.",
+    "A real logo (a split-rail H: two gateposts joined by a lane stepping across a mint junction) redrawn by hand from 12 generated candidates, shipped as a favicon set, app icons and an inline mark.",
+    "Writes now say what happened: overrides, model toggles, theme and icon changes report success or the refusal reason; before, a refused override silently re-enabled its button."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. The app's overall panel floor dipped from P2 (4.83) to P3 (4.50) on one power-user persona, though every cohort stayed above P1. Pages mean complexity rose 24.5 to 26.7 on the same route because the landing adds a demo, tabs and a theme toggle. Override, routing-save and theme flows end in writes, which Ariadne blocks, so they were verified with SimMan instead.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/heimdall/pull/170"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/heimdall"
+    }
+   ],
+   "images": [
+    {
+     "name": "app-lanes-desktop",
+     "kind": "desktop",
+     "caption": "Lanes, desktop"
+    },
+    {
+     "name": "app-lanes-mobile",
+     "kind": "phone",
+     "caption": "Lanes, phone"
+    },
+    {
+     "name": "pages-desktop",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "coin-finder",
+   "status": "published",
+   "name": "Coin Finder",
+   "what": "Find and review wallet backups locally",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/coin-finder",
+   "numbers": "cases/coin-finder/numbers.json",
+   "summary": "Ariadne crawled Coin Finder on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "App panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 simulated personas, 1 to 10"
+    },
+    {
+     "label": "Guide panel score",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 simulated personas, 1 to 10"
+    },
+    {
+     "label": "App complexity, desktop",
+     "before": "app.p1.desktop.meanComplexity",
+     "after": "app.p3.desktop.meanComplexity",
+     "note": "Mean across reached screens, 0 to 100"
+    },
+    {
+     "label": "App complexity, phone",
+     "before": "app.p1.mobile.meanComplexity",
+     "after": "app.p3.mobile.meanComplexity",
+     "note": "Mean across reached screens, 0 to 100"
+    }
+   ],
+   "changed": [
+    "Phone layout: the baseline rendered a 980px-wide layout on a 390px screen (no viewport meta); the phone Mobile & Compact cohort mean went 4.90 to 6.10 and its floor 3.33 to 5.83.",
+    "Navigation: 'Cloud — Mounts' / 'Manage' / 'Email' became Mounts / Saved folders / Gmail, so tab names match page titles; the /update dead end now links back (dead ends 1 to 0).",
+    "Empty states: bare italic lines became a heading, one sentence and one action (Start your first scan, Connect a cloud drive).",
+    "Trust: the scan screen now says what goes online and when, and the guide adds a data-flow diagram and a what-leaves-your-computer table."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Two app cohort floors did not beat the baseline (Design tied at 5.50, Decision Makers 0.17 lower) and the guide ended 0.3 more complex than its sparse baseline. The magenta Gmail secret field is screenshot masking, not a defect.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/coin-finder/pull/54"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/coin-finder"
+    }
+   ],
+   "images": [
+    {
+     "name": "scan",
+     "kind": "desktop",
+     "caption": "Scan, desktop"
+    },
+    {
+     "name": "saved-folders",
+     "kind": "desktop",
+     "caption": "Saved folders"
+    },
+    {
+     "name": "phone-scan",
+     "kind": "phone",
+     "caption": "Scan, phone"
+    }
+   ]
+  },
+  {
+   "id": "fama",
+   "status": "published",
+   "name": "Fama",
+   "what": "Operator console for a content engine",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/fama",
+   "numbers": "cases/fama/numbers.json",
+   "summary": "Ariadne crawled Fama on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Mean screen complexity, desktop",
+     "before": "app.p1.desktop.meanComplexity",
+     "after": "app.p3.desktop.meanComplexity",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Heaviest screen, phone",
+     "before": "app.p1.mobile.maxComplexity",
+     "after": "app.p3.mobile.maxComplexity",
+     "note": "max complexity, 390 px"
+    },
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "desktop"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Fama had no logo: it now has a real SVG mark, lockups, favicons and a W3C token file generated from the CSS tokens.",
+    "Contrast failures went from 143 light / 16 dark (desktop) to 0 / 0 by recomputing the text tokens on a brand palette and testing them.",
+    "On phones the header and a wrapped seven-item nav no longer push the title to the middle of the screen: a compact sticky header and a 4-column nav.",
+    "Each awaiting row now says what its buttons act on (aria-describedby), the page leads with a count of what needs you, and 'drop' and 'flayr' are explained in one line."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Delight is still the lowest dimension (3.97 to 4.53) and daily power users the lowest cohort (5.40); the confirm dialog is still inline and runs off a phone screen (SimMan mobile failure); states are inflated by a crawl shim for hash routes; Pages not run (private repo).",
+   "links": [],
+   "images": [
+    {
+     "name": "awaiting-desktop",
+     "kind": "desktop",
+     "caption": "Awaiting review, desktop"
+    },
+    {
+     "name": "deep-dives",
+     "kind": "desktop",
+     "caption": "Deep dives"
+    },
+    {
+     "name": "awaiting-mobile",
+     "kind": "phone",
+     "caption": "Awaiting review, phone"
+    }
+   ]
+  },
+  {
+   "id": "mnemosyne",
+   "status": "published",
+   "name": "Mnemosyne",
+   "what": "Memory service for AI agents",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/mnemosyne",
+   "numbers": "cases/mnemosyne/numbers.json",
+   "summary": "Ariadne crawled Mnemosyne on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Overview screen complexity",
+     "before": "app.route.ui.desktop.p1",
+     "after": "app.route.ui.desktop.p3",
+     "note": "same route, 0 to 100, lower is calmer"
+    },
+    {
+     "label": "Controls per dashboard screen",
+     "before": "app.p1.desktop.meanControls",
+     "after": "app.p3.desktop.meanControls",
+     "note": "mean, desktop"
+    },
+    {
+     "label": "Site contrast failures",
+     "before": "pages.p1.desktop.contrastFails",
+     "after": "pages.p3.desktop.contrastFails",
+     "note": "light + dark, desktop"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "One 4,000 px page with anchor-only tabs became eight views with real URLs (/ui/search, /ui/graph, ...); the crawler reached 1 of 6 views before and 6 of 6 in one step after.",
+    "The Overview went from complexity 41.7 and 70 controls to 17.8 and about 20: a health pill, quick recall and stat tiles that link to their views; write forms collapsed.",
+    "Search results became cards with lane, score, source file and collapsible provenance instead of a 9-column table; a 'lexical' detail line no longer shows as a red failure.",
+    "Brand tokens (W3C JSON to generated CSS) shared by the dashboard and the Pages site; light and dark both pass AA; the mermaid diagram's 6+6 contrast failures went to 0."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. All app passes were crawled with one amended config (never press the banner's persisted Hide), which the original config stalled on. The baseline was one page, so the P3 mean averages eight views it never had; the Overview tile compares the same route. On the site, the home page's complexity barely moved (28.6 to 28.4).",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/mnemosyne/pull/83"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/mnemosyne"
+    }
+   ],
+   "images": [
+    {
+     "name": "app-desktop",
+     "kind": "desktop",
+     "caption": "Console, desktop"
+    },
+    {
+     "name": "app-mobile",
+     "kind": "phone",
+     "caption": "Console, phone"
+    },
+    {
+     "name": "pages-desktop",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "portunus",
+   "status": "published",
+   "name": "Portunus",
+   "what": "Secrets broker for AI coding agents",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/portunus",
+   "numbers": "cases/portunus/numbers.json",
+   "summary": "A touch-up, not a rewrite, of the Portunus vault console and its landing page. A token layer that refuses non-AA pairs took contrast failures from 103 to 0. Every panel got a one-line explanation and a designed empty state. The phone layout now fits 390px (the old console was 549px wide). Motion is light and turns off under reduced motion.",
+   "metrics": [
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "12 console states, desktop"
+    },
+    {
+     "label": "Mean screen complexity, desktop",
+     "before": "app.p1.desktop.meanComplexity",
+     "after": "app.p3.desktop.meanComplexity",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Mean screen complexity, phone",
+     "before": "app.p1.mobile.meanComplexity",
+     "after": "app.p3.mobile.meanComplexity",
+     "note": "390 px"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Contrast failures across 12 console states: 102 light + 1 dark → 0 + 0, from a generated token layer that refuses any text/background pair below WCAG AA.",
+    "Phone: the console used to render 549px wide on a 390px screen. Now the tabs scroll with an edge fade, rows stack, and filters fold into a disclosure.",
+    "Every panel opens with a one-line explanation. \"(no … configured)\" stubs became sentences that say what to do next.",
+    "A summary strip turns counts into actions: \"1 waiting on you →\" opens Requests, and \"1 missing metadata\" applies that filter."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. The heaviest console screen got slightly heavier (max complexity 42.9 to 44.4 on desktop) because the home screen gained a summary strip, a sort control and a theme toggle. The landing page's complexity rose from 20 to 29 because it gained tabs, copy buttons and a quickstart. The Inventory tab was left out of all screenshots because it shows the host name.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/portunus/pull/317"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/portunus"
+    }
+   ],
+   "images": [
+    {
+     "name": "console-desktop",
+     "kind": "desktop",
+     "caption": "Console, desktop"
+    },
+    {
+     "name": "requests-desktop",
+     "kind": "desktop",
+     "caption": "Requests"
+    },
+    {
+     "name": "console-mobile",
+     "kind": "phone",
+     "caption": "Console, phone"
+    }
+   ]
+  },
+  {
+   "id": "human-review",
+   "status": "published",
+   "name": "Human Review",
+   "what": "Approval-queue review dashboard (scaffold; Pages site)",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/human-review",
+   "numbers": "cases/human-review/numbers.json",
+   "summary": "Ariadne crawled Human Review on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Pages contrast failures, desktop",
+     "before": "pages.p1.desktop.contrastFails",
+     "after": "pages.p3.desktop.contrastFails",
+     "note": "light + dark, GitHub Pages site"
+    },
+    {
+     "label": "Pages mean complexity, desktop",
+     "before": "pages.p1.desktop.meanComplexity",
+     "after": "pages.p3.desktop.meanComplexity",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Pages heaviest screen, phone",
+     "before": "pages.p1.mobile.maxComplexity",
+     "after": "pages.p3.mobile.maxComplexity",
+     "note": "max complexity, 390 px"
+    },
+    {
+     "label": "Simulated panel score, Pages",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Contrast failures on the Pages site went from 25 light / 35 dark to 0 / 0 through W3C design tokens wired into the real CSS variables.",
+    "Mean screen complexity dropped from 33.1 to 25.4, and the quickstart flow became reachable in 1 step (it was not reachable before).",
+    "The page now has an interactive concept preview with fictional records, a two-step confirm guard and an undo, so the approval flow can be tried without a backend.",
+    "The repo had no logo; a hand-redrawn SVG mark now ships as logo, favicon (SVG, 32 and 192 PNG) and apple-touch icon."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. There is no app UI yet (the repo is a scaffold), so only the Pages site was measured, and its page count rose from 1 to 2 states between P1 and P3. Most of the panel gain came between P1 and P2; P2 to P3 added about 0.2. The top remaining friction is jargon (Level 2, capture record, quorum) and the scaffold banner competing with the hero.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/human-review/pull/2"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/human-review"
+    }
+   ],
+   "images": [
+    {
+     "name": "pages-desktop-light",
+     "kind": "desktop",
+     "caption": "Pages site, desktop"
+    },
+    {
+     "name": "pages-mobile-light",
+     "kind": "phone",
+     "caption": "Pages site, phone"
+    }
+   ]
+  },
+  {
+   "id": "video-utils",
+   "status": "published",
+   "name": "video-utils",
+   "what": "CLI video tools with a local review dashboard",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/video-utils",
+   "numbers": "cases/video-utils/numbers.json",
+   "summary": "Ariadne crawled video-utils on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Pages contrast failures, phone",
+     "before": "pages.p1.mobile.contrastFails",
+     "after": "pages.p3.mobile.contrastFails",
+     "note": "light and dark, 390 px"
+    },
+    {
+     "label": "Pages contrast failures, desktop",
+     "before": "pages.p1.desktop.contrastFails",
+     "after": "pages.p3.desktop.contrastFails",
+     "note": "light and dark"
+    },
+    {
+     "label": "Simulated panel score, dashboard",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    },
+    {
+     "label": "Simulated panel score, Pages",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Pages contrast failures went from 18 light and 18 dark on desktop (3 and 3 on phone) to 0 by replacing the Material orange header with ink-on-orange and darker link tokens.",
+    "Architecture and Roadmap were unreachable on phones (the old theme hid navigation); they are reachable from a visible nav now.",
+    "The dashboard list went from four bare slug links to thumbnails with a status shape, a clip count and a summary line; empty recordings get an on-brand frame instead of a blank page.",
+    "Empty states now say what a command does and offer a Copy button with a drawn check, instead of a raw shell line."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Dashboard mean complexity rose from 3.5 to 6.2 on the same five routes because the baseline pages were nearly empty; flow steps did not change. Pages Mobile cohort fell from P2 to P3 but stayed above P1. The Pages install flow is not measurable because the quickstart is a same-page anchor.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/video-utils/pull/19"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/video-utils"
+    }
+   ],
+   "images": [
+    {
+     "name": "library",
+     "kind": "desktop",
+     "caption": "Library"
+    },
+    {
+     "name": "review",
+     "kind": "desktop",
+     "caption": "Review"
+    },
+    {
+     "name": "pages",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "cleanup-tools",
+   "status": "published",
+   "name": "Cleanup Tools",
+   "what": "Local review-queue app and CLI that sorts, dedupes and clusters a cluttered Mac, and only moves what you approve.",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/cleanup-tools",
+   "numbers": "cases/cleanup-tools/numbers.json",
+   "summary": "Ariadne crawled Cleanup Tools on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Contrast failures, app (light + dark)",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, routable screens"
+    },
+    {
+     "label": "Contrast failures, Pages site",
+     "before": "pages.p1.desktop.contrastFails",
+     "after": "pages.p3.desktop.contrastFails",
+     "note": "GitHub Pages site"
+    },
+    {
+     "label": "Pages mean screen complexity",
+     "before": "pages.p1.desktop.meanComplexity",
+     "after": "pages.p3.desktop.meanComplexity",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Simulated panel score, app",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Every contrast failure in the local app is gone in both themes (12 on the baseline, 0 now) after tokens replaced hand-picked colours.",
+    "The review queue gained a group selector, file-type tiles instead of a bare MOVE box, sizes in KiB/MiB, and an Undo button that only shows once a file has something to undo.",
+    "The Pages site was rebuilt around the shipped features: one primary download button, a privacy and data-flow section, real app screenshots in light, dark and phone variants, and a keyboard-driven review demo.",
+    "Pages contrast failures went from 23 to 0 and mean screen complexity from 32 to 19; the unsigned-DMG quarantine step now sits next to the download."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. App mean screen complexity did not fall (25.9 to 28.1); on the five matched routes it is flat (25.0 to 25.4) because the later passes measure extra open-disclosure states. On the Pages site the daily-power-user cohort floor (5.33) is below the baseline floor (5.50). The kit skips click-only states in its contrast check.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/cleanup-tools/pull/7"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/cleanup-tools"
+    }
+   ],
+   "images": [
+    {
+     "name": "dashboard",
+     "kind": "desktop",
+     "caption": "Dashboard"
+    },
+    {
+     "name": "queue",
+     "kind": "desktop",
+     "caption": "Queue"
+    },
+    {
+     "name": "mobile",
+     "kind": "phone",
+     "caption": "Phone"
+    },
+    {
+     "name": "pages",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "dostal-tools",
+   "status": "published",
+   "name": "Dostal Tools",
+   "what": "Local camera, speaker and mic test hub for Linux",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/dostal-tools",
+   "numbers": "cases/dostal-tools/numbers.json",
+   "summary": "Ariadne crawled Dostal Tools on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Mean screen complexity, desktop",
+     "before": "app.p1.desktop.meanComplexity",
+     "after": "app.p3.desktop.meanComplexity",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Heaviest screen, phone",
+     "before": "app.p1.mobile.maxComplexity",
+     "after": "app.p3.mobile.maxComplexity",
+     "note": "max complexity, 390 px"
+    },
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "The hub went from one crowded page (35.6 mean complexity, 10 light-theme contrast failures on desktop) to seven routed views with a verdict overview (17.4 mean complexity, 0 contrast failures in both themes).",
+    "The overview now opens with 'N things to check before your call' and four status tiles that carry the fix button, instead of nine cards with equal weight.",
+    "A demo mode serves the same page with made-up devices, so the Pages site, screenshots and every Ariadne and panel run use fictional data and touch no camera or microphone.",
+    "The repo had no site. It now has a Pages site with a copyable install command, a tabbed product preview, a how-it-works diagram and a list of what the installer changes. A real mobile overflow bug found by the panel was fixed before the final run."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Four of five hub flows are not resolved by Ariadne in P2 or P3 (button presses leave no structural edge; SimMan passes them). Hub mean complexity rose from 15.5 to 17.4 between P2 and P3. Pages P1 was a first draft, Pages complexity ended level with it, and the craft cohort ended level.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/dostal-tools/pull/9"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/dostal-tools"
+    }
+   ],
+   "images": [
+    {
+     "name": "overview",
+     "kind": "desktop",
+     "caption": "Overview, desktop"
+    },
+    {
+     "name": "overview-mobile",
+     "kind": "phone",
+     "caption": "Overview, phone"
+    }
+   ]
+  },
+  {
+   "id": "mercatus-liber",
+   "status": "published",
+   "name": "Mercatus Liber",
+   "what": "Open commerce framework: admin, landing page and docs",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/mercatus-liber",
+   "numbers": "cases/mercatus-liber/numbers.json",
+   "summary": "Ariadne crawled Mercatus Liber on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Mean screen complexity, desktop",
+     "before": "app.p1.desktop.meanComplexity",
+     "after": "app.p3.desktop.meanComplexity",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Heaviest screen, phone",
+     "before": "app.p1.mobile.maxComplexity",
+     "after": "app.p3.mobile.maxComplexity",
+     "note": "max complexity, 390 px"
+    },
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Admin dashboard: a bare list of 18 links under the storefront header became a grouped sidebar shell with live counters and a Start here panel (panel 3.94 to 5.96).",
+    "Docs contrast: 178 light and 357 dark failures to zero (Shiki code colours and dark-mode links).",
+    "Landing page: now opens with the value proposition, a copyable clone command, preview tabs and a quickstart; panel 5.58 to 6.46; adds a real dark scheme and a mobile menu.",
+    "Themes page: 30 near-identical Preview buttons became one store selector plus ten buttons."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Mean complexity went up on the admin (21.5 to 26.8 desktop) and the landing page (21.9 to 27.4): a persistent sidebar and a richer home page add controls. Flows stayed at one step. Panel scores are simulated, and crawl state counts differ between passes.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/mercatus-liber/pull/103"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/mercatus-liber"
+    }
+   ],
+   "images": [
+    {
+     "name": "landing",
+     "kind": "desktop",
+     "caption": "Landing page"
+    },
+    {
+     "name": "admin-dashboard",
+     "kind": "desktop",
+     "caption": "Admin dashboard"
+    },
+    {
+     "name": "admin-catalog",
+     "kind": "desktop",
+     "caption": "Admin catalog"
+    }
+   ]
+  },
+  {
+   "id": "dt-forge",
+   "status": "published",
+   "name": "DT Forge",
+   "what": "AI-assisted 3D-printing shop floor for Bambu X1C makers",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/dt-forge",
+   "numbers": "cases/dt-forge/numbers.json",
+   "summary": "Ariadne crawled DT Forge on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    },
+    {
+     "label": "Pages panel score",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Replaced jargon-heavy UI with plain English instructions and a clear quickstart guide.",
+    "Collapsed mobile navigation into a horizontally scrollable container, saving 200px of vertical space.",
+    "Integrated responsive architecture diagrams that stack properly on mobile viewports."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. The '/knowledge' page remains a technical dead end in the crawl because the added action buttons are standard anchor tags without a dedicated return besides back navigation.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/dt-forge/pull/14"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/dt-forge"
+    }
+   ],
+   "images": [
+    {
+     "name": "app-desktop-light",
+     "kind": "desktop",
+     "caption": "App, desktop"
+    },
+    {
+     "name": "app-mobile-light",
+     "kind": "phone",
+     "caption": "App, phone"
+    },
+    {
+     "name": "pages-desktop-light",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "model-forge",
+   "status": "published",
+   "name": "model-forge",
+   "what": "OpenSCAD and CLI toolkit for print-ready 3D models",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/model-forge",
+   "numbers": "cases/model-forge/numbers.json",
+   "summary": "Ariadne crawled model-forge on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Contrast failures (light)",
+     "before": "pages.p1.desktop.contrastLight",
+     "after": "pages.p3.desktop.contrastLight",
+     "note": "16 to 0"
+    },
+    {
+     "label": "Contrast failures (dark)",
+     "before": "pages.p1.desktop.contrastDark",
+     "after": "pages.p3.desktop.contrastDark",
+     "note": "16 to 0"
+    },
+    {
+     "label": "Panel overall mean (simulated)",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 of 30 personas improved"
+    },
+    {
+     "label": "Panel lowest persona (simulated)",
+     "before": "panel.pages.p1.min",
+     "after": "panel.pages.p3.min",
+     "note": "floor rose"
+    }
+   ],
+   "changed": [
+    "Contrast failures 16 light / 16 dark -> 0 / 0 (default-blue links and low-contrast text replaced by token colors)",
+    "The install flow went from not found to 1 step (hero CTA now scrolls to a real quickstart)",
+    "Preview output panes show real CLI output instead of invented terminal text; the preview no longer stacks three diagrams at once",
+    "Mobile pipeline diagram (about 5 px text) became four stacked, readable cards"
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. model-forge has no web app; only the Pages site was measured. The 'before' is the first draft of that site, not a pre-existing page. Mean complexity rose (26.5 to 27.9) because the page grew and the crawl reached tab states; the at-rest state fell 26.5 to 23.6 only because the contrast penalty was cleared. Panel judges are simulated personas.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/model-forge/pull/18"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/model-forge"
+    }
+   ],
+   "images": [
+    {
+     "name": "desktop-light",
+     "kind": "desktop",
+     "caption": "Desktop"
+    },
+    {
+     "name": "mobile-light",
+     "kind": "phone",
+     "caption": "Phone"
+    }
+   ]
+  },
+  {
+   "id": "drone-hub",
+   "status": "published",
+   "name": "Drone Hub",
+   "what": "React component framework for drone property intelligence",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/drone-hub",
+   "numbers": "cases/drone-hub/numbers.json",
+   "summary": "Ariadne crawled Drone Hub on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Model3D initial GLB (MB)",
+     "before": "bench.model3d.p1.glbMB",
+     "after": "bench.model3d.p3.glbMB",
+     "note": "Lazy WebGL gate before click"
+    },
+    {
+     "label": "Matched-route complexity",
+     "before": "app.commonRoute.desktop.p1",
+     "after": "app.commonRoute.desktop.p3",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Wired WCAG AA/APCA-safe W3C design tokens and custom geometric SVG logo + favicon suite across app and MkDocs Pages, driving light + dark contrast failures from 64 desktop / 50 mobile (app) and 12 desktop / 6 mobile (Pages) to 0 across every surface.",
+    "Added click-to-launch LazyViewerGate on Model3D and VoxelTerrain, dropping Model3D initial transfer from 10.45 MB GLB + 415 KB JS to 0 B GLB + 227 KB JS (-61% settle time) with 0 px mobile WebGL overflow.",
+    "Rebuilt /framework discovery with category pills, / and Cmd+K quick-jump palette, Cards/List toggle, 14 bespoke SVG schematics, docked mobile VideoTour minimap, and a How It Fits strip.",
+    "Replaced internal engineering prose at the top of /docs/components/* with a buyer- and developer-facing Reference Card (live demo CTA, copy-paste install bar, controls, privacy boundary), cutting layer-viewer docs complexity from 44.3 to 20.4."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Pages overall mean peaked slightly higher in Pass 2 (6.32) than Pass 3 (6.20) because Pass 3 replaced the 14 individual Pages component cards with a compact table to drop complexity below Pass 1 (33.1 to 26.3 desktop); on narrow phone screens (<600px) that compact table still scrolls horizontally. One pre-existing base-branch test in public/layer-viewer-samples/2806-prado/manifest.test.ts fails when system python3 lacks rio_cogeo.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/drone-hub/pull/4"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/drone-hub"
+    }
+   ],
+   "images": [
+    {
+     "name": "gallery",
+     "kind": "desktop",
+     "caption": "Gallery, desktop"
+    },
+    {
+     "name": "gallery-mobile",
+     "kind": "phone",
+     "caption": "Gallery, phone"
+    },
+    {
+     "name": "pages",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "mapstack-us",
+   "status": "published",
+   "name": "MapStack US",
+   "what": "Open-source US cartographic explorer to stack 41 public datasets across 512 cities",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/mapstack-us",
+   "numbers": "cases/mapstack-us/numbers.json",
+   "summary": "Ariadne audited MapStack US across desktop and phone for three measured passes on both the Next.js app and GitHub Pages site. Contrast failures dropped from 209 to 0 on the app and 12 to 0 on Pages, /advanced complexity fell from 59.7 to 48.4, 96x60 512-city heatmap interpolation sped up 3.19x, and all 30 simulated personas improved on both surfaces (Wilcoxon p=1.7e-06).",
+   "metrics": [
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop app"
+    },
+    {
+     "label": "Common-route complexity, desktop",
+     "before": "app.p1.desktop.commonRouteComplexity",
+     "after": "app.p3.desktop.commonRouteComplexity",
+     "note": "4 common routes; /advanced 59.7 -> 48.4"
+    },
+    {
+     "label": "App simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10 (30/30 improved)"
+    },
+    {
+     "label": "Pages simulated panel score",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "GitHub Pages, 30 personas (30/30 improved)"
+    }
+   ],
+   "changed": [
+    "Eliminated all WCAG AA contrast failures in light and dark modes (app 209 -> 0; GitHub Pages 12 -> 0) using a unified Survey Navy & Meridian Copper token system and a new hand-drawn 3-layer SVG logo.",
+    "Redesigned layer discovery and overlay controls with 6 topic filter pills, starter stacks, inline reorder/visibility/opacity/invert controls with reduced-motion transitions, and numeric 0/50/100 gradient legends.",
+    "Slashed /advanced comparison-table complexity from 59.7 to 48.4 via a Compact numeric + progress-bar cell view, sticky City column, and pagination while preserving all 126 Playwright E2E contracts.",
+    "Accelerated 512-city 96x60 canvas IDW heatmap computation 3.19x (10.40 ms -> 3.26 ms) via Float32Array interpolation and cached Path2D state clips, with zero-recompute opacity and scale inversion."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Raw desktop mean complexity on the app moved from 36.5 to 36.6 due to city-state sampling while common-route mean dropped 36.0 to 33.9; all 512 SVG city markers remain DOM nodes.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/mapstack-us/pull/2"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/mapstack-us"
+    }
+   ],
+   "images": [
+    {
+     "name": "app-desktop",
+     "kind": "desktop",
+     "caption": "Map app, desktop"
+    },
+    {
+     "name": "app-mobile",
+     "kind": "phone",
+     "caption": "Map app, phone"
+    },
+    {
+     "name": "pages-desktop",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "allergy-locator",
+   "status": "published",
+   "name": "Allergy Locator",
+   "what": "Interactive US allergen severity atlas",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/allergy-locator",
+   "numbers": "cases/allergy-locator/numbers.json",
+   "summary": "Ariadne crawled Allergy Locator on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Mean screen complexity, desktop",
+     "before": "app.p1.desktop.meanComplexity",
+     "after": "app.p3.desktop.meanComplexity",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Heaviest screen, phone",
+     "before": "app.p1.mobile.maxComplexity",
+     "after": "app.p3.mobile.maxComplexity",
+     "note": "max complexity, 390 px"
+    },
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Botanical Atlas light/dark semantic tokens eliminated all 306 desktop and 423 mobile contrast failures across the interactive map, Care access, About, and GitHub Pages (0/0 light and dark).",
+    "Pre-allocated pixel buffers, 256-entry RGB lookup tables, and memoized city markers cut Timeframe->June re-interpolation from 187.2 ms to 50.9 ms (3.7x faster) and city clicks from 226.9 ms to 109.6 ms (2.1x faster).",
+    "Colorblind-safe Okabe-Ito/Viridis composite palettes, labeled 0-50-100 gradient legends, deuteranopia-safe G/W/T/M badges, semantic h1/h2 outlines, bulk allergen Select all/Clear + presets, and an accessible 168-city CSV ranking table lifted all 30/30 app panel personas (4.83 -> 5.82, Wilcoxon z=4.78, p=1.7e-6; accessibility 4.10 -> 5.87).",
+    "GitHub Pages passed every overhaul gate criterion: 0 contrast failures, complexity down from 22.0 to 19.9 desktop / 17.8 mobile, and all 6 cohort means and floors strictly above baseline (5.82 -> 6.56, Wilcoxon z=4.53, p=5.9e-6)."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. App max complexity on the densest My map state rose slightly (53.3 to 55.8 desktop, 50.4 to 55.3 mobile) after adding the accessible 168-city rankings table, bulk allergen controls, and inline shortcuts drawer, even as mean complexity fell (49.0 to 43.5 desktop, 47.4 to 43.0 mobile) and all 30/30 panel personas improved.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/allergy-locator/pull/32"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/allergy-locator"
+    }
+   ],
+   "images": [
+    {
+     "name": "map-desktop",
+     "kind": "desktop",
+     "caption": "Map, desktop"
+    },
+    {
+     "name": "map-mobile",
+     "kind": "phone",
+     "caption": "Map, phone"
+    },
+    {
+     "name": "pages-hero",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  },
+  {
+   "id": "medical-study-tracker",
+   "status": "published",
+   "name": "Medical Study Tracker",
+   "what": "Ranks paid clinical-trial studies by cash kept, payout speed and downtime",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/medical-study-tracker",
+   "numbers": "cases/medical-study-tracker/numbers.json",
+   "summary": "Ariadne crawled the Medical Study Tracker app and its GitHub Pages site on desktop and phone, three measured passes each, with a simulated 30-persona panel after every pass. The app went from a form-first page to a rankings workspace, with a brand system, an SVG logo, keyboard shortcuts and CSV export.",
+   "metrics": [
+    {
+     "label": "Mean screen complexity, desktop",
+     "before": "app.p1.desktop.meanComplexity",
+     "after": "app.p3.desktop.meanComplexity",
+     "note": "0 to 100, lower is calmer"
+    },
+    {
+     "label": "Heaviest screen, phone",
+     "before": "app.p1.mobile.maxComplexity",
+     "after": "app.p3.mobile.maxComplexity",
+     "note": "max complexity, 390 px"
+    },
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Simulated panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "App contrast failures fell from 53 light and 9 dark (desktop) to 0 on every screen in both themes. Mean control count fell from 55 to 32 per screen.",
+    "The rankings page leads with the top result and a ranked list, and profile, add-study and planner open as dialogs. Every page stays one tap away on mobile.",
+    "The repo had only a default favicon. It now ships a real SVG logo, W3C-style design tokens and self-hosted Geist.",
+    "The Pages site is rebuilt on the same brand with an interactive 3-mode ranking demo. The Pages mean complexity ended level with the original (18.5), not lower."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Mean complexity went up slightly from Pass 2 to Pass 3 in the app (24.6 to 25.2 desktop) and ended level with the original on Pages (18.5). The power-user cohort stays the weakest, at 5.90 against 7.10 for first-time evaluators. Cohorts 4 and 5 dipped from Pass 2 to Pass 3 while staying above Pass 1.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/medical-study-tracker/pull/3"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/medical-study-tracker"
+    }
+   ],
+   "images": [
+    {
+     "name": "rankings",
+     "kind": "desktop",
+     "caption": "Rankings, desktop"
+    },
+    {
+     "name": "rankings-mobile",
+     "kind": "phone",
+     "caption": "Rankings, phone"
+    },
+    {
+     "name": "applications",
+     "kind": "desktop",
+     "caption": "Applications"
+    }
+   ]
+  },
+  {
+   "id": "consus",
+   "status": "published",
+   "name": "Consus",
+   "what": "Decision and knowledge surface",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/consus",
+   "numbers": "cases/consus/numbers.json",
+   "summary": "Ariadne crawled Consus on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Decisions home, phone",
+     "before": "app.route.home.mobile.p1",
+     "after": "app.route.home.mobile.p3",
+     "note": "matched route /, complexity, lower is calmer"
+    },
+    {
+     "label": "Simulated panel score, app",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    },
+    {
+     "label": "Simulated panel score, landing page",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Phone layout: the KB page was ~1017 px wide with a clipped nav; it now fits 390 px with a bottom tab bar and a single View menu for client, theme and skin.",
+    "Every tab got a URL (/inbox, /projects, /kb, /docs, /events), so a link, refresh or the Back button lands where you were; before, everything lived at one route.",
+    "Contrast: 5 light and 4 dark failures went to 0 and 0, driven by W3C tokens generated into the theme and tested for WCAG AA on every text pairing.",
+    "A real logo replaced a favicon-only identity: an open C around a gold grain, in light and dark, favicon and app icons."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Pages mean complexity rose from 22 to 36.5 on the same single route (the old page was one near-empty screen; the new one is a full landing page), so the complexity gate was missed there. On the app, the home route's desktop complexity rose from 29.1 to 29.9, and the Events screen got heavier (max 36 to 42.4). The Pages install flow was never detected in any pass.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/consus/pull/222"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/consus"
+    }
+   ],
+   "images": [
+    {
+     "name": "decisions-desktop",
+     "kind": "desktop",
+     "caption": "Decisions, desktop"
+    },
+    {
+     "name": "decisions-mobile",
+     "kind": "phone",
+     "caption": "Decisions, phone"
+    },
+    {
+     "name": "kb-desktop",
+     "kind": "desktop",
+     "caption": "Knowledge base"
+    },
+    {
+     "name": "projects-desktop",
+     "kind": "desktop",
+     "caption": "Projects"
+    }
+   ]
+  },
+  {
+   "id": "minerva",
+   "status": "published",
+   "name": "Minerva",
+   "what": "Headless idea-to-plan engine",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/minerva",
+   "numbers": "cases/minerva/numbers.json",
+   "summary": "Ariadne crawled Minerva on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Landing page contrast failures, desktop",
+     "before": "pages.p1.desktop.contrastFails",
+     "after": "pages.p3.desktop.contrastFails",
+     "note": "light + dark, WCAG 2 and APCA"
+    },
+    {
+     "label": "Report dead ends",
+     "before": "app.p1.desktop.deadEnds",
+     "after": "app.p3.desktop.deadEnds",
+     "note": "screens with no way forward"
+    },
+    {
+     "label": "Report panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    },
+    {
+     "label": "Landing page panel score",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "The offline report went from a table of instance metadata with parked runs buried below it to a verdict first: '2 runs waiting for your answer, 1 stuck', then a card per parked run with its question and a click-to-select resume command.",
+    "Landing page contrast failures went from 26 light and 7 dark to 0 and 0 by moving muted greys onto tokens that hold 4.5:1.",
+    "The landing page gained an interactive park-and-resume preview: pick an answer and watch the sample run resume and its stories change.",
+    "The report's dead end is gone: it now links to the docs, to its own sections and back to the source."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. The report's complexity score went UP, 6.0 to 18.3 on the same single route, because the baseline was a static page with no controls and the redesign added navigation, links and explanations; the panel scored that trade higher but the complexity gate was not met. Landing page complexity also rose slightly, 25.4 to 26.4, because the crawl now reaches tab and demo states.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/minerva/pull/132"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/minerva"
+    }
+   ],
+   "images": [
+    {
+     "name": "report",
+     "kind": "desktop",
+     "caption": "Run report, desktop"
+    },
+    {
+     "name": "report-mobile",
+     "kind": "phone",
+     "caption": "Run report, phone"
+    },
+    {
+     "name": "landing",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
+  }
+ ]
+}

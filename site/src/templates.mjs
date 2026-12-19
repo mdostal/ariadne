@@ -74,6 +74,7 @@ ${o.noindex ? '<meta name="robots" content="noindex">\n' : `<link rel="canonical
 <meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="${ogType}">
 <meta property="og:site_name" content="Ariadne">
+<meta property="og:locale" content="en_US">
 <meta property="og:title" content="${esc(o.ogTitle ?? title)}">
 <meta property="og:description" content="${esc(o.description)}">
 <meta property="og:url" content="${esc(canonical)}">
@@ -85,6 +86,7 @@ ${o.noindex ? '<meta name="robots" content="noindex">\n' : `<link rel="canonical
 <meta name="twitter:title" content="${esc(o.ogTitle ?? title)}">
 <meta name="twitter:description" content="${esc(o.description)}">
 <meta name="twitter:image" content="${SITE.url}og.png">
+<meta name="twitter:image:alt" content="The Ariadne logo and the line: map, measure, chart, guide and diff a web app's UI.">
 <link rel="icon" href="${b}favicon.svg" type="image/svg+xml">
 <link rel="icon" href="${b}favicon.png" type="image/png" sizes="any">
 <link rel="apple-touch-icon" href="${b}favicon.png">
@@ -101,6 +103,7 @@ ${o.head ?? ''}<script>try{var t=localStorage.getItem('ariadne-theme');if(t==='l
   <nav class="site-nav" aria-label="Main">
    <a href="${b}docs/"${cur('docs')}>Docs</a>
    <a href="${b}story/"${cur('story')}>Story</a>
+   <a href="${b}cases/"${cur('cases')}>Cases</a>
    <a href="${SITE.repo}">${ICON.github}<span class="gh-text">GitHub</span><span class="vh"> (Ariadne on GitHub)</span></a>
   </nav>
   <button class="theme-btn" type="button" data-theme-btn aria-label="Colour theme: auto. Change theme">${ICON.theme}<span class="lbl">Theme: auto</span></button>
@@ -123,6 +126,7 @@ ${o.body}
      <li><a href="${SITE.release}">Release ${SITE.version}</a></li>
      <li><a href="${SITE.repo}/issues">Issues</a></li>
      <li><a href="${SITE.blob('LICENSE')}">MIT licence</a></li>
+     <li><a href="https://tools.mdostal.com/">More tools</a></li>
     </ul>
    </div>
    <div>
@@ -138,15 +142,17 @@ ${o.body}
     <h2>Read</h2>
     <ul>
      <li><a href="${b}story/">The self-redesign story</a></li>
+     <li><a href="${b}cases/">Case studies</a></li>
      <li><a href="${b}docs/decisions/">Decisions</a></li>
      <li><a href="${b}docs/research/">Build-vs-buy research</a></li>
     </ul>
    </div>
   </div>
-  <p class="fine">Fonts: Jost, Source Sans 3 and Source Code Pro, under the SIL Open Font License, served from this site. No trackers, no cookies.</p>
+  <p class="fine">Case studies use fictional data only; simulated panel scores are marked as such. Fonts: Jost, Source Sans 3 and Source Code Pro, under the SIL Open Font License, served from this site. No trackers, no cookies.</p>
  </div>
 </footer>
 <script src="${b}assets/site.js?v=${o.assetVersion}" defer></script>
+<script type="module" src="${b}assets/motion.js?v=${o.assetVersion}"></script>
 ${o.scripts ?? ''}</body>
 </html>
 `;

@@ -1,0 +1,55 @@
+{
+ "cohort": 5,
+ "personas": [
+  {
+   "id": 21,
+   "name": "Linear/Raycast Minimalist",
+   "clarity": 7,
+   "flow_efficiency": 7,
+   "visual_craft_motion": 7,
+   "accessibility": 5,
+   "delight_fun": 6,
+   "would_recommend": 7
+  },
+  {
+   "id": 22,
+   "name": "Motion & Micro-Interaction Designer",
+   "clarity": 6,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 5,
+   "accessibility": 5,
+   "delight_fun": 5,
+   "would_recommend": 5
+  },
+  {
+   "id": 23,
+   "name": "Typography & Editorial Critic",
+   "clarity": 7,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 7,
+   "accessibility": 4,
+   "delight_fun": 6,
+   "would_recommend": 6
+  },
+  {
+   "id": 24,
+   "name": "Playful Brand / Delight Advocate",
+   "clarity": 7,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 6,
+   "accessibility": 5,
+   "delight_fun": 4,
+   "would_recommend": 5
+  },
+  {
+   "id": 25,
+   "name": "Empty-State & Onboarding Specialist",
+   "clarity": 7,
+   "flow_efficiency": 7,
+   "visual_craft_motion": 6,
+   "accessibility": 5,
+   "delight_fun": 5,
+   "would_recommend": 6
+  }
+ ]
+}

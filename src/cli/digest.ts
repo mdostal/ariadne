@@ -5,6 +5,7 @@
 //
 // `--contrast <file>` joins that contrast report (`ariadne contrast`, src/contrast.ts); without it,
 // a contrast.json in the run directory is joined when there is one. Either way it only reads a file.
+// So is results.json, the crawler's result-goal probe (src/result-goal.ts), for flows with `goal.result`.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -12,6 +13,7 @@ import { loadConfig, validate } from '../config.ts';
 import { readContrast } from '../contrast.ts';
 import { measure } from '../digest.ts';
 import { measuresMarkdown, writeMeasuresSqlite } from '../digest-out.ts';
+import { readResults } from '../result-goal.ts';
 import { readGraphJson, writeFileAtomic } from '../store.ts';
 import { graphPaths } from './run-paths.ts';
 
@@ -53,7 +55,9 @@ export function digestCommand(rest: string[]): number {
   const contrastFile = values.contrast ?? join(runDir, 'contrast.json');
   const contrast = existsSync(contrastFile) ? readContrast(contrastFile) : null;
   if (values.contrast && !contrast) throw new Error(`no contrast report at ${values.contrast}`);
-  const report = measure(graph, cfg.measure, contrast, cfg.safety.allowedOrigins);
+  // flow-result-goal: the crawler's result probe (results.json next to graph.json), when there is one.
+  const results = readResults(runDir, graph.snapshot.id);
+  const report = measure(graph, cfg.measure, contrast, cfg.safety.allowedOrigins, results);
   const outFile = values.out ?? join(runDir, 'measures.json');
   writeFileAtomic(outFile, JSON.stringify(report, null, 2));
   const sqlite = join(runDir, 'graph.sqlite');

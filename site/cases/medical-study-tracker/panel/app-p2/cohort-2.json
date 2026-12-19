@@ -1,0 +1,55 @@
+{
+ "cohort": 2,
+ "personas": [
+  {
+   "id": 6,
+   "name": "Keyboard-Only Triage Speedrunner",
+   "clarity": 7,
+   "flow_efficiency": 5,
+   "visual_craft_motion": 7,
+   "accessibility": 6,
+   "delight_fun": 4,
+   "would_recommend": 5
+  },
+  {
+   "id": 7,
+   "name": "High-Volume Batch Processor",
+   "clarity": 6,
+   "flow_efficiency": 3,
+   "visual_craft_motion": 6,
+   "accessibility": 6,
+   "delight_fun": 3,
+   "would_recommend": 3
+  },
+  {
+   "id": 8,
+   "name": "Multi-Tab Workflow Juggler",
+   "clarity": 7,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 7,
+   "accessibility": 6,
+   "delight_fun": 5,
+   "would_recommend": 6
+  },
+  {
+   "id": 9,
+   "name": "CLI + UI Hybrid Developer",
+   "clarity": 6,
+   "flow_efficiency": 4,
+   "visual_craft_motion": 7,
+   "accessibility": 6,
+   "delight_fun": 4,
+   "would_recommend": 4
+  },
+  {
+   "id": 10,
+   "name": "Data/Analytics Reviewer",
+   "clarity": 8,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 7,
+   "accessibility": 6,
+   "delight_fun": 6,
+   "would_recommend": 6
+  }
+ ]
+}

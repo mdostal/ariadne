@@ -113,7 +113,95 @@ A flow that cannot be resolved reports `found: false` and a `reason`, such as "g
 reachable", "step 2 /checkout/ not found from state …" or "final action /publish/ not found".
 
 **Long flows:** a flow is long when any measure reaches `measure.thresholds.flow.*`. The defaults
-are steps 10, clicks 10, typingFields 8 and screens 6.
+are steps 10, clicks 10, typingFields 8, screens 6 and, for flows with a result goal, resultMs 3000
+(`timeToResultMs` has no default).
+
+### Result goals
+
+Some results change neither the route nor the page's structure: a button that starts a camera
+preview, a mic meter, an echo test, "Run full check", an "Install" link that jumps to `#quickstart`,
+a toast, a status line in an `aria-live` region. The crawl records no edge for such a press, so a
+`goal.route` flow cannot see it and `finalAction` is reported "not found". A **result goal** says
+what "done" looks like instead, and Ariadne presses the final action to check it:
+
+```json
+{
+  "measure": {
+    "flows": [
+      { "name": "check the camera", "goal": { "route": "^/camera", "result": { "selector": "video.preview", "timeoutMs": 8000 } }, "finalAction": "start preview" },
+      { "name": "run the full check", "goal": { "route": "^/assistant", "result": { "liveRegion": true } }, "finalAction": "run full check" },
+      { "name": "mute the mic", "goal": { "result": { "attribute": { "selector": "#mute", "name": "aria-pressed", "value": "^true$" } } }, "finalAction": "^mute$" },
+      { "name": "install", "goal": { "result": { "urlHash": "^#quickstart$" } }, "finalAction": "^install$" }
+    ],
+    "thresholds": { "flow": { "steps": 6, "resultMs": 2000, "timeToResultMs": 8000 } }
+  }
+}
+```
+
+`goal.result` takes at least one signal; the first that fires after the press wins:
+
+| Signal | Fires when |
+|---|---|
+| `selector` | An element matching this CSS selector becomes visible. One that was already visible before the press does not count. |
+| `text` | This regex matches more of the page's visible text, or of a live region's text, than before the press. |
+| `role` (+ `name`) | One more element with this ARIA role (and accessible name regex) is exposed than before. |
+| `liveRegion: true` | An `aria-live` (polite or assertive), `role=status`, `role=alert`, `role=log` or `<output>` region announces new, non-empty text. |
+| `attribute` | `{ selector, name, value }`: a matching element's attribute (or, when it has none by that name, its DOM property, such as `video.readyState`) starts to match the `value` regex. |
+| `urlHash` | `location.hash` matches this regex and differs from before the press. |
+
+**Camera and microphone.** A headless Chromium has no camera or microphone, so a "Start preview"
+or "Listen" button only shows its error. Set `"fakeMediaDevices": true` (top level of the crawl
+config, default false) to launch it with a fake camera and microphone it grants without a prompt
+(`--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`). The flag is part of
+`configHash` only when true. Pick a signal that only success gives (the video's `readyState`
+property, a "Stop preview" button), not the status line, which also announces the error.
+
+`timeoutMs` (100 to 120000, default 10000) is how long to wait after the press. A `goal` can
+combine a route and a result (route first, then result on that screen); a `goal` with only
+`result` is reached on the start state. `finalAction` is matched against the edge label
+(`click button "Start preview"`) or the control's accessible name, among the visible, enabled
+controls of the goal screen. Without `finalAction` nothing is pressed and the result is awaited on
+the goal screen as loaded.
+
+**When it runs.** After a crawl session that ends by itself (the frontier is empty or a budget is
+spent; not a stop, nor the session limit of a chunked crawl), the crawler replays each result flow
+on the graph it crawled: the start state, then the same shortest path the digest measures, then the
+press, with every safety layer of the crawl in force. It writes `results.json` next to
+`graph.json`. `ariadne digest`, `ariadne measure` (`scores.json`, field `results`) and the chart
+read it. Nothing is added to the graph. Changing a result goal does not change `configHash`, but
+the outcome of an older probe is not used for a changed flow (it is matched by name and a hash of
+start, via, goal and finalAction): re-crawl to probe it.
+
+**Safety.** The final action is judged like any control: a risky one (destructive or action
+patterns, form submits, outbound, session) is not pressed, and the flow is `blocked-by-safety`
+(`safety.allowPatterns` can allow it). A link to an excluded route or one robots.txt disallows is
+not followed either. A press that sends a write `safety.blockMutatingRequests` refuses (outside
+`safety.mutatingAllowPatterns`) makes the flow `blocked-by-safety`, even if a signal fired: it is
+never silently passed. Refused analytics requests and beacons are listed, not counted.
+
+**Status** (`resultStatus` on every flow; `result.status`):
+
+| Status | Meaning |
+|---|---|
+| `reached` | The final action was pressed and a signal fired. The flow is found. |
+| `result-timeout` | Pressed; no signal within `timeoutMs`. |
+| `final-action-not-found` | No visible, enabled control on the goal screen matches `finalAction` (or it could not be pressed). |
+| `blocked-by-safety` | Not pressed (risky), or its press sent a refused write. |
+| `not-reached` | The route part is not in the graph, or its replay failed. |
+| `not-probed` | No `results.json`, or none for this version of the flow (the crawl was interrupted, or ran before the goal was added). |
+| `route-only` | The flow has no result goal: measured from the graph as before. |
+
+Every flow with a result goal stays in the digest whatever its status: one that is not `reached`
+is `found: false` with `reason` `result <status>: <why>`, and the markdown digest lists it under
+"Result goals" and counts it as "not measurable".
+
+**Measures.** `steps` (and `clicks`) count the final press as a step, like a `finalAction` edge.
+`result.resultMs` is press to signal; `result.timeToResultMs` is flow start (loading the start
+screen) to signal, without Ariadne's polite pauses (`politeness.actionDelayMs`) but with its settle
+waits after each step (network idle, then a stable page), so compare it between passes of the same
+config rather than read it as a stopwatch. Both are in ms, polled every 50 ms. Both feed
+`measure.thresholds.flow` (`resultMs`, `timeToResultMs`), so a slow result makes a flow long like a
+long route does.
 
 ### Dead ends
 
