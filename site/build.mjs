@@ -21,7 +21,7 @@ import diff from 'highlight.js/lib/languages/diff';
 import { SITE, esc, page, foldSvg } from './src/templates.mjs';
 import { homeBody } from './src/pages/home.mjs';
 import { DOC_INFO, FOLDER_INFO, GROUPS, docsIndexBody } from './src/pages/docs-index.mjs';
-import { casesBody, resolveCase } from './src/pages/cases.mjs';
+import { caseBody, casesBody, resolveCase } from './src/pages/cases.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..');
@@ -327,7 +327,7 @@ emit(
     ogTitle: 'Ariadne: walk the whole app before your users do',
     description: SITE.description,
     head: `<link rel="stylesheet" href="${BASE}assets/home.css?v=${assetVersion}">\n`,
-    body: homeBody(BASE, highlight),
+    body: homeBody(BASE, highlight, { caseCount: JSON.parse(readFileSync(join(HERE, 'cases/cases.json'), 'utf8')).cases.filter((c) => c.status === 'published').length }),
     scripts: `<script src="${BASE}assets/fold.js?v=${assetVersion}" defer></script>\n`,
   }),
 );
@@ -383,12 +383,36 @@ emit(
   P({
     path: 'cases/',
     title: 'Case studies',
-    description: 'Apps Ariadne crawled, measured, redesigned and crawled again, with the numbers from each crawl and how they were measured.',
+    description: `${cases.length} apps Ariadne crawled, measured, redesigned and crawled again, with the numbers from each crawl and how they were measured.`,
     nav: 'cases',
     head: `<link rel="stylesheet" href="${BASE}assets/home.css?v=${assetVersion}">\n`,
     body: casesBody(BASE, cases),
   }),
 );
+// One page per case. A case folder (cases/<id>/: numbers, the crawl metrics and panel scores they cite,
+// and the before/after screenshots) is published as it is, so every source on the page can be opened.
+cases.forEach((c, i) => {
+  const dir = join(HERE, 'cases', c.id);
+  if (existsSync(dir)) cpSync(dir, join(OUT, 'cases', c.id), { recursive: true });
+  for (const im of c.images ?? []) {
+    for (const side of ['before', 'after']) {
+      if (!existsSync(join(dir, 'img', `${im.name}-${side}.webp`))) throw new Error(`cases: ${c.id} lists image ${im.name}-${side}.webp, which cases/${c.id}/img/ does not have`);
+    }
+  }
+  const first = c.metrics[0];
+  const desc = `${c.what}. ${first.label}: ${first.before} to ${first.after}. ${c.summary}`;
+  emit(
+    `cases/${c.id}/`,
+    P({
+      path: `cases/${c.id}/`,
+      title: `${c.name}: case study`,
+      description: desc.length > 200 ? `${desc.slice(0, 200).replace(/\s+\S*$/, '')}…` : desc,
+      nav: 'cases',
+      head: `<link rel="stylesheet" href="${BASE}assets/home.css?v=${assetVersion}">\n`,
+      body: caseBody(BASE, c, { prev: cases[i - 1], next: cases[i + 1] }),
+    }),
+  );
+});
 
 // ---------- 404 ----------
 emit(

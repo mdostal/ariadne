@@ -422,23 +422,146 @@ a.release:hover {
 }
 
 
-/* case studies page (loaded with this file) */
+/* ---------- case studies (loaded with this file) ---------- */
 .cases-hero .wrap {
   display: block;
 }
 .cases-hero .lead {
-  margin-bottom: 0;
+  margin-bottom: var(--space-4);
 }
-.case {
-  max-width: 880px;
-  padding: var(--space-8) 0 var(--space-12);
+.cases-count {
+  margin: 0;
+  color: var(--ink-soft);
+}
+.cases-count strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.case-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-4);
+}
+.case-card > a {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--paper-raised);
+  border: 1px solid var(--hair);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color var(--mk-fast) ease, transform var(--mk-base) var(--mk-ease-out), box-shadow var(--mk-base) var(--mk-ease-out);
+}
+.case-card > a:hover {
+  border-color: var(--field-border);
+  transform: translateY(-2px);
+  box-shadow: var(--mk-rest-shadow), 0 10px 24px -16px rgb(0 0 0 / 0.45);
+}
+.case-card > a:focus-visible {
+  outline-offset: 2px;
+}
+.cc-shot {
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
   border-bottom: 1px solid var(--hair);
+  background: var(--paper);
 }
-.case:first-child {
-  padding-top: 0;
+.cc-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
 }
-.case:last-child {
-  border-bottom: 0;
+.cc-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  flex: 1;
+}
+.cc-what {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  color: var(--steel-text);
+}
+.cc-name {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-display);
+  color: var(--link);
+}
+.cc-fig {
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+.cc-num {
+  white-space: nowrap;
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.cc-go {
+  margin-top: auto;
+  padding-top: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--font-weight-semibold);
+  color: var(--link);
+}
+.cc-go svg {
+  width: 18px;
+  height: 18px;
+  transition: transform var(--mk-fast) var(--mk-ease-out);
+}
+.case-card > a:hover .cc-go svg {
+  transform: translateX(3px);
+}
+.how {
+  margin-top: var(--space-12);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--hair);
+  max-width: 72ch;
+}
+.how ul {
+  padding-inline-start: 1.25em;
+}
+.how li + li {
+  margin-top: var(--space-2);
+}
+
+/* one case */
+.case-page {
+  padding-top: var(--space-8);
+}
+.crumbs {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  color: var(--steel-text);
+  margin-bottom: var(--space-6);
+}
+.crumbs a {
+  display: inline-block;
+  padding: var(--space-2) 0;
+}
+.case h1 {
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+  font-weight: var(--font-weight-semibold);
+  margin: 0 0 var(--space-4);
 }
 .case .lede {
   font-size: var(--text-lg);
@@ -447,26 +570,210 @@ a.release:hover {
   max-width: 65ch;
 }
 .case .tiles {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
 }
-.case h3 {
-  margin: var(--space-8) 0 var(--space-2);
+.tile .num {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.tile-check {
+  width: 0.8em;
+  height: 0.8em;
+  margin-left: 0.3em;
+  color: var(--ok-text, var(--link));
+}
+.case .case-h {
+  font-size: var(--text-xl);
+  margin: var(--space-8) 0 var(--space-3);
 }
 .case .changed {
   margin: 0;
   padding-inline-start: 1.25em;
-  max-width: 65ch;
+  max-width: 70ch;
 }
 .case .changed li + li {
   margin-top: var(--space-2);
 }
 .case .caveat {
   color: var(--ink-soft);
-  max-width: 65ch;
+  max-width: 70ch;
   margin: var(--space-6) 0;
 }
 .case .case-links {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+}
+.case-pager {
+  margin-top: var(--space-12);
+}
+
+/* before/after carousel (motion-kit carousel depth; a flat row without motion) */
+.pairs {
+  margin: var(--space-8) 0;
+  --mk-depth-card: min(1040px, 86vw);
+  --mk-depth-gap: var(--space-4);
+}
+.pairs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.pairs-head h2 {
+  font-size: var(--text-xl);
+  margin: 0;
+}
+.pairs-nav {
+  display: flex;
+  gap: var(--space-2);
+}
+.pairs-nav .btn {
+  min-width: 48px;
+  padding: 0 var(--space-3);
+  font-size: 1.25rem;
+}
+.pairs-hint {
+  color: var(--steel-text);
+  font-size: var(--text-sm, 0.9375rem);
+  margin: var(--space-2) 0 0;
+}
+.pairs-track {
+  list-style: none;
+  margin: 0 calc(50% - 50vw);
+  padding: var(--space-4) 0;
+  display: flex;
+  gap: var(--space-4);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  align-items: flex-start;
+}
+.pairs-track:focus-visible {
+  outline-offset: -4px;
+}
+.pairs-track > .pair {
+  flex: 0 0 var(--mk-depth-card);
+  scroll-snap-align: center;
+  background: var(--paper-raised);
+  border: 1px solid var(--hair);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  transition: transform var(--mk-base) var(--mk-ease-out), filter var(--mk-base) var(--mk-ease-out), opacity var(--mk-base) var(--mk-ease-out);
+}
+.pairs-track.mk-depth {
+  /* The strip is full-bleed, so centre the cards on the viewport, not on the column. */
+  padding-inline: calc(50vw - var(--mk-depth-card) / 2);
+  align-items: center;
+}
+.pair-cap {
+  margin: 0 0 var(--space-3);
+  font-weight: var(--font-weight-semibold);
+}
+.pair-n {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--steel-text);
+  margin-right: var(--space-2);
+}
+.pair-shots {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.pair-phone .pair-shots {
+  /* Phones sized so a phone pair is about as tall as a desktop pair. */
+  grid-template-columns: repeat(2, minmax(0, 190px));
+  justify-content: center;
+  gap: var(--space-8);
+}
+.side {
+  margin: 0;
+}
+.side figcaption {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  color: var(--steel-text);
+  margin-bottom: var(--space-1);
+}
+.side-after figcaption {
+  color: var(--madder-text);
+}
+.side a {
+  display: block;
+  border: 1px solid var(--hair);
+  line-height: 0;
+}
+.side img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@media (max-width: 720px) {
+  .pairs {
+    --mk-depth-card: 88vw;
+  }
+  .pair-shots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pair-phone .pair-shots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pairs-head {
+    flex-wrap: wrap;
+  }
+  .case-page .eyebrow::after {
+    display: none;
+  }
+}
+
+/* scroll reveal (motion.js adds rv-wait only below the fold, and never under reduced motion) */
+.rv-wait {
+  opacity: 0;
+  transform: translateY(14px);
+}
+.rv-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--mk-slow) var(--mk-ease-out), transform var(--mk-slow) var(--mk-ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv-wait {
+    opacity: 1;
+    transform: none;
+  }
+  .case-card > a,
+  .case-card > a:hover,
+  .cc-go svg,
+  .pairs-track > .pair {
+    transition: none;
+    transform: none;
+  }
+}
+html[data-motion="reduce"] .rv-wait {
+  opacity: 1;
+  transform: none;
+}
+html[data-motion="reduce"] :is(.case-card > a, .case-card > a:hover, .cc-go svg, .pairs-track > .pair) {
+  transition: none;
+  transform: none;
+}
+@media (max-width: 560px) {
+  .case .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .case .tile {
+    padding: var(--space-3);
+  }
+  .case .tile .lab,
+  .case .tile .note {
+    font-size: 0.875rem;
+  }
+  .case .tile .num {
+    font-size: var(--text-2xl);
+  }
 }
