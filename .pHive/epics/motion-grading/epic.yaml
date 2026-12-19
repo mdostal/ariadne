@@ -4,8 +4,10 @@ status: backlog
 description: >-
   Ariadne measures the motion it can safely provoke (load, hover, focus) or already sees (crawl presses), flags
   motion that is too slow, too far, too wild, missing a reduced-motion fallback, moving layout, or absent where
-  feedback is due, shows filmstrips in the review UI, and offers an advisory 30-judge motion panel. Beta: off by
-  default, outside complexity and outside ariadne check while in beta.
+  feedback is due, shows filmstrips in the review UI, and offers an advisory 30-judge motion panel. People choose
+  and the panel advises: owner picks are named preferences beside the panel's view. For a site that asks for motion
+  improvement it offers option sets per element kind (ten by default) from a public catalogue, records the picks,
+  and writes a patch. Beta: off by default, outside complexity and outside ariadne check while in beta.
 target_codebase: /pantheon/code/ariadne
 methodology: bdd
 version_bump: minor
@@ -36,6 +38,9 @@ planning_team:
     structured_outline: deferred to pickup
     collaborative_review: replaced by the independent grill pass
     concept_illustration: skipped (image tool unavailable)
+    rev3_grill: >-
+      sections 3.10 and 3.11 (owner decision 2026-12-19) are not grilled yet; grill them when the epic is picked
+      up
 planning_docs:
   research_brief: .pHive/epics/motion-grading/docs/research-brief.md
   design_discussion: .pHive/epics/motion-grading/docs/design-discussion.md
@@ -46,6 +51,15 @@ owner_questions:
   Beta exit bar: at least 80% agreement on mapped flags over the corpus plus 5 exemplar sites, and owner sign-off?
 - 'The motion panel''s own USD 20 ceiling, outside the shared USD 100: approve?'
 - Turn motion.observeCrawl on for flayr dev crawls once it lands?
+owner_decisions:
+- decided: '2026-12-19'
+  decision: >-
+    People choose; the panel advises. Motion improvement is offered as option sets (ten per kind by default, adjustable,
+    with defaults across sites) with measures and the panel as advice, and the person's pick decides.
+  evidence: >-
+    On the five option sets the owner agreed with the 30-persona panel on 2 (cards, thumbnails) and chose against
+    it on 3 (buttons: bounce 3.1/10 and fill sweep; viewer: spring zoom 3.6/10; page changes: title morph 6.4/10
+    with the thread line). Built in feat/motion-passes pass 4 (429ee71) and dostal-tools 7162ca9.
 stories:
 - id: motion-d22-contracts
   title: >-
@@ -182,3 +196,41 @@ stories:
   status: backlog-gated
   depends_on:
   - motion-calibration-corpus
+- id: motion-human-preference
+  title: >-
+    People choose, the panel advises: owner picks as named preferences beside the panel's view, and the 2026-12-19
+    divergence as the first record
+  slice: S6
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-checks
+  - motion-panel
+- id: motion-option-catalogue
+  title: >-
+    A catalogue of motion options in the dostal-tools motion kit: at least ten per kind across twelve kinds, each
+    built, tested and described
+  slice: S8
+  complexity: high
+  status: backlog
+  depends_on: []
+- id: motion-options-offer
+  title: >-
+    ariadne motion offer: when a site asks for motion improvement, option sets per element kind (ten by default),
+    judged live by people, with measures and the panel as advice
+  slice: S8
+  complexity: high
+  status: backlog
+  depends_on:
+  - motion-option-catalogue
+  - motion-human-preference
+  - motion-pass-capture
+- id: motion-picks-apply
+  title: >-
+    Apply the picks: a patch for the target site from the catalogue, with its reduced-motion block, a budget guard
+    naming the preferences, and a before/after measure
+  slice: S8
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-options-offer

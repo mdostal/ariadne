@@ -1,10 +1,11 @@
-# Design Discussion: motion-grading (rev 2, after grill round 1)
+# Design Discussion: motion-grading (rev 3: rev 2 after grill round 1, plus the owner decision of 2026-12-19)
 
 Inputs:
 - the research brief (`docs/research-brief.md`);
 - the grill record (`docs/grill-record.md`, round 1, 38 findings, each answered in §9);
 - the owner's request of 2026-12-19: "a backlog with a deep plan cycle for some epics around how we also grade motion and interaction so that it's not too excessive or too fast or too wild… that'll be kind of a beta feature in ariadne… then we can do that with the 30 agents as well so that we can learn the process and then build that into a feature";
-- the three graded motion passes on `feat/motion-passes`.
+- the three graded motion passes on `feat/motion-passes`;
+- the owner's judgement of the five option sets and request of 2026-12-19 (rev 3, sections 3.10 and 3.11): "we will OFFER these motion options… WITH ariadne with judgement and things built in to run those tools, but even the founder chose exact opposite the AI judges, so this is a solid case of why human engagement does matter and there can be preference", and "do this entire offering with full options… FOR sites when they ask to run a motion improvement — it should default to 10 options per thing but they can choose and default etc across".
 
 Target: backlog.
 
@@ -28,6 +29,8 @@ It is a **beta**:
 - deterministic.
 
 The **motion panel**, the 30-judge process the owner wants to learn, is an optional, costed, advisory layer. It reports alongside the checks and never sets them.
+
+**People choose; the panel advises** (rev 3). Taste differs by person, product and audience: the owner agreed with the panel on two of five option sets and chose against it on three. A person's pick is the decision, recorded as a named preference beside the panel's view (3.10). For a site that asks for motion improvement, Ariadne offers option sets per element kind, ten by default, from a public catalogue, and writes a patch from the picks (3.11).
 
 Success:
 1. On the fixture motion lab, every planted defect is found, nothing good is flagged, and no probe makes a request the lab forbids.
@@ -234,6 +237,58 @@ The report shows per check:
 - unmapped flags as gaps;
 - identical measures labelled differently, as panel noise.
 
+### 3.10 People choose; the panel advises (rev 3, owner decision 2026-12-19)
+
+The evidence. The owner rated the 25 options of the five sets and picked one per set:
+
+| Set | Owner's pick | Panel on that pick | Panel's pick |
+|---|---|---|---|
+| Cards | Thread edge | 8.07, 23 picks | Same |
+| Thumbnails | Lift and label, plus the scroll peek on long ones | Lift 8.4, 30 picks; peek 3.47, all 30 "too slow" | Lift and label alone |
+| Buttons | Bounce (solid), fill sweep with a light press (outline) | Bounce 3.13, all 30 "too much"; sweep 4.83 | Thread underline (7.13) |
+| Viewer | Spring zoom | 3.63, all 30 "too much" and "too slow" | Plain zoom (8.03) |
+| Into the docs | Title morph, with the thread line as a loader | 6.37, 3 picks | Thread line alone (7.9) |
+
+Two of five agree. The picks are built (`feat/motion-passes` pass 4, dostal-tools `7162ca9`).
+
+What changes:
+- **Preferences.** `scenarios/motion/preferences.yaml` per target, with a strict reader. Each entry names what it matches (a probe selector pattern or a catalogue option), the checks it allows, who picked it, when, the panel's view and the reason.
+- **Checks.** A finding that a preference names, of a check it allows, is reported with class `preference` ("Owner's pick"). It is shown but not counted with the decisive findings.
+- **Accessibility is not a preference.** No entry may allow `motion-reduced-motion`, `motion-layout` or focus parity; the reader refuses it.
+- **UI.** The pick and the panel's view sit side by side.
+- **Calibration.** The report gains a divergence section, person against panel, per option set. Agreement there is an observation about taste, not a target.
+- **Precedent.** Ariadne's own UI guard already works this way: `MOTION_PREFERENCES` in `test/ui-guard-exceptions.ts`, pass 4.
+- **D22 amendment.** The thresholds are defaults. A named preference may override them for what it names; it never does for accessibility.
+
+Story: `motion-human-preference` (S6).
+
+### 3.11 Offering motion options for any site (rev 3)
+
+When a site feels flat or asks for a motion improvement, Ariadne offers choices rather than applying its own taste.
+
+- **Catalogue** (dostal-tools motion kit, public): at least ten built options for each of twelve kinds, tested to the accessibility floor:
+  - cards, buttons, text links, images and the viewer;
+  - page changes, thumbnails, loading and progress, rows and lists;
+  - tabs and navigation, dialogs and menus, form feedback, toasts and notices.
+
+  Each option carries its spec, liveliness (calm, lively, playful) and budget fit. Story: `motion-option-catalogue`.
+- **Offer:** `ariadne motion offer`.
+  - It finds which kinds the site has from its snapshot and shows ten options per kind by default; `--per-kind` and `--kinds` change that.
+  - Each option runs live on a sample of the site's own element, with measures and, with `--panel`, the panel as advice.
+  - People rate, pick, note, and mark defaults. House defaults across sites come first and are preselected.
+  - Picks go to `motion-picks.json` (Q7); an out-of-budget pick also becomes a preference.
+  - Story: `motion-options-offer`.
+- **Apply:** `ariadne motion apply` writes a patch from the picks for a person to apply. The patch holds:
+  - the stylesheet and script;
+  - the class map;
+  - a reduced-motion block;
+  - a guard copy naming the preferences;
+  - a change-log note of whose pick each was.
+
+  It then reports before and after measures. It never pushes or edits another repository. Story: `motion-picks-apply`.
+
+The 2026-12-19 options page (`/pantheon/scratch/ariadne/motion-passes/options/`) is the prototype: sections, live demos, ratings, pick and note per set.
+
 ## 4. What Could Go Wrong
 
 - **A probe causes a side effect.** The probe interceptor blocks it (3.2), the lab proves it, and probes never press.
@@ -262,6 +317,8 @@ The report shows per check:
 1. Beta exit: the report shows at least 80 % agreement on mapped flags over the corpus plus 5 exemplar sites, and the owner signs off. Is that the bar?
 2. The panel's own $20 ceiling, outside the shared $100: approve?
 3. Crawl observation is off by default. Should flayr dev crawls turn it on once it lands?
+
+Decided by the owner on 2026-12-19: people choose and the panel advises; motion improvement is offered as option sets (ten per kind by default, adjustable, with defaults across sites). See 3.10 and 3.11.
 
 ## 7. Verification Strategy
 
