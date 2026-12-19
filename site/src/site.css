@@ -284,6 +284,15 @@ samp {
   }
 }
 
+/* ---------- page changes ---------- */
+/* A card's title becomes the next page's heading (titleMorph in templates.mjs); everything else
+   crossfades in 200 ms. Not under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
 /* ---------- buttons ---------- */
 .btn {
   display: inline-flex;
@@ -303,6 +312,7 @@ samp {
 .btn-solid {
   background: var(--btn-solid-bg);
   color: var(--btn-solid-ink);
+  --mk-bounce-shadow: color-mix(in srgb, var(--thread) 24%, transparent);
 }
 .btn-solid:hover {
   filter: brightness(1.08);
@@ -315,9 +325,9 @@ samp {
   background: transparent;
   color: var(--ink);
   border-color: var(--brass);
-}
-.btn-line:hover {
-  background: var(--paper-raised);
+  /* The fill sweep (motion.js adds .mk-sweep): the solid button's colours sweep in from the left. */
+  --mk-sweep-fill: var(--btn-solid-bg);
+  --mk-sweep-ink: var(--btn-solid-ink);
 }
 .btn svg {
   width: 18px;

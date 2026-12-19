@@ -63,6 +63,16 @@ the CLI or the snapshot format; the change is listed here.
   first click from "auto" goes to the theme opposite the system's, so it always changes what you see
   (a step that changes only the setting changes at once, with no wipe); the review UI row thread draws
   in 140 ms.
+- The owner's picks (pass 4). The owner judged the five option sets and agreed with the panel on cards
+  (thread edge) and thumbnails (lift and label), and chose against it on the rest:
+  - site: solid buttons bounce (a 2 px hop on a spring, a squash when pressed; panel 3.1 of 10), outline
+    buttons fill with a colour sweep and a light press, a picture opens in the viewer on a soft spring
+    (panel 3.6 of 10), and a doc or case card's title becomes the page heading (cross-document View
+    Transitions), with the thread line still showing during a slow load;
+  - review UI: the same bounce and fill sweep on buttons, and a thumbnail of a long page pans to its
+    bottom while the pointer rests on it (panel 3.5 of 10);
+  - the motion guard allows each pick by name (`MOTION_PREFERENCES`), with who picked it, when, and
+    what the panel thought; the same finding anywhere else is still a break of the budget.
 
 ### Site
 

@@ -1,4 +1,4 @@
-/* Copied from dostal-tools motion-kit (MIT) at 699fc62. Copy it again rather than editing it here. */
+/* Copied from dostal-tools motion-kit (MIT) at 7162ca9. Copy it again rather than editing it here. */
 /*
  * motion-kit.css: the styles behind motion-kit.js. MIT, (c) 2026 Mathew Dostal.
  *
@@ -15,6 +15,8 @@
   --mk-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   /* A light spring: a small overshoot that settles. */
   --mk-spring: linear(0, 0.21 6%, 0.62 15%, 0.9 24%, 1.04 33%, 1.07 40%, 1.04 50%, 1.01 62%, 1);
+  /* A softer spring (damping 0.7): about 5 % overshoot, for a picture landing in the viewer. */
+  --mk-spring-soft: linear(0, 0.111 4%, 0.339 8%, 0.577 12%, 0.772 17%, 0.91 21%, 0.993 25%, 1.033 29%, 1.046 33%, 1.043 38%, 1.033 42%, 1.022 46%, 1.012 50%, 1.005 54%, 1.001 58%, 1);
   --mk-lift-shadow: 0 14px 32px -10px rgb(0 0 0 / 0.35), 0 4px 10px -4px rgb(0 0 0 / 0.2);
   --mk-rest-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
@@ -607,12 +609,107 @@ html.mk-viewer-open {
   }
 }
 
+/* Bounce (solid buttons): the button hops 2 px on a light spring and squashes a little while pressed.
+   A human pick over the persona panel (2026-12-19): the panel scored it 3.1 of 10 as too much; the
+   owner rated it 5 of 5. Offer it as a choice, not a default. */
+.mk-bounce {
+  transition: transform 200ms var(--mk-ease-out), box-shadow 200ms var(--mk-ease-out);
+}
+.mk-bounce:active {
+  transform: scale(0.96, 0.94);
+  transition-duration: 70ms;
+}
+@media (hover: hover) and (pointer: fine) {
+  .mk-bounce:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 10px var(--mk-bounce-shadow, rgb(0 0 0 / 0.2));
+    transition: transform 380ms var(--mk-spring), box-shadow 200ms var(--mk-ease-out);
+  }
+  .mk-bounce:hover:active {
+    transform: translateY(0) scale(0.96, 0.94);
+    transition-duration: 70ms;
+  }
+}
+/* Fill sweep (outline buttons): colour sweeps across from the start edge and the label turns to the
+   fill's ink; a light press (2 %) makes the click land. Set --mk-sweep-fill and --mk-sweep-ink. */
+.mk-sweep {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transition: color 240ms var(--mk-ease-out), border-color 240ms var(--mk-ease-out), transform 80ms var(--mk-ease-out);
+}
+.mk-sweep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--mk-sweep-fill, currentColor);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 240ms var(--mk-ease-out);
+  pointer-events: none;
+}
+.mk-sweep:dir(rtl)::before {
+  transform-origin: right;
+}
+.mk-sweep:active {
+  transform: scale(0.98);
+}
+.mk-sweep:focus-visible {
+  color: var(--mk-sweep-ink, #fff);
+}
+.mk-sweep:focus-visible::before {
+  transform: scaleX(1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .mk-sweep:hover {
+    color: var(--mk-sweep-ink, #fff);
+    border-color: var(--mk-sweep-fill, currentColor);
+  }
+  .mk-sweep:hover::before {
+    transform: scaleX(1);
+  }
+}
+/* Scroll peek (a cropped screenshot of a tall page): resting the pointer pans the picture from its top
+   to its bottom, so the reader sees there is more below the fold; leaving pans it back. Needs an <img>
+   with object-fit: cover inside the element. A picture that fits its box does not move. Another human
+   pick: the panel found the 2.2 s pan slow (all 30), the owner wanted it for the long screenshots. */
+@media (hover: hover) and (pointer: fine) {
+  .mk-peek img {
+    object-position: top;
+    transition: object-position 500ms var(--mk-ease-out);
+  }
+  .mk-peek:hover img {
+    object-position: bottom;
+    transition: object-position var(--mk-peek-duration, 2.2s) ease-in-out 150ms;
+  }
+}
+/* Title morph (titleMorph() in motion-kit.js): the title of the card you clicked becomes the next
+   page's heading, and the rest of the page crossfades. It uses cross-document View Transitions: add
+   `@view-transition { navigation: auto; }` to both pages' CSS, inside
+   @media (prefers-reduced-motion: no-preference). Browsers without them just load the page. */
+::view-transition-group(mk-title) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--mk-ease-out);
+}
+::view-transition-old(mk-title),
+::view-transition-new(mk-title) {
+  height: 100%;
+  width: auto;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+}
+
 /* Reduced motion: the states still change (thread, label, line), nothing travels or grows. */
 @media (prefers-reduced-motion: reduce) {
-  .mk-thread-edge, .mk-thread-edge::before, .mk-link-thread, .mk-press, .mk-door, .mk-door::after { transition: none; }
-  .mk-thread-edge:hover, .mk-door:hover, .mk-press:active { transform: none; }
+  .mk-thread-edge, .mk-thread-edge::before, .mk-link-thread, .mk-press, .mk-door, .mk-door::after, .mk-bounce, .mk-sweep, .mk-sweep::before, .mk-peek img { transition: none; }
+  .mk-thread-edge:hover, .mk-door:hover, .mk-press:active, .mk-bounce:hover, .mk-bounce:active, .mk-sweep:active { transform: none; }
+  .mk-peek:hover img { object-position: top; }
   .mk-navline.is-on { animation: mk-navline-still 0s var(--mk-navline-delay, 120ms) forwards; }
 }
-html[data-motion="reduce"] :is(.mk-thread-edge, .mk-thread-edge::before, .mk-link-thread, .mk-press, .mk-door, .mk-door::after) { transition: none; }
-html[data-motion="reduce"] :is(.mk-thread-edge:hover, .mk-door:hover, .mk-press:active) { transform: none; }
+html[data-motion="reduce"] :is(.mk-thread-edge, .mk-thread-edge::before, .mk-link-thread, .mk-press, .mk-door, .mk-door::after, .mk-bounce, .mk-sweep, .mk-sweep::before, .mk-peek img) { transition: none; }
+html[data-motion="reduce"] :is(.mk-thread-edge:hover, .mk-door:hover, .mk-press:active, .mk-bounce:hover, .mk-bounce:active, .mk-sweep:active) { transform: none; }
+html[data-motion="reduce"] .mk-peek:hover img { object-position: top; }
 html[data-motion="reduce"] .mk-navline.is-on { animation: mk-navline-still 0s var(--mk-navline-delay, 120ms) forwards; }

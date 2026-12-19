@@ -94,6 +94,7 @@ ${o.noindex ? '<meta name="robots" content="noindex">\n' : `<link rel="canonical
 <link rel="preload" href="${b}fonts/jost-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${b}assets/site.css?v=${o.assetVersion}">
 ${o.head ?? ''}<script>try{var t=localStorage.getItem('ariadne-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<script type="module" blocking="render">import { titleMorph } from '${b}assets/motion-kit.js'; titleMorph({ links: '.doc-cards a, .case-card > a', title: '.cc-name, strong' });</script>
 </head>
 <body${o.bodyClass ? ` class="${o.bodyClass}"` : ''}>
 <a class="skip" href="#main">Skip to content</a>

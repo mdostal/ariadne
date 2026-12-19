@@ -138,3 +138,40 @@ export function matchedLines(text: string, re: RegExp): number[] {
   for (const m of text.matchAll(g)) out.push(text.slice(0, m.index).split('\n').length - 1);
   return out;
 }
+
+/**
+ * Motion the owner picked past the budget (motionBudget in test/ui-motion-guard.test.ts). Each one names
+ * the rules it covers (a pattern over the rule's selector) and the findings it allows there; anything
+ * else in the same rule, and the same finding anywhere else, is still caught. The panel's view stays
+ * beside the pick: people choose, the panel advises.
+ */
+export interface MotionPreference {
+  id: string;
+  selector: RegExp;
+  allows: RegExp;
+  pickedBy: string;
+  decided: string;
+  panel: string;
+  reason: string;
+}
+
+export const MOTION_PREFERENCES: readonly MotionPreference[] = [
+  {
+    id: 'bounce',
+    selector: /^\.btn-solid:hover(?::active)?:not\(\[aria-disabled="true"\]\)$|^\.btn-solid:active:not\(\[aria-disabled="true"\]\)$/,
+    allows: /380ms is over 320 ms|scale\(0\.96, 0\.94\) is outside 0\.95-1\.05/,
+    pickedBy: 'owner',
+    decided: '2026-12-19',
+    panel: 'b4 Bounce: 3.13 of 10, 30 of 30 said too much, 0 picks; the panel picked the thread underline (b5).',
+    reason: 'The owner rated the bounce 5 of 5 and picked it for solid buttons: a 2 px hop on a 380 ms spring and a 0.96 x 0.94 squash.',
+  },
+  {
+    id: 'scroll-peek',
+    selector: /^\.thumb(?::hover)? \.thumb-frame img$/,
+    allows: /transition of "object-position"|2\.2s is over 320 ms|500ms is over 320 ms/,
+    pickedBy: 'owner',
+    decided: '2026-12-19',
+    panel: 's2 Scroll peek: 3.47 of 10, 30 of 30 said too slow, 15 said too much; the panel picked lift and label (s3) alone.',
+    reason: 'The owner kept lift and label and added the scroll peek for long screenshots, so it is clear there is more below the fold.',
+  },
+];

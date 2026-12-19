@@ -12,7 +12,17 @@
    Budget: transform, opacity, colours and shadows only; nothing over 320 ms; travel at most 4 px and
    scale within 0.95-1.05; hover effects only where a real pointer can hover (so a tap never leaves a row
    stuck); and under prefers-reduced-motion nothing travels or fades: the states still change at once.
-   The running-job sweep in globals.css is the one animation, with its own exception. */
+   The running-job sweep in globals.css is the one animation, with its own exception.
+   The owner's picks (2026-12-19) go past the budget on purpose, each allowed by name in
+   MOTION_PREFERENCES (test/ui-guard-exceptions.ts) with the panel's view beside it: solid buttons
+   bounce (a 2 px hop on a spring, 380 ms, and a 0.96 x 0.94 squash), other buttons fill with a
+   colour sweep and give 2 % when pressed, and a thumbnail of a long page pans to its bottom while the
+   pointer rests on it (2.2 s), so it is clear there is more below the fold. */
+
+:root {
+  /* A light spring as linear(): a small overshoot that settles (the motion kit's --mk-spring). */
+  --motion-spring: linear(0, 0.21 6%, 0.62 15%, 0.9 24%, 1.04 33%, 1.07 40%, 1.04 50%, 1.01 62%, 1);
+}
 
 /* Rows: the thread draws down the leading edge. */
 .row { position: relative; }
@@ -54,9 +64,26 @@
   .thumb::after { opacity: 1; transform: none; }
 }
 
-/* Buttons: pressed gives a little, on touch too. */
-.btn { transition: transform 80ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms ease-out, border-color 120ms ease-out; }
-.btn:active:not([aria-disabled="true"]) { transform: scale(0.97); }
+/* Buttons: pressed gives a little, on touch too. An outline button fills with a colour sweep from
+   its start edge (keyboard focus too); a solid button squashes. */
+.btn { transition: transform 80ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms ease-out, border-color 120ms ease-out, color 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.btn:not(.btn-solid) { position: relative; isolation: isolate; overflow: hidden; }
+.btn:not(.btn-solid)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--btn-solid-bg);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+.btn:not(.btn-solid):focus-visible:not([aria-disabled="true"]) { color: var(--btn-solid-ink); }
+.btn:not(.btn-solid):focus-visible:not([aria-disabled="true"])::before { transform: scaleX(1); }
+.btn:active:not([aria-disabled="true"]):not(.btn-solid) { transform: scale(0.98); }
+.btn-solid { transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 200ms ease-out; }
+.btn-solid:active:not([aria-disabled="true"]) { transform: scale(0.96, 0.94); transition-duration: 70ms; }
 
 @media (hover: hover) and (pointer: fine) {
   .row { transition: background-color 120ms ease-out; }
@@ -68,13 +95,25 @@
   .thumb:hover .thumb-frame { transform: translateY(-3px); box-shadow: var(--shadow-popover); }
   .thumb:hover::after { opacity: 1; transform: none; }
 
-  .btn:hover:not([aria-disabled="true"]):not(.btn-solid) { background-color: color-mix(in srgb, var(--ink) 7%, var(--paper)); }
+  .btn:hover:not([aria-disabled="true"]):not(.btn-solid) { color: var(--btn-solid-ink); border-color: var(--btn-solid-bg); }
+  .btn:hover:not([aria-disabled="true"]):not(.btn-solid)::before { transform: scaleX(1); }
+  .btn-solid:hover:not([aria-disabled="true"]) {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 10px color-mix(in srgb, var(--thread) 24%, transparent);
+    transition: transform 380ms var(--motion-spring), box-shadow 200ms ease-out;
+  }
+  .btn-solid:hover:active:not([aria-disabled="true"]) { transform: translateY(0) scale(0.96, 0.94); transition-duration: 70ms; }
+
+  /* A thumbnail shows a page's fold; resting the pointer pans to the bottom of a long page. */
+  .thumb .thumb-frame img { transition: object-position 500ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .thumb:hover .thumb-frame img { object-position: bottom; transition: object-position 2.2s ease-in-out 150ms; }
   .tab { transition: color 120ms ease-out, box-shadow 160ms ease-out; }
   .tab:not([aria-current]):hover { box-shadow: inset 0 -2px 0 var(--thread); }
   .set-row-name a, a.item-title { transition: color 120ms ease-out; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .row, .row::before, .thumb .thumb-frame, .thumb::after, .btn, .tab, .set-row-name a, a.item-title { transition: none; }
-  .thumb:hover .thumb-frame, .btn:active:not([aria-disabled="true"]) { transform: none; }
+  .row, .row::before, .thumb .thumb-frame, .thumb::after, .thumb .thumb-frame img, .btn, .btn::before, .btn-solid, .tab, .set-row-name a, a.item-title { transition: none; }
+  .thumb:hover .thumb-frame, .btn:active:not([aria-disabled="true"]), .btn-solid:hover:not([aria-disabled="true"]), .btn-solid:hover:active:not([aria-disabled="true"]) { transform: none; }
+  .thumb:hover .thumb-frame img { object-position: top; }
 }
