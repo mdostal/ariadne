@@ -59,6 +59,10 @@ the CLI or the snapshot format; the change is listed here.
     a pressed solid button darkens instead of lightening;
   - review UI: the hover thread on rows and tabs is a solid 2 px line, thinner than the 3 px current
     marker (half-strength rose fell short of 3:1), and the "Open state" label is a smaller chip.
+- After pass 3 (panel mean 6.58, 7.44, 7.55 over the three passes): the theme wipe is 320 ms and the
+  first click from "auto" goes to the theme opposite the system's, so it always changes what you see
+  (a step that changes only the setting changes at once, with no wipe); the review UI row thread draws
+  in 140 ms.
 
 ### Site
 

@@ -7,7 +7,8 @@
    - a tab that is not current shows a 2 px thread underline on hover, thinner than the current tab's
      3 px one; tabs and links change colour over 120 ms rather than at once.
    Rounds 2 and 3 (2026-12-19): the thinner row thread, the touch label, the tab underline, the
-   smaller label chip and a stronger button tint came from the panel's notes.
+   smaller label chip and a stronger button tint came from the panel's notes; after round 3 the row
+   thread draws in 140 ms, because rows are hovered dozens of times a day (13 of 30 found 220 ms slow).
    Budget: transform, opacity, colours and shadows only; nothing over 320 ms; travel at most 4 px and
    scale within 0.95-1.05; hover effects only where a real pointer can hover (so a tap never leaves a row
    stuck); and under prefers-reduced-motion nothing travels or fades: the states still change at once.
@@ -59,7 +60,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .row { transition: background-color 120ms ease-out; }
-  .row::before { transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .row::before { transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .row:hover::before { transform: scaleY(1); }
 
   .thumb .thumb-frame { transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }

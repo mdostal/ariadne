@@ -13,8 +13,9 @@
 import { themeWipe, textDecode, odometer, checkmark, drawCheck, carouselDepth, whenVisible, reducedMotion, imageViewer, navProgress } from './motion-kit.js';
 
 // site.js owns the theme button; it calls this to make the change.
-// 420 ms on the site's ease-out curve: the panel found the kit's 560 ms in-out wipe slow (28 of 29).
-window.ariadneThemeWipe = (apply, event) => themeWipe(apply, { from: event, duration: 420, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+// 320 ms on the site's ease-out curve: the panel found the kit's 560 ms in-out wipe slow (28 of 29),
+// and 420 ms still the slowest motion on the site (13 of 30).
+window.ariadneThemeWipe = (apply, event) => themeWipe(apply, { from: event, duration: 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 
 const still = reducedMotion();
 
