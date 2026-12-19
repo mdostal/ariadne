@@ -1361,6 +1361,81 @@
      "caption": "Applications"
     }
    ]
+  },
+  {
+   "id": "consus",
+   "status": "published",
+   "name": "Consus",
+   "what": "Decision and knowledge surface",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/consus",
+   "numbers": "cases/consus/numbers.json",
+   "summary": "Ariadne crawled Consus on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Contrast failures, light + dark",
+     "before": "app.p1.desktop.contrastFails",
+     "after": "app.p3.desktop.contrastFails",
+     "note": "WCAG 2 and APCA, desktop"
+    },
+    {
+     "label": "Decisions home, phone",
+     "before": "app.route.home.mobile.p1",
+     "after": "app.route.home.mobile.p3",
+     "note": "matched route /, complexity, lower is calmer"
+    },
+    {
+     "label": "Simulated panel score, app",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    },
+    {
+     "label": "Simulated panel score, landing page",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "Phone layout: the KB page was ~1017 px wide with a clipped nav; it now fits 390 px with a bottom tab bar and a single View menu for client, theme and skin.",
+    "Every tab got a URL (/inbox, /projects, /kb, /docs, /events), so a link, refresh or the Back button lands where you were; before, everything lived at one route.",
+    "Contrast: 5 light and 4 dark failures went to 0 and 0, driven by W3C tokens generated into the theme and tested for WCAG AA on every text pairing.",
+    "A real logo replaced a favicon-only identity: an open C around a gold grain, in light and dark, favicon and app icons."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. Pages mean complexity rose from 22 to 36.5 on the same single route (the old page was one near-empty screen; the new one is a full landing page), so the complexity gate was missed there. On the app, the home route's desktop complexity rose from 29.1 to 29.9, and the Events screen got heavier (max 36 to 42.4). The Pages install flow was never detected in any pass.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/consus/pull/222"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/consus"
+    }
+   ],
+   "images": [
+    {
+     "name": "decisions-desktop",
+     "kind": "desktop",
+     "caption": "Decisions, desktop"
+    },
+    {
+     "name": "decisions-mobile",
+     "kind": "phone",
+     "caption": "Decisions, phone"
+    },
+    {
+     "name": "kb-desktop",
+     "kind": "desktop",
+     "caption": "Knowledge base"
+    },
+    {
+     "name": "projects-desktop",
+     "kind": "desktop",
+     "caption": "Projects"
+    }
+   ]
   }
  ]
 }
