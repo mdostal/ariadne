@@ -1,4 +1,4 @@
-// Copied from dostal-tools motion-kit (MIT) at 3ce4b1a: https://github.com/mdostal/dostal-tools/tree/main/motion-kit
+// Copied from dostal-tools motion-kit (MIT) at 699fc62: https://github.com/mdostal/dostal-tools/tree/main/motion-kit
 // Copy it again rather than editing it here.
 // motion-kit.js: named UI transitions as small, dependency-free functions. MIT, (c) 2026 Mathew Dostal.
 //
@@ -775,19 +775,21 @@ export function imageViewer(root = document, { selector = 'a[href]', open: style
     return place();
   }
   // The picture grows out of the thumbnail. A thumbnail far from the centre or much smaller than the
-  // picture would make a long, fast flight, so the trip is capped (a quarter of the short side of the
-  // window, and no smaller than 0.6 of full size) and the picture fades in over the shortened trip.
+  // picture would make a long, fast flight, so the trip is capped (14 % of the short side of the
+  // window, about 125 px on a laptop, and no smaller than 0.6 of full size) and the picture is fully
+  // there a quarter of the way in, so the page never shows through it for long.
   const flip = (from, to) => {
     let dx = from.left + from.width / 2 - (to.left + to.width / 2), dy = from.top + from.height / 2 - (to.top + to.height / 2);
     let sx = from.width / to.width, sy = from.height / to.height;
-    const max = Math.min(innerWidth, innerHeight) * 0.25, d = Math.hypot(dx, dy), far = d > max || Math.min(sx, sy) < 0.6;
+    const max = Math.min(innerWidth, innerHeight) * 0.14, d = Math.hypot(dx, dy), far = d > max || Math.min(sx, sy) < 0.6;
     if (d > max) { dx *= max / d; dy *= max / d; }
     if (far) { sx = Math.max(sx, 0.6); sy = Math.max(sy, 0.6); }
     // transform-origin is 0 0: move the top-left corner so the centre lands where it should.
     const tx = dx + (to.width * (1 - sx)) / 2, ty = dy + (to.height * (1 - sy)) / 2;
     return [
-      { transform: `translate(${tx}px, ${ty}px) scale(${sx}, ${sy})`, opacity: far ? 0 : 1 },
-      { transform: 'none', opacity: 1 },
+      { transform: `translate(${tx}px, ${ty}px) scale(${sx}, ${sy})`, opacity: far ? 0 : 1, offset: 0 },
+      ...(far ? [{ opacity: 1, offset: 0.25 }] : []),
+      { transform: 'none', opacity: 1, offset: 1 },
     ];
   };
   function openAt(k) {
@@ -812,7 +814,7 @@ export function imageViewer(root = document, { selector = 'a[href]', open: style
       const to = img.getBoundingClientRect(), from = thumbOf(a).getBoundingClientRect();
       const out = [bd.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' })];
       for (const c of [bar, cap, prev, next]) out.push(c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }));
-      if (style === 'zoom' && visible(from)) out.push(img.animate(flip(from, to).reverse(), { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }));
+      if (style === 'zoom' && visible(from)) out.push(img.animate(flip(from, to).reverse().map((k) => ({ ...k, offset: 1 - k.offset })), { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }));
       else out.push(img.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.97)' }], { duration: 150, fill: 'forwards' }));
       await Promise.all(out.map((x) => x.finished.catch(() => {})));
       dlg.close();

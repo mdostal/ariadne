@@ -52,6 +52,13 @@ the CLI or the snapshot format; the change is listed here.
   - review UI: the row hover thread is half strength so it never reads as the current-row marker,
     "Open state" is always shown on touch screens, a tab that is not current shows a faint thread
     underline on hover, and the button hover tint is stronger.
+- Pass 3, from the panel's notes on pass 2:
+  - the viewer's flight from a far thumbnail is capped nearer 125 px and the picture is opaque a quarter
+    of the way in (a 225 px flight still ghosted over the page);
+  - links and cards draw their thread in the same 220 ms; the "View larger" label is a little larger;
+    a pressed solid button darkens instead of lightening;
+  - review UI: the hover thread on rows and tabs is a solid 2 px line, thinner than the 3 px current
+    marker (half-strength rose fell short of 3:1), and the "Open state" label is a smaller chip.
 
 ### Site
 

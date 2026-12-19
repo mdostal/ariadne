@@ -1,4 +1,4 @@
-/* Copied from dostal-tools motion-kit (MIT) at 3ce4b1a. Copy it again rather than editing it here. */
+/* Copied from dostal-tools motion-kit (MIT) at 699fc62. Copy it again rather than editing it here. */
 /*
  * motion-kit.css: the styles behind motion-kit.js. MIT, (c) 2026 Mathew Dostal.
  *
@@ -542,7 +542,7 @@ html.mk-viewer-open {
       linear-gradient(currentColor, currentColor) 0 100% / 100% 1px no-repeat;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
-    transition: background-size 240ms var(--mk-ease-out);
+    transition: background-size 220ms var(--mk-ease-out);
   }
   .mk-link-thread:hover {
     background-size: 100% 2px, 100% 1px;
@@ -564,11 +564,11 @@ html.mk-viewer-open {
 .mk-door::after {
   content: attr(data-mk-label);
   position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 4px 10px;
+  left: 10px;
+  bottom: 10px;
+  padding: 5px 12px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.3;
   background: #1e2225;

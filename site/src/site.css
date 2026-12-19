@@ -307,6 +307,10 @@ samp {
 .btn-solid:hover {
   filter: brightness(1.08);
 }
+/* Pressed reads as pressed: a touch darker than at rest, never lighter than the hover. */
+.btn-solid:active {
+  filter: brightness(0.94);
+}
 .btn-line {
   background: transparent;
   color: var(--ink);
