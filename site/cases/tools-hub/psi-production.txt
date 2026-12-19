@@ -1,0 +1,8 @@
+# PageSpeed Insights (Lighthouse on Google's runners), production, 2026-12-19, after hub#13 and #14 merged
+# Run with scripts psi.sh from the tools-hub evidence folder; category scores x100.
+https://tools.mdostal.com/ mobile perf 100 a11y 100 bp 100 seo 100 | LCP 1.1 s TBT 0 ms CLS 0
+https://tools.mdostal.com/ desktop perf 100 a11y 100 bp 100 seo 100 | LCP 0.3 s TBT 0 ms CLS 0
+https://tools.mdostal.com/t/mnemosyne/ mobile perf 100 a11y 100 bp 100 seo 100 | LCP 1.6 s TBT 30 ms CLS 0
+https://tools.mdostal.com/t/mnemosyne/ desktop perf 100 a11y 100 bp 100 seo 100 | LCP 0.3 s TBT 0 ms CLS 0
+https://tools.mdostal.com/t/allergy-locator/ mobile perf 100 a11y 100 bp 100 seo 100 | LCP 1.6 s TBT 0 ms CLS 0
+https://tools.mdostal.com/t/allergy-locator/ desktop perf 100 a11y 100 bp 100 seo 100 | LCP 0.3 s TBT 0 ms CLS 0
