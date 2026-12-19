@@ -1,0 +1,103 @@
+id: motion-checks
+epic: motion-grading
+title: >-
+  Motion checks in motion.json: eight rules, MOTION_RULES_VERSION, scenarios/motion/thresholds.yaml with its own
+  strict reader, decisive and advisory classes
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S3
+depends_on:
+- motion-pass-capture
+metric:
+  applies: true
+  name: motion.lab.planted_defects_found
+  direction: up
+  unit: count of planted defects whose planned check fires with no false decisive finding
+  baseline: 0
+  target: every planted defect in /v2/motion
+  window: story test step
+  source:
+    kind: manual
+    ref: test/motion-rules.test.ts over the lab captures
+  verify_at: test
+  owner: tester
+description: >-
+  Design discussion 3.5. Add src/motion/rules.ts: pure rules over motion.json measures for motion-reduced-motion,
+  motion-autoplay (exemptions: role progressbar or status, aria-busy, 48x48 or smaller; a pause control downgrades
+  to info), motion-slow (200/400/500 ms by frequency class; infinite excluded), motion-far (hover or focus travel
+  over 8 px), motion-wild, motion-snap, motion-layout and motion-no-feedback. Classes are decisive and advisory;
+  there is no judge class. Thresholds live in scenarios/motion/thresholds.yaml with a strict reader (unknown keys
+  refused) and are pinned by a test. MOTION_RULES_VERSION is semver. Findings go into motion.json's findings[] only:
+  nothing is written to findings.json, triage or any gate while in beta. The evidence text for motion-reduced-motion
+  names WCAG 2.3.3 (AAA) and the site-setting alternative; motion-autoplay names WCAG 2.2.2 (A). Known gaps (faint
+  feedback under 3:1, no-op clicks) are listed in the docs.
+acceptance_criteria:
+- >-
+  Given each /v2/motion defect page, when the checks run, then exactly the planted check fires with the planned
+  class and severity
+- >-
+  Given good-lift, loop-with-pause and spinner, when the checks run, then no decisive finding fires (loop-with-pause
+  gives info, spinner is exempt)
+- >-
+  Given a measure exactly at each threshold and one unit over, when the rules run, then the edge is pinned by a
+  test
+- >-
+  Given a run with motion.json, when ariadne check runs, then findings.json, triage and the quality gates are unchanged
+- Given scenarios/motion/thresholds.yaml with an unknown key, when read, then it is refused
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: src/quality/rules.ts
+    purpose: Pure-rule precedent and its classes (motion does not join it in beta)
+  - path: scripts/ui-quality/thresholds.ts
+    purpose: Strict thresholds reader precedent (unknown keys refused at 76-77)
+cross_cutting:
+- concern: documentation
+  action: docs/motion.md checks table, thresholds, gaps, WCAG references
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S3; depends_on ['motion-pass-capture']

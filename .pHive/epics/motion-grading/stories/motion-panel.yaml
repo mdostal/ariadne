@@ -1,0 +1,115 @@
+id: motion-panel
+epic: motion-grading
+title: >-
+  The motion panel (advisory): 30 judges via SimMan, numbers-free prompts, its own spend limits and ledger file,
+  motion-panel.json shown beside findings
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S6
+depends_on:
+- motion-panel-simman-fit
+- motion-ui-panels
+metric:
+  applies: true
+  name: motion.panel.usd_per_run
+  direction: down
+  unit: USD
+  baseline: 1.61
+  target: at or under 1.61 for 12 probes x 30 judges
+  window: first two runs
+  source:
+    kind: manual
+    ref: motion ledger file settle lines
+  verify_at: test
+  owner: tester
+description: >-
+  Design discussion 3.8. scenarios/motion/judges.yaml holds 30 judges in 6 cohorts (from the ariadne-ui-overhaul
+  personas-30 list). A runner under scripts/motion-panel/ drives SimMan per panel-runner.md: frames and probe context
+  only, the conditions not shown named in the prompt, a cached shared prefix. Spend: scenarios/motion/spend-limits.json
+  (beta ceiling USD 20, a per-call cap from the spike's cost plus margin), the ledger module with its own file and
+  kind motion-panel, reserved per session. The key comes from Portunus via the judge-session pattern (child env
+  only, output scanned). Without a key it skips with a reason. Output motion-panel.json (advisory), shown in the
+  Motion (beta) panel as "advisory (motion panel)", never changing a finding. Never part of npm test or CI.
+acceptance_criteria:
+- Given no key, when the runner starts, then it exits with a skip reason and writes nothing
+- >-
+  Given a session whose estimate exceeds the remaining ceiling, when it starts, then it refuses before any call
+- >-
+  Given a finished panel, when motion-panel.json is read, then each probe has a mean, cohort means, too_much/too_slow/too_subtle
+  counts and notes, and the UI labels it advisory
+- >-
+  Given the prompt sent, when inspected in a test with a stub, then it contains no measured numbers and names the
+  unseen conditions
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: ui-design
+  description: >-
+    Delegate to /design for wireframes (atomic external call; see skills/design/SKILL.md). Beta label, still filmstrip,
+    fits the UI motion guard.
+  agent: ui-designer
+  delegates_to: design
+  depends_on:
+  - behavior-spec
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - ui-design
+  inputs:
+  - source: step_output
+    step: ui-design
+    key: wireframe_brief
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: scripts/ui-quality/judge-session.ts
+    purpose: The only place a key is held; copy its pattern
+  - path: scripts/ui-quality/ledger.ts
+    purpose: Reserve and settle per session
+  - path: /pantheon/scratch/ariadne/motion-passes/tools/panel.mjs
+    purpose: The prototype panel (shared cached prefix, aggregation)
+cross_cutting:
+- concern: ui-sandbox-only
+  action: No key in the sandbox; the panel runs outside it on stored frames
+- concern: documentation
+  action: 'docs/motion.md panel section: advisory, cost, how to run'
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S6; depends_on ['motion-panel-simman-fit', 'motion-ui-panels']

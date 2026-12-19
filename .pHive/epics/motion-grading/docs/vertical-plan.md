@@ -1,0 +1,105 @@
+# Vertical Plan: motion-grading
+
+Scale: medium (design discussion rev 2, §8). This plan combines the horizontal scan and the vertical slices. The structured outline is deferred until the epic is picked up from the backlog. Each slice leaves the product working, and the beta stays off by default the whole way.
+
+## Horizontal scan: the layers this touches
+
+| Layer | What changes | Stories |
+|---|---|---|
+| Decisions and contracts | D22; Q5 `motion.json`, Q6 `motion-edges.json`; `motion` config (left out of `configHash`) | motion-d22-contracts |
+| Fixtures | `/v2/motion/*` lab with exact declared motion and safety traps | motion-lab-fixtures |
+| Probe layer (post-crawl) | Probe targets, probe interceptor, `ariadne motion`, measures, frequency class, frames | motion-probe-interceptor, motion-pass-capture, motion-frames |
+| Crawler | Observation around `perform()` (no new action) | motion-crawl-observation |
+| Rules | Eight motion checks plus `motion-flight`; own version, thresholds and classes | motion-checks, motion-crawl-observation |
+| Read layer and routes | `src/read/motion.ts`, `/api/motion-frame` | motion-read-api |
+| Review UI | Motion (beta) panel, set section, edge display, panel display | motion-ui-panels, motion-edges-ui, motion-panel |
+| Dev tooling | SimMan fit spike, motion panel, ledger file and limits | motion-panel-simman-fit, motion-panel |
+| Calibration and docs | Re-measure at the pass commits, report, docs, public skills | motion-calibration-corpus, motion-docs-skill |
+
+## Vertical slices
+
+```mermaid
+graph LR
+  accTitle: motion-grading story dependency graph
+  accDescr: Six slices from contracts and lab to calibration; parallel-eligible stories marked with their rationale
+  d22["motion-d22-contracts ‖ bounded-slice"]
+  lab["motion-lab-fixtures ‖ bounded-slice"]
+  d22 --> safety[motion-probe-interceptor]
+  lab --> safety
+  safety --> capture[motion-pass-capture]
+  capture --> frames[motion-frames]
+  capture --> checks[motion-checks]
+  frames --> read[motion-read-api]
+  checks --> read
+  read --> ui[motion-ui-panels]
+  d22 --> observe[motion-crawl-observation]
+  lab --> observe
+  observe --> edgesui[motion-edges-ui]
+  ui --> edgesui
+  frames --> fit["motion-panel-simman-fit ‖ read-only"]
+  fit --> panel[motion-panel]
+  ui --> panel
+  checks --> corpus[motion-calibration-corpus]
+  panel --> corpus
+  ui --> docs[motion-docs-skill]
+  checks --> docs
+  corpus --> exit[motion-beta-exit]
+```
+
+Legend: `A --> B` means B depends on A. `‖` marks a story that may run in parallel with its peers, with its rationale.
+
+| Slice | Stories | Working state after it |
+|---|---|---|
+| S1 Lab and contracts | motion-d22-contracts, motion-lab-fixtures | D22 decided; contracts and config exist; the lab serves. Nothing runs motion yet |
+| S2 Motion pass | motion-probe-interceptor, motion-pass-capture, motion-frames | `ariadne motion` (beta) writes `motion.json` with measures and frames on signed-out runs |
+| S3 Checks | motion-checks | `motion.json` carries findings; `ariadne check` is unchanged |
+| S4 UI | motion-read-api, motion-ui-panels | People see Motion (beta) in the review UI |
+| S5 Crawl observation | motion-crawl-observation, motion-edges-ui | Opt-in observation of real presses, signed-in too; `motion-flight` |
+| S6 Panel, calibration, docs | motion-panel-simman-fit, motion-panel, motion-calibration-corpus, motion-docs-skill | Advisory panel, calibration report, docs |
+| S7 Beta exit | motion-beta-exit (owner-gated) | Planned when the owner signs off |
+
+S5 depends only on S1, so it can run alongside S2–S4 once S1 lands. `motion-edges-ui` waits for S4.
+
+## Traceability
+
+| Requirement (owner request and planning input) | Stories |
+|---|---|
+| Deterministic motion measures per interaction | motion-pass-capture, motion-crawl-observation |
+| Reduced-motion compliance | motion-pass-capture (reduce mode), motion-checks (`motion-reduced-motion`) |
+| Not too excessive, too fast/slow or too wild | motion-checks (slow, far, wild, snap, autoplay), motion-crawl-observation (flight) |
+| Layout shift from motion | motion-pass-capture (`animates_layout`, `neighbour_shift_px`), motion-checks (`motion-layout`) |
+| Motion report in the UI (filmstrips, flags) | motion-frames, motion-read-api, motion-ui-panels, motion-edges-ui |
+| Optional persona panel, opt-in, costed, cached ("do that with the 30 agents… learn the process… build that into a feature") | motion-panel-simman-fit, motion-panel |
+| Calibration against the three recorded passes | motion-calibration-corpus |
+| Beta flag | motion-d22-contracts (`motion` section, D22 beta boundary), motion-ui-panels (beta labels), motion-beta-exit |
+| Local-first, deterministic in CI without API keys | D22; motion-panel (skips without a key, never in CI); all tests assert declared values |
+| Skills and process | motion-docs-skill (public skill pointers) |
+
+Mapped: 10 of 10. Gaps: none. Known product gaps (faint feedback under 3:1, no-op clicks, rAF and canvas motion) are documented in the checks story and in `docs/motion.md`. They are not planning gaps.
+
+## Metrics
+
+METRICS:
+- motion-pass-capture — motion.lab.measures_exact (up): 0 → all lab pages with declared motion; window: story test step; verify_at: test
+- motion-checks — motion.lab.planted_defects_found (up): 0 → every planted defect; window: story test step; verify_at: test
+- motion-panel — motion.panel.usd_per_run (down): 1.61 → at or under 1.61 per 12 probes × 30 judges; window: first two runs; verify_at: test
+- motion-calibration-corpus — motion.calibration.mapped_flag_agreement (up): unmeasured → reported (beta exit asks 0.8); window: calibration report; verify_at: review
+
+UN-FALSIFIABLE (each with its full justification in the story YAML):
+- motion-d22-contracts
+- motion-lab-fixtures
+- motion-probe-interceptor
+- motion-frames
+- motion-read-api
+- motion-ui-panels
+- motion-crawl-observation
+- motion-edges-ui
+- motion-panel-simman-fit
+- motion-docs-skill
+- motion-beta-exit
+
+GATE_FAILURES: none.
+
+## UI stories (delegated to /design at pickup)
+
+motion-ui-panels, motion-edges-ui and motion-panel carry a `ui-design` step that delegates to `/design` before `implement`. The wireframes are produced when the epic leaves the backlog.

@@ -1,0 +1,78 @@
+id: motion-docs-skill
+epic: motion-grading
+title: >-
+  docs/motion.md, README beta section, CLI help, and the public skill pointers (motion-vocabulary, ariadne-ui-overhaul)
+status: backlog
+complexity: low
+methodology: bdd
+slice: S6
+depends_on:
+- motion-ui-panels
+- motion-checks
+metric:
+  applies: false
+  justification: Documentation story; its value is readable docs checked by the docs-example test, not a trend.
+description: >-
+  Write docs/motion.md (what is measured, probes, safety, checks and thresholds, frequency class, gaps, the panel,
+  calibration, beta boundary), a short README section marked beta, and USAGE text. In dostal-tools (public), update
+  skills/motion-vocabulary and skills/ariadne-ui-overhaul to point at the beta and the technique (capture by freezing
+  and seeking, the lessons), without Ariadne internals.
+acceptance_criteria:
+- Given docs/motion.md, when test/docs-examples.test.ts runs, then every command example parses
+- Given the README, when read, then motion is marked beta and off by default
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: docs/measures.md
+    purpose: Docs style precedent
+  - path: /pantheon/code/dostal-tools/skills/motion-vocabulary/SKILL.md
+    purpose: Public skill to point at the technique
+cross_cutting:
+- concern: documentation
+  action: docs/motion.md, README, USAGE, dostal-tools skills
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S6; depends_on ['motion-ui-panels', 'motion-checks']

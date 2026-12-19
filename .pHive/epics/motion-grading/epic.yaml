@@ -1,0 +1,184 @@
+name: motion-grading
+title: Motion and interaction grading (beta)
+status: backlog
+description: >-
+  Ariadne measures the motion it can safely provoke (load, hover, focus) or already sees (crawl presses), flags
+  motion that is too slow, too far, too wild, missing a reduced-motion fallback, moving layout, or absent where
+  feedback is due, shows filmstrips in the review UI, and offers an advisory 30-judge motion panel. Beta: off by
+  default, outside complexity and outside ariadne check while in beta.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor
+version_bump_note: Proposed (a beta feature); confirm when the epic is picked up.
+sidecar_retention: committed
+git_flow:
+  base_branch: dev
+  branch_strategy: per-epic
+depends_on_epic_state:
+- feat/motion-passes merged to dev (UI motion guard and the pass commits)
+- ariadne-calibration g2-security-plan-audit before any third-party motion pass
+- ui-quality-passes simman-pr5-judge-stored-image and simman-pr7-personas before motion-panel
+planning_team:
+  matched_tags:
+  - crawler
+  - quality-checks
+  - ui
+  - dev-tooling
+  - model-judging
+  roster:
+  - researcher (Explore agent)
+  - technical-writer (orchestrator)
+  - grill (independent agent)
+  confidence: medium
+  gate_decisions:
+    scale: medium
+    h_v: combined vertical plan
+    structured_outline: deferred to pickup
+    collaborative_review: replaced by the independent grill pass
+    concept_illustration: skipped (image tool unavailable)
+planning_docs:
+  research_brief: .pHive/epics/motion-grading/docs/research-brief.md
+  design_discussion: .pHive/epics/motion-grading/docs/design-discussion.md
+  grill_record: .pHive/epics/motion-grading/docs/grill-record.md
+  vertical_plan: .pHive/epics/motion-grading/docs/vertical-plan.md
+owner_questions:
+- >-
+  Beta exit bar: at least 80% agreement on mapped flags over the corpus plus 5 exemplar sites, and owner sign-off?
+- 'The motion panel''s own USD 20 ceiling, outside the shared USD 100: approve?'
+- Turn motion.observeCrawl on for flayr dev crawls once it lands?
+stories:
+- id: motion-d22-contracts
+  title: >-
+    D22 and the motion contracts: Q5 motion.json and Q6 motion-edges.json types and strict readers, the motion config
+    section (left out of configHash)
+  slice: S1
+  complexity: medium
+  status: backlog
+  depends_on: []
+- id: motion-lab-fixtures
+  title: 'The /v2/motion fixture lab: one page per planted motion defect, good controls, and the safety traps'
+  slice: S1
+  complexity: medium
+  status: backlog
+  depends_on: []
+- id: motion-probe-interceptor
+  title: >-
+    Probe safety: target selection (risk null, not excluded) and a probe interceptor that also blocks excluded and
+    risky GETs
+  slice: S2
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-d22-contracts
+  - motion-lab-fixtures
+- id: motion-pass-capture
+  title: >-
+    ariadne motion: settle, load, hover and focus probes with enter and exit, seek sampling, rest-relative measures,
+    frequency class, reduce mode, motion.json and resume
+  slice: S2
+  complexity: high
+  status: backlog
+  depends_on:
+  - motion-probe-interceptor
+- id: motion-frames
+  title: >-
+    Filmstrip frames: a frame function sharing the state screenshot's masks and writer, without animations disabled;
+    frames only for probes that moved
+  slice: S2
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-pass-capture
+- id: motion-checks
+  title: >-
+    Motion checks in motion.json: eight rules, MOTION_RULES_VERSION, scenarios/motion/thresholds.yaml with its own
+    strict reader, decisive and advisory classes
+  slice: S3
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-pass-capture
+- id: motion-read-api
+  title: >-
+    Read layer and frame route: src/read/motion.ts on ReadApi, ui/lib/read.ts re-export, and a hardened /api/motion-frame
+    route
+  slice: S4
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-frames
+  - motion-checks
+- id: motion-ui-panels
+  title: >-
+    Review UI (beta): a Motion panel on state detail with still filmstrips, numbers and findings, and a Motion section
+    on the set Quality tab
+  slice: S4
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-read-api
+- id: motion-crawl-observation
+  title: >-
+    Crawl observation: motion.observeCrawl records the animations real crawl presses start (declared timing only)
+    into motion-edges.json; motion-flight check
+  slice: S5
+  complexity: high
+  status: backlog
+  depends_on:
+  - motion-d22-contracts
+  - motion-lab-fixtures
+- id: motion-edges-ui
+  title: Show crawl-observed motion on a state's outgoing edges in the Motion (beta) panel
+  slice: S5
+  complexity: low
+  status: backlog
+  depends_on:
+  - motion-crawl-observation
+  - motion-ui-panels
+- id: motion-panel-simman-fit
+  title: >-
+    Spike: can SimMan's stored-image judge grade a filmstrip as 30 judges with a cached shared prefix, and at what
+    cost per call?
+  slice: S6
+  complexity: low
+  status: backlog
+  depends_on:
+  - motion-frames
+- id: motion-panel
+  title: >-
+    The motion panel (advisory): 30 judges via SimMan, numbers-free prompts, its own spend limits and ledger file,
+    motion-panel.json shown beside findings
+  slice: S6
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-panel-simman-fit
+  - motion-ui-panels
+- id: motion-calibration-corpus
+  title: >-
+    Calibration report: re-measure Ariadne's site and review UI at the four pass commits, a fresh numbers-free panel,
+    agreement per check
+  slice: S6
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-checks
+  - motion-panel
+- id: motion-docs-skill
+  title: >-
+    docs/motion.md, README beta section, CLI help, and the public skill pointers (motion-vocabulary, ariadne-ui-overhaul)
+  slice: S6
+  complexity: low
+  status: backlog
+  depends_on:
+  - motion-ui-panels
+  - motion-checks
+- id: motion-beta-exit
+  title: >-
+    Beta exit (owner-gated): move the motion checks into ariadne check findings, triage and gates once calibration
+    meets the bar
+  slice: S7
+  complexity: medium
+  status: backlog-gated
+  depends_on:
+  - motion-calibration-corpus

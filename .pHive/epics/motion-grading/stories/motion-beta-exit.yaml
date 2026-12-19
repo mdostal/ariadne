@@ -1,0 +1,74 @@
+id: motion-beta-exit
+epic: motion-grading
+title: >-
+  Beta exit (owner-gated): move the motion checks into ariadne check findings, triage and gates once calibration
+  meets the bar
+status: backlog-gated
+complexity: medium
+methodology: bdd
+slice: S7
+depends_on:
+- motion-calibration-corpus
+metric:
+  applies: false
+  justification: Owner-gated placeholder; it is planned in full, with its own metric, when the beta exit is approved.
+description: >-
+  Only after the owner signs off on the calibration report (owner question 1). Move the decisive motion checks into
+  src/quality/rules.ts under a rules-version bump, decide which become decisive gates, and retire the beta labels.
+  Planned in full when picked up.
+acceptance_criteria:
+- >-
+  Given the owner's sign-off recorded in D22, when this story is planned, then it names the rules version bump and
+  the gates affected
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: src/quality/rules.ts
+    purpose: CHECKS, classes and versions
+cross_cutting: []
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S7; depends_on ['motion-calibration-corpus']

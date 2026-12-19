@@ -1,0 +1,351 @@
+# Design Discussion: motion-grading (rev 2, after grill round 1)
+
+Inputs:
+- the research brief (`docs/research-brief.md`);
+- the grill record (`docs/grill-record.md`, round 1, 38 findings, each answered in §9);
+- the owner's request of 2026-12-19: "a backlog with a deep plan cycle for some epics around how we also grade motion and interaction so that it's not too excessive or too fast or too wild… that'll be kind of a beta feature in ariadne… then we can do that with the 30 agents as well so that we can learn the process and then build that into a feature";
+- the three graded motion passes on `feat/motion-passes`.
+
+Target: backlog.
+
+## 1. What Are We Doing?
+
+Ariadne maps and grades a target app's screens, but it is blind to motion. A screen can pass every check and still:
+- make a person wait 600 ms for every row hover;
+- fling a picture 800 px;
+- snap where it should glide;
+- keep moving under reduced motion;
+- loop with no pause;
+- give no sign at all that a control is live.
+
+This epic teaches Ariadne to measure the motion it can safely provoke or already sees, to flag motion that is too slow, too far, too wild, missing a reduced-motion fallback, moving layout, or absent where feedback is due, and to show the evidence as filmstrips in the review UI.
+
+It is a **beta**:
+- off by default;
+- labelled beta wherever it shows;
+- outside the complexity score;
+- outside `ariadne check`'s findings, triage and quality gates;
+- deterministic.
+
+The **motion panel**, the 30-judge process the owner wants to learn, is an optional, costed, advisory layer. It reports alongside the checks and never sets them.
+
+Success:
+1. On the fixture motion lab, every planted defect is found, nothing good is flagged, and no probe makes a request the lab forbids.
+2. Re-measuring Ariadne's own site and review UI at the three pass commits gives the measures the passes recorded (after the prototype's known misreads are fixed). The calibration report shows where checks and the panel agree and disagree.
+3. A person opens a state in the UI and sees what moved, how much, and why it was flagged.
+
+## 2. What I Found
+
+The prototype in `/pantheon/scratch/ariadne/motion-passes/tools/` shows multi-frame observation works:
+1. CDP `Animation.setPlaybackRate(0)`;
+2. trigger;
+3. seek `document.getAnimations()`;
+4. 30 samples and 6 frames;
+5. a `reduce` re-run.
+
+The three passes fixed how to measure: relative to rest, scoped to the target, by centre, with snaps as a defect class.
+
+The panel showed what people object to:
+- slowness weighted by frequency;
+- flights over about 125 px;
+- tilt and bounce in a tool;
+- faint feedback;
+- no-op clicks.
+
+It also showed its limits. It contradicted itself on identical measures (the 220 ms row: clean in pass 1, 13 "too slow" in pass 3). It echoed the numbers it was shown. It asked for features it could not see.
+
+Ariadne has the slots:
+- a post-crawl revisit with its own artifact (`ariadne contrast` on `openProbePage`);
+- an isolated, always-detached CDP session (`evaluateInIsolatedWorld`);
+- a hardened screenshot route and read layer;
+- SimMan's stored-image judge (`simman-pr5-judge-stored-image`, `simman-pr7-personas`) for grading images as a persona.
+
+The limits:
+- **The probe browser never clicks** and refuses signed-in configs (`src/config.ts:1079-1082`).
+- **`reach`, `perform` and `liveRefusal` are private** to the crawler and change the graph.
+- **The snapshot contract is frozen.** Schema v2 and `CrawlStats` are part of it.
+- **Seeking fires the page's own end events.**
+- **`layout-shift` is per rendered frame**, not exact.
+
+## 3. My Proposed Approach
+
+**Decision D22: motion grading (beta).**
+
+### 3.1 Two sources, no new presses
+
+**A. The motion pass** (`ariadne motion <run-dir | set>`) is a post-crawl revisit modelled on `ariadne contrast`.
+- **Scope:** signed-out configs only, as `openProbePage` requires. States with an `entryUrl` only; the rest are listed as `not-reachable`.
+- **Probes:** `load`, `hover` and `focus`. No clicks.
+
+**B. Crawl observation** (`motion.observeCrawl`) runs inside `Crawler.perform()`. For presses the crawler makes anyway, it records what started animating: declared timing, properties and keyframe extents, from `Animation.animationStarted` and the effects' `getTiming()`/`getKeyframes()` read in an isolated world.
+- No playback-rate change, no frames, no new action.
+- It works signed-in, because it adds nothing the crawl does not already do.
+
+The crawler writes it to its own sibling artifact. Open, close and click transitions therefore come from real crawl presses, never from replays (grill H1, H2, U10).
+
+**Config.** `motion: { enabled: false, observeCrawl: false, maxProbesPerState: 12, maxStates: 200, settleCapMs: 3000 }`. It is left out of `configHash` entirely, like `contrast`, because it describes how a snapshot is read or observed, not what is crawled (C1). The section is the beta switch.
+
+### 3.2 Probe safety (H9, H5)
+
+- Probes target only visible controls with `risk === null` whose href is not under `excludeRoutes`.
+- The probe interceptor is stricter than the crawl's. Besides non-GET/HEAD/OPTIONS, it aborts:
+  - document, fetch and XHR GETs to `excludeRoutes`;
+  - GETs to URLs the safety classifier rates risky or outbound.
+
+  Images, styles and fonts pass.
+- The page's end events (`transitionend`, `animationend`) may fire, as they do for a real pointer. Their requests meet the same interceptor.
+- The fixture lab has:
+  - a hover that prefetches an excluded route;
+  - a hover that POSTs;
+  - a `transitionend` handler that fetches a risky URL.
+
+  A test asserts each request was blocked and the page unchanged.
+
+### 3.3 Settling and measuring (H7, H8, H6, H11, H14)
+
+**Settle (deterministic, bounded).** After load:
+- wait until every finite animation's `playState` is `finished`, bounded by `settleCapMs`;
+- record the wait in `motion.json` pass stats, never `CrawlStats` (U2);
+- `load` measures the animations still `running` at settle (loops, late entrances) and lists finished ones by declared timing only, never rewinding them.
+
+**Per state:**
+- one page load per mode: normal, then `reduce` via `page.emulateMedia` and one reload;
+- probes run in sequence on the loaded page.
+
+**Per probe:**
+1. Open a CDP session and call `Animation.enable` and `setPlaybackRate(0)`.
+2. **Enter.**
+   - Hover: pointer to the control's centre.
+   - Focus: one Tab press on `body` sets keyboard modality, then CDP `DOM.focus` on the node. A fixture asserts `:focus-visible` matches; otherwise the probe is `not-measurable`.
+3. Collect the target's own animations (target or descendant).
+4. Seek 0 … `total−1 ms` (30 samples); take 6 frames.
+5. **Exit.** Move the pointer to a neutral point (or blur), collect and seek the exit animations the same way.
+6. Restore `playbackRate 1` and wait out the exit, bounded.
+7. Detach.
+
+A second hover point (80 %, 30 %) detects pointer-tracking transforms (tilt, magnetic): the end transform differs between the two points.
+
+**Measures:**
+- carried from the prototype: `total_ms`, properties, easings, `travel_px` (centre, from rest), `snap_px`, `overshoot_px`, `scale_range` (rest-relative), `opacity_range`;
+- new in the product (H10):
+  - `iterations`/`infinite`;
+  - `rotate_deg`/`skew`/`3d`;
+  - `pointer_tracking`;
+  - `animates_layout`: a keyframe or transition property among width, height, top, left, right, bottom, margin*, padding*, inset*;
+  - `neighbour_shift_px`: the largest non-transform box change of any other visible element between rest and the settled end state, a deterministic stand-in for layout shift;
+  - `feedback`: whether enter changed anything visible on the target: any animation, or a computed change of colour, background, border, outline, box-shadow, text-decoration or opacity;
+  - reduced-motion numbers.
+
+No measure uses wall-clock frames. Tests assert exact values on lab pages with declared timing.
+
+**Frames.** A new function in `src/crawl/screenshot.ts` shares the mask resolution and the private writer with state screenshots: `ALWAYS_MASK`, fail closed, 0600 under `confine()`, an element clip plus padding. It does **not** pass `animations: 'disabled'`. The state screenshot path is unchanged; its tests are the guard (U1).
+
+**Cost** (H14). A state costs 2 polite page loads plus about 0.9 s per probe with motion. Frames are taken only for probes that moved.
+
+| Case | Estimate |
+|---|---|
+| Lab, about 20 states | Under 2 min |
+| flayr signed-out set, about 150 states, 3 s politeness | About 45 min |
+| A 500-state set | Capped by `maxStates` (200, one state per route first) at about 1.2 h |
+
+Resume reads `motion.json`, as contrast does.
+
+### 3.4 Frequency class (H15, U11)
+
+Precedence, first match wins. It arrives with the measures in slice 2.
+
+| # | Condition | Class |
+|---|---|---|
+| 1 | Probe `load` | once |
+| 2 | Role row, listitem, gridcell, tab, option or menuitem | frequent |
+| 3 | Control inside a nav landmark (`navLandmark`) | frequent |
+| 4 | Three or more visible siblings with the same `groupId` and role | frequent |
+| 5 | `aria-haspopup`, or an edge from it that opens a dialog | occasional |
+| 6 | Anything else, including null `groupId`/`landmark` (older snapshots) | occasional |
+
+### 3.5 Checks (U3–U6, H12, H13, U8)
+
+Motion findings live in `motion.json`'s own `findings[]`:
+- **versioning:** `MOTION_RULES_VERSION` (semver), with thresholds in `scenarios/motion/thresholds.yaml` behind their own strict reader;
+- **classes:** `decisive` (rule-determined) and `advisory` (shown, needs a person). No judge class;
+- **while in beta:** nothing goes to `findings.json`, triage or any gate. A beta-exit story moves the checks into `ariadne check`.
+
+| Check | Class / severity | Default |
+|---|---|---|
+| `motion-reduced-motion` | decisive. Major for `load` and loops; minor for hover and focus | Under `reduce`, travel over 1 px, scale outside 0.99–1.01, or any rotate. Opacity-only is exempt. The evidence names WCAG 2.3.3 (AAA) and the site-setting alternative |
+| `motion-autoplay` | decisive, major | Motion running over 5 s or infinitely at settle, no user action. Exempt: role `progressbar` or `status`, `aria-busy=true`, or a box of 48×48 px or less. A pause control is a button or switch in the same landmark named /pause\|stop/i, or one with `aria-pressed`, and its presence downgrades to info. WCAG 2.2.2 (A) |
+| `motion-slow` | advisory, minor | Over 200 ms frequent, 400 ms occasional, 500 ms once. Infinite is excluded (autoplay owns it) |
+| `motion-far` | advisory, minor | Hover or focus travel over 8 px |
+| `motion-wild` | advisory, minor | Rotate, skew or 3D on hover or focus; `pointer_tracking`; overshoot over 4 px; hover scale outside 0.9–1.1 |
+| `motion-snap` | advisory, info | Transform or opacity jumps with no transition (`snap_px` over 0.5) while other properties of the same control transition |
+| `motion-layout` | decisive, minor | `animates_layout`, or `neighbour_shift_px` over 4 |
+| `motion-no-feedback` | advisory, minor | A frequent or occasional control whose hover **and** focus produce no visible change |
+| `motion-flight` (crawl observation) | advisory, minor | An opening element's declared translate over 160 px, or scale under 0.5 |
+
+Known gaps, listed in the docs:
+- faint feedback under 3:1;
+- no-op clicks;
+- rAF or canvas motion, reported `not-measurable`.
+
+### 3.6 Artifacts
+
+| File | Contract | Writer | Holds |
+|---|---|---|---|
+| `motion.json` | Q5 (`kind: 'ariadne-quality-motion'`, `schema: 1`) | `ariadne motion` | Probes, measures, frame paths, findings, pass stats |
+| `motion-edges.json` | Q6 (`kind: 'ariadne-quality-motion-edges'`, `schema: 1`) | The crawler, only when observing | One record per pressed edge |
+
+Both are written atomically and documented in `docs/graph-schema.md` §Sibling artifacts. Readers refuse an unknown schema or kind. An absent file reads as "motion not measured" in the UI.
+
+### 3.7 The UI (beta)
+
+Data flows from `src/read/motion.ts` through `ReadApi` to `ui/lib/read.ts`. Frames are served by `ui/app/api/motion-frame/[snapshot]/[state]/[probe]/[frame]/route.ts`, with the screenshot route's hardening.
+
+- **State detail:** a "Motion (beta)" panel with each probe's filmstrip as a still row of frames, its numbers, findings and advisory notes.
+- **Set Quality tab:** a "Motion (beta)" section listing findings by check.
+- **Edge records:** shown on the state's outgoing edges.
+
+The filmstrip never animates. It fits the UI motion guard on its base.
+
+### 3.8 The motion panel (advisory; P1, C2, U9)
+
+- **Runner:** SimMan's stored-image judge with run-time personas, the tool ui-quality-passes hardened for this job.
+- **Judges:** 30 judges in 6 cohorts, in `scenarios/motion/judges.yaml`.
+- **First story, read-only:** checks that SimMan can take a filmstrip image (or a set of frames) with a cached shared prefix. If it can't, the change goes in as a SimMan PR, not a second runner.
+- **Prompt rules:**
+  - the judges see frames and the probe's context, **not** the measured numbers;
+  - the prompt names the conditions not shown (touch, dark, reduced motion).
+- **Output:** `motion-panel.json`, advisory, shown beside the findings and never changing one.
+- **Spend:**
+  - its own limits, `scenarios/motion/spend-limits.json`, with a $20 beta ceiling and a per-call cap set from the prototype's measured cost ($0.08 per filmstrip call) plus margin;
+  - the ledger module with its own file, under kind `motion-panel`, reserved per session as the ledger defines;
+  - the shared $100 plan ceiling is untouched.
+- **Without a key:** it skips with a reason.
+
+### 3.9 Calibration (P2, U7, U9, H16)
+
+The calibration report (`docs/motion/calibration.md`) informs; it is not a gate. The panel is advisory. Thresholds are set by D22 and changed only by an owner decision recorded there, with the report as evidence.
+
+The corpus is **re-measured by the product**: `ariadne motion` over Ariadne's own site and review UI at the pass commits `36c5157`, `3baff2c`, `78b514b` and `a87c061`, in a sandbox.
+- Interactions the beta cannot reproduce are listed as excluded: press, pointer paths, and the theme toggle (a click with no new state).
+- Panel labels come from a **fresh numbers-free panel** run on those captures. Pass 1's labels, made on known-wrong measures, are left out.
+
+The report shows per check:
+- agreement rate, precision and recall against the panel's majority flags (`too_slow` → slow; `too_much` → far, wild, flight; `too_subtle` → no-feedback);
+- unmapped flags as gaps;
+- identical measures labelled differently, as panel noise.
+
+## 4. What Could Go Wrong
+
+- **A probe causes a side effect.** The probe interceptor blocks it (3.2), the lab proves it, and probes never press.
+- **Frames leak masked content.** The shared mask path fails closed; the lab plants an OTP inside a probed card.
+- **Unmeasurable motion.** rAF, canvas and JS-tweened motion are invisible to `getAnimations()`. It is reported `not-measurable`, never "no motion".
+- **The pass is slow.** Caps, route-first sampling, frames only on motion, resume, and the numbers in 3.3.
+- **Thresholds encode one taste.** They are pinned, documented, owner-changed, with the evidence in the report. Exemplar calibration comes with the calibration epic.
+- **The panel is noisy.** It is advisory, numbers-free, and its noise is reported.
+- **The UI motion guard on `dev`** still bans all motion. This epic starts after `feat/motion-passes` merges.
+
+## 5. Dependencies and Constraints
+
+- `feat/motion-passes` merged to `dev` (UI motion guard, kit, the pass commits).
+- `ariadne check` live rules are already on `dev` (`9597715`, `194d503`). This epic stays beside them until beta exit.
+- Third-party motion passes wait for `ariadne-calibration` gate `g2-security-plan-audit` (third-party crawling). Signed-in frames are out of the beta (the probe browser refuses signed-in). Signed-in crawl observation records no images.
+- SimMan judge stories `simman-pr5-judge-stored-image` and `simman-pr7-personas` (ui-quality-passes) for the panel.
+- Constraints:
+  - schema v2 frozen; nothing goes into `graph.json` or `CrawlStats`;
+  - `bounded()` everywhere, with `src/motion/` added to the unbounded-call scanner's roots (H4);
+  - no LLM in `src/` or CI;
+  - `/v2/` fixtures only;
+  - the UI reads only.
+
+## 6. Open Questions (for the owner)
+
+1. Beta exit: the report shows at least 80 % agreement on mapped flags over the corpus plus 5 exemplar sites, and the owner signs off. Is that the bar?
+2. The panel's own $20 ceiling, outside the shared $100: approve?
+3. Crawl observation is off by default. Should flayr dev crawls turn it on once it lands?
+
+## 7. Verification Strategy
+
+- **Fixture motion lab** (`/v2/motion/*`):
+  - good lift;
+  - slow row list;
+  - far hover;
+  - tilt (pointer-tracking);
+  - bounce overshoot;
+  - snap;
+  - no reduced-motion;
+  - loop without pause, loop with pause, spinner (exempt);
+  - width animation;
+  - neighbour shift on hover;
+  - no feedback;
+  - hover prefetch of an excluded route;
+  - hover POST;
+  - risky `transitionend` fetch;
+  - OTP in a probed card;
+  - rAF-only motion;
+  - dialog opened by a crawl press (observation).
+
+  Expected measures are exact.
+- **Unit tests** for:
+  - the measure math (rest scale, centre travel, snap, overshoot, neighbour shift);
+  - frequency precedence;
+  - every check's threshold edges;
+  - the settle rule.
+- **Contract tests** for Q5 and Q6: round trip, unknown schema refused, absent reads "not measured".
+- **Guards:**
+  - unbounded calls (scanner roots extended);
+  - the screenshot tests unchanged;
+  - the UI motion guard;
+  - the read bridge;
+  - `configHash` unchanged with `motion` set.
+- **Calibration:** the re-measure test on the pass commits (sandbox), then the report.
+- **Sandbox e2e** of the beta panel and set section, including reduced motion.
+
+## 8. Scale Assessment
+
+**Medium**, with H/V and full story YAMLs, and no structured outline while it sits in the backlog. It touches a new pass, a crawler hook, two contracts, a findings model, the read layer and UI, a SimMan-based panel and a calibration corpus. Each slice leaves the product working.
+
+| Slice | Contents |
+|---|---|
+| S1 Lab and contracts | D22, `/v2/motion` lab, Q5/Q6 schemas and readers, `motion` config |
+| S2 Motion pass | `ariadne motion` with load, hover and focus probes, the probe interceptor, settle, measures, frequency class, frames |
+| S3 Checks | The nine motion checks, `MOTION_RULES_VERSION`, thresholds file |
+| S4 UI | Reader, frame route, state panel, set section (beta) |
+| S5 Crawl observation | `motion.observeCrawl`, `motion-edges.json`, `motion-flight`, edge display |
+| S6 Panel, calibration, docs | SimMan fit check, the panel, the re-measure corpus and report, `docs/motion.md`, skill update |
+
+## 9. Grill record: where each finding was resolved
+
+| Finding | Resolution |
+|---|---|
+| V1 persona | "Motion panel" of "judges" (3.8); "persona" stays SimMan's |
+| V2, V3 not-run, group | Motion findings live in `motion.json` with their own model (3.5); absent file = "not measured" (3.6) |
+| V4 contract naming | Q5/Q6, `ariadne-quality-motion[-edges]` (3.6) |
+| V5 budget | "UI motion guard" for Ariadne's own UI; "thresholds" for targets |
+| V6 two agreement definitions | One definition: majority flags, agreement rate (3.9) |
+| H1, H2, U10 open replay | Dropped. Click transitions come from crawl observation of real presses (3.1 B) |
+| H3 signed-in | The motion pass is signed-out only; observation works signed-in without images (3.1, 5) |
+| H4 scanner | `src/motion/` added to the scanner roots (5) |
+| H5 end events | Accepted as real-pointer behaviour; requests meet the probe interceptor; lab proves it (3.2) |
+| H6 layout shift | Replaced by `animates_layout` + `neighbour_shift_px` (3.3) |
+| H7 settle | Finite animations finished or `settleCapMs`; running ones measured, finished never rewound (3.3) |
+| H8 Tab | Keyboard modality + CDP `DOM.focus`, `:focus-visible` asserted (3.3) |
+| H9 GET side effects | Probe interceptor blocks excluded and risky GETs; probes skip risky controls (3.2) |
+| H10 new measures | New ones named (3.3) |
+| H11 tilt | `pointer_tracking` from a second hover point (3.3) |
+| H12 autoplay | Exemptions and a pause-control rule (3.5) |
+| H13 reduced motion | Tolerance, opacity exempt, severity by probe, AAA named (3.5) |
+| H14 cost, exit | Loads per mode, exit measured, numbers (3.3) |
+| H15, U11 frequency | Precedence table, slice 2 (3.4) |
+| H16 corpus | Product re-measures at the pass commits; exclusions listed (3.9) |
+| U1 screenshots | A separate frame function sharing masks; state path unchanged (3.3) |
+| U2 CrawlStats | Pass stats and resume in `motion.json` (3.3) |
+| U3–U6 checks home | Own rules version, thresholds, classes; out of findings, triage and gates in beta (3.5) |
+| U7–U9 calibration | A report, not a gate; numbers-free panel; pass-1 labels left out; noise reported (3.9) |
+| U8 too subtle | `motion-no-feedback`; faint and no-op listed as gaps (3.5) |
+| C1 configHash | Left out entirely, like contrast (3.1) |
+| C2 spend | Own limits and ledger file, kind `motion-panel`, per-session reservation (3.8) |
+| C3 dependencies | Corrected (5) |
+| P1 SimMan | SimMan is the runner; changes go as SimMan PRs (3.8) |
+| P2 authority | Panel advisory; thresholds by D22 and the owner (3.9) |
+
+Team review: run as the grill pass above, by an independent agent against the code. A separate persona review was not run for this backlog plan.

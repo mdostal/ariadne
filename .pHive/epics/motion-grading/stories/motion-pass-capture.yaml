@@ -1,0 +1,136 @@
+id: motion-pass-capture
+epic: motion-grading
+title: >-
+  ariadne motion: settle, load, hover and focus probes with enter and exit, seek sampling, rest-relative measures,
+  frequency class, reduce mode, motion.json and resume
+status: backlog
+complexity: high
+methodology: bdd
+slice: S2
+depends_on:
+- motion-probe-interceptor
+metric:
+  applies: true
+  name: motion.lab.measures_exact
+  direction: up
+  unit: count of lab pages whose measures equal the declared table
+  baseline: 0
+  target: all /v2/motion pages with declared CSS or WAAPI motion
+  window: story test step
+  source:
+    kind: manual
+    ref: test/motion-pass.test.ts against the README table from motion-lab-fixtures
+  verify_at: test
+  owner: tester
+description: >-
+  Design discussion 3.1 A, 3.3 and 3.4. Add the `ariadne motion <run-dir | set>` command (src/cli/motion.ts, src/motion/pass.ts,
+  src/motion/measure.ts). For each state with an entryUrl (signed-out configs only; others listed not-reachable),
+  up to motion.maxStates with one state per route first: load once per mode (normal, then reduce by page.emulateMedia
+  and a reload); settle (every finite animation finished, bounded by settleCapMs, the wait recorded in pass stats);
+  `load` measures animations still running (finished ones by declared timing only, never rewound). Per probe (hover
+  at centre plus a second point at 80%,30% for pointer tracking; focus by one Tab on body then CDP DOM.focus with
+  :focus-visible asserted): CDP Animation.enable and setPlaybackRate(0), enter, collect the target's own animations
+  (target or descendant), seek 0..total-1 ms in 30 samples, exit (pointer to a neutral point or blur) measured the
+  same way, restore playbackRate 1 and wait out the exit bounded, detach. Measures: total_ms, properties, easings,
+  iterations/infinite, travel_px by centre from rest, snap_px, overshoot_px, scale_range relative to rest, opacity_range,
+  rotate/skew/3d, pointer_tracking, animates_layout, neighbour_shift_px, feedback, and the reduce-mode numbers.
+  frequency_class by the precedence table in 3.4. rAF or canvas motion is `not-measurable`. Writes motion.json (Q5)
+  atomically, resumes from it, never touches graph.json or CrawlStats. Add `motion` to USAGE (beta). Each prototype
+  lesson (research brief section 4) becomes a regression test.
+acceptance_criteria:
+- >-
+  Given /v2/motion/good-lift, when hovered, then total_ms is 160, travel_px is 2, snap_px is 0 and scale_range is
+  [1,1], with no wall-clock assertion
+- >-
+  Given a press-like scale to 0.97 on a lab page, when measured, then scale_range reads [0.97, 1] (rest-relative,
+  lesson 1)
+- >-
+  Given a page where another element animates during a hover, when the hover is measured, then that animation is
+  not counted (lesson 2)
+- Given /v2/motion/snap, when hovered, then snap_px is over 0.5 and the colour transition is listed
+- Given /v2/motion/tilt, when hovered at the two points, then pointer_tracking is true
+- >-
+  Given /v2/motion/neighbour-shift, when hovered, then neighbour_shift_px equals the declared margin growth
+- Given /v2/motion/no-feedback, when hovered and focused, then feedback is false for both
+- Given /v2/motion/raf-only, when probed, then the probe is listed not-measurable, not "no motion"
+- >-
+  Given a list row and a dialog trigger and a load probe, when classed, then they are frequent, occasional and once
+  by the 3.4 table, including a control with null groupId and landmark
+- >-
+  Given a pass stopped half way, when ariadne motion runs again, then it resumes from motion.json and the result
+  equals an uninterrupted run
+- >-
+  Given a signed-in config, when ariadne motion runs, then it refuses before any browser launches, as openProbePage
+  callers do
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: src/contrast.ts
+    purpose: 'The post-crawl revisit precedent: per-state entryUrl, its own artifact, resume'
+  - path: src/crawl/quality-facts.ts
+    purpose: 'evaluateInIsolatedWorld: own CDP session, always detached'
+  - path: /pantheon/scratch/ariadne/motion-passes/tools/capture.mjs
+    purpose: The prototype being hardened (setPlaybackRate 0, seek getAnimations, samples, frames)
+  - path: /pantheon/scratch/ariadne/motion-passes/tools/strips.py
+    purpose: 'The prototype measure math: rest-relative scale, centre travel, snap'
+code_examples:
+- title: 'Prototype seek loop (to harden: own-target filter, never seek to the end)'
+  file: /pantheon/scratch/ariadne/motion-passes/tools/capture.mjs
+  snippet: |-
+    const cdp = await ctx.newCDPSession(p); await cdp.send('Animation.enable'); await cdp.send('Animation.setPlaybackRate', { playbackRate: 0 });
+    // trigger the interaction, then:
+    const anims = document.getAnimations().filter(a => a.effect.target && target.contains(a.effect.target));
+    for (let i = 0; i <= 30; i++) { const t = total * i / 30; anims.forEach(a => { a.currentTime = t; }); samples.push(probe(target)); }
+cross_cutting:
+- concern: crawl-safety
+  action: Uses only the probe interceptor and probe targets from motion-probe-interceptor; never presses
+- concern: documentation
+  action: CLI USAGE (beta), docs/motion.md draft sections for measures and frequency class
+- concern: snapshot-schema-sync
+  action: Writes motion.json only; graph.json, SQL_SCHEMA and CrawlStats untouched
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S2; depends_on ['motion-probe-interceptor']
