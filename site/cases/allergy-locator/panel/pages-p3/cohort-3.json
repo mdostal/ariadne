@@ -1,0 +1,55 @@
+{
+ "cohort": 3,
+ "personas": [
+  {
+   "id": 11,
+   "name": "Low-Vision Light-Mode User",
+   "clarity": 7,
+   "flow_efficiency": 7,
+   "visual_craft_motion": 7,
+   "accessibility": 6,
+   "delight_fun": 6,
+   "would_recommend": 6
+  },
+  {
+   "id": 12,
+   "name": "Dark-Mode Night Owl",
+   "clarity": 8,
+   "flow_efficiency": 7,
+   "visual_craft_motion": 8,
+   "accessibility": 7,
+   "delight_fun": 7,
+   "would_recommend": 7
+  },
+  {
+   "id": 13,
+   "name": "Screen-Reader Navigator",
+   "clarity": 6,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 5,
+   "accessibility": 5,
+   "delight_fun": 5,
+   "would_recommend": 5
+  },
+  {
+   "id": 14,
+   "name": "Reduced-Motion Sensitive User",
+   "clarity": 7,
+   "flow_efficiency": 7,
+   "visual_craft_motion": 5,
+   "accessibility": 5,
+   "delight_fun": 5,
+   "would_recommend": 6
+  },
+  {
+   "id": 15,
+   "name": "Color-Blind Status Reader (Deuteranopia)",
+   "clarity": 7,
+   "flow_efficiency": 7,
+   "visual_craft_motion": 6,
+   "accessibility": 6,
+   "delight_fun": 5,
+   "would_recommend": 6
+  }
+ ]
+}

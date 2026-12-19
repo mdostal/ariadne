@@ -1,0 +1,896 @@
+{
+ "about": "Every figure the Auriga case uses, with its source. Paths are relative to the case studies folder of this site (cases/<id>/ holds metrics.jsonl and the panel scores). Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
+ "generated": "2026-12-18",
+ "figures": [
+  {
+   "id": "app.p1.desktop.states",
+   "value": 2,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanComplexity",
+   "value": 11.2,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxComplexity",
+   "value": 16,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanControls",
+   "value": 2.5,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxControls",
+   "value": 3,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastLight",
+   "value": 11,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastDark",
+   "value": 11,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.deadEnds",
+   "value": 1,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastFails",
+   "value": 22,
+   "source": "cases/auriga/metrics.jsonl: label app1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.mobile.states",
+   "value": 2,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanComplexity",
+   "value": 11.2,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxComplexity",
+   "value": 16,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanControls",
+   "value": 2.5,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxControls",
+   "value": 3,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastLight",
+   "value": 11,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastDark",
+   "value": 11,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.deadEnds",
+   "value": 1,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastFails",
+   "value": 22,
+   "source": "cases/auriga/metrics.jsonl: label app1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.desktop.states",
+   "value": 10,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanComplexity",
+   "value": 12.7,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxComplexity",
+   "value": 17.1,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanControls",
+   "value": 11.5,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxControls",
+   "value": 14,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.deadEnds",
+   "value": 6,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.mobile.states",
+   "value": 10,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanComplexity",
+   "value": 12.3,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxComplexity",
+   "value": 16.2,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanControls",
+   "value": 11.5,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxControls",
+   "value": 14,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.deadEnds",
+   "value": 6,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.desktop.states",
+   "value": 24,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanComplexity",
+   "value": 15.5,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxComplexity",
+   "value": 18.6,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanControls",
+   "value": 13.6,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxControls",
+   "value": 16,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.desktop.flowSteps",
+   "value": 4,
+   "source": "cases/auriga/metrics.jsonl: label app3b, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p3.mobile.states",
+   "value": 24,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanComplexity",
+   "value": 14.0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxComplexity",
+   "value": 16.8,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanControls",
+   "value": 11.6,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxControls",
+   "value": 14,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label app3b, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.mobile.flowSteps",
+   "value": 4,
+   "source": "cases/auriga/metrics.jsonl: label app3b, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p1.desktop.states",
+   "value": 1,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanComplexity",
+   "value": 32.6,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxComplexity",
+   "value": 32.6,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanControls",
+   "value": 19,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxControls",
+   "value": 19,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastLight",
+   "value": 10,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastDark",
+   "value": 10,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastFails",
+   "value": 20,
+   "source": "cases/auriga/metrics.jsonl: label pg1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.mobile.states",
+   "value": 1,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanComplexity",
+   "value": 32.6,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxComplexity",
+   "value": 32.6,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanControls",
+   "value": 19,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxControls",
+   "value": 19,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastLight",
+   "value": 10,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastDark",
+   "value": 10,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastFails",
+   "value": 20,
+   "source": "cases/auriga/metrics.jsonl: label pg1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.desktop.states",
+   "value": 8,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanComplexity",
+   "value": 28.1,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxComplexity",
+   "value": 29.8,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanControls",
+   "value": 32.6,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxControls",
+   "value": 33,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.deadEnds",
+   "value": 1,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.mobile.states",
+   "value": 8,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanComplexity",
+   "value": 26.9,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxComplexity",
+   "value": 28.8,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanControls",
+   "value": 28.6,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxControls",
+   "value": 29,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.deadEnds",
+   "value": 1,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.desktop.states",
+   "value": 8,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanComplexity",
+   "value": 28.0,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxComplexity",
+   "value": 30.5,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanControls",
+   "value": 34.6,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxControls",
+   "value": 35,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.deadEnds",
+   "value": 1,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.mobile.states",
+   "value": 8,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanComplexity",
+   "value": 27.4,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxComplexity",
+   "value": 29.9,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanControls",
+   "value": 34.6,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxControls",
+   "value": 35,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.deadEnds",
+   "value": 1,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/auriga/metrics.jsonl: label pg3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "panel.app.p1.mean",
+   "value": 5.3,
+   "source": "cases/auriga/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.min",
+   "value": 3.83,
+   "source": "cases/auriga/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c1.mean",
+   "value": 5.33,
+   "source": "cases/auriga/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c2.mean",
+   "value": 4.87,
+   "source": "cases/auriga/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c3.mean",
+   "value": 5.2,
+   "source": "cases/auriga/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c4.mean",
+   "value": 5.37,
+   "source": "cases/auriga/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c5.mean",
+   "value": 5.73,
+   "source": "cases/auriga/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c6.mean",
+   "value": 5.3,
+   "source": "cases/auriga/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.mean",
+   "value": 6.33,
+   "source": "cases/auriga/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.min",
+   "value": 3.83,
+   "source": "cases/auriga/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c1.mean",
+   "value": 6.77,
+   "source": "cases/auriga/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c2.mean",
+   "value": 5.3,
+   "source": "cases/auriga/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c3.mean",
+   "value": 6.67,
+   "source": "cases/auriga/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c4.mean",
+   "value": 5.87,
+   "source": "cases/auriga/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c5.mean",
+   "value": 6.77,
+   "source": "cases/auriga/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c6.mean",
+   "value": 6.6,
+   "source": "cases/auriga/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.mean",
+   "value": 6.47,
+   "source": "cases/auriga/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.min",
+   "value": 4.0,
+   "source": "cases/auriga/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c1.mean",
+   "value": 7.03,
+   "source": "cases/auriga/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c2.mean",
+   "value": 5.67,
+   "source": "cases/auriga/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c3.mean",
+   "value": 6.6,
+   "source": "cases/auriga/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c4.mean",
+   "value": 6.2,
+   "source": "cases/auriga/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c5.mean",
+   "value": 6.57,
+   "source": "cases/auriga/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c6.mean",
+   "value": 6.77,
+   "source": "cases/auriga/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.wilcoxon.z",
+   "value": 4.74,
+   "source": "cases/auriga/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.wilcoxon.p",
+   "value": 2.1e-06,
+   "source": "cases/auriga/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.improved",
+   "value": 29,
+   "source": "cases/auriga/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.p1.mean",
+   "value": 5.78,
+   "source": "cases/auriga/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.min",
+   "value": 4.5,
+   "source": "cases/auriga/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c1.mean",
+   "value": 5.73,
+   "source": "cases/auriga/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c2.mean",
+   "value": 5.47,
+   "source": "cases/auriga/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c3.mean",
+   "value": 5.77,
+   "source": "cases/auriga/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c4.mean",
+   "value": 5.4,
+   "source": "cases/auriga/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c5.mean",
+   "value": 6.33,
+   "source": "cases/auriga/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c6.mean",
+   "value": 5.97,
+   "source": "cases/auriga/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.mean",
+   "value": 6.69,
+   "source": "cases/auriga/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.min",
+   "value": 5.5,
+   "source": "cases/auriga/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c1.mean",
+   "value": 6.97,
+   "source": "cases/auriga/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c2.mean",
+   "value": 6.07,
+   "source": "cases/auriga/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c3.mean",
+   "value": 6.53,
+   "source": "cases/auriga/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c4.mean",
+   "value": 6.43,
+   "source": "cases/auriga/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c5.mean",
+   "value": 6.9,
+   "source": "cases/auriga/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c6.mean",
+   "value": 7.27,
+   "source": "cases/auriga/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.mean",
+   "value": 6.91,
+   "source": "cases/auriga/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.min",
+   "value": 5.17,
+   "source": "cases/auriga/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c1.mean",
+   "value": 7.3,
+   "source": "cases/auriga/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c2.mean",
+   "value": 6.03,
+   "source": "cases/auriga/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c3.mean",
+   "value": 6.77,
+   "source": "cases/auriga/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c4.mean",
+   "value": 6.7,
+   "source": "cases/auriga/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c5.mean",
+   "value": 7.13,
+   "source": "cases/auriga/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c6.mean",
+   "value": 7.5,
+   "source": "cases/auriga/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.z",
+   "value": 4.54,
+   "source": "cases/auriga/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.p",
+   "value": 5.6e-06,
+   "source": "cases/auriga/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.improved",
+   "value": 27,
+   "source": "cases/auriga/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "app.route.home.desktop.p1",
+   "value": 11.2,
+   "source": "route-compare.md"
+  },
+  {
+   "id": "app.route.home.desktop.p3",
+   "value": 15.1,
+   "source": "route-compare.md"
+  }
+ ]
+}

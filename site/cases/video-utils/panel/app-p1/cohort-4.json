@@ -1,0 +1,55 @@
+{
+ "cohort": 4,
+ "personas": [
+  {
+   "id": 16,
+   "name": "Phone Commuter (390px portrait)",
+   "clarity": 4,
+   "flow_efficiency": 4,
+   "visual_craft_motion": 2,
+   "accessibility": 2,
+   "delight_fun": 1,
+   "would_recommend": 2
+  },
+  {
+   "id": 17,
+   "name": "Split-Screen Laptop User (768px)",
+   "clarity": 5,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 3,
+   "accessibility": 5,
+   "delight_fun": 2,
+   "would_recommend": 4
+  },
+  {
+   "id": 18,
+   "name": "Touch-First Tablet Reviewer",
+   "clarity": 4,
+   "flow_efficiency": 5,
+   "visual_craft_motion": 2,
+   "accessibility": 2,
+   "delight_fun": 2,
+   "would_recommend": 2
+  },
+  {
+   "id": 19,
+   "name": "Small-Height Viewport User (1280x720)",
+   "clarity": 6,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 3,
+   "accessibility": 5,
+   "delight_fun": 2,
+   "would_recommend": 4
+  },
+  {
+   "id": 20,
+   "name": "Slow-Network / Offline-Flaky User",
+   "clarity": 2,
+   "flow_efficiency": 4,
+   "visual_craft_motion": 2,
+   "accessibility": 4,
+   "delight_fun": 1,
+   "would_recommend": 2
+  }
+ ]
+}

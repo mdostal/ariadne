@@ -1,0 +1,921 @@
+{
+ "about": "Every figure the Mnemosyne case uses, with its source. Paths are relative to the case studies folder of this site (cases/<id>/ holds metrics.jsonl and the panel scores). Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
+ "generated": "2026-12-18",
+ "figures": [
+  {
+   "id": "app.p1.desktop.states",
+   "value": 1,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanComplexity",
+   "value": 41.7,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxComplexity",
+   "value": 41.7,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanControls",
+   "value": 70,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxControls",
+   "value": 70,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.mobile.states",
+   "value": 1,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanComplexity",
+   "value": 42.1,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxComplexity",
+   "value": 42.1,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanControls",
+   "value": 70,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxControls",
+   "value": 70,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.desktop.states",
+   "value": 1,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanComplexity",
+   "value": 16.6,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxComplexity",
+   "value": 16.6,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanControls",
+   "value": 21,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxControls",
+   "value": 21,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.deadEnds",
+   "value": 1,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.mobile.states",
+   "value": 12,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanComplexity",
+   "value": 19.2,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxComplexity",
+   "value": 27.5,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanControls",
+   "value": 18.3,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxControls",
+   "value": 37,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.deadEnds",
+   "value": 1,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.mobile.flowSteps",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx2, sum of mobile.flows step counts"
+  },
+  {
+   "id": "app.p3.desktop.states",
+   "value": 11,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanComplexity",
+   "value": 20.4,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxComplexity",
+   "value": 30.1,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanControls",
+   "value": 19.5,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxControls",
+   "value": 38,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.desktop.flowSteps",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p3.mobile.states",
+   "value": 11,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanComplexity",
+   "value": 19.1,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxComplexity",
+   "value": 27.7,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanControls",
+   "value": 18.5,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxControls",
+   "value": 37,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.mobile.flowSteps",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label appx3, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p1.desktop.states",
+   "value": 1,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanComplexity",
+   "value": 28.6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxComplexity",
+   "value": 28.6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanControls",
+   "value": 20,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxControls",
+   "value": 20,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastLight",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastDark",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastFails",
+   "value": 12,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.mobile.states",
+   "value": 1,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanComplexity",
+   "value": 28.6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxComplexity",
+   "value": 28.6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanControls",
+   "value": 20,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxControls",
+   "value": 20,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastLight",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastDark",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastFails",
+   "value": 12,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.desktop.states",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanComplexity",
+   "value": 27.0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxComplexity",
+   "value": 29.8,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanControls",
+   "value": 27.5,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxControls",
+   "value": 29,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p2.mobile.states",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanComplexity",
+   "value": 25.5,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxComplexity",
+   "value": 27.8,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanControls",
+   "value": 27.5,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxControls",
+   "value": 29,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages2, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p3.desktop.states",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanComplexity",
+   "value": 26.9,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxComplexity",
+   "value": 29.6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanControls",
+   "value": 28.3,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxControls",
+   "value": 30,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p3.mobile.states",
+   "value": 6,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanComplexity",
+   "value": 26.1,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxComplexity",
+   "value": 28.5,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanControls",
+   "value": 28.3,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxControls",
+   "value": 30,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/mnemosyne/metrics.jsonl: label pages3, sum of mobile.flows step counts"
+  },
+  {
+   "id": "panel.app.p1.mean",
+   "value": 4.87,
+   "source": "cases/mnemosyne/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.min",
+   "value": 3.67,
+   "source": "cases/mnemosyne/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c1.mean",
+   "value": 5.17,
+   "source": "cases/mnemosyne/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c2.mean",
+   "value": 4.67,
+   "source": "cases/mnemosyne/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c3.mean",
+   "value": 4.73,
+   "source": "cases/mnemosyne/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c4.mean",
+   "value": 4.83,
+   "source": "cases/mnemosyne/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c5.mean",
+   "value": 4.47,
+   "source": "cases/mnemosyne/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c6.mean",
+   "value": 5.33,
+   "source": "cases/mnemosyne/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.mean",
+   "value": 6.14,
+   "source": "cases/mnemosyne/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.min",
+   "value": 4.5,
+   "source": "cases/mnemosyne/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c1.mean",
+   "value": 6.23,
+   "source": "cases/mnemosyne/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c2.mean",
+   "value": 5.83,
+   "source": "cases/mnemosyne/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c3.mean",
+   "value": 5.77,
+   "source": "cases/mnemosyne/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c4.mean",
+   "value": 5.7,
+   "source": "cases/mnemosyne/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c5.mean",
+   "value": 6.7,
+   "source": "cases/mnemosyne/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c6.mean",
+   "value": 6.63,
+   "source": "cases/mnemosyne/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.mean",
+   "value": 6.51,
+   "source": "cases/mnemosyne/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.min",
+   "value": 5.0,
+   "source": "cases/mnemosyne/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c1.mean",
+   "value": 6.57,
+   "source": "cases/mnemosyne/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c2.mean",
+   "value": 6.43,
+   "source": "cases/mnemosyne/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c3.mean",
+   "value": 6.27,
+   "source": "cases/mnemosyne/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c4.mean",
+   "value": 6.13,
+   "source": "cases/mnemosyne/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c5.mean",
+   "value": 6.8,
+   "source": "cases/mnemosyne/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c6.mean",
+   "value": 6.87,
+   "source": "cases/mnemosyne/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.wilcoxon.z",
+   "value": 4.7,
+   "source": "cases/mnemosyne/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.wilcoxon.p",
+   "value": 2.6e-06,
+   "source": "cases/mnemosyne/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.improved",
+   "value": 29,
+   "source": "cases/mnemosyne/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.p1.mean",
+   "value": 5.45,
+   "source": "cases/mnemosyne/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.min",
+   "value": 4.0,
+   "source": "cases/mnemosyne/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c1.mean",
+   "value": 5.43,
+   "source": "cases/mnemosyne/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c2.mean",
+   "value": 5.33,
+   "source": "cases/mnemosyne/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c3.mean",
+   "value": 5.3,
+   "source": "cases/mnemosyne/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c4.mean",
+   "value": 5.33,
+   "source": "cases/mnemosyne/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c5.mean",
+   "value": 5.87,
+   "source": "cases/mnemosyne/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c6.mean",
+   "value": 5.43,
+   "source": "cases/mnemosyne/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.mean",
+   "value": 6.81,
+   "source": "cases/mnemosyne/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.min",
+   "value": 5.17,
+   "source": "cases/mnemosyne/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c1.mean",
+   "value": 6.77,
+   "source": "cases/mnemosyne/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c2.mean",
+   "value": 6.27,
+   "source": "cases/mnemosyne/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c3.mean",
+   "value": 6.83,
+   "source": "cases/mnemosyne/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c4.mean",
+   "value": 6.57,
+   "source": "cases/mnemosyne/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c5.mean",
+   "value": 7.17,
+   "source": "cases/mnemosyne/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c6.mean",
+   "value": 7.27,
+   "source": "cases/mnemosyne/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.mean",
+   "value": 6.91,
+   "source": "cases/mnemosyne/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.min",
+   "value": 5.0,
+   "source": "cases/mnemosyne/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c1.mean",
+   "value": 7.07,
+   "source": "cases/mnemosyne/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c2.mean",
+   "value": 6.1,
+   "source": "cases/mnemosyne/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c3.mean",
+   "value": 6.8,
+   "source": "cases/mnemosyne/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c4.mean",
+   "value": 6.8,
+   "source": "cases/mnemosyne/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c5.mean",
+   "value": 7.33,
+   "source": "cases/mnemosyne/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c6.mean",
+   "value": 7.33,
+   "source": "cases/mnemosyne/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.z",
+   "value": 4.78,
+   "source": "cases/mnemosyne/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.p",
+   "value": 1.7e-06,
+   "source": "cases/mnemosyne/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.improved",
+   "value": 30,
+   "source": "cases/mnemosyne/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "app.route.ui.desktop.p1",
+   "value": 41.7,
+   "source": "route-compare-app.md"
+  },
+  {
+   "id": "app.route.ui.desktop.p3",
+   "value": 17.8,
+   "source": "route-compare-app.md"
+  }
+ ]
+}
