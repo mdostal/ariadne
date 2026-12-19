@@ -1,4 +1,4 @@
-// Copied from dostal-tools motion-kit (MIT) at 70ff2d5+: https://github.com/mdostal/dostal-tools/tree/main/motion-kit
+// Copied from dostal-tools motion-kit (MIT) at 3ce4b1a: https://github.com/mdostal/dostal-tools/tree/main/motion-kit
 // Copy it again rather than editing it here.
 // motion-kit.js: named UI transitions as small, dependency-free functions. MIT, (c) 2026 Mathew Dostal.
 //
@@ -774,10 +774,22 @@ export function imageViewer(root = document, { selector = 'a[href]', open: style
     prev.hidden = next.hidden = list.length < 2;
     return place();
   }
-  const flip = (from, to) => [
-    { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
-    { transform: 'none' },
-  ];
+  // The picture grows out of the thumbnail. A thumbnail far from the centre or much smaller than the
+  // picture would make a long, fast flight, so the trip is capped (a quarter of the short side of the
+  // window, and no smaller than 0.6 of full size) and the picture fades in over the shortened trip.
+  const flip = (from, to) => {
+    let dx = from.left + from.width / 2 - (to.left + to.width / 2), dy = from.top + from.height / 2 - (to.top + to.height / 2);
+    let sx = from.width / to.width, sy = from.height / to.height;
+    const max = Math.min(innerWidth, innerHeight) * 0.25, d = Math.hypot(dx, dy), far = d > max || Math.min(sx, sy) < 0.6;
+    if (d > max) { dx *= max / d; dy *= max / d; }
+    if (far) { sx = Math.max(sx, 0.6); sy = Math.max(sy, 0.6); }
+    // transform-origin is 0 0: move the top-left corner so the centre lands where it should.
+    const tx = dx + (to.width * (1 - sx)) / 2, ty = dy + (to.height * (1 - sy)) / 2;
+    return [
+      { transform: `translate(${tx}px, ${ty}px) scale(${sx}, ${sy})`, opacity: far ? 0 : 1 },
+      { transform: 'none', opacity: 1 },
+    ];
+  };
   function openAt(k) {
     list = links();
     if (!list.length) return;
@@ -880,19 +892,17 @@ export function imageViewer(root = document, { selector = 'a[href]', open: style
 /**
  * A thin line across the top of the window while a link loads the next page, shown only if the load
  * takes longer than `delay` ms (a fast page shows nothing). It is real: it starts when you click and
- * goes when the page goes, or comes back from the back-forward cache. Under reduced motion the line
- * appears without growing. Same-origin links only; new-tab clicks, downloads and in-page anchors are
- * left alone.
+ * goes when the page goes, or comes back from the back-forward cache. The delay is a CSS
+ * animation-delay, not a timer: a page whose navigation is under way may run no more script. Under
+ * reduced motion the line appears, after the same delay, without growing. Same-origin links only;
+ * new-tab clicks, downloads, image links and in-page anchors are left alone.
  */
 export function navProgress({ delay = 120 } = {}) {
   const line = el('div', { className: 'mk-navline' });
   line.setAttribute('aria-hidden', 'true');
+  line.style.setProperty('--mk-navline-delay', `${delay}ms`);
   document.body.append(line);
-  let timer = 0;
-  const stop = () => {
-    clearTimeout(timer);
-    line.classList.remove('is-on');
-  };
+  const stop = () => line.classList.remove('is-on');
   document.addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href]');
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -903,9 +913,9 @@ export function navProgress({ delay = 120 } = {}) {
     if (u.pathname === location.pathname && u.search === location.search && u.hash) return;
     if (IMAGE_HREF.test(u.pathname)) return;
     stop();
-    timer = setTimeout(() => line.classList.add('is-on'), delay);
+    void line.offsetWidth; // restart the animation if the line was already on
+    line.classList.add('is-on');
   });
   addEventListener('pageshow', stop);
-  addEventListener('pagehide', () => clearTimeout(timer));
   return { stop };
 }

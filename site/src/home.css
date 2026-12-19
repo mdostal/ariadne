@@ -453,7 +453,8 @@ a.release:hover {
   border: 1px solid var(--hair);
   color: var(--ink);
   text-decoration: none;
-  transition: border-color var(--mk-fast) var(--mk-ease-out);
+  /* The motion kit's thread edge owns the transition (lift and border); a transition set here would
+     override it and the lift would snap. */
 }
 .case-card > a:hover {
   border-color: var(--field-border);

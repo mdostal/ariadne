@@ -43,6 +43,15 @@ the CLI or the snapshot format; the change is listed here.
   the file). Pictures rise with a "View larger" label; case and doc cards draw the thread down their
   edge; prose links draw a thread underline; buttons give when pressed; a page load that takes more than
   120 ms shows a thin thread line along the top.
+- Pass 2, from the panel's notes on pass 1:
+  - the case and doc card lift now moves instead of snapping (a site rule overrode the kit's transition),
+    and doc cards no longer also draw the link underline;
+  - the theme wipe is 420 ms on the shared ease-out curve (was 560 ms; 28 of 29 found it slow);
+  - the viewer's flight from a far or small thumbnail is capped (a quarter of the window's short side,
+    0.6 scale) and fades in, its arrows are stronger, and "View larger" is always shown on touch screens;
+  - review UI: the row hover thread is half strength so it never reads as the current-row marker,
+    "Open state" is always shown on touch screens, a tab that is not current shows a faint thread
+    underline on hover, and the button hover tint is stronger.
 
 ### Site
 

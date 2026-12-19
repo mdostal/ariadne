@@ -1,10 +1,13 @@
 /* motion.css: every transition in Ariadne's review UI, in one file (test/ui-motion-guard.test.ts keeps it
    here and holds it to the budget below). Picked with the 30-persona motion panel, 2026-12-19:
-   - a list row that is a link draws Ariadne's thread down its leading edge (the same 3 px thread that
-     marks the current row);
-   - a screenshot thumbnail rises 3 px and says "Open state";
+   - a list row that is a link draws Ariadne's thread down its leading edge, at half strength so it is
+     never mistaken for the solid thread that marks the current row;
+   - a screenshot thumbnail rises 3 px and says "Open state" (always, on touch screens);
    - a button gives a little (scale 0.97) while pressed; its hover tint fades in;
-   - tabs and links change colour over 120 ms rather than at once.
+   - a tab that is not current shows a faint thread underline on hover, the current tab's solid one
+     in waiting; tabs and links change colour over 120 ms rather than at once.
+   Round 2 (2026-12-19): the half-strength row thread, the touch label, the tab underline and a
+   stronger button tint came from the panel's notes on round 1.
    Budget: transform, opacity, colours and shadows only; nothing over 320 ms; travel at most 4 px and
    scale within 0.95-1.05; hover effects only where a real pointer can hover (so a tap never leaves a row
    stuck); and under prefers-reduced-motion nothing travels or fades: the states still change at once.
@@ -45,6 +48,10 @@
   pointer-events: none;
 }
 .thumb:focus-visible::after { opacity: 1; transform: none; }
+/* No hover on a touch screen: the label is always shown, so a tap is known to open the state. */
+@media (hover: none) {
+  .thumb::after { opacity: 1; transform: none; }
+}
 
 /* Buttons: pressed gives a little, on touch too. */
 .btn { transition: transform 80ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms ease-out, border-color 120ms ease-out; }
@@ -53,15 +60,17 @@
 @media (hover: hover) and (pointer: fine) {
   .row { transition: background-color 120ms ease-out; }
   .row::before { transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-  .row:hover::before { transform: scaleY(1); }
+  .row:hover::before { transform: scaleY(1); opacity: 0.5; }
 
   .thumb .thumb-frame { transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .thumb::after { transition: opacity 160ms ease-out, transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .thumb:hover .thumb-frame { transform: translateY(-3px); box-shadow: var(--shadow-popover); }
   .thumb:hover::after { opacity: 1; transform: none; }
 
-  .btn:hover:not([aria-disabled="true"]):not(.btn-solid) { background-color: var(--paper-raised); }
-  .tab, .set-row-name a, a.item-title { transition: color 120ms ease-out; }
+  .btn:hover:not([aria-disabled="true"]):not(.btn-solid) { background-color: color-mix(in srgb, var(--ink) 7%, var(--paper)); }
+  .tab { transition: color 120ms ease-out, box-shadow 160ms ease-out; }
+  .tab:not([aria-current]):hover { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--thread) 45%, transparent); }
+  .set-row-name a, a.item-title { transition: color 120ms ease-out; }
 }
 
 @media (prefers-reduced-motion: reduce) {

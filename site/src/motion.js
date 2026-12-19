@@ -13,7 +13,8 @@
 import { themeWipe, textDecode, odometer, checkmark, drawCheck, carouselDepth, whenVisible, reducedMotion, imageViewer, navProgress } from './motion-kit.js';
 
 // site.js owns the theme button; it calls this to make the change.
-window.ariadneThemeWipe = (apply, event) => themeWipe(apply, { from: event });
+// 420 ms on the site's ease-out curve: the panel found the kit's 560 ms in-out wipe slow (28 of 29).
+window.ariadneThemeWipe = (apply, event) => themeWipe(apply, { from: event, duration: 420, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 
 const still = reducedMotion();
 
@@ -64,7 +65,10 @@ const AFFORD = {
   'mk-press': '.btn, .theme-btn, .pairs-nav .btn',
   'mk-link-thread': '.prose a:not(:has(img)), .lead a, .case .changed a, .case .caveat a, .site-foot a',
 };
-for (const [cls, sel] of Object.entries(AFFORD)) document.querySelectorAll(sel).forEach((el) => el.classList.add(cls));
+for (const [cls, sel] of Object.entries(AFFORD)) {
+  // A card is a card: it never also gets the text-link underline (doc cards sit inside .prose).
+  document.querySelectorAll(sel).forEach((el) => cls === 'mk-link-thread' && el.classList.contains('mk-thread-edge') ? null : el.classList.add(cls));
+}
 const IMG_LINK = /\.(png|jpe?g|webp|gif|avif|svg)$/i;
 document.querySelectorAll('a[href]').forEach((a) => {
   if (a.querySelector('img') && IMG_LINK.test(a.getAttribute('href'))) {

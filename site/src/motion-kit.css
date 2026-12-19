@@ -1,4 +1,4 @@
-/* Copied from dostal-tools motion-kit (MIT) at 70ff2d5. Copy it again rather than editing it here. */
+/* Copied from dostal-tools motion-kit (MIT) at 3ce4b1a. Copy it again rather than editing it here. */
 /*
  * motion-kit.css: the styles behind motion-kit.js. MIT, (c) 2026 Mathew Dostal.
  *
@@ -401,8 +401,8 @@ html.mk-viewer-open {
   font-size: 22px;
   line-height: 1;
   border-radius: 4px;
-  border: 1px solid rgb(255 255 255 / 0.28);
-  background: rgb(0 0 0 / 0.45);
+  border: 1px solid rgb(255 255 255 / 0.5);
+  background: rgb(0 0 0 / 0.6);
   color: #fff;
   cursor: pointer;
 }
@@ -487,12 +487,14 @@ html.mk-viewer-open {
   pointer-events: none;
 }
 .mk-navline.is-on {
-  opacity: 1;
-  animation: mk-navline 1.6s var(--mk-ease-out) forwards;
+  animation: mk-navline 1.6s var(--mk-ease-out) var(--mk-navline-delay, 120ms) forwards;
 }
 @keyframes mk-navline {
-  from { transform: scaleX(0.04); }
-  to { transform: scaleX(0.86); }
+  from { opacity: 1; transform: scaleX(0.04); }
+  to { opacity: 1; transform: scaleX(0.86); }
+}
+@keyframes mk-navline-still {
+  from, to { opacity: 1; transform: scaleX(0.6); }
 }
 
 /* ---------- affordances: what is interactive says so when you point at it ---------- */
@@ -584,6 +586,13 @@ html.mk-viewer-open {
   opacity: 1;
   transform: none;
 }
+/* No hover on touch screens: the label is always there, so a tap is known to open the picture. */
+@media (hover: none) {
+  .mk-door::after {
+    opacity: 1;
+    transform: none;
+  }
+}
 @media (hover: hover) and (pointer: fine) {
   .mk-door {
     transition: transform var(--mk-fast) var(--mk-ease-out), box-shadow var(--mk-fast) var(--mk-ease-out);
@@ -602,8 +611,8 @@ html.mk-viewer-open {
 @media (prefers-reduced-motion: reduce) {
   .mk-thread-edge, .mk-thread-edge::before, .mk-link-thread, .mk-press, .mk-door, .mk-door::after { transition: none; }
   .mk-thread-edge:hover, .mk-door:hover, .mk-press:active { transform: none; }
-  .mk-navline.is-on { animation: none; transform: scaleX(0.6); }
+  .mk-navline.is-on { animation: mk-navline-still 0s var(--mk-navline-delay, 120ms) forwards; }
 }
 html[data-motion="reduce"] :is(.mk-thread-edge, .mk-thread-edge::before, .mk-link-thread, .mk-press, .mk-door, .mk-door::after) { transition: none; }
 html[data-motion="reduce"] :is(.mk-thread-edge:hover, .mk-door:hover, .mk-press:active) { transform: none; }
-html[data-motion="reduce"] .mk-navline.is-on { animation: none; transform: scaleX(0.6); }
+html[data-motion="reduce"] .mk-navline.is-on { animation: mk-navline-still 0s var(--mk-navline-delay, 120ms) forwards; }
