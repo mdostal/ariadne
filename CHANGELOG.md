@@ -16,7 +16,7 @@ the CLI or the snapshot format; the change is listed here.
   the "Features lost: 0" tiles draw a check. Screen readers get the final values throughout.
 - On phones (430 px and narrower) the header shows the logo mark without the word, so the four nav
   items and the theme button fit.
-- Twenty more case studies, the tool overhauls released on 2026-12-18 (Consus, Gig Radar, Rolodex, Auriga,
+- Twenty-one more case studies, the tool overhauls released on 2026-12-18 (Consus, Minerva, Gig Radar, Rolodex, Auriga,
   Heimdall, Coin Finder, Fama, Mnemosyne, Portunus, Human Review, video-utils, Cleanup Tools, Dostal
   Tools, Mercatus Liber, DT Forge, model-forge, Drone Hub, MapStack US, Allergy Locator and Medical
   Study Tracker). `/cases/` is now an index of cards; each case has its own page at `/cases/<id>/` with

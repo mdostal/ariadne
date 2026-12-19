@@ -1436,6 +1436,76 @@
      "caption": "Projects"
     }
    ]
+  },
+  {
+   "id": "minerva",
+   "status": "published",
+   "name": "Minerva",
+   "what": "Headless idea-to-plan engine",
+   "date": "2026-12-18",
+   "repo": "https://github.com/mdostal/minerva",
+   "numbers": "cases/minerva/numbers.json",
+   "summary": "Ariadne crawled Minerva on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "metrics": [
+    {
+     "label": "Landing page contrast failures, desktop",
+     "before": "pages.p1.desktop.contrastFails",
+     "after": "pages.p3.desktop.contrastFails",
+     "note": "light + dark, WCAG 2 and APCA"
+    },
+    {
+     "label": "Report dead ends",
+     "before": "app.p1.desktop.deadEnds",
+     "after": "app.p3.desktop.deadEnds",
+     "note": "screens with no way forward"
+    },
+    {
+     "label": "Report panel score",
+     "before": "panel.app.p1.mean",
+     "after": "panel.app.p3.mean",
+     "note": "30 personas, 1 to 10"
+    },
+    {
+     "label": "Landing page panel score",
+     "before": "panel.pages.p1.mean",
+     "after": "panel.pages.p3.mean",
+     "note": "30 personas, 1 to 10"
+    }
+   ],
+   "changed": [
+    "The offline report went from a table of instance metadata with parked runs buried below it to a verdict first: '2 runs waiting for your answer, 1 stuck', then a card per parked run with its question and a click-to-select resume command.",
+    "Landing page contrast failures went from 26 light and 7 dark to 0 and 0 by moving muted greys onto tokens that hold 4.5:1.",
+    "The landing page gained an interactive park-and-resume preview: pick an answer and watch the sample run resume and its stories change.",
+    "The report's dead end is gone: it now links to the docs, to its own sections and back to the source."
+   ],
+   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. The report's complexity score went UP, 6.0 to 18.3 on the same single route, because the baseline was a static page with no controls and the redesign added navigation, links and explanations; the panel scored that trade higher but the complexity gate was not met. Landing page complexity also rose slightly, 25.4 to 26.4, because the crawl now reaches tab and demo states.",
+   "links": [
+    {
+     "label": "Pull request",
+     "href": "https://github.com/mdostal/minerva/pull/132"
+    },
+    {
+     "label": "Repository",
+     "href": "https://github.com/mdostal/minerva"
+    }
+   ],
+   "images": [
+    {
+     "name": "report",
+     "kind": "desktop",
+     "caption": "Run report, desktop"
+    },
+    {
+     "name": "report-mobile",
+     "kind": "phone",
+     "caption": "Run report, phone"
+    },
+    {
+     "name": "landing",
+     "kind": "desktop",
+     "caption": "Pages site"
+    }
+   ]
   }
  ]
 }
