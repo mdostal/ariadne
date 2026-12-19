@@ -1,0 +1,121 @@
+name: ariadne-standalone
+title: "Ariadne standalone: installable by a stranger, portable config, its own browsers, load-aware"
+status: backlog   # planned 2026-12-19; run /plan before executing
+description: >-
+  Every Pantheon god must also stand alone. Ariadne works on any machine from a git checkout, but a
+  stranger cannot `npm i -g` it (package.json is private), its dev host rule auto-detects the owner's
+  /pantheon layout, it shares a Playwright browser store whose installs garbage-collect other tools'
+  revisions, and its load pause is tuned for one 32-core host (maxLoadAvg 30). This epic makes the
+  installed CLI portable, self-checking and safe to run beside other tools, and writes docs a stranger
+  can follow. It supersedes ariadne-distribution's install-sh story.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor   # proposed; 0.4.0 is the launch release
+git_flow:
+  base_branch: dev
+  branch_strategy: per-story
+planning_docs:
+  roadmap: .pHive/roadmap/ariadne-god.md
+  design: .pHive/epics/ariadne-standalone/docs/design.md
+supersedes:
+  - {epic: ariadne-distribution, story: install-sh}
+operator_decisions_needed:
+  - "npm package name: `ariadne` is taken on npm; recommended @mdostal/ariadne (bin `ariadne`), fallback ariadne-ui."
+  - "Publish to npm at launch, or GitHub-only install for the launch."
+sizes: "S <= 1 day, M 2-3 days, L about a week (one agent lane)"
+
+stories:
+  - id: sa-portable-roots
+    title: "Runtime roots never depend on the owner's host: XDG/~/.ariadne defaults, /pantheon only by explicit env"
+    size: M
+    launch: critical
+    depends_on: []
+    acceptance_criteria:
+      - "Given an installed package (not a git checkout) and no ARIADNE_* env, when `ariadne crawl` runs on the fixture, then every file it writes is under ARIADNE_HOME (default $XDG_DATA_HOME/ariadne, else ~/.ariadne) or the runs root (default <ARIADNE_HOME>/runs), never inside the package directory or node_modules."
+      - "Given a machine with /pantheon present but no ARIADNE_HOST_ROOT, when the installed CLI runs, then it ignores /pantheon; only scripts/env.sh and the test pre-checks (dev tooling) keep the host-rule auto-detection."
+      - "Given src/ (runtime code), then a test fails on any '/pantheon' literal outside src/host-root.mjs, and src/host-root.mjs is imported only by scripts/ and test/."
+      - "Given `ariadne where` (fr-where-and-env-names), then it shows which rule chose each root (env, xdg, home, checkout)."
+  - id: sa-browsers
+    title: "`ariadne browsers install|check|path|prune`: a private browser store that never deletes anyone else's revisions"
+    size: M
+    launch: critical
+    depends_on: [sa-portable-roots]
+    acceptance_criteria:
+      - "Given no PLAYWRIGHT_BROWSERS_PATH, when `ariadne browsers install` runs, then Chromium for the bundled playwright-core is installed under <ARIADNE_HOME>/browsers, a store Ariadne alone writes to, and the command prints the revision."
+      - "Given a shared store set by PLAYWRIGHT_BROWSERS_PATH that holds revisions other tools need, when `ariadne browsers install` runs, then it refuses with a message to use `--store private` (default) or `--shared-ok`; with `--shared-ok` it snapshots the store listing first and fails loudly, restoring nothing silently, if any revision disappeared."
+      - "Given a crawl, contrast or chart start with the revision missing, then the command exits 2 within 1 s with `ariadne browsers install` as the fix, before any lock is taken."
+      - "Given `ariadne browsers prune`, then it lists revisions no installed Ariadne version needs and deletes them only with --yes, and only inside the private store."
+      - "Given scripts/env.sh, then PLAYWRIGHT_BROWSERS_PATH defaults to <root>/scratch/ariadne/ms-playwright (Ariadne's own), no longer the store shared with other tools."
+  - id: sa-doctor
+    title: "`ariadne doctor`: node, browsers, disk, load, lock, MCP registration in one check"
+    size: S
+    launch: critical
+    depends_on: [sa-browsers]
+    acceptance_criteria:
+      - "Given node < 24, when `ariadne` (bin/ariadne.js) starts, then it prints 'Ariadne needs Node 24 or later (found vX)' and exits 2 before importing tsx."
+      - "Given `ariadne doctor --json`, then it reports {node, browsers, home writable, free disk vs queue.minFreeBytes, load vs maxLoadAvg, crawl lock holder, queue worker, mcp: {claude, codex} registration, ui built} each as ok|warn|fail with a fix line, and exits 0/1/2 for ok/warn/fail."
+      - "Given the install dir is missing (a deleted worktree), then doctor says so in one line instead of a module-not-found stack."
+  - id: sa-load-default
+    title: "Load pause default scales with the machine (not 30)"
+    size: S
+    launch: critical
+    depends_on: []
+    acceptance_criteria:
+      - "Given no maxLoadAvg in config, when a crawl starts, then the pause threshold is 0.75 x os.availableParallelism() (min 2), and the snapshot records the value used."
+      - "Given maxLoadAvg in config, then it wins (configs for the owner's host may keep 30)."
+  - id: sa-npm-package
+    title: "Publishable npm package with provenance, a pack smoke test and a release workflow"
+    size: M
+    launch: critical
+    depends_on: [sa-portable-roots, sa-browsers, sa-doctor]
+    acceptance_criteria:
+      - "Given package.json, then `private` is removed, the name is the operator's choice, `files` whitelists bin/, src/, skills/, .claude-plugin/, configs/examples, LICENSE, THIRD_PARTY_NOTICES.md and licenses/, and `npm pack --dry-run` lists no .pHive/, test/, site/, docs/runs/ or spikes/ file."
+      - "Given CI, then a job installs the packed tarball into an empty prefix with HOME set to a temp dir, runs `ariadne --version`, `ariadne doctor --json`, `ariadne browsers install` and a fixture crawl, and checks nothing was written outside that temp dir."
+      - "Given a v* tag on main, then a workflow publishes with npm provenance; dry-run on workflow_dispatch."
+      - "Given `npx <package> --help` on a clean machine, then it works without a clone."
+  - id: sa-install-sh
+    title: "One-line installer mirrored to the site, plus `ariadne agent init` as the next step"
+    size: S
+    launch: critical
+    depends_on: [sa-npm-package]
+    acceptance_criteria:
+      - "Given `curl -fsSL https://mdostal.github.io/ariadne/install.sh | bash`, then it checks node >= 24, installs the npm package globally (or into ~/.local with a prefix when global is not writable), runs `ariadne browsers install`, and prints `ariadne agent init` and `ariadne doctor` as next steps without running them."
+      - "Given scripts/install.sh and site/public/install.sh, then a test fails when they differ."
+      - "Given the installer, then it never uses sudo and never writes outside the npm prefix and ARIADNE_HOME."
+  - id: sa-docs-strangers
+    title: "Docs a stranger can follow: install, first crawl in five minutes, agents, troubleshooting"
+    size: M
+    launch: critical
+    depends_on: [sa-install-sh]
+    acceptance_criteria:
+      - "Given README.md 'Quick start', then it starts from the installer or npm, not a clone; the clone path moves to CONTRIBUTING.md."
+      - "Given docs/getting-started.md, then a new user can crawl a public site that allows it (robots respected), measure, chart and read the digest in five commands, each with expected output."
+      - "Given docs/agents.md, then it covers `ariadne agent init`, the MCP tool list, the skills and the safety limits agents cannot change."
+      - "Given docs/troubleshooting.md, then it covers every user-facing friction fixed in ariadne-overhaul-friction (hash routes, assets, masks, write flows, contrast freshness) and browser and Node problems."
+      - "Given user-facing docs (README.md, docs/*.md except docs/runs, docs/research and docs/ui-quality), then a test fails on '/pantheon', 'dragon' or owner-host load numbers."
+  - id: sa-host-slots
+    title: "Host-wide slots: Ariadne queues its own heavy work fairly across processes"
+    size: L
+    launch: after
+    depends_on: [sa-load-default]
+    acceptance_criteria:
+      - "Given `queue.slots: N` (default 1) and several processes each enqueueing crawls, contrast and chart jobs, then at most N heavy jobs run at once host-wide, in FIFO order of enqueue, using lock files under ARIADNE_HOME (no daemon required)."
+      - "Given `ariadne queue status --json`, then each job shows position, state, waited seconds and an ETA from recent job durations."
+      - "Given a job whose owning process died, then its slot is released within one heartbeat interval (reuses jobs.ts crash detection)."
+      - "Given a pass that only needs some steps re-run, then `--only-changed` skips steps whose inputs (snapshot id, config hash) are unchanged."
+  - id: sa-ui-from-package
+    title: "`ariadne ui` works from the installed package"
+    size: M
+    launch: after
+    depends_on: [sa-npm-package]
+    acceptance_criteria:
+      - "Given an installed package, when `ariadne ui` runs, then it serves a prebuilt Next standalone build shipped in the package (or builds once into ARIADNE_HOME/ui-build), bound to 127.0.0.1 as today."
+      - "Given the package size, then the tarball stays under 25 MB unpacked without browsers."
+  - id: sa-compiled-dist
+    title: "Ship compiled JavaScript so the CLI starts without tsx"
+    size: L
+    launch: after
+    depends_on: [sa-npm-package]
+    acceptance_criteria:
+      - "Given the published package, then bin/ariadne.js imports dist/cli.js, tsx is a devDependency, and `ariadne --version` starts in under 300 ms on an idle machine."
+      - "Given the repo, then `npm test` still runs from src/ through tsx."

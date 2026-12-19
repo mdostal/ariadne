@@ -1,0 +1,131 @@
+name: ariadne-mcp
+title: "`ariadne mcp`: one MCP server for crawl, contrast, digest, measure, chart, compare, cases, flows and jobs"
+status: backlog   # planned 2026-12-19; run /plan before executing
+description: >-
+  Ariadne's only MCP server today is the guide (src/guide-mcp.ts: ariadne_how_do_i, ariadne_goals,
+  ariadne_report_drift). Agents drive everything else through the CLI and shell kits. This epic adds
+  one stdio MCP server, `ariadne mcp`, over a shared ops core: read tools return summaries and paths,
+  long work (crawl, measure, contrast, chart) starts as a job and returns a job id, resources expose
+  runs and cases, and safety is enforced in the server (origin allowlist, mutating-request blocking,
+  robots, ceilings) so no agent can widen it. It supersedes ariadne-distribution's
+  ariadne-mcp-server story.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor   # proposed
+git_flow:
+  base_branch: dev
+  branch_strategy: per-epic
+depends_on_epic: ariadne-standalone   # sa-portable-roots only; the rest can run in parallel
+planning_docs:
+  roadmap: .pHive/roadmap/ariadne-god.md
+  design: .pHive/epics/ariadne-mcp/docs/design.md
+supersedes:
+  - {epic: ariadne-distribution, story: ariadne-mcp-server}
+operator_decisions_needed:
+  - "Default crawl reach for MCP: loopback plus targets a person registered (recommended), or any origin with robots respected."
+sizes: "S <= 1 day, M 2-3 days, L about a week (one agent lane)"
+
+stories:
+  - id: mcp-ops-core
+    title: "src/ops: one typed function per capability, shared by the CLI, MCP, HTTP and skills"
+    size: L
+    launch: critical
+    depends_on: []
+    acceptance_criteria:
+      - "Given src/ops/index.ts, then it exports typed operations: crawlStart, measureStart, contrastStart, chartBuild, digest, compare (wraps diff), check, flowsList, flowResults, jobsList, jobStatus, jobCancel, queueStatus, runsList, runShow, statesTop, screenshotRead; each returns the C11 CliEnvelope data shape."
+      - "Given each CLI command with --json, when run on the fixture, then its output equals the ops function's result for the same arguments (contract tests)."
+      - "Given an architecture test, then src/mcp/ and src/serve/ import only src/ops/ and src/read/, never src/crawler.ts, src/crawl/* or src/measure/* directly."
+      - "Given long operations, then they only enqueue through src/crawl/queue.ts or register a job in src/jobs.ts and return {jobId}; no ops function holds the crawl lock."
+  - id: mcp-protocol
+    title: "src/mcp/protocol.ts: the guide's stdio JSON-RPC generalised (tools, resources, progress, logging)"
+    size: M
+    launch: critical
+    depends_on: []
+    acceptance_criteria:
+      - "Given `ariadne mcp`, then it speaks newline-delimited JSON-RPC 2.0 over stdio with initialize, ping, tools/list, tools/call, resources/list, resources/templates/list, resources/read, notifications/progress and logging/setLevel; protocol versions 2024-11-05, 2025-03-26 and 2025-06-18 (plus the newest the spike confirms)."
+      - "Given `ariadne guide mcp`, then it keeps working unchanged (guide-only tool set) on the shared transport."
+      - "Given a malformed line, an unknown method or a tool that throws, then the server answers a JSON-RPC error or an isError result and keeps running; stdout carries only protocol frames (logs go to stderr)."
+      - "Given the spike step, then the decision to keep the hand-rolled transport or adopt @modelcontextprotocol/sdk is recorded in docs/decisions.md with the reason."
+  - id: mcp-read-tools
+    title: "Read tools: runs, digest, states, flows and result goals, check findings, compare, screenshots"
+    size: M
+    launch: critical
+    depends_on: [mcp-ops-core, mcp-protocol]
+    acceptance_criteria:
+      - "Given the server, then tools/list includes ariadne_runs_list, ariadne_run_show, ariadne_digest, ariadne_states_top, ariadne_flows (incl. resultStatus, steps, resultMs), ariadne_check, ariadne_compare and ariadne_screenshot, each with readOnlyHint true and an inputSchema with additionalProperties false."
+      - "Given ariadne_digest on a run without measures.json, then it computes the digest (no browser) and returns the summary table plus file paths; output text stays under 20 kB, with paths for the rest."
+      - "Given ariadne_screenshot, then it returns image content (WebP) for one state with masks as stored, at most 1600 px tall unless full=true."
+      - "Given a run id outside the runs root or a path argument with '..', then the tool returns isError with code path-escape (src/paths.ts confine)."
+  - id: mcp-job-tools
+    title: "Async job tools: crawl, measure, contrast and chart start as jobs; status, cancel and queue"
+    size: M
+    launch: critical
+    depends_on: [mcp-ops-core, mcp-protocol, mcp-safety]
+    acceptance_criteria:
+      - "Given ariadne_crawl_start {target|config, viewports?, mode?, budget?}, then it validates, enqueues and returns {jobId, position} within 2 s; the crawl runs in the queue worker (started on demand if none is running, never a second worker)."
+      - "Given ariadne_measure_start, ariadne_contrast_start and ariadne_chart_start, then each returns a jobId the same way."
+      - "Given ariadne_job_status {jobId}, then it returns state (queued|running|done|failed|cancelled), progress (states found, chunk, elapsed), queue position and result paths when done."
+      - "Given a client that sent a progressToken, then the server sends notifications/progress for that job until it ends or the client disconnects."
+      - "Given ariadne_job_cancel {jobId}, then it writes the cancel sentinel and the job ends 'cancelled' within one heartbeat; ariadne_queue_status lists jobs with positions."
+      - "Given the MCP server process exits, then queued and running jobs continue and stay visible to `ariadne jobs list`."
+  - id: mcp-safety
+    title: "Server-side safety: origin allowlist, no safety widening, path confinement, ceilings, audit log"
+    size: M
+    launch: critical
+    depends_on: [mcp-ops-core]
+    acceptance_criteria:
+      - "Given `ariadne targets add <config>|list|rm <target>` (CLI only, no MCP equivalent), then a person registers a target: the config is validated, copied to ARIADNE_HOME/targets/<target>.json (0600) and its origins join the MCP allowlist; `ARIADNE_MCP_ALLOWED_ORIGINS` adds more."
+      - "Given no allowlist configured, then ariadne_crawl_start accepts only loopback origins and targets registered by a person with `ariadne targets add <config>` (copied to ARIADNE_HOME/targets/); anything else returns isError origin-not-allowed naming the fix."
+      - "Given tool arguments, then none can set blockMutatingRequests false, respectRobots false, maskSelectors removal, a budget above budget.hardMaxStates, auth credentials, or an arbitrary config path outside ARIADNE_HOME/targets and the allowed config dirs; the schema rejects them (additionalProperties false) and a test enumerates every tool schema to prove it."
+      - "Given a signed-in target, then ariadne_crawl_start can name an auth profile a person registered (`ariadne auth`), never pass a credential."
+      - "Given any tool call, then one line is appended to ARIADNE_HOME/mcp-audit.jsonl {ts, tool, argsHash, result: ok|error code, jobId?}, with no argument values that could hold secrets, mode 0600."
+      - "Given crawl tools, then their annotations set openWorldHint true and destructiveHint false; read tools set openWorldHint false."
+  - id: mcp-conformance
+    title: "MCP conformance and client smoke tests in CI"
+    size: S
+    launch: critical
+    depends_on: [mcp-read-tools, mcp-job-tools]
+    acceptance_criteria:
+      - "Given CI, then golden transcript tests drive `ariadne mcp` over stdio through initialize, tools/list (snapshot of names and schemas), a read tool, a crawl_start on the fixture to done, and a cancel."
+      - "Given the MCP Inspector CLI (pinned version), then a CI step lists tools and calls ariadne_runs_list without error."
+      - "Given docs/mcp.md, then every tool and resource is listed with its arguments, and a test fails when tools/list and the doc disagree."
+  - id: mcp-guide-merge
+    title: "The guide tools join `ariadne mcp` when guide snapshots are configured"
+    size: S
+    launch: nice
+    depends_on: [mcp-protocol]
+    acceptance_criteria:
+      - "Given `ariadne mcp --guide <config> <runDir>...` or targets with a guide block, then ariadne_how_do_i, ariadne_goals and ariadne_report_drift are listed beside the other tools with the same behaviour as `ariadne guide mcp`."
+  - id: mcp-flow-goal-tools
+    title: "Flow tools: suggest flows, write result goals into the target overlay, validate a goal"
+    size: M
+    launch: after
+    depends_on: [mcp-read-tools]
+    acceptance_criteria:
+      - "Given ariadne_flows_suggest {run}, then it returns ranked suggestions from the existing suggester (src/cli/flows.ts)."
+      - "Given ariadne_flow_goal_set {target, flow, goal: {route?, result?}, finalAction?}, then it writes the target overlay (never the committed config), validates the result-goal shape (selector|text|role+name|liveRegion|attribute|urlHash, timeoutMs) and returns the overlay hash."
+      - "Given ariadne_flow_goal_check {run, flow}, then it reports whether the stored run reached it and the closest matching edge labels when not."
+  - id: mcp-resources
+    title: "Resources for runs, cases and jobs"
+    size: M
+    launch: after
+    depends_on: [mcp-read-tools]
+    acceptance_criteria:
+      - "Given resources/templates/list, then it includes ariadne://runs/{snapshotId}/summary.md, ariadne://runs/{snapshotId}/measures.md, ariadne://runs/{snapshotId}/graph.json, ariadne://runs/{snapshotId}/states/{stateId}/screenshot, ariadne://jobs/{jobId} and ariadne://cases/{caseId}/case.json."
+      - "Given resources/list, then it returns the 50 most recent runs and all cases, paginated with cursors."
+      - "Given resources/read on graph.json larger than 5 MB, then it returns a truncation notice and the file path instead of the body."
+  - id: mcp-case-tools
+    title: "Case tools: build and check a case study from passes"
+    size: S
+    launch: after
+    depends_on: [mcp-resources, case-build, case-check]
+    acceptance_criteria:
+      - "Given ariadne_case_build {id, passes, panel?, private?}, then it returns the draft case directory and the figure count; ariadne_case_check {dir} returns ok or every unsourced figure."
+      - "Given either tool, then nothing is published; publishing stays a person's `ariadne case publish`."
+  - id: mcp-registry-publish
+    title: "List the server in the MCP Registry (server.json) and Glama"
+    size: S
+    launch: nice
+    depends_on: [mcp-conformance]
+    acceptance_criteria:
+      - "Given server.json (io.github.mdostal/ariadne, package transport stdio, the npm package) and glama.json, then a tag workflow publishes them after the npm release, as Portunus does with publish-mcp.yml."

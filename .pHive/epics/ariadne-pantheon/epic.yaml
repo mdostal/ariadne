@@ -1,0 +1,154 @@
+name: ariadne-pantheon
+title: "Ariadne inside the Pantheon: service, registry, auth, events, memory, secrets, gates and planning"
+status: backlog   # planned 2026-12-19; run /plan before executing
+description: >-
+  Ariadne is one of the Pantheon gods but has no Pantheon wiring beyond the Vulcan rules file. This
+  epic adds the service shape every god has (`ariadne serve`: /healthz, /health, /v1, optional MCP
+  over HTTP), a Pantheon mode that switches on only when core-api is configured and the plugin is
+  enabled, Consus-style operator-token auth, run telemetry and feed events to core-api, results to
+  Mnemosyne and secrets from Portunus through core-api, an `ariadne gate` command for Auriga's review
+  squad and repo gate steps, a planning brief Minerva can take, and the registry entries pantheon-v2
+  needs (proposed there, not edited from here). Standalone behaviour is unchanged when Pantheon mode
+  is off.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor   # proposed
+git_flow:
+  base_branch: dev
+  branch_strategy: per-epic
+depends_on_epic: ariadne-mcp   # mcp-ops-core
+planning_docs:
+  roadmap: .pHive/roadmap/ariadne-god.md
+  design: .pHive/epics/ariadne-pantheon/docs/design.md
+operator_decisions_needed:
+  - "Port 8760 for `ariadne serve` (unused in pantheon-v2 docs/PORTS.md, pantheon.gods.yaml and the compose file on 2026-12-19)."
+  - "A `ui-quality` slot in pantheon-v2 contracts/l2/slots/catalog.ts, or no slot."
+  - "Which regressions may raise a Minerva planning idea automatically, and which only report."
+sizes: "S <= 1 day, M 2-3 days, L about a week (one agent lane)"
+
+stories:
+  - id: pan-serve-http
+    title: "`ariadne serve`: loopback HTTP service with /healthz, /health and /v1 over the ops core"
+    size: L
+    launch: after
+    depends_on: [mcp-ops-core, sa-portable-roots]
+    acceptance_criteria:
+      - "Given `ariadne serve [--port 8760] [--host 127.0.0.1]`, then it binds the given host only (never 0.0.0.0 unless --host says so), runs the queue worker in-process (or attaches to a running one, never a second), and serves GET /healthz (always 200 {status: ok}, under 50 ms) and GET /health ({status: ok|degraded|down, checks: browsers, disk, queue worker, lock, load})."
+      - "Given /v1, then GET routes mirror the read tools (runs, run, digest, states/top, flows, check, compare, jobs, job, queue) and POST routes start jobs (crawl, measure, contrast, chart) and cancel them, each returning the same data as the ops function."
+      - "Given a Host header other than the bound host, localhost or configured `serve.allowedHosts`, then the request is refused 421 (same rule as ui/proxy.ts)."
+      - "Given `ariadne serve --mcp`, then it also serves MCP over streamable HTTP at /mcp with the same tools and safety as stdio."
+  - id: pan-mode-switch
+    title: "Pantheon mode only when core-api is configured and the plugin is enabled; Pantheon code is a leaf"
+    size: S
+    launch: after
+    depends_on: [pan-serve-http]
+    acceptance_criteria:
+      - "Given PANTHEON_API_URL unset, then no Pantheon code is loaded and no request leaves the machine except crawl traffic."
+      - "Given PANTHEON_API_URL set, then Ariadne asks GET /api/plugins/ariadne at start and every 5 minutes, and Pantheon mode is on only while it reports enabled; ARIADNE_PANTHEON=on|off overrides (Minerva's pattern)."
+      - "Given an architecture test, then src/ops, src/crawl, src/measure and src/read never import src/pantheon/."
+      - "Given `ariadne doctor`, then it reports the mode and why."
+  - id: pan-auth
+    title: "Operator-token auth on writes (Consus pattern) and a local write token standalone (Portunus pattern)"
+    size: M
+    launch: after
+    depends_on: [pan-serve-http, pan-mode-switch]
+    acceptance_criteria:
+      - "Given Pantheon mode, then every non-GET /v1 route and every MCP-over-HTTP write tool requires x-pantheon-operator-token or Authorization: Bearer matching the operator token: missing or wrong gives 401, an unresolvable token on Ariadne's side gives 503; comparison is constant-time."
+      - "Given standalone, then writes require the token in ARIADNE_WRITE_TOKEN_FILE (default ARIADNE_HOME/write-token, created 0600 at first serve, at least 32 random bytes) unless ARIADNE_ALLOW_UNAUTHENTICATED_WRITES=1; the token is re-read on each write so rotation needs no restart."
+      - "Given a route table test, then every write route is in exactly one of OPERATOR_ROUTES or OPEN_WRITE_ROUTES (the latter empty at first), and the test fails on a new unlisted route."
+      - "Given the outbound caller token, then it is fetched through core-api POST /api/secrets/inject (target file, into the per-god secrets dir), read once, deleted, held in memory, refreshed at most once a minute, and sent only to PANTHEON_API_URL's origin."
+  - id: pan-smoke-and-manifest
+    title: ".pantheon/smoke.yaml, a container image and the proposed pantheon-v2 registry entries"
+    size: M
+    launch: after
+    depends_on: [pan-serve-http]
+    acceptance_criteria:
+      - "Given .pantheon/smoke.yaml, then it checks GET /healthz, GET /health (ok or degraded) and `ariadne doctor --json` exit code, prints no secrets, and validates against pantheon-v2's smoke schema."
+      - "Given Dockerfile (Playwright base image pinned to the bundled playwright-core version, non-root user, ARIADNE_HOME and ARIADNE_RUNS as volumes), then `docker run ... ariadne serve --host 0.0.0.0` passes the smoke checks on the compose network."
+      - "Given docs/pantheon.md, then it carries the proposed pantheon.gods.yaml, plugins.manifest.yaml, docs/PORTS.md and config/pantheon-callers.yaml entries (as in this epic's design doc) for a pantheon-v2 PR opened by its owners."
+  - id: pan-run-events
+    title: "Run telemetry and feed events to core-api"
+    size: M
+    launch: after
+    depends_on: [pan-auth]
+    acceptance_criteria:
+      - "Given a job that ends in Pantheon mode, then Ariadne POSTs /api/gods/ariadne/run-events {schema_version: 1, run_id: jobId, status: completed|failed|cancelled|timed_out, duration_ms, questions: 0, escalations: 0, kpis} with at most 32 snake_case numeric kpis (states, mean_complexity, max_complexity, heavy_screens, contrast_fails_light, contrast_fails_dark, flows_reached, flows_total, dead_ends_real, blocked_requests)."
+      - "Given a gate or compare that finds a regression, then it POSTs /api/feed/events/webhook?origin=ariadne with {type: ariadne.regression.detected, version: 1, target, base, head, failed_checks}; a completed pass sends ariadne.pass.completed."
+      - "Given core-api down, then events retry with backoff for at most 10 minutes and are then dropped with one log line; a crawl never waits on an event."
+  - id: pan-mnemosyne
+    title: "Results to Mnemosyne through core-api; recall baselines before a compare"
+    size: M
+    launch: after
+    depends_on: [pan-run-events]
+    acceptance_criteria:
+      - "Given Pantheon mode and a finished pass, gate or case, then Ariadne writes one compact memory (target, app version, key figures, run and case ids, no screenshots or URLs with tokens) in the target repo's scope through core-api's memory route, never directly to Mnemosyne."
+      - "Given a compare or gate without an explicit base, then Ariadne recalls the latest accepted baseline for that target from memory and states which one it used."
+      - "Given standalone with MNEMOSYNE_URL set, then the same writes go to Mnemosyne's own API with its token; without it, nothing is sent."
+      - "Given core-api has no memory write route for gods, then the story stops at a proposal for pantheon-v2 and uses only recall."
+  - id: pan-portunus-secrets
+    title: "Signed-in crawls take credentials from Portunus by reference, never by value"
+    size: M
+    launch: after
+    depends_on: [pan-auth]
+    acceptance_criteria:
+      - "Given an auth profile with `credentialRef: <name>`, then in Pantheon mode the value is fetched through core-api /api/secrets/inject into a 0600 file under ARIADNE_HOME/secrets, read, deleted and kept in memory for the sign-in only; standalone uses `portunus resolve --exec` when Portunus is installed, else an env var named in the profile."
+      - "Given any run, then no credential value appears in config, graph.json, SQLite, checkpoints, job args, JobStatus, logs, MCP results or events (a test greps every artifact of a fixture sign-in for the test secret)."
+      - "Given ariadne-calibration's G3 credential gate, then this story is the mechanism it audits (security_carryover ids secrets and typed-values)."
+  - id: pan-auriga-gate
+    title: "`ariadne gate`: a UI-quality verdict for PRs, for Auriga's review squad and repo gate steps"
+    size: L
+    launch: after
+    depends_on: [case-compare, pan-serve-http]
+    acceptance_criteria:
+      - "Given `ariadne gate --config <c> --base <run|pass|ref baseline> --head <url|run> [--policy <file>] --json`, then it crawls the head when needed and returns {verdict: pass|warn|fail, checks: [{id, base, head, limit, status}]} with default checks: contrast failures not above base, every key flow still reached, matched-route first-arrival complexity within +10 percent, no new real dead ends, no new console errors; exit 0 pass, 1 fail, 3 warn."
+      - "Given --md, then it writes a PR-comment body with the failing checks, links to screenshots and the commands to reproduce."
+      - "Given the policy file, then each check's limit is configurable and a check can be set to warn-only."
+      - "Given the proposed Auriga change, then the review squad's ux perspective runs `ariadne gate` (via the Ariadne service or CLI) when the repo has .ariadne/gate.json, and the pantheon.gods.yaml gate_steps entry for opted-in repos is `{step: ui-quality, command: ariadne gate --config .ariadne/gate.json --base main --head $PREVIEW_URL --json}`; both are written up for their owners, not edited here."
+  - id: pan-minerva-feed
+    title: "A planning brief Minerva can take from a digest or a failed gate"
+    size: M
+    launch: after
+    depends_on: [pan-auriga-gate, pan-run-events]
+    acceptance_criteria:
+      - "Given `ariadne digest --plan-brief <run>` or `ariadne gate ... --plan-brief`, then it writes a markdown brief: goal, the heaviest screens with their leaf drivers, flows not reached with their status, contrast hotspots, and suggested fixes, each with an evidence link; under 8 kB so it fits Minerva startRun's idea text."
+      - "Given Pantheon mode and a regression that matches the operator's auto-plan policy, then Ariadne raises an idea through core-api (the fire_idea / icebox route) with labels needs-plan and ui-quality and target_repo set; otherwise it only reports."
+  - id: pan-heimdall-lanes
+    title: "When Ariadne needs a model (panel judges), ask Heimdall for the lane in Pantheon mode"
+    size: S
+    launch: after
+    depends_on: [case-panel-module, pan-mode-switch]
+    acceptance_criteria:
+      - "Given Pantheon mode and `ariadne panel run` without --judge, then Ariadne asks Heimdall's route endpoint (through core-api's god proxy) for a lane for task kind ui-judge and reports the outcome afterwards; standalone it requires --judge as before."
+      - "Given Ariadne's crawl, measure and gate paths, then they never call a model, so Heimdall is not involved there."
+  - id: pan-ui-mount
+    title: "The review UI mounts in the Pantheon app under /ariadne"
+    size: M
+    launch: after
+    depends_on: [pan-auth, ui-per-launch-token]
+    acceptance_criteria:
+      - "Given ARIADNE_UI_BASE_PATH=/ariadne, then every page, asset and API route of ui/ works under that prefix with relative URLs and avoids the reserved route names api, settings and dashboard at the top level."
+      - "Given pantheon-web-plugin.json in ui/ (zero imports from the host, health route returning {status: ok}), then the proposed pantheon.web-plugins.json entry {id: ariadne, kind: proxy, basePath: /ariadne, healthUrl, nav {title: Ariadne, icon}} mounts it."
+      - "Given Pantheon mode, then UI writes need the operator session exchange (Consus pattern) instead of the per-launch token."
+  - id: pan-multica
+    title: "Multica project, runner entry and exported skills (proposed for pantheon-v2 and plugin-hive)"
+    size: S
+    launch: after
+    depends_on: [pan-smoke-and-manifest, skill-packaging]
+    acceptance_criteria:
+      - "Given phase building in pantheon.gods.yaml, then the proposal asks for a Multica project named Ariadne, a runner `ariadne-ui-auditor` with labels_any [ui-audit, ui-regression] that runs `ariadne gate` or `ariadne pass`, and skills ariadne-standalone and ariadne-judge-flow in plugin-hive's .pHive/multica/skills-export.yaml."
+      - "Given Ariadne itself, then it never calls Multica; tickets come and go through core-api."
+  - id: pan-connector
+    title: "Ariadne's MCP tools reachable through Pantheon's /mcp via pantheon.connectors.yaml"
+    size: S
+    launch: after
+    depends_on: [pan-serve-http, pan-auth]
+    acceptance_criteria:
+      - "Given `ariadne serve --mcp`, then a proposed pantheon.connectors.yaml entry {type: mcp, auth: caller-token, mcp_url_env: ARIADNE_MCP_URL, read_tools: [ariadne_runs_list, ariadne_run_show, ariadne_digest, ariadne_states_top, ariadne_flows, ariadne_check, ariadne_compare, ariadne_job_status, ariadne_queue_status]} exposes the read tools; job tools stay off the connector until the operator allows them."
+  - id: pan-integration-test
+    title: "Local Pantheon integration gate with a core-api contract stub"
+    size: M
+    launch: after
+    depends_on: [pan-run-events, pan-mnemosyne, pan-portunus-secrets]
+    acceptance_criteria:
+      - "Given test/pantheon/, then a stub core-api (recorded contract fixtures for plugins, secrets/inject, run-events, feed webhook and memory routes) drives Ariadne in Pantheon mode through a fixture crawl and asserts every request: headers, body shape, no secret values, retry behaviour."
+      - "Given the stub off, then the same suite proves Ariadne sends nothing in standalone mode."

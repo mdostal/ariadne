@@ -1,0 +1,78 @@
+name: ariadne-skills
+title: "Ariadne agent skills and packaging for Claude Code and Codex"
+status: backlog   # planned 2026-12-19; run /plan before executing
+description: >-
+  Ariadne has no skills of its own. The one agents used all week, ariadne-ui-overhaul, lives in
+  dostal-tools and wraps Ariadne in shell scripts. This epic ships skills inside Ariadne: an
+  ariadne-standalone skill (the counterpart of mnemosyne-standalone), a judge-a-flow skill, a
+  case-study skill and the UI-overhaul skill moved home, packaged as a Claude Code plugin
+  (.claude-plugin/plugin.json) and installed for Claude Code and Codex by `ariadne agent init`.
+  It supersedes ariadne-distribution's agent-init-status story.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor   # proposed
+git_flow:
+  base_branch: dev
+  branch_strategy: per-story
+depends_on_epic: ariadne-mcp
+planning_docs:
+  roadmap: .pHive/roadmap/ariadne-god.md
+  design: .pHive/epics/ariadne-skills/docs/design.md
+supersedes:
+  - {epic: ariadne-distribution, story: agent-init-status}
+sizes: "S <= 1 day, M 2-3 days, L about a week (one agent lane)"
+
+stories:
+  - id: skill-standalone
+    title: "skills/ariadne-standalone: drive a local Ariadne from a bare agent session"
+    size: S
+    launch: critical
+    depends_on: [mcp-job-tools, sa-doctor]
+    acceptance_criteria:
+      - "Given skills/ariadne-standalone/SKILL.md, then its frontmatter has only name and description, and the description names the triggers (map, crawl, measure, contrast, digest, chart, compare, check a UI; 'no Pantheon host required')."
+      - "Given the Process section, then step 1 runs `ariadne doctor --json` and stops with its fix lines on fail; step 2 never starts a second crawl or queue worker (it enqueues and reads `ariadne queue status`); each action maps 1:1 onto one `ariadne <cmd> --json` command or the matching MCP tool when the server is connected."
+      - "Given the Actions table, then it covers crawl (enqueue), job status and cancel, digest, measure, contrast, chart, compare, check, flows and result goals, and where results are; a 'What this skill is NOT' section rules out supervising, changing safety settings and signing in."
+      - "Given a skill eval (skill-evals), then prompts like 'how heavy is my settings page' trigger it and 'deploy my app' do not."
+  - id: skill-packaging
+    title: ".claude-plugin/plugin.json plus `ariadne agent init|status --harness claude|codex`"
+    size: M
+    launch: critical
+    depends_on: [skill-standalone, mcp-conformance]
+    acceptance_criteria:
+      - "Given .claude-plugin/plugin.json, then it declares name ariadne, description, version (synced to package.json by a test), skills ./skills/ and mcpServers {ariadne: {command: ariadne, args: [mcp]}}, and `claude plugin validate` (or the eval harness) accepts it."
+      - "Given `ariadne agent init` with claude on PATH, then it checks `claude mcp get ariadne` before writing, adds the server at user scope when missing, copies skills/* to ~/.claude/skills/ (byte-compared, idempotent) and prints what it changed; a second run changes nothing."
+      - "Given `--harness codex` with codex on PATH, then it registers with `codex mcp add ariadne -- ariadne mcp` after checking `codex mcp list`, and copies skills to the Codex skills directory when the installed Codex supports skills, else prints the AGENTS.md snippet to add."
+      - "Given `ariadne agent status [--json]`, then it reports per harness: MCP registered, skills present and current, and never writes."
+  - id: skill-judge-flow
+    title: "skills/ariadne-judge-flow: 'can a user do X here, and how hard is it?'"
+    size: S
+    launch: nice
+    depends_on: [skill-standalone]
+    acceptance_criteria:
+      - "Given a URL (a registered target or loopback) and a task in words, then the skill writes a flow with a route goal and, when the end is in-place, a result goal (selector, text, role+name, liveRegion, attribute or urlHash), runs a flows-mode crawl, and reports reached or the status (result-timeout, final-action-not-found, blocked-by-safety, not-reached), steps, time to result and the heaviest step."
+      - "Given a flow that ends in a write, then the skill explains that Ariadne never sends writes and reports `write-attempted` (fr-write-flows) instead of failing silently."
+      - "Given the report, then each claim links to the run's measures.md or a screenshot resource."
+  - id: skill-case-study
+    title: "skills/ariadne-case-study: build, check and propose a case study from passes"
+    size: S
+    launch: after
+    depends_on: [case-build, case-check, case-publish]
+    acceptance_criteria:
+      - "Given two or more passes of one app, then the skill runs `ariadne compare`, `ariadne case build` (with --private for private repos) and `ariadne case check`, and drafts the caveat from the matched-route and first-arrival figures."
+      - "Given the rules in docs/cases.md, then the skill refuses to publish a case whose work is not merged and never puts real user data in screenshots."
+  - id: skill-ui-overhaul
+    title: "Move the ariadne-ui-overhaul skill into Ariadne on Ariadne's own commands"
+    size: M
+    launch: after
+    depends_on: [case-pass-command, case-compare, case-pack, skill-case-study]
+    acceptance_criteria:
+      - "Given skills/ariadne-ui-overhaul/SKILL.md in Ariadne, then its three app passes and three Pages passes call `ariadne pass`, `ariadne compare` and `ariadne pack` instead of kit/pass.sh, summarize.py, route_compare.py and make_pack.py; the P3 gate (zero contrast failures, complexity and flow steps not above P1, every cohort mean and floor above P1) is unchanged."
+      - "Given the panel step, then it uses `ariadne panel` (case-panel-module) when installed and says how to skip it otherwise."
+      - "Given dostal-tools, then the proposed change replaces its skill with a pointer to Ariadne's and keeps the motion kit and logo generator there (cross-repo; not edited by this story)."
+  - id: skill-evals
+    title: "Trigger and behaviour evals for every Ariadne skill"
+    size: S
+    launch: nice
+    depends_on: [skill-standalone]
+    acceptance_criteria:
+      - "Given an eval suite (claude plugin eval format), then each skill has at least 5 should-trigger and 5 should-not prompts and one behaviour check on the fixture app, run in CI on changes under skills/."

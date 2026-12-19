@@ -1,0 +1,166 @@
+name: ariadne-overhaul-friction
+title: "Ariadne: fix the friction found running 23 UI overhauls (2026-12-17/19)"
+status: backlog   # planned 2026-12-19; run /plan before executing (it expands each story into stories/<id>.yaml)
+description: >-
+  Ariadne ran three passes on 23 repositories in three days, driven by agents through the
+  dostal-tools ariadne-ui-overhaul kit. These stories fix what got in the way: names that confused
+  agents, routes the crawler could not see, image links that used up the state budget, config merges
+  that silently dropped safety defaults, stale contrast results, a mask colour judges read as a bug,
+  and test-harness traps. Each story cites where the friction was seen. Result goals for in-place
+  flows (ariadne#32) already shipped and are not repeated here.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor   # proposed
+git_flow:
+  base_branch: dev
+  branch_strategy: per-story
+planning_docs:
+  roadmap: .pHive/roadmap/ariadne-god.md
+  design: .pHive/epics/ariadne-overhaul-friction/docs/design.md
+sizes: "S <= 1 day, M 2-3 days, L about a week (one agent lane)"
+launch_values: "critical = before the public launch; nice = helps the launch if time allows; after = wave 1"
+
+stories:
+  - id: fr-where-and-env-names
+    title: "`ariadne where` and one meaning per variable: ARIADNE_HOME is data, never the code checkout"
+    size: S
+    launch: critical
+    depends_on: []
+    friction: "Agents set ARIADNE_HOME to the checkout to find node_modules; env.sh's default ARIADNE_HOME has no node_modules (kit/README.md, kit/pass.sh header, program notes)."
+    acceptance_criteria:
+      - "Given any install, when `ariadne where --json` runs, then it prints {ok: true, data: {version, gitSha|null, installDir, home, runsRoot, lockPath, browsersPath, hostRoot|null, node}} and writes nothing."
+      - "Given ARIADNE_HOME pointing at a directory that holds Ariadne's own package.json, when any command starts, then it exits 2 with a message that ARIADNE_HOME is the data directory and that the code location is `ariadne where`'s installDir."
+      - "Given docs/reference.md, then one table lists every ARIADNE_* variable read in src/ and scripts/ with one meaning each, and a test fails when a new ARIADNE_* read is not in the table."
+  - id: fr-version-gate
+    title: "Configs declare the features they need; an older Ariadne refuses them by name"
+    size: S
+    launch: nice
+    depends_on: [fr-where-and-env-names]
+    friction: "The default checkout sat on a feature branch without result goals while the kit assumed them (program notes, tools hub gotchas)."
+    acceptance_criteria:
+      - "Given a crawl or measure config with a field this version does not know, when it loads, then the command exits 2 naming the field and, when known, the version that added it (a field-to-version table in src/config.ts)."
+      - "Given `\"requires\": \">=0.4.0\"` in a config and an older Ariadne, when it loads, then it exits 2 with both versions."
+      - "Given `ariadne --version --json`, then it prints version, gitSha and a features list (e.g. result-goals, fake-media-devices, hash-routes)."
+  - id: fr-hash-routes
+    title: "Hash-routed apps: `crawl.hashRoutes` makes `#/route` links real routes"
+    size: M
+    launch: critical
+    depends_on: []
+    friction: "src/crawler.ts:548 skips links equal to the page once the hash is dropped, so #/route apps showed 4 states (rolodex, fama, consus install flow)."
+    acceptance_criteria:
+      - "Given a fixture app with a hash router (#/a, #/b, #/c) and `hashRoutes: true`, when it is crawled, then states exist for all three routes, edges link them, and State.route keeps the hash path."
+      - "Given `hashRoutes: true`, when a link is an in-page anchor (#section, no leading slash), then it is still treated as scroll-only; `hashRoutes: \"all\"` also follows those when they change the page structure."
+      - "Given the default (false), then crawls of existing fixtures are byte-identical in graph.json (configHash unchanged when the field is absent)."
+      - "Given `seedUrls: [...]` on the same origin, when the crawl starts, then each seed is enqueued at depth 1 and recorded as `seed` edges from the start state."
+  - id: fr-non-html-links
+    title: "Links to images, JSON, PDFs and archives never become states"
+    size: S
+    launch: critical
+    depends_on: []
+    friction: "Sites with screenshot links filled the state budget with 0-control image states; agents had to add excludeRoutes by hand (program notes, MOTION-ROLLOUT.md section 5)."
+    acceptance_criteria:
+      - "Given links to .png/.webp/.jpg/.svg/.json/.pdf/.zip/.csv, when crawled, then each is an `excluded` edge with reason `asset` and no state is created."
+      - "Given a navigation whose response content-type is not text/html or application/xhtml+xml, then it is recorded as an `asset` edge and the crawl returns to the previous state."
+      - "Given `crawl.assetExtensions` in config, then it extends (never replaces) the default list (uses fr-config-extend)."
+  - id: fr-config-extend
+    title: "Config arrays can extend defaults; replacing a safety default warns and needs a reason"
+    size: S
+    launch: critical
+    depends_on: []
+    friction: "merge() (src/config.ts:634) replaces arrays, so adding one pattern to safety.actionPatterns dropped every default (mnemosyne overhaul)."
+    acceptance_criteria:
+      - "Given `\"safety\": {\"actionPatterns\": {\"$extend\": [\"^(hide|collapse)\\\\b\"]}}`, when the config loads, then the effective list is the defaults plus the new pattern."
+      - "Given a plain array for a safety list (actionPatterns, maskSelectors, blocked hosts), when it would drop a default, then the load fails with the dropped entries listed unless `$replaceReason` is given; the reason is recorded in the snapshot."
+      - "Given docs/reference.md, then the merge rules ($extend, $replaceReason, objects deep-merge, scalars replace) are documented with one example each."
+  - id: fr-contrast-fresh
+    title: "`ariadne contrast` never reuses results from an older build"
+    size: S
+    launch: critical
+    depends_on: []
+    friction: "contrast resumes an existing contrast.json, so colour fixes did not show until it was deleted (kit/README.md 'Contrast resumes')."
+    acceptance_criteria:
+      - "Given a contrast.json written for snapshot A, when contrast runs on snapshot B or after the config's contrast fields change, then it starts fresh and says why."
+      - "Given `--fresh`, then any existing output is replaced."
+      - "Given an interrupted run on the same snapshot and config, then it still resumes (current behaviour kept)."
+  - id: fr-contrast-replay
+    title: "Contrast reaches states that have no entry URL by replaying their path"
+    size: M
+    launch: after
+    depends_on: [fr-contrast-fresh]
+    friction: "States reached by clicking a tab are skipped by contrast; hermes-chat ran axe by hand (kit/README.md, consus and hermes-chat PR bodies)."
+    acceptance_criteria:
+      - "Given a state reachable only by clicks, when contrast runs, then it replays the stored path with the crawl's safety layers and measures it; skipped counts drop to states whose replay fails."
+      - "Given a replay that lands on a different signature, then the state is reported `replay-drift`, not measured on the wrong screen."
+  - id: fr-mask-style
+    title: "Masked fields look masked, not broken"
+    size: S
+    launch: critical
+    depends_on: []
+    friction: "ALWAYS_MASK paints password fields #FF00FF (src/crawl/screenshot.ts:19,54); panel judges in every cohort scored it as a bug (heimdall, coin-finder)."
+    acceptance_criteria:
+      - "Given a password field, when a screenshot is taken, then the field is covered with a neutral hatched fill labelled 'masked' that passes 3:1 contrast against both themes; nothing of the field's content is visible."
+      - "Given `screenshots.maskStyle: \"solid\"`, then the old solid fill is used (colour configurable)."
+      - "Given the change, then the mask is still never removable by config (ALWAYS_MASK unchanged) and docs/reference.md shows both styles."
+  - id: fr-final-action-match
+    title: "Flow finalAction matches by accessible name, and unmatched names get suggestions"
+    size: S
+    launch: nice
+    depends_on: []
+    friction: "A config said `Inbox` where the edge label was `button \"Inbox\"`; the flow was 'not found' until re-digested (consus PR body)."
+    acceptance_criteria:
+      - "Given finalAction `Inbox` and an edge labelled `button \"Inbox\"`, then they match (role prefix optional, case and whitespace folded)."
+      - "Given a finalAction that matches no edge, when digest runs, then measures.md lists the three closest edge labels for that flow."
+  - id: fr-write-flows
+    title: "Flows that end in a write can be checked without letting writes through"
+    size: M
+    launch: after
+    depends_on: []
+    friction: "With blockMutatingRequests a Save/Disable/theme flow never completes; the edge has no destination (heimdall PR body, kit README 'Blocked writes')."
+    acceptance_criteria:
+      - "Given a flow with `goal.result.write: {method: \"POST\", urlPattern: \"^/api/settings\"}`, when the final action sends that request, then the request is still blocked and the flow is `write-attempted` with the request recorded (method, path, no body)."
+      - "Given any other mutating request in the same flow, then it is blocked and the flow is `blocked-by-safety` as today."
+      - "Given docs/measures.md, then `write-attempted` is documented as 'the app tried the right write', not as success."
+  - id: fr-settle-under-load
+    title: "Wait for a page to settle before signing a state, scaled by host load"
+    size: M
+    launch: after
+    depends_on: []
+    friction: "Under load a crawl captured a page mid-load and stopped at 1 state; click timeouts at 5 s (mnemosyne, mercatus-liber, cleanup-tools PR bodies)."
+    acceptance_criteria:
+      - "Given a page with aria-busy, a skeleton class from `settle.skeletonSelectors` or pending fetches, when a state is about to be signed, then the crawler waits until they clear or `settle.maxMs` (default 3000) passes, and records settleMs."
+      - "Given a load average above nproc, then action and settle timeouts scale by min(load/nproc, 3)."
+  - id: fr-stall-detect
+    title: "A crawl does not stall on toggles that come before the navigation"
+    size: M
+    launch: after
+    depends_on: []
+    friction: "A banner's Hide/Collapse button before the nav wrote localStorage and the crawl stopped after one state (mnemosyne PR body)."
+    acceptance_criteria:
+      - "Given a start state whose first control only toggles itself, when crawled with default priorities, then nav links are explored before toggles and the crawl reaches every nav route."
+      - "Given a control that returns to the same signature twice, then it is marked `toggle` and deprioritised for the rest of the crawl."
+  - id: fr-dead-end-causes
+    title: "Every dead end says why: budget, loading, asset, explored or real"
+    size: S
+    launch: after
+    depends_on: [fr-non-html-links]
+    friction: "Many dead ends were crawl artifacts (perRouteCap, skeletons, asset pages) and agents had to explain each in PR bodies (heimdall, mercatus-liber, ariadne-site)."
+    acceptance_criteria:
+      - "Given a digest, then each dead end has a cause in {budget, per-route-cap, loading, asset, real} and measures.md counts only `real` in the headline."
+  - id: fr-hashed-config-fields
+    title: "The config-hash test oracle is derived from the config schema"
+    size: S
+    launch: critical
+    depends_on: []
+    friction: "Adding a crawl config field without updating test/helpers.ts hashedConfigFields fails CI (t-044; ariadne#32)."
+    acceptance_criteria:
+      - "Given a new crawl config field added in src/config.ts with its hash membership declared next to it, when tests run, then test/helpers.ts needs no edit and the t-044 oracle still checks every field."
+      - "Given a field with no declared hash membership, then a test fails naming it."
+  - id: fr-ui-sandbox-node
+    title: "Tests that spawn node use the node that runs them"
+    size: S
+    launch: critical
+    depends_on: []
+    friction: "37 ui-sandbox tests fail locally because they run with PATH=/usr/bin:/bin where node is v22 (test/ui-sandbox.test.ts and the ui-quality tests); CI passes."
+    acceptance_criteria:
+      - "Given a machine whose /usr/bin/node is older than 24, when `scripts/env.sh npm test` runs, then the ui-sandbox and ui-quality tests spawn process.execPath and pass."
+      - "Given a test that builds a minimal PATH, then it prepends dirname(process.execPath)."
