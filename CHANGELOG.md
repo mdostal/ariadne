@@ -29,6 +29,21 @@ the CLI or the snapshot format; the change is listed here.
   microphone, granted without a prompt, so camera and microphone flows work in a headless crawl and
   their result goals can be measured. Part of `configHash` only when true.
 
+### Motion (pass 1 of 3, picked with a 30-persona motion panel)
+
+- Review UI: motion is no longer banned outright; it lives in one file, `ui/app/motion.css`, held to a
+  budget by `test/ui-motion-guard.test.ts` (transitions of transform, opacity, colours and shadows only;
+  at most 320 ms; at most 4 px of travel; scale within 0.95-1.05; hover effects behind
+  `(hover: hover)`; nothing travels under reduced motion). The guard proves it catches each breach.
+- Review UI: a list row that is a link draws the thread down its leading edge on hover, a screenshot
+  thumbnail rises 3 px and says "Open state", buttons give a little while pressed, and tabs and links
+  change colour over 120 ms.
+- Site: a picture opens in a viewer on the page, grown from its thumbnail, instead of loading the raw
+  image and leaving the story (arrow keys, swipe, Esc; ctrl/cmd-click and "Open original" still open
+  the file). Pictures rise with a "View larger" label; case and doc cards draw the thread down their
+  edge; prose links draw a thread underline; buttons give when pressed; a page load that takes more than
+  120 ms shows a thin thread line along the top.
+
 ### Site
 
 - A case studies page (`/cases/`), linked from the header, the footer and the home page. A case is

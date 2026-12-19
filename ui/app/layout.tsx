@@ -23,6 +23,7 @@ import { LogoLockup, LogoMark } from "./components/Logo";
 import { PrimaryNav } from "./components/PrimaryNav";
 import { loadInbox } from "@/lib/inbox";
 import "./globals.css";
+import "./motion.css";
 
 export const dynamic = "force-dynamic";
 

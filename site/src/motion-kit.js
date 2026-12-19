@@ -1,4 +1,4 @@
-// Copied from dostal-tools motion-kit (MIT) at c3737b3: https://github.com/mdostal/dostal-tools/tree/main/motion-kit
+// Copied from dostal-tools motion-kit (MIT) at 70ff2d5+: https://github.com/mdostal/dostal-tools/tree/main/motion-kit
 // Copy it again rather than editing it here.
 // motion-kit.js: named UI transitions as small, dependency-free functions. MIT, (c) 2026 Mathew Dostal.
 //
@@ -694,4 +694,218 @@ export function carouselDepth(track) {
   });
   update();
   return { next: () => go(1), prev: () => go(-1), update };
+}
+
+// ---------- image viewer ----------
+
+const IMAGE_HREF = /\.(png|jpe?g|webp|gif|avif|svg)(?:[?#].*)?$/i;
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  for (const k of kids) n.append(k);
+  return n;
+};
+
+/**
+ * Image viewer: links that open an image (`<a href="x.webp"><img …></a>`) open it in a modal viewer on
+ * the same page instead of leaving it. The picture grows out of the thumbnail you clicked and shrinks
+ * back into it (`open: 'zoom'`, the default) or fades in place (`open: 'fade'`). Arrow keys, the ‹ ›
+ * buttons and a sideways swipe move through every such link in `root`; Esc, ✕ or a click outside the
+ * picture closes it, and focus goes back to the link. Clicking a picture larger than the screen shows it
+ * at full size, scrollable. The link stays a link: ctrl/cmd/shift/middle-click still open the file,
+ * and "Open original" in the viewer does too. The caption is the link's data-mk-caption, else the
+ * figure's figcaption, else the image's alt. Under reduced motion it opens and closes at once.
+ * Returns { open(index), close(), destroy() }.
+ */
+export function imageViewer(root = document, { selector = 'a[href]', open: style = 'zoom', label = 'Image viewer' } = {}) {
+  const links = () => [...root.querySelectorAll(selector)].filter((a) => a.querySelector('img') && IMAGE_HREF.test(a.getAttribute('href') || ''));
+  const img = el('img', { className: 'mk-v-img', alt: '', decoding: 'async' });
+  const count = el('span', { className: 'mk-v-count' });
+  count.setAttribute('aria-live', 'polite');
+  const orig = el('a', { className: 'mk-v-orig', textContent: 'Open original', target: '_blank', rel: 'noopener' });
+  const close = el('button', { className: 'mk-v-btn mk-v-close', type: 'button', textContent: '✕' });
+  close.setAttribute('aria-label', 'Close');
+  close.autofocus = true; // the dialog opens with focus on Close, not on "Open original"
+  const prev = el('button', { className: 'mk-v-btn mk-v-prev', type: 'button', textContent: '‹' });
+  prev.setAttribute('aria-label', 'Previous image');
+  const next = el('button', { className: 'mk-v-btn mk-v-next', type: 'button', textContent: '›' });
+  next.setAttribute('aria-label', 'Next image');
+  const stage = el('div', { className: 'mk-v-stage' }, img, prev, next);
+  const cap = el('p', { className: 'mk-v-cap' });
+  const bd = el('div', { className: 'mk-v-bd' });
+  const bar = el('div', { className: 'mk-v-bar' }, count, el('span', { className: 'mk-v-tools' }, orig, close));
+  const dlg = el('dialog', { className: 'mk-viewer' }, bd, el('div', { className: 'mk-v-panel' }, bar, stage, cap));
+  dlg.setAttribute('aria-label', label);
+  document.body.append(dlg);
+
+  const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+  let list = [], i = 0, closing = false, natural = { w: 0, h: 0 };
+  const thumbOf = (a) => a.querySelector('img');
+  const visible = (r) => r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+  const sizeOf = (a) => {
+    const t = thumbOf(a);
+    const same = t.currentSrc && new URL(a.href, location.href).href === new URL(t.currentSrc, location.href).href;
+    const w = (same && t.naturalWidth) || +t.getAttribute('width') || t.naturalWidth || 800;
+    const h = (same && t.naturalHeight) || +t.getAttribute('height') || t.naturalHeight || 600;
+    return { w, h };
+  };
+  function fit() {
+    const s = stage.getBoundingClientRect(), pad = Math.min(24, s.width * 0.04);
+    const k = Math.min((s.width - pad * 2) / natural.w, (s.height - pad * 2) / natural.h, 1);
+    const w = natural.w * k, h = natural.h * k;
+    return { left: s.left + (s.width - w) / 2, top: s.top + (s.height - h) / 2, width: w, height: h, scale: k };
+  }
+  function place() {
+    dlg.classList.remove('mk-v-actual');
+    const r = fit();
+    Object.assign(img.style, { left: `${r.left - stage.getBoundingClientRect().left}px`, top: `${r.top - stage.getBoundingClientRect().top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    img.classList.toggle('mk-v-zoomable', r.scale < 0.999);
+    return r;
+  }
+  function show(k) {
+    i = (k + list.length) % list.length;
+    const a = list[i], t = thumbOf(a);
+    natural = sizeOf(a);
+    img.src = a.href;
+    img.alt = t.alt || '';
+    const fc = a.closest('figure')?.querySelector('figcaption');
+    cap.textContent = (a.dataset.mkCaption || fc?.textContent || t.alt || '').trim();
+    count.textContent = list.length > 1 ? `${i + 1} of ${list.length}` : '';
+    orig.href = a.href;
+    prev.hidden = next.hidden = list.length < 2;
+    return place();
+  }
+  const flip = (from, to) => [
+    { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+    { transform: 'none' },
+  ];
+  function openAt(k) {
+    list = links();
+    if (!list.length) return;
+    dlg.showModal();
+    document.documentElement.classList.add('mk-viewer-open');
+    const to = show(k);
+    if (reducedMotion()) return;
+    const from = thumbOf(list[i]).getBoundingClientRect();
+    bd.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+    for (const c of [bar, cap, prev, next]) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 120, fill: 'backwards' });
+    if (style === 'zoom' && visible(from)) img.animate(flip(from, to), { duration: 320, easing: EASE });
+    else img.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
+  }
+  async function shut() {
+    if (!dlg.open || closing) return;
+    closing = true;
+    const a = list[i];
+    if (!reducedMotion()) {
+      dlg.classList.remove('mk-v-actual');
+      const to = img.getBoundingClientRect(), from = thumbOf(a).getBoundingClientRect();
+      const out = [bd.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' })];
+      for (const c of [bar, cap, prev, next]) out.push(c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }));
+      if (style === 'zoom' && visible(from)) out.push(img.animate(flip(from, to).reverse(), { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }));
+      else out.push(img.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.97)' }], { duration: 150, fill: 'forwards' }));
+      await Promise.all(out.map((x) => x.finished.catch(() => {})));
+      dlg.close();
+      out.forEach((x) => x.cancel());
+    } else dlg.close();
+    document.documentElement.classList.remove('mk-viewer-open');
+    img.removeAttribute('src');
+    a.focus({ preventScroll: true });
+    closing = false;
+  }
+  function step(d) {
+    if (list.length < 2) return;
+    if (reducedMotion()) return void show(i + d);
+    img.getAnimations().forEach((x) => x.finish());
+    img.animate([{ opacity: 1 }, { opacity: 0, transform: `translateX(${-d * 16}px)` }], { duration: 110, easing: 'ease-in' }).finished.then(() => {
+      show(i + d);
+      img.animate([{ opacity: 0, transform: `translateX(${d * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 170, easing: EASE });
+    });
+  }
+  const onClick = (e) => {
+    const a = e.target.closest?.(selector);
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const k = links().indexOf(a);
+    if (k < 0) return;
+    e.preventDefault();
+    openAt(k);
+  };
+  root.addEventListener('click', onClick);
+  dlg.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    shut();
+  });
+  dlg.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowLeft') step(-1);
+  });
+  close.addEventListener('click', shut);
+  prev.addEventListener('click', () => step(-1));
+  next.addEventListener('click', () => step(1));
+  let swipe = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse') swipe = { x: e.clientX, y: e.clientY, moved: false };
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (swipe && Math.abs(e.clientX - swipe.x) > 10) swipe.moved = true;
+  });
+  stage.addEventListener('pointerup', (e) => {
+    if (!swipe) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+    setTimeout(() => (swipe = null), 0);
+  });
+  stage.addEventListener('click', (e) => {
+    if (swipe?.moved) return;
+    if (e.target === img) {
+      if (!img.classList.contains('mk-v-zoomable') && !dlg.classList.contains('mk-v-actual')) return;
+      if (dlg.classList.contains('mk-v-actual')) place();
+      else {
+        dlg.classList.add('mk-v-actual');
+        Object.assign(img.style, { left: '', top: '', width: `${natural.w}px`, height: `${natural.h}px` });
+      }
+    } else if (e.target === stage) shut();
+  });
+  addEventListener('resize', () => dlg.open && !dlg.classList.contains('mk-v-actual') && place());
+  return {
+    open: openAt,
+    close: shut,
+    destroy() {
+      root.removeEventListener('click', onClick);
+      dlg.remove();
+    },
+  };
+}
+
+// ---------- navigation line ----------
+
+/**
+ * A thin line across the top of the window while a link loads the next page, shown only if the load
+ * takes longer than `delay` ms (a fast page shows nothing). It is real: it starts when you click and
+ * goes when the page goes, or comes back from the back-forward cache. Under reduced motion the line
+ * appears without growing. Same-origin links only; new-tab clicks, downloads and in-page anchors are
+ * left alone.
+ */
+export function navProgress({ delay = 120 } = {}) {
+  const line = el('div', { className: 'mk-navline' });
+  line.setAttribute('aria-hidden', 'true');
+  document.body.append(line);
+  let timer = 0;
+  const stop = () => {
+    clearTimeout(timer);
+    line.classList.remove('is-on');
+  };
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.target && a.target !== '_self') return;
+    if (a.hasAttribute('download')) return;
+    const u = new URL(a.href, location.href);
+    if (u.origin !== location.origin) return;
+    if (u.pathname === location.pathname && u.search === location.search && u.hash) return;
+    if (IMAGE_HREF.test(u.pathname)) return;
+    stop();
+    timer = setTimeout(() => line.classList.add('is-on'), delay);
+  });
+  addEventListener('pageshow', stop);
+  addEventListener('pagehide', () => clearTimeout(timer));
+  return { stop };
 }

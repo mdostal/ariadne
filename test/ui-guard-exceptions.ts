@@ -80,7 +80,20 @@ export const COLOUR_LITERAL_LINE_EXCEPTIONS: readonly LineException[] = [
   { file: 'app/components/ScreenshotOverlay.css', line: 165, text: 'color: #ffffff;', reason: 'White text on the ink-filled fold tag; the overlay draws over the screenshot, not the theme.' },
 ];
 
-const SWEEP_REASON = 'The progress bar is the one thing that animates (locked decision of ui-quality-passes).';
+const SWEEP_REASON = 'The progress bar is the one looping animation (decision of ui-quality-passes; the motion budget of 2026-12-19 keeps it).';
+
+/**
+ * The motion file: since 2026-12-19 (owner's call, with the 30-persona motion panel) the review UI may
+ * move, but only in this one stylesheet, and only within the budget test/ui-motion-guard.test.ts holds it
+ * to (transitions of transform, opacity, colours and shadows; at most 320 ms; travel at most 4 px and
+ * scale within 0.95-1.05; hover effects behind (hover: hover); nothing travels under reduced motion).
+ * It replaces "nothing animates beyond the progress bar". It is the one file-wide entry: the guard
+ * checks its contents itself, line by line, rather than excusing them.
+ */
+export const MOTION_FILE: FileException = {
+  file: 'app/motion.css',
+  reason: 'Every transition of the review UI, held to the motion budget by test/ui-motion-guard.test.ts.',
+};
 
 /** Motion: the progress bar's sweep in globals.css, its keyframes and its reduced-motion override. */
 export const MOTION_EXCEPTIONS: readonly LineException[] = [

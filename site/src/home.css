@@ -453,12 +453,10 @@ a.release:hover {
   border: 1px solid var(--hair);
   color: var(--ink);
   text-decoration: none;
-  transition: border-color var(--mk-fast) ease, transform var(--mk-base) var(--mk-ease-out), box-shadow var(--mk-base) var(--mk-ease-out);
+  transition: border-color var(--mk-fast) var(--mk-ease-out);
 }
 .case-card > a:hover {
   border-color: var(--field-border);
-  transform: translateY(-2px);
-  box-shadow: var(--mk-rest-shadow), 0 10px 24px -16px rgb(0 0 0 / 0.45);
 }
 .case-card > a:focus-visible {
   outline-offset: 2px;

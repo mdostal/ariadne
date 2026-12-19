@@ -1,0 +1,70 @@
+/* motion.css: every transition in Ariadne's review UI, in one file (test/ui-motion-guard.test.ts keeps it
+   here and holds it to the budget below). Picked with the 30-persona motion panel, 2026-12-19:
+   - a list row that is a link draws Ariadne's thread down its leading edge (the same 3 px thread that
+     marks the current row);
+   - a screenshot thumbnail rises 3 px and says "Open state";
+   - a button gives a little (scale 0.97) while pressed; its hover tint fades in;
+   - tabs and links change colour over 120 ms rather than at once.
+   Budget: transform, opacity, colours and shadows only; nothing over 320 ms; travel at most 4 px and
+   scale within 0.95-1.05; hover effects only where a real pointer can hover (so a tap never leaves a row
+   stuck); and under prefers-reduced-motion nothing travels or fades: the states still change at once.
+   The running-job sweep in globals.css is the one animation, with its own exception. */
+
+/* Rows: the thread draws down the leading edge. */
+.row { position: relative; }
+.row::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--thread);
+  transform: scaleY(0);
+  transform-origin: top;
+  pointer-events: none;
+}
+.row:focus-visible::before { transform: scaleY(1); }
+.row[aria-current]::before { display: none; }
+
+/* Thumbnails: a door that says where it goes. */
+.thumb { position: relative; }
+.thumb::after {
+  content: "Open state";
+  position: absolute;
+  left: 0.5rem;
+  bottom: 0.5rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 0 0 0 1px var(--paper);
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+}
+.thumb:focus-visible::after { opacity: 1; transform: none; }
+
+/* Buttons: pressed gives a little, on touch too. */
+.btn { transition: transform 80ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms ease-out, border-color 120ms ease-out; }
+.btn:active:not([aria-disabled="true"]) { transform: scale(0.97); }
+
+@media (hover: hover) and (pointer: fine) {
+  .row { transition: background-color 120ms ease-out; }
+  .row::before { transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .row:hover::before { transform: scaleY(1); }
+
+  .thumb .thumb-frame { transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .thumb::after { transition: opacity 160ms ease-out, transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .thumb:hover .thumb-frame { transform: translateY(-3px); box-shadow: var(--shadow-popover); }
+  .thumb:hover::after { opacity: 1; transform: none; }
+
+  .btn:hover:not([aria-disabled="true"]):not(.btn-solid) { background-color: var(--paper-raised); }
+  .tab, .set-row-name a, a.item-title { transition: color 120ms ease-out; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row, .row::before, .thumb .thumb-frame, .thumb::after, .btn, .tab, .set-row-name a, a.item-title { transition: none; }
+  .thumb:hover .thumb-frame, .btn:active:not([aria-disabled="true"]) { transform: none; }
+}

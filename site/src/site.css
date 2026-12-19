@@ -883,6 +883,15 @@ pre:focus-visible {
 .doc-cards a:hover {
   border-color: var(--field-border);
 }
+/* The motion kit's thread (card edges, link underlines, the page-load line) is Ariadne's thread. */
+:root {
+  --mk-thread: var(--thread);
+}
+/* A picture that opens in the viewer: the link wraps the image exactly, so the lift moves the picture. */
+.shot a.mk-door,
+.side a.mk-door {
+  display: block;
+}
 .doc-cards strong {
   display: block;
   color: var(--link);
