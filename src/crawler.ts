@@ -466,6 +466,9 @@ function isBlockedNavigation(e: unknown): boolean {
   return e instanceof RobotsBlockedError || /ERR_BLOCKED_BY_CLIENT/.test((e as Error)?.message ?? '');
 }
 
+/** Chromium flags for config.fakeMediaDevices: a fake camera and microphone, granted without a prompt. */
+export const FAKE_MEDIA_ARGS: readonly string[] = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
+
 /** The fragment of a URL, with its '#' ('' when there is none). */
 function hashOf(url: string): string {
   const i = url.indexOf('#');
@@ -1480,7 +1483,8 @@ export class Crawler {
     // The launch and its setup are bounded by PAGE_STEP_TIMEOUT_MS itself, never a test's short step bound.
     const launchMs = PAGE_STEP_TIMEOUT_MS;
     this.browser = await this.bounded('browser launch', () => launchChromium({
-      headless: this.cfg.headless, args: proxyArgs(this.blackhole!.port, tunnelPort), timeout: launchMs,
+      headless: this.cfg.headless, timeout: launchMs,
+      args: [...proxyArgs(this.blackhole!.port, tunnelPort), ...(this.cfg.fakeMediaDevices ? FAKE_MEDIA_ARGS : [])],
     }), launchMs + PAGE_STEP_GRACE_MS, null);
     this.browserPid = await browserPid(this.browser);
     // Every request of every target (SharedWorkers, out-of-process frames, workers, keepalive

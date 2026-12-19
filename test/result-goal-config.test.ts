@@ -247,3 +247,11 @@ test('docs/measures.md: the "Result goals" example is a config the code accepts'
   assert.equal(c.measure.flows.filter((f) => f.goal?.result).length, 4);
   assert.equal(c.measure.thresholds.flow.resultMs, 2000);
 });
+
+test('fakeMediaDevices: off by default and out of configHash then; true changes the hash; must be a boolean', () => {
+  const off = buildConfig(base);
+  assert.equal(off.fakeMediaDevices, false);
+  assert.equal(configHash(buildConfig({ ...base, fakeMediaDevices: false })), configHash(off));
+  assert.notEqual(configHash(buildConfig({ ...base, fakeMediaDevices: true })), configHash(off));
+  assert.throws(() => buildConfig({ ...base, fakeMediaDevices: 'yes' } as never), /fakeMediaDevices must be true or false/);
+});

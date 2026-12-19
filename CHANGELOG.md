@@ -25,6 +25,9 @@ the CLI or the snapshot format; the change is listed here.
   ```json
   { "name": "check the camera", "goal": { "route": "^/camera", "result": { "selector": "video.preview", "timeoutMs": 8000 } }, "finalAction": "start preview" }
   ```
+- `fakeMediaDevices` (crawl config, default false): launch Chromium with a fake camera and
+  microphone, granted without a prompt, so camera and microphone flows work in a headless crawl and
+  their result goals can be measured. Part of `configHash` only when true.
 
 ### Site
 

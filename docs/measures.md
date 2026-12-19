@@ -149,6 +149,13 @@ what "done" looks like instead, and Ariadne presses the final action to check it
 | `attribute` | `{ selector, name, value }`: a matching element's attribute (or, when it has none by that name, its DOM property, such as `video.readyState`) starts to match the `value` regex. |
 | `urlHash` | `location.hash` matches this regex and differs from before the press. |
 
+**Camera and microphone.** A headless Chromium has no camera or microphone, so a "Start preview"
+or "Listen" button only shows its error. Set `"fakeMediaDevices": true` (top level of the crawl
+config, default false) to launch it with a fake camera and microphone it grants without a prompt
+(`--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`). The flag is part of
+`configHash` only when true. Pick a signal that only success gives (the video's `readyState`
+property, a "Stop preview" button), not the status line, which also announces the error.
+
 `timeoutMs` (100 to 120000, default 10000) is how long to wait after the press. A `goal` can
 combine a route and a result (route first, then result on that screen); a `goal` with only
 `result` is reached on the start state. `finalAction` is matched against the edge label

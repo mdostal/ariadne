@@ -406,6 +406,13 @@ export interface CrawlConfig {
   /** Full-page screenshot per state. In a config file, a bare `true` or `false` sets only `enabled`. */
   screenshots: ScreenshotsConfig;
   headless: boolean;
+  /**
+   * Launch Chromium with a fake camera and microphone that it grants without asking
+   * (`--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`), so a "Start preview" or
+   * "Listen" button works in a headless crawl and its result goal can be measured. Default false.
+   * Part of configHash only when true.
+   */
+  fakeMediaDevices: boolean;
   userAgentSuffix: string;
   /**
    * The target's measure config (C4), or null. loadConfig fills it from `--measure-config`, else from
@@ -561,6 +568,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   outDir: 'runs',
   screenshots: { enabled: true, maskSelectors: [], maxHeightPx: 32000 },
   headless: true,
+  fakeMediaDevices: false,
   userAgentSuffix: 'Ariadne-crawler (+https://github.com/mdostal/ariadne)',
   measureConfig: null,
   frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1, plateau: DEFAULT_PLATEAU },
@@ -764,6 +772,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
       errs.push(`invalid regex: ${p}`);
     }
   }
+  if (typeof cfg.fakeMediaDevices !== 'boolean') errs.push('fakeMediaDevices must be true or false');
   if (typeof cfg.safety.respectRobots !== 'boolean') errs.push('safety.respectRobots must be true or false');
   const reason = cfg.safety.robotsOptOutReason;
   if (reason !== null && typeof reason !== 'string') errs.push('safety.robotsOptOutReason must be a string or null');
@@ -1105,11 +1114,12 @@ export function canonicalJson(v: unknown): string {
  * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main),
  * and `diff` (PANT-1392), are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
  * `safety.webSocketBlock` ([]), `safety.webSocketAllowActions` ([]) and `safety.clerkDevHandshake` (null) are left out at their defaults
- * (D16), and `pin` entirely (D17): the start URL already names the pinned deployment. `role.signIn`
+ * (D16), and `pin` entirely (D17): the start URL already names the pinned deployment. `fakeMediaDevices`
+ * counts only when true. `role.signIn`
  * and `role.orgGuard` count when present (who is signed in changes what is crawled).
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, quality, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, pin: _pin, safety: fullSafety, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, quality, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, pin: _pin, safety: fullSafety, fakeMediaDevices, ...rest } = cfg;
   // safety.webSocketBlock and safety.clerkDevHandshake (D16) are left out at their defaults ([] and
   // null), so a config that uses neither keeps the hash it had before they existed.
   let safety: Partial<SafetyConfig> | undefined = fullSafety;
@@ -1150,6 +1160,8 @@ export function configHash(cfg: CrawlConfig): string {
     ...(fr != null && canonicalJson(fr) !== canonicalJson(defaultWeights) ? { frontier: fr } : {}),
     ...(Object.keys(sg).length > 0 ? { suggest: sg } : {}),
     ...(Object.keys(ql).length > 0 ? { quality: ql } : {}),
+    // fakeMediaDevices (flow-result-goal): left out at its default, so older crawls keep their hash.
+    ...(fakeMediaDevices === true ? { fakeMediaDevices } : {}),
   };
   return createHash('sha256').update(canonicalJson({ ...rest, safety, budget, role, ...extra })).digest('hex');
 }

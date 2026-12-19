@@ -1,7 +1,7 @@
 // flow-result-goal, end to end: a small app whose results change neither the route nor (for most)
 // the page structure. The crawl maps it, then the crawler's result probe presses each flow's final
 // action and waits for its signal: a status element revealed (selector), an aria-live announcement
-// (liveRegion), an aria-pressed toggle (attribute), a same-page anchor (urlHash), a toast (text), a
+// (liveRegion), an aria-pressed toggle (attribute), a camera preview on a fake camera (a DOM property), a same-page anchor (urlHash), a toast (text), a
 // button that appears after an allowed write (role), a route then a switch (route + attribute), a
 // button whose result never comes (result-timeout), a button whose press sends a write that
 // safety refuses (blocked-by-safety, and the write never reaches the server), a risky button
@@ -28,7 +28,8 @@ const HOME = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
 <body><main>
 <h1>Result fixture</h1>
 <nav><a href="/settings">Settings</a></nav>
-<section><h2>Camera</h2><button id="reveal" type="button">Show status</button><p id="status" hidden>Camera ready</p></section>
+<section><h2>Camera</h2><button id="reveal" type="button">Show status</button><p id="status" hidden>Camera ready</p>
+<video id="cam" muted playsinline width="160" height="90"></video><button id="cam-start" type="button">Start preview</button></section>
 <section><h2>Check</h2><button id="announce" type="button">Run check</button><div id="live" class="sr" aria-live="polite"></div></section>
 <section><h2>Mic</h2><button id="mute" type="button" aria-pressed="false">Mute</button></section>
 <section><h2>Share</h2><button id="copy" type="button">Copy link</button><div id="toasts"></div></section>
@@ -41,6 +42,9 @@ const HOME = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
 </main>
 <script>
 document.getElementById('reveal').onclick = function () { document.getElementById('status').hidden = false; };
+document.getElementById('cam-start').onclick = function () {
+  navigator.mediaDevices.getUserMedia({ video: true }).then(function (st) { var v = document.getElementById('cam'); v.srcObject = st; v.play(); }, function () {});
+};
 document.getElementById('announce').onclick = function () { setTimeout(function () { document.getElementById('live').textContent = 'All checks passed'; }, 600); };
 document.getElementById('mute').onclick = function () { var b = this; b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); };
 document.getElementById('copy').onclick = function () { var d = document.createElement('div'); d.textContent = 'Link copied'; document.getElementById('toasts').appendChild(d); };
@@ -84,6 +88,8 @@ async function startApp(): Promise<{ url: string; hits: Hit[]; close(): Promise<
 
 const FLOWS: FlowSpec[] = [
   { name: 'reveal status', goal: { result: { selector: '#status' } }, finalAction: 'show status' },
+  // fakeMediaDevices: the fake camera opens, so the video gets frames (a DOM property, not an attribute).
+  { name: 'camera', goal: { result: { attribute: { selector: '#cam', name: 'readyState', value: '^[1-4]$' } } }, finalAction: 'start preview' },
   { name: 'announce', goal: { result: { liveRegion: true } }, finalAction: 'run check' },
   { name: 'toggle mute', goal: { result: { attribute: { selector: '#mute', name: 'aria-pressed', value: '^true$' } } }, finalAction: '^mute$' },
   { name: 'install', goal: { result: { urlHash: '^#quickstart$' } }, finalAction: '^install$' },
@@ -109,6 +115,7 @@ test('result goals: the probe presses each final action, waits for its signal, a
     politeness: { actionDelayMs: 250, settleTimeoutMs: 1000, navigationTimeoutMs: 20000, maxLoadAvg: 0, loadWaitSec: 1 },
     safety: { respectRobots: false, robotsOptOutReason: 'local test fixture', mutatingAllowPatterns: ['/api/echo$'] },
     screenshots: { enabled: false },
+    fakeMediaDevices: true,
     outDir,
     measure: { flows: FLOWS, thresholds: { flow: { resultMs: 450 } } },
   });
@@ -124,6 +131,7 @@ test('result goals: the probe presses each final action, waits for its signal, a
   assert.deepEqual([...by.keys()].sort(), FLOWS.filter((f) => f.goal?.result).map((f) => f.name).sort());
   const expect: Record<string, [string, string | null, number]> = {
     'reveal status': ['reached', 'selector', 1],
+    camera: ['reached', 'attribute', 1],
     announce: ['reached', 'liveRegion', 1],
     'toggle mute': ['reached', 'attribute', 1],
     install: ['reached', 'urlHash', 1],
@@ -177,7 +185,7 @@ test('result goals: the probe presses each final action, waits for its signal, a
   assert.equal(f.get('go to settings')!.result, null);
   assert.equal(f.get('go to settings')!.found, true);
   const md = measuresMarkdown(report);
-  assert.match(md, /- Result goals: 11; reached: 7; not measurable: \*\*4\*\*/);
+  assert.match(md, /- Result goals: 12; reached: 8; not measurable: \*\*4\*\*/);
   assert.match(md, /### Result goals/);
   assert.match(md, /\| echo never \| \*\*result-timeout\*\* \| 1 \|/);
 
