@@ -16,6 +16,18 @@ the CLI or the snapshot format; the change is listed here.
   the "Features lost: 0" tiles draw a check. Screen readers get the final values throughout.
 - On phones (430 px and narrower) the header shows the logo mark without the word, so the four nav
   items and the theme button fit.
+- Nineteen more case studies, the tool overhauls released on 2026-12-18 (Gig Radar, Rolodex, Auriga,
+  Heimdall, Coin Finder, Fama, Mnemosyne, Portunus, Human Review, video-utils, Cleanup Tools, Dostal
+  Tools, Mercatus Liber, DT Forge, model-forge, Drone Hub, MapStack US, Allergy Locator and Medical
+  Study Tracker). `/cases/` is now an index of cards; each case has its own page at `/cases/<id>/` with
+  its before/after screenshots (fictional data only), its numbers file and the crawl metrics and panel
+  scores those numbers cite.
+- A case's before/after screens sit in a depth carousel (Previous/Next buttons, arrow keys on the
+  focused strip, a flat scrolling row under reduced motion). A failure count that reaches 0 draws a
+  check. Sections that start below the fold rise in once.
+- Every effect, the logo fold and smooth scrolling also stop under `<html data-motion="reduce">`.
+- Breadcrumbs and previous/next links on case pages, per-case titles and descriptions, `og:locale`
+  and `twitter:image:alt`, and a "More tools" link in the footer.
 
 ## 0.3.1 (2026-12-17)
 
