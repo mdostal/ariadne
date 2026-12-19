@@ -1,0 +1,104 @@
+name: ariadne-case-pipeline
+title: "Case studies as a product feature: pass, compare, pack, case build/check/publish, optional panel"
+status: backlog   # planned 2026-12-19; run /plan before executing
+description: >-
+  The 22 case studies on the Ariadne site were built by kit scripts outside Ariadne: kit/pass.sh ran
+  the steps and grepped logs for ids, summarize.py wrote metrics rows, route_compare.py compared
+  matched routes, make_pack.py picked judge screens, case_to_ariadne.py built numbers.json and
+  case.json, and check_case.mjs checked them against the site's renderer. This epic moves that logic
+  into Ariadne commands with JSON output and exit codes, makes the case format a documented schema,
+  adds a publish step that only publishes merged work, and turns the 30-persona panel into an
+  optional module with a pluggable judge.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor   # proposed
+git_flow:
+  base_branch: dev
+  branch_strategy: per-epic
+depends_on_epic: ariadne-overhaul-friction   # fr-hash-routes, fr-non-html-links
+planning_docs:
+  roadmap: .pHive/roadmap/ariadne-god.md
+  design: .pHive/epics/ariadne-case-pipeline/docs/design.md
+sizes: "S <= 1 day, M 2-3 days, L about a week (one agent lane)"
+
+stories:
+  - id: case-pass-command
+    title: "`ariadne pass`: one command for crawl set, contrast (light and dark), digest, measure, chart and a metrics row"
+    size: L
+    launch: nice
+    depends_on: [fr-contrast-fresh, sa-load-default]
+    acceptance_criteria:
+      - "Given `ariadne pass --config <c> --label p1 [--viewports desktop,mobile] [--measure-config <m>] [--out <dir>] --json`, then it runs the crawl set, contrast in both themes, digest, measure and chart for each viewport and writes <out>/pass.json {label, setId, snapshots, steps: [{name, status, ms, output}], metrics} plus one metrics.jsonl row per viewport (the summarize.py fields incl. flowResults)."
+      - "Given any step failure, then pass.json marks it failed with the error, later steps that depend on it are skipped, and the exit code is 1; no output is sent to /dev/null."
+      - "Given a pass directory, then the set id and snapshot ids come from the crawl's own result, never from log text or file mtimes."
+      - "Given `--only-changed` on a pass dir, then steps whose inputs (snapshot id, config hash) are unchanged are skipped and marked cached."
+  - id: case-compare
+    title: "`ariadne compare`: matched-route and first-arrival complexity between two passes"
+    size: M
+    launch: nice
+    depends_on: [case-pass-command, fr-hash-routes]
+    acceptance_criteria:
+      - "Given two pass dirs or snapshots, then compare reports per matched route (ids collapsed to :id, hash routes kept distinct) the first-arrival (min-depth) state's complexity before and after, routes only in one side, and the overall means with coverage counts."
+      - "Given --md, then it writes route-compare.md in the format the case pages cite; given --json, the same data with figure ids."
+      - "Given the MCP compare tool, then it calls this when both inputs are passes, else diff."
+  - id: case-pack
+    title: "`ariadne pack`: a judge evidence pack with one screen per route type, both themes, overflow and console errors"
+    size: M
+    launch: after
+    depends_on: [case-pass-command]
+    acceptance_criteria:
+      - "Given a pass, then pack picks screens by route type (ids collapsed) and control count, capped by --max (default 40), and writes PNGs at desktop and mobile in light and dark with reduced motion, plus pack.json listing each screen's route, state id, viewport, theme, horizontal overflow and console errors."
+      - "Given masked fields, then pack.json carries a note judges see that masked regions are intentional."
+      - "Given a pack with no images, then it exits 1 (the kit's judge.sh check moves here)."
+  - id: case-build
+    title: "`ariadne case build`: numbers.json and a draft case.json from passes and panel scores"
+    size: M
+    launch: after
+    depends_on: [case-compare, case-schema]
+    acceptance_criteria:
+      - "Given `ariadne case build --id <id> --app p1=<dir>,p3=<dir> [--pages ...] [--panel <dir>] [--tile 'label|beforeFig|afterFig|note'] [--caveat <text>] [--private] --out <cases dir>`, then it writes <out>/<id>/{case.json (status draft), numbers.json, metrics.jsonl, route-compare.md, panel/<surface>-p<n>/cohort-<k>.json (scores only)}."
+      - "Given surfaces actually passed in, then the summary names only those (no 'and its Pages site' when Pages was skipped)."
+      - "Given --private, then case.json has no repo or PR URL and links are omitted."
+      - "Given panel files, then only numeric scores and cohort ids are copied; free-text judge comments and private route ids are never copied."
+  - id: case-check
+    title: "`ariadne case check`: every figure resolves and is sourced, using the site's own resolver"
+    size: S
+    launch: after
+    depends_on: [case-schema]
+    acceptance_criteria:
+      - "Given resolveCase and casesBody moved from site/src/pages/cases.mjs into src/cases/ (the site build imports them from there), when `ariadne case check <dir>` runs, then it exits 0 when every tile and figure resolves to a numbers.json figure with a source, else 1 listing each failure."
+      - "Given no ARIADNE_SITE or scratch-path default, then check needs only the case directory."
+  - id: case-schema
+    title: "docs/cases.md: case.json, numbers.json, figure-id grammar and publishing rules"
+    size: S
+    launch: after
+    depends_on: []
+    acceptance_criteria:
+      - "Given docs/cases.md, then it documents case.json {id, status draft|published, name, what, date, repo?, numbers, summary, metrics[<=4] {label, before, after, note}, changed[<=4], caveat, links[]}, numbers.json {about, generated, figures[{id, value, source}]}, the figure-id grammar (surface.pass.viewport.metric, panel.surface.pass.cohort.stat), and the rules: publish only merged work, fictional data in screenshots, panel scale 1 to 10."
+      - "Given src/cases/schema.ts, then the schema is enforced by case build and case check, and a test validates every case in site/cases/ against it."
+  - id: case-publish
+    title: "`ariadne case publish`: copy a checked case into a site checkout only when its work is merged"
+    size: M
+    launch: after
+    depends_on: [case-check]
+    acceptance_criteria:
+      - "Given `ariadne case publish <dir> --site <path to an Ariadne-site checkout> --merged <PR URL>`, then it verifies the PR is merged (gh when available, else requires --merged-confirmed), runs case check, copies the case into site/cases/<id>/, sets status published and updates cases.json in a stable order."
+      - "Given the command, then it never commits, pushes or opens a PR; it prints the git commands for a person."
+  - id: case-panel-module
+    title: "`ariadne panel`: optional persona panel with a pluggable judge command"
+    size: L
+    launch: after
+    depends_on: [case-pack]
+    acceptance_criteria:
+      - "Given `ariadne panel run <pack> --judge '<command>' [--cohorts <file>]`, then it builds one blind prompt per cohort from the shipped 6 x 5 persona set (data file, editable), runs the judge command once per cohort with the pack path (no write instruction in the prompt), validates the JSON reply against the schema (6 dimensions, integers 1 to 10), retries once, and writes cohort-<k>.json."
+      - "Given `ariadne panel aggregate <passA> <passB>`, then it prints per-cohort mean and floor, per-dimension deltas and a paired Wilcoxon test, as aggregate.py does."
+      - "Given no --judge, then the command explains that it needs one (e.g. `claude -p --allowedTools Read`) and does nothing; Ariadne never calls a model API by itself."
+      - "Given Pantheon mode, then the judge lane may be chosen through Heimdall (pan-heimdall-lanes); once the Proteus persona-swarm god is live, --judge proteus delegates to it."
+  - id: case-motion-evidence
+    title: "Motion evidence in packs so judges are not stuck at 'neutral' on motion"
+    size: M
+    launch: after
+    depends_on: [case-pack]
+    acceptance_criteria:
+      - "Given --motion on pack, then it records short clips (at most 4 s each, WebM) of hover, theme switch and route change for up to 5 screens, with and without reduced motion, plus a motion-events.json list."
+      - "Given the panel prompt, then motion clips are offered to judges and the reduced-motion persona is asked to judge the reduced-motion clips."

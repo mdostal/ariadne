@@ -1,0 +1,70 @@
+name: ariadne-god-identity
+title: "Ariadne's identity: a Pantheon god that is also a standalone framework"
+status: backlog   # planned 2026-12-19; run /plan before executing
+description: >-
+  The operator: "Ariadne actually is one of the pantheon gods", and "all of our gods ... should be
+  completely standalone, siloed, and capable, but we need them to work also within the pantheon."
+  Today the README and site present Ariadne only as a tool. This epic fixes the names agents and
+  people see (one product, one prefix), writes the launch copy that says both things at once, adds a
+  Pantheon page that is honest about what is shipped versus planned, and lists Ariadne on the tools
+  hub under the Pantheon umbrella.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: patch   # docs and site only
+git_flow:
+  base_branch: dev
+  branch_strategy: per-story
+planning_docs:
+  roadmap: .pHive/roadmap/ariadne-god.md
+  design: .pHive/epics/ariadne-god-identity/docs/design.md
+sizes: "S <= 1 day, M 2-3 days, L about a week (one agent lane)"
+
+stories:
+  - id: god-naming
+    title: "One naming scheme across CLI, MCP, skills, env, plugin and service"
+    size: S
+    launch: critical
+    depends_on: []
+    acceptance_criteria:
+      - "Given docs/decisions.md, then a naming decision records: product and god name Ariadne; CLI `ariadne`; MCP server `ariadne` with tools `ariadne_<verb>[_<noun>]`; skills `ariadne-<job>`; env `ARIADNE_*`; plugin id `ariadne`; service `ariadne serve` on 8760; resources `ariadne://`; events `ariadne.<noun>.<verb>`; the npm name once the operator picks it."
+      - "Given a test over tools/list, skills/ and the env table, then names that break the scheme fail."
+  - id: god-readme-copy
+    title: "README and site hero: standalone first, Pantheon god second, in one breath"
+    size: S
+    launch: critical
+    depends_on: [god-naming]
+    acceptance_criteria:
+      - "Given README.md, then the intro keeps the thread-through-the-labyrinth line and adds one paragraph: Ariadne runs on its own (CLI, MCP, skills, no account, no server) and is also the Pantheon's UI god (gates, events, memory) when a Pantheon is present; the badges add MCP and npm once they exist."
+      - "Given the site landing, then the hero subline and the footer say the same, and a 'Part of the Pantheon' link goes to the Pantheon page."
+      - "Given the copy, then it claims only shipped features; planned Pantheon features are labelled planned."
+  - id: god-site-pantheon-page
+    title: "Site page: Ariadne in the Pantheon (what works alone, what other gods do with it)"
+    size: S
+    launch: critical
+    depends_on: [god-readme-copy]
+    acceptance_criteria:
+      - "Given site /pantheon/ (built from docs/pantheon.md), then it shows Ariadne alone (CLI, MCP, skills) and with the other gods (Auriga's UI gate, Minerva planning from digests, Mnemosyne remembering results, Portunus for sign-in secrets, Heimdall for judge lanes) with a status chip per row (shipped, planned) that a test keeps in sync with the epics' story status."
+      - "Given the page, then it links the other gods' public sites and repos only where they are public."
+      - "Given the page, then it passes the site's existing contrast, overflow and reduced-motion checks."
+  - id: god-tools-hub-card
+    title: "Tools hub: Ariadne listed as a Pantheon god that stands alone (proposed change in the hub repo)"
+    size: S
+    launch: nice
+    depends_on: [god-readme-copy]
+    acceptance_criteria:
+      - "Given the tools hub's curated tools.json and its Sanity tool document, then the proposal sets Ariadne's group to the Pantheon umbrella, its tagline to the README subline and its links to the site, docs, MCP page and npm package; written as a draft for the hub's owner, not published from here."
+  - id: god-docs-pantheon-guide
+    title: "docs/pantheon.md: the operator's guide to running Ariadne inside a Pantheon"
+    size: S
+    launch: after
+    depends_on: [pan-smoke-and-manifest, pan-auth, pan-run-events]
+    acceptance_criteria:
+      - "Given docs/pantheon.md, then it covers Pantheon mode and its switch, env vars, ports, auth for writes, events and their payloads, memory and secrets behaviour, the gate and how a repo opts in, and the registry entries."
+  - id: god-launch-assets
+    title: "Launch assets: brag video pack and social images for Ariadne"
+    size: S
+    launch: nice
+    depends_on: [god-readme-copy]
+    acceptance_criteria:
+      - "Given the brag video pipeline used for the other tools, then Ariadne gets a pack (it had none on 2026-12-19) built from its own review UI and case pages with fictional data only, uploaded as a draft by the operator."
+      - "Given site/tools/render-og.mjs, then the Pantheon page has its own OG image."
