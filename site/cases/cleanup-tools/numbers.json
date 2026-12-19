@@ -1,0 +1,946 @@
+{
+ "about": "Every figure the Cleanup Tools case uses, with its source. Paths are relative to the case studies folder of this site (cases/<id>/ holds metrics.jsonl and the panel scores). Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
+ "generated": "2026-12-18",
+ "figures": [
+  {
+   "id": "app.p1.desktop.states",
+   "value": 6,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanComplexity",
+   "value": 25.9,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxComplexity",
+   "value": 42.4,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanControls",
+   "value": 32.3,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxControls",
+   "value": 82,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastLight",
+   "value": 9,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastDark",
+   "value": 3,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastFails",
+   "value": 12,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.desktop.flowSteps",
+   "value": 4,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p1.mobile.states",
+   "value": 6,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanComplexity",
+   "value": 25.7,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxComplexity",
+   "value": 42,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanControls",
+   "value": 32.3,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxControls",
+   "value": 82,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastLight",
+   "value": 9,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastDark",
+   "value": 3,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastFails",
+   "value": 12,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.mobile.flowSteps",
+   "value": 4,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app1, sum of mobile.flows step counts"
+  },
+  {
+   "id": "app.p2.desktop.states",
+   "value": 14,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanComplexity",
+   "value": 28.2,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxComplexity",
+   "value": 45.5,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanControls",
+   "value": 37.3,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxControls",
+   "value": 86,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.desktop.flowSteps",
+   "value": 4,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p2.mobile.states",
+   "value": 14,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanComplexity",
+   "value": 27.7,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxComplexity",
+   "value": 43.8,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanControls",
+   "value": 37.3,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxControls",
+   "value": 86,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.mobile.flowSteps",
+   "value": 4,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app2, sum of mobile.flows step counts"
+  },
+  {
+   "id": "app.p3.desktop.states",
+   "value": 14,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanComplexity",
+   "value": 28.1,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxComplexity",
+   "value": 45.2,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanControls",
+   "value": 35.7,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxControls",
+   "value": 75,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.desktop.flowSteps",
+   "value": 4,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p3.mobile.states",
+   "value": 14,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanComplexity",
+   "value": 27.9,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxComplexity",
+   "value": 44.6,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanControls",
+   "value": 35.7,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxControls",
+   "value": 75,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.mobile.flowSteps",
+   "value": 4,
+   "source": "cases/cleanup-tools/metrics.jsonl: label app3, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p1.desktop.states",
+   "value": 1,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanComplexity",
+   "value": 32,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxComplexity",
+   "value": 32,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanControls",
+   "value": 16,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxControls",
+   "value": 16,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastLight",
+   "value": 22,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastDark",
+   "value": 1,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastFails",
+   "value": 23,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p1.mobile.states",
+   "value": 1,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanComplexity",
+   "value": 32,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxComplexity",
+   "value": 32,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanControls",
+   "value": 16,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxControls",
+   "value": 16,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastLight",
+   "value": 22,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastDark",
+   "value": 1,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastFails",
+   "value": 23,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages1, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p2.desktop.states",
+   "value": 1,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanComplexity",
+   "value": 17,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxComplexity",
+   "value": 17,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanControls",
+   "value": 14,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxControls",
+   "value": 14,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p2.mobile.states",
+   "value": 1,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanComplexity",
+   "value": 16.5,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxComplexity",
+   "value": 16.5,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanControls",
+   "value": 14,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxControls",
+   "value": 14,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages2, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p3.desktop.states",
+   "value": 1,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanComplexity",
+   "value": 19.4,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxComplexity",
+   "value": 19.4,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanControls",
+   "value": 16,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxControls",
+   "value": 16,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p3.mobile.states",
+   "value": 1,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanComplexity",
+   "value": 18.9,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxComplexity",
+   "value": 18.9,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanControls",
+   "value": 16,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxControls",
+   "value": 16,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/cleanup-tools/metrics.jsonl: label pages3e, sum of mobile.flows step counts"
+  },
+  {
+   "id": "panel.app.p1.mean",
+   "value": 5.16,
+   "source": "cases/cleanup-tools/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.min",
+   "value": 3.83,
+   "source": "cases/cleanup-tools/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c1.mean",
+   "value": 5.37,
+   "source": "cases/cleanup-tools/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c2.mean",
+   "value": 5.6,
+   "source": "cases/cleanup-tools/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c3.mean",
+   "value": 5.27,
+   "source": "cases/cleanup-tools/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c4.mean",
+   "value": 4.6,
+   "source": "cases/cleanup-tools/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c5.mean",
+   "value": 5.07,
+   "source": "cases/cleanup-tools/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c6.mean",
+   "value": 5.03,
+   "source": "cases/cleanup-tools/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.mean",
+   "value": 6.12,
+   "source": "cases/cleanup-tools/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.min",
+   "value": 5.17,
+   "source": "cases/cleanup-tools/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c1.mean",
+   "value": 6.0,
+   "source": "cases/cleanup-tools/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c2.mean",
+   "value": 6.07,
+   "source": "cases/cleanup-tools/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c3.mean",
+   "value": 5.9,
+   "source": "cases/cleanup-tools/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c4.mean",
+   "value": 6.0,
+   "source": "cases/cleanup-tools/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c5.mean",
+   "value": 6.2,
+   "source": "cases/cleanup-tools/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c6.mean",
+   "value": 6.57,
+   "source": "cases/cleanup-tools/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.mean",
+   "value": 6.09,
+   "source": "cases/cleanup-tools/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.min",
+   "value": 5.33,
+   "source": "cases/cleanup-tools/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c1.mean",
+   "value": 6.33,
+   "source": "cases/cleanup-tools/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c2.mean",
+   "value": 5.9,
+   "source": "cases/cleanup-tools/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c3.mean",
+   "value": 5.73,
+   "source": "cases/cleanup-tools/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c4.mean",
+   "value": 6.07,
+   "source": "cases/cleanup-tools/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c5.mean",
+   "value": 5.87,
+   "source": "cases/cleanup-tools/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c6.mean",
+   "value": 6.67,
+   "source": "cases/cleanup-tools/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.wilcoxon.z",
+   "value": 4.52,
+   "source": "cases/cleanup-tools/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.wilcoxon.p",
+   "value": 6.2e-06,
+   "source": "cases/cleanup-tools/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.improved",
+   "value": 27,
+   "source": "cases/cleanup-tools/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.p1.mean",
+   "value": 6.01,
+   "source": "cases/cleanup-tools/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.min",
+   "value": 4.83,
+   "source": "cases/cleanup-tools/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c1.mean",
+   "value": 6.1,
+   "source": "cases/cleanup-tools/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c2.mean",
+   "value": 6.27,
+   "source": "cases/cleanup-tools/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c3.mean",
+   "value": 5.73,
+   "source": "cases/cleanup-tools/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c4.mean",
+   "value": 5.7,
+   "source": "cases/cleanup-tools/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c5.mean",
+   "value": 6.1,
+   "source": "cases/cleanup-tools/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c6.mean",
+   "value": 6.17,
+   "source": "cases/cleanup-tools/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.mean",
+   "value": 6.99,
+   "source": "cases/cleanup-tools/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.min",
+   "value": 5.33,
+   "source": "cases/cleanup-tools/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c1.mean",
+   "value": 7.1,
+   "source": "cases/cleanup-tools/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c2.mean",
+   "value": 6.3,
+   "source": "cases/cleanup-tools/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c3.mean",
+   "value": 7.17,
+   "source": "cases/cleanup-tools/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c4.mean",
+   "value": 6.87,
+   "source": "cases/cleanup-tools/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c5.mean",
+   "value": 7.47,
+   "source": "cases/cleanup-tools/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c6.mean",
+   "value": 7.03,
+   "source": "cases/cleanup-tools/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.mean",
+   "value": 6.91,
+   "source": "cases/cleanup-tools/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.min",
+   "value": 5.33,
+   "source": "cases/cleanup-tools/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c1.mean",
+   "value": 6.97,
+   "source": "cases/cleanup-tools/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c2.mean",
+   "value": 6.57,
+   "source": "cases/cleanup-tools/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c3.mean",
+   "value": 6.77,
+   "source": "cases/cleanup-tools/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c4.mean",
+   "value": 6.83,
+   "source": "cases/cleanup-tools/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c5.mean",
+   "value": 7.27,
+   "source": "cases/cleanup-tools/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c6.mean",
+   "value": 7.03,
+   "source": "cases/cleanup-tools/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.z",
+   "value": 4.71,
+   "source": "cases/cleanup-tools/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.p",
+   "value": 2.5e-06,
+   "source": "cases/cleanup-tools/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.improved",
+   "value": 28,
+   "source": "cases/cleanup-tools/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "route.matched.p1",
+   "value": 25.0,
+   "source": "cases/cleanup-tools/route-compare.md: common-route mean, base"
+  },
+  {
+   "id": "route.matched.p3",
+   "value": 25.4,
+   "source": "cases/cleanup-tools/route-compare.md: common-route mean, P3"
+  }
+ ]
+}

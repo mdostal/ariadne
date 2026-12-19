@@ -43,7 +43,7 @@ html {
   scroll-padding-top: calc(var(--header-h) + var(--space-4));
 }
 @media (prefers-reduced-motion: no-preference) {
-  html {
+  html:not([data-motion="reduce"]) {
     scroll-behavior: smooth;
   }
 }

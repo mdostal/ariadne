@@ -74,6 +74,7 @@ ${o.noindex ? '<meta name="robots" content="noindex">\n' : `<link rel="canonical
 <meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="${ogType}">
 <meta property="og:site_name" content="Ariadne">
+<meta property="og:locale" content="en_US">
 <meta property="og:title" content="${esc(o.ogTitle ?? title)}">
 <meta property="og:description" content="${esc(o.description)}">
 <meta property="og:url" content="${esc(canonical)}">
@@ -85,6 +86,7 @@ ${o.noindex ? '<meta name="robots" content="noindex">\n' : `<link rel="canonical
 <meta name="twitter:title" content="${esc(o.ogTitle ?? title)}">
 <meta name="twitter:description" content="${esc(o.description)}">
 <meta name="twitter:image" content="${SITE.url}og.png">
+<meta name="twitter:image:alt" content="The Ariadne logo and the line: map, measure, chart, guide and diff a web app's UI.">
 <link rel="icon" href="${b}favicon.svg" type="image/svg+xml">
 <link rel="icon" href="${b}favicon.png" type="image/png" sizes="any">
 <link rel="apple-touch-icon" href="${b}favicon.png">
@@ -124,6 +126,7 @@ ${o.body}
      <li><a href="${SITE.release}">Release ${SITE.version}</a></li>
      <li><a href="${SITE.repo}/issues">Issues</a></li>
      <li><a href="${SITE.blob('LICENSE')}">MIT licence</a></li>
+     <li><a href="https://tools.mdostal.com/">More tools</a></li>
     </ul>
    </div>
    <div>
@@ -145,7 +148,7 @@ ${o.body}
     </ul>
    </div>
   </div>
-  <p class="fine">Fonts: Jost, Source Sans 3 and Source Code Pro, under the SIL Open Font License, served from this site. No trackers, no cookies.</p>
+  <p class="fine">Case studies use fictional data only; simulated panel scores are marked as such. Fonts: Jost, Source Sans 3 and Source Code Pro, under the SIL Open Font License, served from this site. No trackers, no cookies.</p>
  </div>
 </footer>
 <script src="${b}assets/site.js?v=${o.assetVersion}" defer></script>

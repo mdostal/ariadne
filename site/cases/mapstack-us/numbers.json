@@ -1,0 +1,936 @@
+{
+ "about": "Every figure the MapStack US case uses, with its source. Paths are relative to the case studies folder of this site (cases/<id>/ holds metrics.jsonl and the panel scores). Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
+ "generated": "2026-12-18",
+ "figures": [
+  {
+   "id": "app.p1.desktop.states",
+   "value": 16,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanComplexity",
+   "value": 36.5,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxComplexity",
+   "value": 59.7,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.heavyScreens",
+   "value": 14,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanControls",
+   "value": 429.9,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxControls",
+   "value": 595,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastLight",
+   "value": 104,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastDark",
+   "value": 105,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastFails",
+   "value": 209,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.desktop.flowSteps",
+   "value": 6,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p1.mobile.states",
+   "value": 16,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanComplexity",
+   "value": 36.4,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxComplexity",
+   "value": 59.6,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.heavyScreens",
+   "value": 11,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanControls",
+   "value": 334.2,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxControls",
+   "value": 594,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastLight",
+   "value": 104,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastDark",
+   "value": 105,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastFails",
+   "value": 209,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.mobile.flowSteps",
+   "value": 4,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p1, sum of mobile.flows step counts"
+  },
+  {
+   "id": "app.p2.desktop.states",
+   "value": 16,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanComplexity",
+   "value": 36.9,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxComplexity",
+   "value": 49.3,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.heavyScreens",
+   "value": 8,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanControls",
+   "value": 273.8,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxControls",
+   "value": 608,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.desktop.flowSteps",
+   "value": 4,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p2.mobile.states",
+   "value": 16,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanComplexity",
+   "value": 36.5,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxComplexity",
+   "value": 49.1,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.heavyScreens",
+   "value": 8,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanControls",
+   "value": 273.8,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxControls",
+   "value": 608,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.mobile.flowSteps",
+   "value": 4,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p2, sum of mobile.flows step counts"
+  },
+  {
+   "id": "app.p3.desktop.states",
+   "value": 16,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanComplexity",
+   "value": 36.6,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxComplexity",
+   "value": 57.5,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.heavyScreens",
+   "value": 14,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanControls",
+   "value": 417.9,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxControls",
+   "value": 529,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.mobile.states",
+   "value": 16,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanComplexity",
+   "value": 36.3,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxComplexity",
+   "value": 56.6,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.heavyScreens",
+   "value": 14,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanControls",
+   "value": 417.9,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxControls",
+   "value": 529,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label app-p3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.desktop.states",
+   "value": 1,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanComplexity",
+   "value": 38.6,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxComplexity",
+   "value": 38.6,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanControls",
+   "value": 56,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxControls",
+   "value": 56,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastLight",
+   "value": 6,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastDark",
+   "value": 6,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastFails",
+   "value": 12,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p1.mobile.states",
+   "value": 1,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanComplexity",
+   "value": 37.4,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxComplexity",
+   "value": 37.4,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanControls",
+   "value": 52,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxControls",
+   "value": 52,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastLight",
+   "value": 6,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastDark",
+   "value": 6,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastFails",
+   "value": 12,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p1, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p2.desktop.states",
+   "value": 1,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanComplexity",
+   "value": 37.8,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxComplexity",
+   "value": 37.8,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanControls",
+   "value": 70,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxControls",
+   "value": 70,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastDark",
+   "value": 1,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastFails",
+   "value": 1,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p2.mobile.states",
+   "value": 2,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanComplexity",
+   "value": 38.2,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxComplexity",
+   "value": 41.4,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanControls",
+   "value": 67.5,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxControls",
+   "value": 71,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastDark",
+   "value": 1,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastFails",
+   "value": 1,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p2, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p3.desktop.states",
+   "value": 1,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanComplexity",
+   "value": 35.4,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxComplexity",
+   "value": 35.4,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanControls",
+   "value": 69,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxControls",
+   "value": 69,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p3.mobile.states",
+   "value": 2,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanComplexity",
+   "value": 36.8,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxComplexity",
+   "value": 41.3,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanControls",
+   "value": 67.5,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxControls",
+   "value": 71,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/mapstack-us/metrics.jsonl: label pages-p3, sum of mobile.flows step counts"
+  },
+  {
+   "id": "panel.app.p1.mean",
+   "value": 4.98,
+   "source": "cases/mapstack-us/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.min",
+   "value": 3.5,
+   "source": "cases/mapstack-us/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c1.mean",
+   "value": 5.17,
+   "source": "cases/mapstack-us/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c2.mean",
+   "value": 4.33,
+   "source": "cases/mapstack-us/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c3.mean",
+   "value": 4.77,
+   "source": "cases/mapstack-us/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c4.mean",
+   "value": 5.13,
+   "source": "cases/mapstack-us/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c5.mean",
+   "value": 5.43,
+   "source": "cases/mapstack-us/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c6.mean",
+   "value": 5.03,
+   "source": "cases/mapstack-us/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.mean",
+   "value": 6.01,
+   "source": "cases/mapstack-us/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.min",
+   "value": 4.5,
+   "source": "cases/mapstack-us/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c1.mean",
+   "value": 6.37,
+   "source": "cases/mapstack-us/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c2.mean",
+   "value": 5.83,
+   "source": "cases/mapstack-us/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c3.mean",
+   "value": 5.7,
+   "source": "cases/mapstack-us/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c4.mean",
+   "value": 5.6,
+   "source": "cases/mapstack-us/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c5.mean",
+   "value": 6.1,
+   "source": "cases/mapstack-us/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c6.mean",
+   "value": 6.47,
+   "source": "cases/mapstack-us/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.mean",
+   "value": 5.93,
+   "source": "cases/mapstack-us/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.min",
+   "value": 4.67,
+   "source": "cases/mapstack-us/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c1.mean",
+   "value": 6.23,
+   "source": "cases/mapstack-us/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c2.mean",
+   "value": 5.63,
+   "source": "cases/mapstack-us/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c3.mean",
+   "value": 5.47,
+   "source": "cases/mapstack-us/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c4.mean",
+   "value": 5.67,
+   "source": "cases/mapstack-us/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c5.mean",
+   "value": 6.5,
+   "source": "cases/mapstack-us/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c6.mean",
+   "value": 6.1,
+   "source": "cases/mapstack-us/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.wilcoxon.z",
+   "value": 4.78,
+   "source": "cases/mapstack-us/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.wilcoxon.p",
+   "value": 1.7e-06,
+   "source": "cases/mapstack-us/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.improved",
+   "value": 30,
+   "source": "cases/mapstack-us/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.p1.mean",
+   "value": 5.88,
+   "source": "cases/mapstack-us/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.min",
+   "value": 4.83,
+   "source": "cases/mapstack-us/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c1.mean",
+   "value": 6.23,
+   "source": "cases/mapstack-us/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c2.mean",
+   "value": 5.8,
+   "source": "cases/mapstack-us/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c3.mean",
+   "value": 5.6,
+   "source": "cases/mapstack-us/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c4.mean",
+   "value": 5.67,
+   "source": "cases/mapstack-us/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c5.mean",
+   "value": 5.87,
+   "source": "cases/mapstack-us/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c6.mean",
+   "value": 6.1,
+   "source": "cases/mapstack-us/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.mean",
+   "value": 6.52,
+   "source": "cases/mapstack-us/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.min",
+   "value": 5.33,
+   "source": "cases/mapstack-us/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c1.mean",
+   "value": 6.97,
+   "source": "cases/mapstack-us/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c2.mean",
+   "value": 6.2,
+   "source": "cases/mapstack-us/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c3.mean",
+   "value": 6.0,
+   "source": "cases/mapstack-us/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c4.mean",
+   "value": 6.33,
+   "source": "cases/mapstack-us/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c5.mean",
+   "value": 6.6,
+   "source": "cases/mapstack-us/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c6.mean",
+   "value": 7.0,
+   "source": "cases/mapstack-us/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.mean",
+   "value": 6.94,
+   "source": "cases/mapstack-us/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.min",
+   "value": 5.67,
+   "source": "cases/mapstack-us/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c1.mean",
+   "value": 7.37,
+   "source": "cases/mapstack-us/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c2.mean",
+   "value": 6.47,
+   "source": "cases/mapstack-us/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c3.mean",
+   "value": 6.63,
+   "source": "cases/mapstack-us/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c4.mean",
+   "value": 6.7,
+   "source": "cases/mapstack-us/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c5.mean",
+   "value": 7.13,
+   "source": "cases/mapstack-us/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c6.mean",
+   "value": 7.33,
+   "source": "cases/mapstack-us/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.z",
+   "value": 4.78,
+   "source": "cases/mapstack-us/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.p",
+   "value": 1.7e-06,
+   "source": "cases/mapstack-us/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.improved",
+   "value": 30,
+   "source": "cases/mapstack-us/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "app.p1.desktop.commonRouteComplexity",
+   "value": 36.0,
+   "source": "route_compare.py desktop P1 vs P3 across 4 common routes (/mapstack, /advanced, /sources, /about)"
+  },
+  {
+   "id": "app.p3.desktop.commonRouteComplexity",
+   "value": 33.9,
+   "source": "route_compare.py desktop P1 vs P3 across 4 common routes (/mapstack, /advanced, /sources, /about)"
+  }
+ ]
+}

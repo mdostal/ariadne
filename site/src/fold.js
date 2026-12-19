@@ -1,6 +1,6 @@
 // The Ariadne fold (from .pHive/brand/logo/ariadne-fold.html): a tangle folds into the A's left leg,
 // then the right leg, then the thread goes up and out to its node. Works on every svg[data-fold] on
-// the page. With prefers-reduced-motion it draws the last frame at once and never animates.
+// the page. With prefers-reduced-motion (or <html data-motion="reduce">) it draws the last frame at once and never animates.
 (function () {
   const N = 40;
   const ext = (a, b, k) => [a, [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]];
@@ -43,7 +43,11 @@
   // timeline (ms), as tokens.css --fold-*: left leg 500-1400; right 900-1800; clip 1300-2000; thread 1400-2500; node 2450-2750
   const D = { L: [500, 900], R: [900, 900], T: [1400, 1100], K: [2450, 300], C: [1300, 700] };
   const ph = (k, ms) => cl((ms - D[k][0]) / D[k][1]);
-  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = () => {
+    const forced = document.documentElement.dataset.motion;
+    if (forced === 'reduce' || forced === 'full') return forced === 'reduce';
+    return matchMedia('(prefers-reduced-motion: reduce)').matches;
+  };
 
   function setup(svg) {
     const q = (p) => svg.querySelector(`[data-p="${p}"]`);

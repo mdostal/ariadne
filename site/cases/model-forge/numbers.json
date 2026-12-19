@@ -1,0 +1,451 @@
+{
+ "about": "Every figure the model-forge case uses, with its source. Paths are relative to the case studies folder of this site (cases/<id>/ holds metrics.jsonl and the panel scores). Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
+ "generated": "2026-12-18",
+ "figures": [
+  {
+   "id": "pages.p1.desktop.states",
+   "value": 1,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanComplexity",
+   "value": 26.5,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxComplexity",
+   "value": 26.5,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanControls",
+   "value": 10,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxControls",
+   "value": 10,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastLight",
+   "value": 16,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastDark",
+   "value": 16,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastFails",
+   "value": 32,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.mobile.states",
+   "value": 1,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanComplexity",
+   "value": 26.5,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxComplexity",
+   "value": 26.5,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanControls",
+   "value": 10,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxControls",
+   "value": 10,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastLight",
+   "value": 16,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastDark",
+   "value": 16,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastFails",
+   "value": 32,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.desktop.states",
+   "value": 6,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanComplexity",
+   "value": 29.4,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxComplexity",
+   "value": 30.2,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanControls",
+   "value": 28,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxControls",
+   "value": 28,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastDark",
+   "value": 2,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastFails",
+   "value": 2,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.mobile.states",
+   "value": 6,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanComplexity",
+   "value": 28.3,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxComplexity",
+   "value": 29.3,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanControls",
+   "value": 28,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxControls",
+   "value": 28,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastDark",
+   "value": 2,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastFails",
+   "value": 2,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.desktop.states",
+   "value": 6,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanComplexity",
+   "value": 27.9,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxComplexity",
+   "value": 29.4,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.heavyScreens",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanControls",
+   "value": 27,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxControls",
+   "value": 27,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.desktop.flowSteps",
+   "value": 2,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p3.mobile.states",
+   "value": 6,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanComplexity",
+   "value": 27.1,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxComplexity",
+   "value": 28.5,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.heavyScreens",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanControls",
+   "value": 25,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxControls",
+   "value": 25,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.mobile.flowSteps",
+   "value": 2,
+   "source": "cases/model-forge/metrics.jsonl: label pages-p3f, sum of mobile.flows step counts"
+  },
+  {
+   "id": "panel.pages.p1.mean",
+   "value": 4.66,
+   "source": "cases/model-forge/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.min",
+   "value": 3.0,
+   "source": "cases/model-forge/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c1.mean",
+   "value": 4.5,
+   "source": "cases/model-forge/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c2.mean",
+   "value": 4.8,
+   "source": "cases/model-forge/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c3.mean",
+   "value": 5.13,
+   "source": "cases/model-forge/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c4.mean",
+   "value": 4.77,
+   "source": "cases/model-forge/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c5.mean",
+   "value": 4.3,
+   "source": "cases/model-forge/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c6.mean",
+   "value": 4.47,
+   "source": "cases/model-forge/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.mean",
+   "value": 6.24,
+   "source": "cases/model-forge/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.min",
+   "value": 5.17,
+   "source": "cases/model-forge/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c1.mean",
+   "value": 6.87,
+   "source": "cases/model-forge/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c2.mean",
+   "value": 6.03,
+   "source": "cases/model-forge/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c3.mean",
+   "value": 5.9,
+   "source": "cases/model-forge/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c4.mean",
+   "value": 5.83,
+   "source": "cases/model-forge/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c5.mean",
+   "value": 6.7,
+   "source": "cases/model-forge/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c6.mean",
+   "value": 6.1,
+   "source": "cases/model-forge/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.mean",
+   "value": 6.71,
+   "source": "cases/model-forge/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.min",
+   "value": 5.17,
+   "source": "cases/model-forge/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c1.mean",
+   "value": 6.97,
+   "source": "cases/model-forge/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c2.mean",
+   "value": 6.3,
+   "source": "cases/model-forge/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c3.mean",
+   "value": 6.47,
+   "source": "cases/model-forge/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c4.mean",
+   "value": 6.5,
+   "source": "cases/model-forge/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c5.mean",
+   "value": 7.03,
+   "source": "cases/model-forge/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c6.mean",
+   "value": 7.0,
+   "source": "cases/model-forge/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.z",
+   "value": 4.78,
+   "source": "cases/model-forge/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.p",
+   "value": 1.7e-06,
+   "source": "cases/model-forge/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.improved",
+   "value": 30,
+   "source": "cases/model-forge/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  }
+ ]
+}

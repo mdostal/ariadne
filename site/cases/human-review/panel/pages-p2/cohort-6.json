@@ -1,0 +1,55 @@
+{
+ "cohort": 6,
+ "personas": [
+  {
+   "id": 26,
+   "name": "Security & Trust Reviewer",
+   "clarity": 7,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 7,
+   "accessibility": 7,
+   "delight_fun": 6,
+   "would_recommend": 6
+  },
+  {
+   "id": 27,
+   "name": "Enterprise Architect",
+   "clarity": 7,
+   "flow_efficiency": 6,
+   "visual_craft_motion": 7,
+   "accessibility": 6,
+   "delight_fun": 6,
+   "would_recommend": 5
+  },
+  {
+   "id": 28,
+   "name": "Engineering Manager Evaluating Team Rollout",
+   "clarity": 6,
+   "flow_efficiency": 5,
+   "visual_craft_motion": 7,
+   "accessibility": 7,
+   "delight_fun": 6,
+   "would_recommend": 5
+  },
+  {
+   "id": 29,
+   "name": "Product Designer Auditing Consistency",
+   "clarity": 8,
+   "flow_efficiency": 7,
+   "visual_craft_motion": 8,
+   "accessibility": 7,
+   "delight_fun": 7,
+   "would_recommend": 7
+  },
+  {
+   "id": 30,
+   "name": "Executive Sponsor Scanning a Demo",
+   "clarity": 8,
+   "flow_efficiency": 7,
+   "visual_craft_motion": 8,
+   "accessibility": 7,
+   "delight_fun": 7,
+   "would_recommend": 6
+  }
+ ]
+}

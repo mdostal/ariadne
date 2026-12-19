@@ -1,0 +1,926 @@
+{
+ "about": "Every figure the Mercatus Liber case uses, with its source. Paths are relative to the case studies folder of this site (cases/<id>/ holds metrics.jsonl and the panel scores). Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
+ "generated": "2026-12-18",
+ "figures": [
+  {
+   "id": "app.p1.desktop.states",
+   "value": 95,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanComplexity",
+   "value": 21.5,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxComplexity",
+   "value": 47.5,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.heavyScreens",
+   "value": 1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.meanControls",
+   "value": 25.6,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.maxControls",
+   "value": 105,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.desktop.flowSteps",
+   "value": 6,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p1.mobile.states",
+   "value": 89,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanComplexity",
+   "value": 21.5,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxComplexity",
+   "value": 45.7,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.heavyScreens",
+   "value": 1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.meanControls",
+   "value": 26.2,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.maxControls",
+   "value": 105,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p1.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p1.mobile.flowSteps",
+   "value": 6,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p1, sum of mobile.flows step counts"
+  },
+  {
+   "id": "app.p2.desktop.states",
+   "value": 160,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanComplexity",
+   "value": 27.4,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxComplexity",
+   "value": 47.7,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.heavyScreens",
+   "value": 1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.meanControls",
+   "value": 30.2,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.maxControls",
+   "value": 103,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.desktop.flowSteps",
+   "value": 6,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p2.mobile.states",
+   "value": 160,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanComplexity",
+   "value": 24.1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxComplexity",
+   "value": 43,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.heavyScreens",
+   "value": 1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.meanControls",
+   "value": 26.5,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.maxControls",
+   "value": 104,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastDark",
+   "value": 4,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p2.mobile.contrastFails",
+   "value": 4,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p2.mobile.flowSteps",
+   "value": 6,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p2, sum of mobile.flows step counts"
+  },
+  {
+   "id": "app.p3.desktop.states",
+   "value": 160,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanComplexity",
+   "value": 26.8,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxComplexity",
+   "value": 47.7,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.heavyScreens",
+   "value": 1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.meanControls",
+   "value": 29.7,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.maxControls",
+   "value": 103,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.desktop.flowSteps",
+   "value": 6,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, sum of desktop.flows step counts"
+  },
+  {
+   "id": "app.p3.mobile.states",
+   "value": 160,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanComplexity",
+   "value": 24.4,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxComplexity",
+   "value": 43,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.heavyScreens",
+   "value": 1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.meanControls",
+   "value": 26.7,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.maxControls",
+   "value": 104,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "app.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "app.p3.mobile.flowSteps",
+   "value": 6,
+   "source": "cases/mercatus-liber/metrics.jsonl: label app-p3, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p1.desktop.states",
+   "value": 56,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanComplexity",
+   "value": 43.3,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxComplexity",
+   "value": 53.7,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.heavyScreens",
+   "value": 56,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.meanControls",
+   "value": 190.2,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.maxControls",
+   "value": 214,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastLight",
+   "value": 178,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastDark",
+   "value": 357,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.desktop.contrastFails",
+   "value": 535,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p1.mobile.states",
+   "value": 4,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanComplexity",
+   "value": 39.2,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxComplexity",
+   "value": 41.9,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.heavyScreens",
+   "value": 4,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.meanControls",
+   "value": 194,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.maxControls",
+   "value": 206,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.deadEnds",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p1.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p1, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.desktop.states",
+   "value": 56,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanComplexity",
+   "value": 40.0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxComplexity",
+   "value": 54.9,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.heavyScreens",
+   "value": 56,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.meanControls",
+   "value": 197.0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.maxControls",
+   "value": 247,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastDark",
+   "value": 30,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.deadEnds",
+   "value": 1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.desktop.contrastFails",
+   "value": 30,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.desktop.flowSteps",
+   "value": 4,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p2.mobile.states",
+   "value": 10,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanComplexity",
+   "value": 41.8,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxComplexity",
+   "value": 44.9,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.heavyScreens",
+   "value": 10,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.meanControls",
+   "value": 195.3,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.maxControls",
+   "value": 209,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.deadEnds",
+   "value": 1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p2.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p2.mobile.flowSteps",
+   "value": 10,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p2, sum of mobile.flows step counts"
+  },
+  {
+   "id": "pages.p3.desktop.states",
+   "value": 130,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanComplexity",
+   "value": 31.4,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxComplexity",
+   "value": 40.9,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.heavyScreens",
+   "value": 5,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.meanControls",
+   "value": 49.6,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.maxControls",
+   "value": 136,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastDark",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.deadEnds",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.desktop.contrastFails",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, desktop.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.desktop.flowSteps",
+   "value": 4,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, sum of desktop.flows step counts"
+  },
+  {
+   "id": "pages.p3.mobile.states",
+   "value": 67,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.states (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanComplexity",
+   "value": 35.3,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.meanComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxComplexity",
+   "value": 43.3,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.maxComplexity (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.heavyScreens",
+   "value": 1,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.heavyScreens (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.meanControls",
+   "value": 74.2,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.meanControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.maxControls",
+   "value": 131,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.maxControls (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastLight",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.contrastLight (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastDark",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.contrastDark (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.deadEnds",
+   "value": 2,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.deadEnds (Ariadne digest)"
+  },
+  {
+   "id": "pages.p3.mobile.contrastFails",
+   "value": 0,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, mobile.contrastLight + contrastDark"
+  },
+  {
+   "id": "pages.p3.mobile.flowSteps",
+   "value": 5,
+   "source": "cases/mercatus-liber/metrics.jsonl: label docs-p3, sum of mobile.flows step counts"
+  },
+  {
+   "id": "panel.app.p1.mean",
+   "value": 3.94,
+   "source": "cases/mercatus-liber/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.min",
+   "value": 2.67,
+   "source": "cases/mercatus-liber/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c1.mean",
+   "value": 4.2,
+   "source": "cases/mercatus-liber/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c2.mean",
+   "value": 3.63,
+   "source": "cases/mercatus-liber/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c3.mean",
+   "value": 4.77,
+   "source": "cases/mercatus-liber/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c4.mean",
+   "value": 3.7,
+   "source": "cases/mercatus-liber/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c5.mean",
+   "value": 3.5,
+   "source": "cases/mercatus-liber/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p1.c6.mean",
+   "value": 3.83,
+   "source": "cases/mercatus-liber/panel/app-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.mean",
+   "value": 5.47,
+   "source": "cases/mercatus-liber/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.min",
+   "value": 3.33,
+   "source": "cases/mercatus-liber/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c1.mean",
+   "value": 6.6,
+   "source": "cases/mercatus-liber/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c2.mean",
+   "value": 4.77,
+   "source": "cases/mercatus-liber/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c3.mean",
+   "value": 5.23,
+   "source": "cases/mercatus-liber/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c4.mean",
+   "value": 5.13,
+   "source": "cases/mercatus-liber/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c5.mean",
+   "value": 5.2,
+   "source": "cases/mercatus-liber/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p2.c6.mean",
+   "value": 5.9,
+   "source": "cases/mercatus-liber/panel/app-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.mean",
+   "value": 5.96,
+   "source": "cases/mercatus-liber/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.min",
+   "value": 4.17,
+   "source": "cases/mercatus-liber/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c1.mean",
+   "value": 6.97,
+   "source": "cases/mercatus-liber/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c2.mean",
+   "value": 5.37,
+   "source": "cases/mercatus-liber/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c3.mean",
+   "value": 5.77,
+   "source": "cases/mercatus-liber/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c4.mean",
+   "value": 5.53,
+   "source": "cases/mercatus-liber/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c5.mean",
+   "value": 5.67,
+   "source": "cases/mercatus-liber/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.p3.c6.mean",
+   "value": 6.47,
+   "source": "cases/mercatus-liber/panel/app-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.app.wilcoxon.z",
+   "value": 4.7,
+   "source": "cases/mercatus-liber/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.wilcoxon.p",
+   "value": 2.6e-06,
+   "source": "cases/mercatus-liber/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.app.improved",
+   "value": 29,
+   "source": "cases/mercatus-liber/panel/app-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.p1.mean",
+   "value": 5.23,
+   "source": "cases/mercatus-liber/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.min",
+   "value": 3.5,
+   "source": "cases/mercatus-liber/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c1.mean",
+   "value": 5.0,
+   "source": "cases/mercatus-liber/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c2.mean",
+   "value": 5.87,
+   "source": "cases/mercatus-liber/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c3.mean",
+   "value": 5.53,
+   "source": "cases/mercatus-liber/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c4.mean",
+   "value": 5.0,
+   "source": "cases/mercatus-liber/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c5.mean",
+   "value": 5.03,
+   "source": "cases/mercatus-liber/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p1.c6.mean",
+   "value": 4.97,
+   "source": "cases/mercatus-liber/panel/pages-p1/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.mean",
+   "value": 5.82,
+   "source": "cases/mercatus-liber/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.min",
+   "value": 4.67,
+   "source": "cases/mercatus-liber/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c1.mean",
+   "value": 5.93,
+   "source": "cases/mercatus-liber/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c2.mean",
+   "value": 6.03,
+   "source": "cases/mercatus-liber/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c3.mean",
+   "value": 5.67,
+   "source": "cases/mercatus-liber/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c4.mean",
+   "value": 5.4,
+   "source": "cases/mercatus-liber/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c5.mean",
+   "value": 5.83,
+   "source": "cases/mercatus-liber/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p2.c6.mean",
+   "value": 6.07,
+   "source": "cases/mercatus-liber/panel/pages-p2/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.mean",
+   "value": 5.91,
+   "source": "cases/mercatus-liber/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.min",
+   "value": 4.67,
+   "source": "cases/mercatus-liber/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c1.mean",
+   "value": 5.83,
+   "source": "cases/mercatus-liber/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c2.mean",
+   "value": 6.4,
+   "source": "cases/mercatus-liber/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c3.mean",
+   "value": 5.93,
+   "source": "cases/mercatus-liber/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c4.mean",
+   "value": 5.8,
+   "source": "cases/mercatus-liber/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c5.mean",
+   "value": 5.8,
+   "source": "cases/mercatus-liber/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.p3.c6.mean",
+   "value": 5.67,
+   "source": "cases/mercatus-liber/panel/pages-p3/cohort-*.json, SIMULATED 30-persona panel (mean of 6 dimensions, 1-10)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.z",
+   "value": 4.78,
+   "source": "cases/mercatus-liber/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.wilcoxon.p",
+   "value": 1.7e-06,
+   "source": "cases/mercatus-liber/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "panel.pages.improved",
+   "value": 30,
+   "source": "cases/mercatus-liber/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  }
+ ]
+}
