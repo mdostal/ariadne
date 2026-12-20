@@ -10,6 +10,6 @@
   ],
   "scheme": null,
   "fix_story": "mobile-app-graph",
-  "recorded": "2026-12-16",
-  "note": "At phone the labelled header's brand, three tabs and Go to touch (0px apart, under target_gap_px 8); at tablet and tablet-landscape the desktop banner's adjacent links do too (0px). The graph list's rows (button.graph-item) are stacked 0px apart; the inferred-edges checkbox label sits 6.4px from the Explore summary; at tablet-landscape the Explore summary is 36px high."
+  "recorded": "2026-12-20",
+  "note": "Re-measured by mobile-foundation on its tip: the shell (header, tabs, back link, rows) now holds at every size. What is left is the App graph's own: the graph list's rows (button.graph-item) are stacked 0px apart and the inferred-edges checkbox label sits 6.4px from the Explore summary (phone, tablet, tablet-landscape); at tablet-landscape the Explore summary is 36px high."
 }

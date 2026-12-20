@@ -1,7 +1,10 @@
-# Contract C9: the check thresholds of plan ui-quality-passes. First values, from the design discussion
-# (section 3.5), written by mobile-projects-harness. clean-checks-gesture-lazy sets lazy_distance_px;
-# mobile-foundation replaces the values with the mobile addendum's (source: mobile-addendum) and
-# re-records the C8 files against them in the same story.
+# Contract C9: the check thresholds of plan ui-quality-passes. First written by mobile-projects-harness from
+# the design discussion (section 3.5); mobile-foundation set the mobile addendum's values (section 2.1,
+# source: mobile-addendum) and re-recorded the C8 files against them in the same change.
+# Every value is the design discussion's, unchanged, as the addendum's table gives it. The one the addendum
+# only proposes, chrome_max_fraction_phone 0.45 (2.3), is not applied: the story's C9 lists 0.40, the
+# proposal waits on sign-off, and the product rule src/quality/rules.ts (CHROME_MAX_FRACTION) holds 0.4
+# with tests that pin the two together. 0.40 stands until that change is made in one piece (2.3, item 1).
 #
 # Read only through scripts/ui-quality/thresholds.ts (the strict reader: it rejects an unknown key and a
 # schema other than 1) and, for exception_rules and check_sizes, scripts/ui-quality/manifest.ts.
@@ -10,7 +13,7 @@
 # Where a check runs: at the sizes check_sizes gives for it ("check-<n>": C15 size ids); where this file
 # is silent (checks 3, 6, 7 and 8), at every size the view's entry lists.
 schema: 1
-source: design-discussion-3.5
+source: mobile-addendum
 target_min_px: 44
 target_gap_px: 8
 text_min_rem: 0.75

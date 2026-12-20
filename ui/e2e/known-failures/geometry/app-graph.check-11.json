@@ -8,6 +8,6 @@
   ],
   "scheme": null,
   "fix_story": "mobile-app-graph",
-  "recorded": "2026-12-16",
-  "note": "At phone the labelled header is 49px; with the back link, h1, the verdict, hotspots, the Explore fold and (canvas first since pass 3) the routes drawing before it, .graph-columns (the list) starts 1448 to 1868px down (172 to 221% of 844), over chrome_max_fraction_phone (40%)."
+  "recorded": "2026-12-20",
+  "note": "At phone, re-measured by mobile-foundation on its tip (target sizes under the pointer rule, 8 px between tabs and rows): the labelled header is 49px; with the back link, h1, the verdict, hotspots, the Explore fold and (canvas first since pass 3) the routes drawing before it, .graph-columns (the list) starts 1454 to 1874px down (172 to 222% of 844), over chrome_max_fraction_phone (40%). The shared View options classes in globals.css are for mobile-app-graph's markup."
 }
