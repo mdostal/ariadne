@@ -1426,8 +1426,10 @@ img, svg, video, canvas { max-width: 100%; }
   .view-switch { gap: var(--space-2); border: 0; background: none; }
   .view-switch a { border: 1px solid var(--steel); background: var(--paper-raised); }
   .view-switch a + a { border-left: 1px solid var(--steel); }
-  /* Links that stand alone in a row of links (a member's States · App overview · Graph). */
+  /* Links that stand alone in a row of links (a member's States · App overview · Graph; the set's Flows
+     line, whose links wrap onto rows 8 px apart). */
   .member-links { gap: var(--space-2); }
+  .shell .page .flows-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-1); }
   /* List rows are one link each: 8 px between rows (the rule between them stays), and between a row
      and the Open job and Cancel buttons under it. */
   .shell .page :is(.rows, .items) > li { padding-block: var(--space-1); }
@@ -1496,6 +1498,11 @@ img, svg, video, canvas { max-width: 100%; }
 .view-options-label { font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--ink); }
 .view-options-summary { color: var(--steel-text); overflow-wrap: anywhere; }
 .view-options-body { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-2); }
+/* Member tabs in the phone layout: a two-column grid of equal tabs; a label may wrap inside its 44 px tab. */
+@media (max-width: 720px) {
+  .view-options-body .member-tabs ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .view-options-body .member-tabs .tab { width: 100%; white-space: normal; overflow-wrap: anywhere; }
+}
 @media (min-width: 721px) {
   @supports selector(::details-content) {
     .view-options { display: contents; }
