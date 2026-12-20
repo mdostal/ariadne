@@ -34,10 +34,25 @@
 //
 // Element ids are prefixed with useId(), so several overlays can share one page (Flow detail).
 //
+// Phone and tablet (mobile-state-detail, mobile addendum 4; the 'full' variant only):
+// - Phone layout, (max-width: 720px): the screenshot is a fit-width preview cut at the fold (the first
+//   screen, previewCrop in ui/lib/overlay-layers.ts), not a scroll region; the fold line is its bottom
+//   edge. An inline SVG with the cut's viewBox gives the preview its height, so no style is written for
+//   it. Boxes below the cut are not drawn in the preview (data-below-crop); their rows open the viewer.
+//   Fit width, 100 % and Jump to fold leave the toolbar for the viewer; "Open full screen" follows the
+//   preview. The items list is the primary control: two-line rows, no inner scroll.
+// - Tablet layout, 721 to 1100 px: today's single column and scroll regions; "Open full screen" joins
+//   the zoom buttons. Wider: unchanged, and the viewer has no opener.
+// - The viewer is a native modal <dialog>: the page behind is inert, Escape closes it, Tab stays in it,
+//   and on close focus returns to the control that opened it. It shows the screenshot at 100 % in its
+//   own scroll region (the browser's pan and pinch), the zoom buttons, and Previous and Next box buttons
+//   that step through the drawn boxes in list order. Its content renders only while it is open.
+//   Nothing animates: it opens and closes at once, and every scroll it makes is instant.
+//
 // Crawled text (labels, URLs) is only ever a React text node or attribute value, and URLs go
 // through CrawledLink (http: and https: only).
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { inFold, placeBox, readingOrder, styleOf, type OverlayItem, type OverlayLayer } from "@/lib/overlay-layers";
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { inFold, inPreview, placeBox, previewCrop, readingOrder, styleOf, type OverlayItem, type OverlayLayer } from "@/lib/overlay-layers";
 import { CrawledLink } from "./CrawledLink";
 
 export interface ScreenshotOverlayProps {
@@ -56,6 +71,27 @@ export interface ScreenshotOverlayProps {
 }
 
 type Zoom = "fit" | "actual";
+/** Where a frame is drawn: the page's screenshot region, or the full-screen viewer. */
+type Where = "inline" | "viewer";
+
+/** The phone layout (mobile addendum, layout conditions): any pointer. */
+const PHONE_LAYOUT = "(max-width: 720px)";
+const FOCUSABLE = "button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex='-1'])";
+
+/** Scrolls `region` so `el` sits in its middle, at once (never smooth, and never the window). */
+function centreIn(region: HTMLElement | null, el: Element | null | undefined): void {
+  if (!region || !el) return;
+  const b = el.getBoundingClientRect();
+  const r = region.getBoundingClientRect();
+  region.scrollTop += b.top - r.top - (r.height - b.height) / 2;
+  region.scrollLeft += b.left - r.left - (r.width - b.width) / 2;
+}
+
+/** "C3 of 12"; with several layers a tag's number is not its place, so "C6 · 2 of 5". */
+function stepWords(tag: string, place: number, count: number): string {
+  const n = tag.match(/(\d+)$/)?.[1];
+  return n === String(place) ? `${tag} of ${count}` : `${tag} · ${place} of ${count}`;
+}
 
 const letterOf = (layer: OverlayLayer): string => (layer.letter || layer.name.trim().charAt(0) || "?").toUpperCase();
 const keyOf = (layer: OverlayLayer, index: number): string => `${layer.id}:${index}`;
@@ -95,12 +131,24 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
   const rows = useRef(new Map<string, HTMLTableRowElement>());
   const foldLine = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
+  // The full-screen viewer (mobile-state-detail): its own boxes, fold line and scroll region.
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerZoom, setViewerZoom] = useState<Zoom>("actual");
+  const viewer = useRef<HTMLDialogElement>(null);
+  const viewerScroll = useRef<HTMLDivElement>(null);
+  const viewerBoxes = useRef(new Map<string, HTMLButtonElement>());
+  const viewerFold = useRef<HTMLDivElement>(null);
+  const viewerClose = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  /** A box to bring into the viewer's view (and focus, when it opens on one) after the next render. */
+  const reveal = useRef<{ key: string; focus: boolean } | null>(null);
   // Every element id is prefixed with this overlay's own id, so several overlays (Flow detail) can
   // share a page. useId is the same on the server and the client; only [A-Za-z0-9_-] is kept, so the
   // ids also work as URL fragments and in selectors.
   const uid = `ov${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
   const ids = {
     shotHeading: `${uid}-shot-heading`,
+    viewerHeading: `${uid}-viewer-heading`,
     items: `${uid}-items`,
     itemsHeading: `${uid}-items-heading`,
     legend: (layer: OverlayLayer) => `${uid}-legend-${layers.indexOf(layer)}`,
@@ -134,9 +182,79 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
     region.scrollTop += b.top - r.top - r.height / 3;
   }, [variant, placed]);
 
+  // The viewer: shown as a modal once its content is rendered; a box asked for is brought into view.
+  useEffect(() => {
+    const dialog = viewer.current;
+    if (!viewerOpen || !dialog) return;
+    if (!dialog.open) dialog.showModal();
+    const want = reveal.current;
+    reveal.current = null;
+    const box = want ? viewerBoxes.current.get(want.key) : undefined;
+    if (want) centreIn(viewerScroll.current, box);
+    if (want?.focus && box) box.focus({ preventScroll: true });
+    else if (want === null && document.activeElement === dialog) viewerClose.current?.focus();
+  });
+
   const drawable = hasImage && !broken;
   const visible = layers.filter((l) => !hiddenLayers.has(l.id));
   const foldDrawn = drawable && foldY !== null && foldY > 0 && foldY < height;
+  /** The phone preview's cut (page px), or null when it shows the whole page. */
+  const crop = drawable ? previewCrop(foldY, height) : null;
+  /** The drawn boxes in list order (each visible layer's items, top then left): what Previous and Next step through. */
+  const steps = drawable
+    ? visible.filter((l) => !l.bands).flatMap((l) => ordered(l).flatMap((o) => (o.tag !== null ? [{ key: o.key, tag: o.tag }] : [])))
+    : [];
+  const stepAt = steps.findIndex((s) => s.key === selected);
+
+  /** Opens the viewer; on a box when `key` is given (selected, in view and focused). */
+  function openViewer(from: HTMLElement, key: string | null) {
+    opener.current = from;
+    if (key !== null) setSelected(key);
+    reveal.current = key !== null ? { key, focus: true } : selected !== null ? { key: selected, focus: false } : null;
+    setViewerOpen(true);
+  }
+
+  function closeViewer() {
+    viewer.current?.close();
+  }
+
+  /** The dialog's close event (Close, Escape or close()): the content goes and focus returns to the opener. */
+  function onViewerClosed() {
+    setViewerOpen(false);
+    const back = opener.current;
+    opener.current = null;
+    if (back?.isConnected) back.focus();
+  }
+
+  /** Keeps Tab inside the open viewer: past the last control it wraps to the first, and back. */
+  function trapTab(e: KeyboardEvent<HTMLDialogElement>) {
+    if (e.key !== "Tab") return;
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+    if (all.length === 0) return;
+    const first = all[0];
+    const last = all[all.length - 1];
+    const at = document.activeElement;
+    if (e.shiftKey && (at === first || !e.currentTarget.contains(at))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (at === last || !e.currentTarget.contains(at))) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  /** Previous (-1) or Next (+1) box in the viewer, wrapping at the ends. */
+  function step(by: -1 | 1) {
+    if (steps.length === 0) return;
+    const next = stepAt < 0 ? (by > 0 ? 0 : steps.length - 1) : (stepAt + by + steps.length) % steps.length;
+    reveal.current = { key: steps[next].key, focus: false };
+    setSelected(steps[next].key);
+  }
+
+  function setViewerZoomTo(z: Zoom) {
+    if (selected !== null) reveal.current = { key: selected, focus: false };
+    setViewerZoom(z);
+  }
 
   function toggleLayer(id: string, on: boolean) {
     setHiddenLayers((prev) => {
@@ -163,10 +281,21 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
     revealRow(key);
   }
 
-  function selectRow(key: string) {
+  /**
+   * A row's reference button. In the phone layout a box below the preview's cut is not drawn there, so
+   * its row opens the viewer on it; otherwise the row focuses and selects its box, as before.
+   */
+  function selectRow(key: string, item: OverlayItem, from: HTMLElement) {
+    if (belowCrop(item.box) && window.matchMedia(PHONE_LAYOUT).matches) {
+      openViewer(from, key);
+      return;
+    }
     setSelected(key);
     boxes.current.get(key)?.focus();
   }
+
+  /** A box the phone preview does not draw (the 'full' variant only; the thumbnail is never cut). */
+  const belowCrop = (box: OverlayItem["box"]): boolean => variant === "full" && !inPreview(box, crop);
 
   function where(item: OverlayItem): string {
     if (item.hidden) return "not drawn (hidden)";
@@ -178,7 +307,8 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
 
   const pct = (v: number) => `${v}%`;
 
-  const boxesOf = (layer: OverlayLayer) =>
+  // `where`: the page's region (boxes.current) or the viewer (viewerBoxes.current, nothing is cut there).
+  const boxesOf = (layer: OverlayLayer, where: Where = "inline") =>
     ordered(layer)
       .filter((o) => o.tag !== null)
       .flatMap((o) => [o.item.box, ...(o.item.extraBoxes ?? [])].map((box, index) => {
@@ -186,10 +316,13 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
         const isSel = selected === o.key;
         const at = placed ? { left: pct(p.left), top: pct(p.top) } : undefined;
         const BoxMark = layer.bands ? "span" : "button";
+        const below = where === "inline" && belowCrop(box) ? "" : undefined;
+        const refs = where === "inline" ? boxes.current : viewerBoxes.current;
         return (
           <Fragment key={`${o.key}:${index}`}>
             <BoxMark
               className="ov-box"
+              data-below-crop={below}
               data-band={layer.bands ? "" : undefined}
               data-style={styleOf(layer, o.item.kind)}
               data-weight={layer.legend.find((entry) => entry.kind === o.item.kind)?.weight}
@@ -202,15 +335,16 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
                 "aria-label": o.item.label,
                 "aria-current": isSel ? "true" : undefined,
                 ref: index === 0 ? (el: HTMLButtonElement | null) => {
-                  if (el) boxes.current.set(o.key, el);
-                  else boxes.current.delete(o.key);
+                  if (el) refs.set(o.key, el);
+                  else refs.delete(o.key);
                 } : undefined,
-                onClick: () => selectBox(o.key),
+                onClick: () => (where === "inline" ? selectBox(o.key) : setSelected(o.key)),
               })}
             />
             <span
               className="ov-tag"
               aria-hidden="true"
+              data-below-crop={below}
               data-tag-for={o.key}
               data-band-tag={layer.bands ? "" : undefined}
               data-placed={placed ? "" : undefined}
@@ -247,6 +381,38 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
       </div>
     );
   }
+
+  /** The image with its boxes and fold line, in the page's region or in the viewer. */
+  const frame = (where: Where) => {
+    const z = where === "inline" ? zoom : viewerZoom;
+    return (
+      <div className={`shot-frame zoom-${z}`} data-zoom={z}>
+        {/* A plain <img>: the image is local and already sized; there is no optimizer (SEC MIN-4). */}
+        {where === "inline" ? (
+          <img ref={image} src={src ?? undefined} width={width} height={height} alt={alt} loading="lazy" onError={() => setBroken(true)} data-shot data-broken={broken ? "" : undefined} />
+        ) : (
+          <img src={src ?? undefined} width={width} height={height} alt={alt} data-viewer-shot />
+        )}
+        {drawable &&
+          visible.map((layer) => (
+            <div key={layer.id} className="ov-layer" role="group" aria-label={`${layer.name} boxes`} data-layer={layer.id}>
+              {boxesOf(layer, where)}
+            </div>
+          ))}
+        {foldDrawn && (
+          <div
+            ref={where === "inline" ? foldLine : viewerFold}
+            className="ov-fold"
+            {...(where === "inline" ? { "data-fold": "" } : { "data-viewer-fold": "" })}
+            data-placed={placed ? "" : undefined}
+            style={placed ? { top: pct(((foldY as number) / height) * 100) } : undefined}
+          >
+            <span className="ov-fold-tag">fold · {foldY} px (viewport height)</span>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="state-detail">
@@ -298,6 +464,12 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
               )}
             </div>
           )}
+          {/* Tablet layout only (721 to 1100 px): the viewer's opener beside the zoom buttons. */}
+          {drawable && (
+            <button type="button" className="btn ov-open ov-open-toolbar" onClick={(e) => openViewer(e.currentTarget, null)} data-open-viewer="toolbar">
+              Open full screen
+            </button>
+          )}
         </div>
         {hasImage && foldY !== null && foldY >= height && (
           <p className="muted" data-fold-note>
@@ -319,28 +491,23 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
               </p>
             )}
             <div className="shot-scroll" role="region" aria-label={`Screenshot: ${alt}`} tabIndex={0}>
-              <div className={`shot-frame zoom-${zoom}`} data-zoom={zoom}>
-                {/* A plain <img>: the image is local and already sized; there is no optimizer (SEC MIN-4). */}
-                <img ref={image} src={src} width={width} height={height} alt={alt} onError={() => setBroken(true)} data-shot data-broken={broken ? "" : undefined} />
-                {drawable &&
-                  visible.map((layer) => (
-                    <div key={layer.id} className="ov-layer" role="group" aria-label={`${layer.name} boxes`} data-layer={layer.id}>
-                      {boxesOf(layer)}
-                    </div>
-                  ))}
-                {foldDrawn && (
-                  <div
-                    ref={foldLine}
-                    className="ov-fold"
-                    data-fold
-                    data-placed={placed ? "" : undefined}
-                    style={placed ? { top: pct(((foldY as number) / height) * 100) } : undefined}
-                  >
+              {/* The phone preview: cut at the fold. The SVG's viewBox gives the cut's height at any width. */}
+              <div className="shot-crop" data-cropped={crop !== null ? "" : undefined}>
+                {crop !== null && <svg className="shot-crop-size" viewBox={`0 0 ${width} ${crop}`} aria-hidden="true" focusable="false" />}
+                {frame("inline")}
+                {crop !== null && (
+                  <div className="ov-fold-edge" data-fold-edge>
                     <span className="ov-fold-tag">fold · {foldY} px (viewport height)</span>
                   </div>
                 )}
               </div>
             </div>
+            {/* Phone layout only: the viewer's opener under the preview. */}
+            {drawable && (
+              <button type="button" className="btn ov-open ov-open-preview" onClick={(e) => openViewer(e.currentTarget, null)} data-open-viewer="preview">
+                Open full screen
+              </button>
+            )}
           </>
         )}
       </section>
@@ -397,7 +564,7 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
                             >
                               <td className="mono">
                                 {o.tag !== null && drawable && !layer.bands ? (
-                                  <button type="button" className="item-ref" onClick={() => selectRow(o.key)}>
+                                  <button type="button" className="item-ref" onClick={(e) => selectRow(o.key, o.item, e.currentTarget)}>
                                     {o.tag}
                                     <span className="sr-only">: show on the screenshot</span>
                                   </button>
@@ -426,6 +593,50 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
         </section>
         {after}
       </aside>
+      {/* The full-screen viewer: a modal dialog; its content exists only while it is open. */}
+      <dialog ref={viewer} className="viewer-dialog" aria-labelledby={viewerOpen ? ids.viewerHeading : undefined} onClose={onViewerClosed} onKeyDown={trapTab} data-viewer>
+        {viewerOpen && drawable && (
+          <div className="viewer-body">
+            <div className="viewer-head">
+              <h2 id={ids.viewerHeading} className="viewer-title">
+                {alt}
+              </h2>
+              <button ref={viewerClose} type="button" className="btn viewer-close" onClick={closeViewer} data-viewer-close>
+                Close
+              </button>
+            </div>
+            <div className="viewer-tools">
+              <div className="ov-view viewer-zoom" role="group" aria-label="Zoom">
+                <button type="button" className="btn" aria-pressed={viewerZoom === "fit"} onClick={() => setViewerZoomTo("fit")}>
+                  Fit width
+                </button>
+                <button type="button" className="btn" aria-pressed={viewerZoom === "actual"} onClick={() => setViewerZoomTo("actual")}>
+                  100 %
+                </button>
+                {foldDrawn && (
+                  <button type="button" className="btn" onClick={() => centreIn(viewerScroll.current, viewerFold.current)}>
+                    Jump to fold
+                  </button>
+                )}
+              </div>
+              <div className="viewer-steps" role="group" aria-label="Boxes">
+                <button type="button" className="btn viewer-step" onClick={() => step(-1)} disabled={steps.length === 0} data-viewer-step="previous">
+                  <span aria-hidden="true">‹ </span>Previous box
+                </button>
+                <span className="viewer-count" aria-live="polite" data-viewer-count>
+                  {steps.length === 0 ? "No boxes" : stepAt < 0 ? `${steps.length} boxes` : stepWords(steps[stepAt].tag, stepAt + 1, steps.length)}
+                </span>
+                <button type="button" className="btn viewer-step" onClick={() => step(1)} disabled={steps.length === 0} data-viewer-step="next">
+                  Next box<span aria-hidden="true"> ›</span>
+                </button>
+              </div>
+            </div>
+            <div ref={viewerScroll} className="viewer-scroll" role="region" aria-label={`Screenshot: ${alt}`} tabIndex={0} data-viewer-scroll>
+              {frame("viewer")}
+            </div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }

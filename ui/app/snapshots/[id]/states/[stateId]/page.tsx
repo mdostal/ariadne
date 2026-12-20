@@ -426,8 +426,12 @@ export default async function StateDetail({ params, searchParams }: {
     <>
       <BackLink href={statesHref} label={`${viewportLabel} · States`} />
       <div className="title-row">
+        {/* One text in every layout ("route · “title”"); the phone layout shows the title first and the
+            route on its own line (mobile addendum 4.1, ScreenshotOverlay.css), without moving the DOM. */}
         <h1 id="page-title" className="state-title" data-state-title>
-          {route || "(no route)"} · “{title}”
+          <span className="state-title-route">{route || "(no route)"}</span>
+          <span className="state-title-sep"> · </span>
+          <span className="state-title-text">“{title}”</span>
         </h1>
         <CoverageLabel coverage={coverage} />
         <span className="tag" data-state-id>
