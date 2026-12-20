@@ -22,6 +22,9 @@ function readable(cell: Element): string {
   return cellText(parts.join(" "));
 }
 
+/** Cells that are not columns of the table: a card's "n more values" (.card-more) and cards-only cells ([data-csv-skip]). */
+const NOT_A_COLUMN = ".card-more, [data-csv-skip]";
+
 /** The rows of `rows` as a grid, a cell's text repeated over its colspan and rowspan. */
 function grid(rows: readonly HTMLTableRowElement[]): string[][] {
   const out: string[][] = [];
@@ -29,6 +32,7 @@ function grid(rows: readonly HTMLTableRowElement[]): string[][] {
     out[r] ??= [];
     let c = 0;
     for (const cell of Array.from(tr.cells)) {
+      if (cell.matches(NOT_A_COLUMN)) continue;
       while (out[r][c] !== undefined) c++;
       const text = readable(cell);
       for (let dr = 0; dr < Math.max(1, cell.rowSpan); dr++) {
