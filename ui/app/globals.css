@@ -1452,6 +1452,18 @@ img, svg, video, canvas { max-width: 100%; }
 @media (max-width: 420px) {
   .topbar { gap: var(--space-2); }
 }
+/* Under 360 px (320 px reflow) the three tabs do not fit beside the brand and Go to at 8 px apart: they
+   take a row of their own under them. */
+@media (max-width: 359px) {
+  .topbar { flex-wrap: wrap; padding-right: var(--space-2); }
+  .primary-nav { order: 3; flex-basis: 100%; }
+  .topbar-right { margin-left: auto; }
+}
+/* A touch tablet (761-1100 px, the desktop banner): the 8 px between tabs and the 44 px brand would push
+   Go to past the right edge at 768 px, so the banner's own gaps and padding come in. */
+@media (pointer: coarse) and (min-width: 761px) and (max-width: 1100px) {
+  .topbar { gap: var(--space-4); padding: 0 var(--space-4); }
+}
 
 /* ======================================================================================================
    Shared phone patterns (mobile-foundation; mobile addendum 1.7, 1.8 and 1.10). The view stories build

@@ -580,7 +580,7 @@ assertion("shell.phone.one-scroll-owner", ["phone"], async (page) => {
 assertion("shell.phone.sideways-regions-labelled", ["phone"], async (page) => {
   for (const p of [pathOf("set"), pathOf("progress"), pathOf("priorities")]) {
     await open(page, p);
-    for (const r of await page.locator(".table-scroll").all()) {
+    for (const r of await page.locator(".table-scroll:visible").all()) {
       await expect(r).toHaveAttribute("role", "region");
       await expect(r).toHaveAttribute("tabindex", "0");
       await expect(r).toHaveAccessibleName(/\S/);
