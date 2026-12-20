@@ -114,6 +114,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .row, .row::before, .thumb .thumb-frame, .thumb::after, .thumb .thumb-frame img, .btn, .btn::before, .btn-solid, .tab, .set-row-name a, a.item-title { transition: none; }
+  /* The same selectors as the rules that set a transition above, so none outranks this block: the
+     outline button's fill sweep, the solid button's hop and shadow, the thumbnail's pan. */
+  .btn:not(.btn-solid)::before, .btn-solid:hover:not([aria-disabled="true"]), .btn-solid:hover:active:not([aria-disabled="true"]), .btn-solid:active:not([aria-disabled="true"]), .thumb:hover .thumb-frame img { transition: none; }
   .thumb:hover .thumb-frame, .btn:active:not([aria-disabled="true"]), .btn-solid:hover:not([aria-disabled="true"]), .btn-solid:hover:active:not([aria-disabled="true"]) { transform: none; }
   .thumb:hover .thumb-frame img { object-position: top; }
 }
