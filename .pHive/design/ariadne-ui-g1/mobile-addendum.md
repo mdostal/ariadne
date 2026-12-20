@@ -541,6 +541,8 @@ Captures read: `state-detail/{loaded,stale,not-measured,error}/phone/light/full.
 
 Region order: shell · breadcrumb · h1 (title, then route) · status row (coverage, state id) · Compare viewports · toolbar (layers and legend) · preview · Open full screen · viewport switcher · items list · facts · metric tree. This is today's DOM order; nothing moves.
 
+**Changed by owner call (integration-fixes-4, 2026-12-20; finding VQM-07).** `chrome_max_fraction_phone` stays 0.40, and the verdict (`[data-verdict]`) counts as primary. To pay for it, the status row and Compare viewports share one row when they fit (as at the tablet, 4.2), with 8px gaps in the title row and 8px above the verdict. On the fixture at 390 the verdict starts at 321.7px (38.1%), was 369.8px. Nothing is hidden or moved.
+
 What collapses: the 80vh and 60vh regions; Fit width, 100 % and Jump to fold move into the viewer; the items table becomes two-line rows; metric-tree leaves become two-line rows; the h1 takes a smaller face and puts the title before the route.
 
 | Statement | Assertion |

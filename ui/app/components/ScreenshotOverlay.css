@@ -234,6 +234,11 @@
   .state-title-text { order: -1; }
   .state-title-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .state-title-route { font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.25; letter-spacing: 0; overflow-wrap: anywhere; }
+  /* Less chrome above the verdict (VQM-07, integration-fixes-4; chrome_max_fraction_phone 0.40 kept): the
+     status row (coverage, state id) and Compare viewports share one row when they fit (they do at 390 on
+     the fixture), with 8px gaps, and the verdict sits 8px under it. Nothing is hidden and nothing moves. */
+  .title-row:has(> .state-title) { gap: var(--space-2); }
+  .title-row:has(> .state-title) + .view-verdict { margin-top: var(--space-2); }
 
   .items-scroll { max-height: none; overflow: visible; }
 }
