@@ -194,3 +194,27 @@ test.describe("section tabs", () => {
     });
   }
 });
+
+test.describe("colour scheme switch", () => {
+  // integration-fixes-1 (progress.spec.ts axe in dark): the rows and outline buttons fade their colours
+  // on hover (motion.css), and a light/dark switch used to fade them too, leaving text in an in-between
+  // colour of too little contrast for up to 240 ms. SchemeChange marks the root for a moment and every
+  // transition is off under it, so the switch lands at once.
+  test("a switch to dark and back leaves no colour fade running", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/sets");
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator(".row").first()).toBeVisible();
+    // The rows fade on hover with a real pointer: the transition the switch must not run.
+    expect(await page.locator(".row").first().evaluate((e) => getComputedStyle(e).transitionProperty)).toContain("background-color");
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-scheme-change"));
+      const running = await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => (a as CSSTransition).transitionProperty));
+      expect(running, `${colorScheme}: transitions running after the switch`).toEqual([]);
+      // The hold ends and hover motion is back.
+      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-scheme-change"));
+      expect(await page.locator(".row").first().evaluate((e) => getComputedStyle(e).transitionProperty)).toContain("background-color");
+    }
+  });
+});

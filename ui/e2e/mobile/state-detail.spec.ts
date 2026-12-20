@@ -342,7 +342,7 @@ assertion("state-detail.phone.viewer-steps-boxes", ["phone"], async (page) => {
   }
   await prev.click();
   await expect(v.locator(`.ov-box[data-item="${order[Math.min(order.length, 4) - 2].key}"]`).first()).toHaveAttribute("aria-current", "true");
-  // Without animation: no smooth scroll on the region, the dialog or the page.
+  // With no motion: no smooth scroll on the region, the dialog or the page.
   for (const sel of ["[data-viewer-scroll]", "dialog[data-viewer]"]) {
     expect(await page.locator(sel).evaluate((e) => getComputedStyle(e).scrollBehavior), sel).toBe("auto");
   }
