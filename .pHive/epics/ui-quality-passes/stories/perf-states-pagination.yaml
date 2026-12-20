@@ -1,7 +1,7 @@
 id: perf-states-pagination
 epic: ui-quality-passes
 title: "t-049: paginate the States table by a page URL parameter, with a shared Pager and asserted byte and node budgets"
-status: pending
+status: partial
 complexity: high
 methodology: bdd
 step: 6
@@ -16,7 +16,8 @@ metric:
   # No ratio was measured before this story. The audit measured the absolute figures: 44.3 MB of HTML
   # and 288,691 DOM nodes at 5,049 states (row B12). perf-baseline-budgets records the baseline ratio
   # in docs/ui-quality/perf-baseline.md; copy it here at the research step.
-  baseline: null
+  # 44,796,957 B at 5,000 states / 1,826,939 B @one-page (perf-baseline.md table 3a); DOM nodes 286,270 / 11,711 = 24.44.
+  baseline: 24.52
   target: 1.10
   window: "story test step"
   source:
