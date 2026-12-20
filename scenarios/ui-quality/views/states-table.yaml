@@ -11,12 +11,17 @@
 #   not-measured (the "Not measured" notice).
 # Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
 # 7567073, so neither is a page state here.
-# Checks left out: 6 (no screenshot or thumbnail). Check 4 applies: the row header is sticky
-# (states-table.css). Tests: keyboard is gated by ui/e2e/keyboard/states-table.spec.ts and
-# keyboard/measure.spec.ts.
-# Primary (self-redesign pass 3): since pass 2 the route opens on its verdict view (the busiest states
-# as cards), and the full table is ?view=all; `primary` names that first view, so check 11 and capture
-# measure it, not #main.
+# Checks left out: 6 (no screenshot or thumbnail). Check 4 applies: in the phone layout no column is
+# sticky (the table is cards); at tablet the row header is sticky at most 16rem (states-table.css).
+# Tests: keyboard is gated by ui/e2e/keyboard/states-table.spec.ts and keyboard/measure.spec.ts.
+# The addendum's named assertions for this view (section 5) are ui/e2e/mobile/states-table.spec.ts.
+# Primary (mobile-states-table, from the addendum, 2.3): `.notice[data-page-state], .context-bar
+# .scale-legend, .states-table` (a page-state notice, the legend, the table or its cards). The addendum
+# predates pass 2, when the route began to open on its verdict view (the sentence over the page's
+# numbers, then the busiest states as cards; the table is ?view=all). So the verdict ([data-verdict]),
+# the view's first statement about the data, and the busiest list ([data-busiest-list]) are primary
+# too: on both views the verdict comes right after the snapshot tabs. Navigation (back link, tabs, the
+# view switch) and View options stay chrome. Exceptions: none (addendum 5.1, 5.2).
 schema: 1
 id: states-table
 kind: route
@@ -24,7 +29,7 @@ source: ui/app/snapshots/[id]/states/page.tsx
 route: /snapshots/{snapshotId}/states
 seed: worst-case
 page_states: { loaded: states-table.loaded, empty: states-table.empty, error: states-table.error, partial: states-table.partial, stale: states-table.stale, not-measured: states-table.not-measured }
-primary: "[data-busiest-list]"
+primary: ".notice[data-page-state], [data-verdict], [data-busiest-list], .context-bar .scale-legend, .states-table"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11]

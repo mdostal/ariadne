@@ -22,6 +22,7 @@ import { armXss, expectNoXss, HOSTILE_TEXT, XSS_SNAPSHOT_ID, XSS_STATE_ID } from
 import { DESKTOP_STATES, MOBILE_STATES, TABLE_DESKTOP_ID, TABLE_MOBILE_ID, TABLE_SET_ID } from "./fixtures/table-set";
 import { axe } from "./helpers";
 import { STATES_PAGE_SIZE } from "../lib/columns";
+import { loadBrowserInputs, thresholdValue } from "./mobile/inputs";
 
 test.describe.configure({ mode: "serial" });
 
@@ -698,6 +699,61 @@ test.describe("pages (t-049)", () => {
     await expect(pager(page).getByRole("link", { name: "Previous page" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/[?&]page=2(&|$)/);
+  });
+});
+
+// ---------- the phone layout on the paged fixture (story mobile-states-table) ----------
+// The worst-case seed of the sandbox has no member over one page, so the pager by touch and the sort
+// select's order across pages are asserted here, at C15's phone size (390x844, scale 2, touch), with the
+// target size and gap from C9 (scenarios/ui-quality/thresholds.yaml, read through e2e/mobile/inputs.ts).
+
+test.describe("phone layout (mobile-states-table)", () => {
+  const { thresholds, sizes } = loadBrowserInputs();
+  const MIN = thresholdValue(thresholds, "target_min_px") as number;
+  const GAP = thresholdValue(thresholds, "target_gap_px") as number;
+  const EPS = 1 / 64;
+  const phone = sizes.phone;
+  test.use({ viewport: { width: phone.width, height: phone.height }, deviceScaleFactor: phone.scale, hasTouch: phone.touch, isMobile: phone.touch });
+  const pager = (page: Page): Locator => page.getByRole("navigation", { name: "States pages" });
+  const params = (url: string): Record<string, string> => Object.fromEntries([...new URL(url).searchParams.entries()].sort());
+
+  test("states-table.phone.pager-touch: previous and next 44px and 8px apart, the page number as text; a tap keeps sort, columns and scope", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page, `${PAGED}?view=all&scope=page&cols=${encodeURIComponent("items.controls,items.links,complexity")}&sort=items.links:desc&page=2`);
+    const prev = pager(page).getByRole("link", { name: "Previous page" });
+    const next = pager(page).getByRole("link", { name: "Next page" });
+    const a = (await prev.boundingBox())!;
+    const b = (await next.boundingBox())!;
+    for (const box of [a, b]) {
+      expect(box.width).toBeGreaterThanOrEqual(MIN - EPS);
+      expect(box.height).toBeGreaterThanOrEqual(MIN - EPS);
+    }
+    const dx = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.width, b.x + b.width));
+    const dy = Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.height, b.y + b.height));
+    expect(Math.max(dx, dy)).toBeGreaterThanOrEqual(GAP - EPS);
+    await expect(pager(page).locator("[data-pager-range]")).toHaveText(`States ${STATES_PAGE_SIZE + 1}–${2 * STATES_PAGE_SIZE} of ${PAGED_N}`);
+    const before = params(page.url());
+    await next.tap();
+    await expect(page).toHaveURL(/[?&]page=3(&|$)/);
+    const after = params(page.url());
+    expect(after.page).toBe("3");
+    expect({ ...after, page: "2" }).toEqual(before);
+    // The rows are cards in this layout.
+    await expect(page.locator("table#states-table tbody tr[data-state-id]").first()).toHaveCSS("display", "flex");
+  });
+
+  test("states-table.phone.sort-select: on page 2, a choice writes `sort`, opens page one and orders all states", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page, `${PAGED}?view=all&scope=page&page=2`);
+    const form = page.locator("form.sort-select");
+    await form.locator('select[name="sort"]').selectOption("items.links:asc");
+    await Promise.all([page.waitForURL(/[?&]sort=items\.links(%3A|:)asc/), form.getByRole("button", { name: "Sort" }).click()]);
+    const q = params(page.url());
+    expect(q.page).toBeUndefined();
+    expect(q.scope).toBe("page");
+    expect(await rowOrder(page)).toEqual(pagedOrder("asc").slice(0, STATES_PAGE_SIZE));
+    // Focus comes back to the select that sorted (keyboard.focus-after-action).
+    await expect(form.locator('select[name="sort"]')).toBeFocused();
   });
 });
 

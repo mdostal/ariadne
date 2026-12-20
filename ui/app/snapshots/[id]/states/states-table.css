@@ -3,11 +3,94 @@
    colour value is defined here.
    mobile-foundation (2026-12-20) moved every rule another page also uses to globals.css: the context
    bar, member tabs, view form, column picker, pressed and disabled buttons, the table's caption, cells,
-   sticky State column and group rows, .th-line and .cell-line, the sort button and the tag cases. The
-   States table's own phone and tablet rules (mobile-states-table) go here. */
+   sticky State column and group rows, .th-line and .cell-line, the sort button and the tag cases.
+   The Flows table, Flow detail and Viewport compare import this file too, so every rule below that is
+   for the States table alone is scoped to its own ids (#states-table, #states-options,
+   #states-first-options, #states-identity). */
 
 .states-table td[data-col="title"] { white-space: normal; min-width: 8rem; }
 
 @media (max-width: 720px), (pointer: coarse) {
   .view-form select[name="findings"] { min-height: 2.75rem; }
+}
+
+/* ---- mobile-states-table (mobile addendum 1.7, 1.8, 5.1 and 5.2) ----
+   Layout conditions: the phone layout at (max-width: 720px), for any pointer; the tablet layout rules
+   from 721px to 1100px; target sizes at 720px and under, or with a coarse pointer. Cards, the sort
+   select and View options are the shared classes of globals.css; nothing here animates.
+
+   Two card rules live here, not in globals.css, because of the C11 budgets (states-html-bytes and
+   states-dom-nodes, 10% over one page of 200 rows): a <span class="card-label"> and a "card-rest" class
+   on every value cell would add 2,000+ elements and well over the byte headroom at 11 columns. So a
+   value cell is named by a ::before whose text this page writes once per column (page.tsx,
+   cardLabelCss), drawn here in the .card-label look, and the cells behind "n more values" are found by
+   their data-col, not by a class. The cells that are not values (STATE_CELL_COLS in page.tsx) are
+   listed in each selector. */
+
+/* The header row of column groups is a table row. The inbox's `.group-head` (globals.css, display: flex)
+   shares its class name and made it a flex row at every width, so the group cells no longer spanned their
+   columns and the Route column took the extra width (597px at 768 on the fixture). */
+#states-table thead tr.group-head { display: table-row; }
+
+/* The identity line is the first row of View options at every width (1.7). */
+#states-identity { flex-basis: 100%; margin: 0; }
+
+@media (max-width: 720px) {
+  /* View options full width, the legend (or the view switch) under it. */
+  :is(#states-options, #states-first-options) > .view-options { flex-basis: 100%; }
+  /* The first card on the first screen (5.1, states-table.phone.first-data-on-first-screen): the page's
+     column gap alone between the verdict, the view switch, View options and the export bar. */
+  .view-verdict:has(+ :is(#states-first-options, #states-view-bar)) { margin-bottom: 0; }
+  :is(#states-first-options, #states-view-bar) { margin-top: 0; }
+  #states-options ~ .export-bar { margin-block: 0; }
+
+  /* No sticky column (5.1): the route is the card's first line, full width. The shared card rule loses
+     to the table's own sticky rule on specificity, so it is restated for this table. */
+  #states-table tbody th[scope="row"] { position: static; max-width: none; padding: 0; border: 0; }
+
+  /* Card order (5.1): route, title, coverage, then the prominent value, "n more values", the rest when
+     open (in column order), and "Compare viewports" last. */
+  #states-table tbody tr > .card-prominent { order: 1; }
+  #states-table tbody tr > .card-more { order: 2; }
+  #states-table tbody tr > td[data-col]:not([data-col="title"], [data-col="coverage"], [data-col="findings"], [data-col="compare"], [data-col="no-values"], .card-prominent) {
+    order: 3;
+    display: none;
+  }
+  #states-table tbody tr:has(> .card-more details[open]) > td[data-col]:not([data-col="title"], [data-col="coverage"], [data-col="findings"], [data-col="compare"], [data-col="no-values"], .card-prominent) {
+    display: block;
+  }
+  /* 8px from "n more values" (the card's own gap is 4px). */
+  #states-table tbody tr > td[data-col="compare"] { order: 4; padding-top: var(--space-1); }
+
+  /* A value's column name, first in its cell (the .card-label look of globals.css). */
+  #states-table tbody tr > td[data-col]:not([data-col="title"], [data-col="coverage"], [data-col="findings"], [data-col="compare"], [data-col="no-values"])::before {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--steel-text);
+  }
+}
+
+/* The words in place of a value on a not-measured card: cards only. */
+@media (min-width: 721px) {
+  #states-table td[data-col="no-values"] { display: none; }
+}
+
+/* Tablet (5.2): the table stays; the sticky State column is at most 16rem (a third of 768) and the
+   Route column at least 10rem, so a route breaks every ten characters or so, not every three. */
+@media (min-width: 721px) and (max-width: 1100px) {
+  /* A table cell's max-width does not cap its column, but a set width does (the route wraps anywhere). */
+  #states-table th[scope="row"] { box-sizing: border-box; width: 16rem; min-width: 10rem; max-width: 16rem; }
+}
+
+/* Target sizes: rows 44px tall and "Compare viewports" a 44px link. */
+@media (max-width: 720px), (pointer: coarse) {
+  #states-table tbody tr { height: 2.75rem; }
+  #states-table td[data-col="compare"] a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+}
+/* A card's height is its content's. */
+@media (max-width: 720px) {
+  #states-table tbody tr { height: auto; }
 }
