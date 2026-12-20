@@ -1,24 +1,27 @@
+/* Pantheon token values, copied from ui/app/globals.css (the viewer is a static site and imports
+   nothing from ui/): surface-1 = paper, surface-2 = paper-raised, border = hair, text-primary = ink,
+   text-secondary = steel-text, accent = brass, link = brass-text, error = crit-text. Corners are square. */
 .viz-root {
   color-scheme: light;
-  --surface-1: #fcfcfb;
-  --surface-2: #f0efec;
-  --border: #d8d7d2;
-  --text-primary: #0b0b0b;
-  --text-secondary: #52514e;
-  --accent: #eb6834;
-  --link: #1c5cab;
-  --error: #b42318;
+  --surface-1: #eaecec;
+  --surface-2: #f4f5f5;
+  --border: #c7cdd0;
+  --text-primary: #1e2225;
+  --text-secondary: #5a636c;
+  --accent: #a8783a;
+  --link: #7d5622;
+  --error: #9a342c;
 }
 :root[data-theme="dark"] .viz-root {
   color-scheme: dark;
-  --surface-1: #1a1a19;
-  --surface-2: #262624;
-  --border: #383835;
-  --text-primary: #f0efec;
-  --text-secondary: #c3c2b7;
-  --accent: #d95926;
-  --link: #86b6ef;
-  --error: #f97066;
+  --surface-1: #14171a;
+  --surface-2: #1b1f22;
+  --border: #30363b;
+  --text-primary: #e7e9ea;
+  --text-secondary: #98a1a8;
+  --accent: #c99a5c;
+  --link: #c99a5c;
+  --error: #d97b72;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -31,7 +34,7 @@ body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; 
 a { color: var(--link); }
 button, select, input { font: inherit; color: inherit; }
 button, select, input[type=text], input[type=search], input[type=number] {
-  background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; min-height: 32px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 0; padding: 4px 8px; min-height: 32px;
 }
 button { cursor: pointer; }
 button:hover, button[aria-pressed="true"] { background: var(--surface-2); }
@@ -48,12 +51,12 @@ button:hover, button[aria-pressed="true"] { background: var(--surface-2); }
 #search { width: 260px; }
 #search-results {
   position: absolute; z-index: 20; top: 100%; left: 0; width: 360px; max-height: 50vh; overflow: auto; margin: 2px 0 0; padding: 4px 0;
-  list-style: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.15);
+  list-style: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 0; box-shadow: 0 4px 16px rgba(0,0,0,.15);
 }
 #search-results li { padding: 6px 10px; cursor: pointer; }
 #search-results li small { color: var(--text-secondary); display: block; }
 #search-results li[aria-selected="true"], #search-results li:hover { background: var(--surface-2); }
-.chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 16px; padding: 2px 10px; min-height: 32px; font-size: 13px; white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 0; padding: 2px 10px; min-height: 32px; font-size: 13px; white-space: nowrap; }
 .chip input[type=number] { width: 64px; min-height: 24px; padding: 0 4px; }
 #query { width: 300px; }
 .error { color: var(--error); font-size: 12px; }
@@ -69,8 +72,8 @@ button:hover, button[aria-pressed="true"] { background: var(--surface-2); }
 #table-view tr:hover td { background: var(--surface-2); cursor: pointer; }
 
 .legend {
-  position: absolute; left: 8px; bottom: 8px; z-index: 5; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
-  padding: 6px 10px; font-size: 11px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; max-width: calc(100% - 16px);
+  position: absolute; left: 8px; bottom: 8px; z-index: 5; background: var(--surface-1); border: 1px solid var(--border); border-radius: 0;
+  padding: 6px 10px; font-size: 0.75rem; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; max-width: calc(100% - 16px);
 }
 .legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
 .legend .ring { background: none; border: 2.5px solid var(--text-primary); }
@@ -85,23 +88,23 @@ button:hover, button[aria-pressed="true"] { background: var(--surface-2); }
 .panel h2 { font-size: 15px; margin: 0 28px 4px 0; }
 .panel h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); margin: 14px 0 6px; }
 .panel .route { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text-secondary); word-break: break-all; }
-.panel .shot { display: block; width: 100%; border: 1px solid var(--border); border-radius: 6px; margin-top: 8px; background: var(--surface-2); }
+.panel .shot { display: block; width: 100%; border: 1px solid var(--border); border-radius: 0; margin-top: 8px; background: var(--surface-2); }
 .panel .noshot { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
 .panel dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 0; font-size: 13px; }
 .panel dt { color: var(--text-secondary); }
 .panel dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .panel ul { margin: 0; padding-left: 18px; font-size: 12px; }
 .panel li { margin: 2px 0; }
-.panel .ctl { font-size: 12px; max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+.panel .ctl { font-size: 12px; max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 0; }
 .panel .ctl table { border-collapse: collapse; width: 100%; }
 .panel .ctl td { padding: 2px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .panel .ctl td:first-child { color: var(--text-secondary); white-space: nowrap; }
-.panel .tag { display: inline-block; font-size: 11px; border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; margin: 2px 4px 0 0; }
+.panel .tag { display: inline-block; font-size: 0.75rem; border: 1px solid var(--border); border-radius: 0; padding: 0 6px; margin: 2px 4px 0 0; }
 .panel .tag.heavy { border-color: var(--text-primary); font-weight: 600; }
 .panel button.link { border: 0; background: none; padding: 0; min-height: 0; color: var(--link); text-decoration: underline; cursor: pointer; text-align: left; }
 .close { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0; font-size: 20px; line-height: 1; }
 
-.foot { font-size: 11px; color: var(--text-secondary); padding: 4px 12px; border-top: 1px solid var(--border); }
+.foot { font-size: 0.75rem; color: var(--text-secondary); padding: 4px 12px; border-top: 1px solid var(--border); }
 .only-phone { display: none; }
 
 @media (max-width: 720px) {
@@ -114,10 +117,26 @@ button:hover, button[aria-pressed="true"] { background: var(--surface-2); }
   #search-results { width: 100%; }
   .panel {
     top: auto; left: 0; right: 0; width: 100%; height: 62%; border-left: 0; border-top: 1px solid var(--border);
-    border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgba(0,0,0,.2);
+    border-radius: 0; box-shadow: 0 -4px 16px rgba(0,0,0,.2);
   }
-  .legend { font-size: 10px; }
   .foot { display: none; }
+}
+/* Touch-size targets: at 720px and under, or with a coarse pointer at any width, every control is at
+   least 44x44 with 8px between neighbours, and text fields use 16px text (no zoom on focus). With a
+   fine pointer above 720px nothing here applies. */
+@media (max-width: 720px), (pointer: coarse) {
+  button, select, input[type=text], input[type=search], input[type=number] { min-height: 44px; min-width: 44px; }
+  select, input[type=text], input[type=search], input[type=number] { font-size: 16px; }
+  .filters > div { gap: 8px; }
+  .chip { min-height: 44px; }
+  .chip input[type=number] { min-height: 44px; }
+  .close { width: 44px; height: 44px; }
+  .panel h2 { margin-right: 48px; }
+  .panel .route a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  .panel button.link { min-height: 44px; min-width: 44px; }
+  .panel li { margin: 8px 0; }
+  #table-view th { height: 44px; min-width: 44px; }
+  .foot a { padding: 6px 0; }
 }
 @media (forced-colors: active) {
   .legend .sw { forced-color-adjust: none; }
