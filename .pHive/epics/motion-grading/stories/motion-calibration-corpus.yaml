@@ -16,7 +16,7 @@ metric:
   direction: up
   unit: fraction
   baseline: null
-  target: reported; beta exit asks 0.8 (owner question 1)
+  target: 'reported (informative: there is no beta exit bar)'
   window: calibration report
   source:
     kind: manual

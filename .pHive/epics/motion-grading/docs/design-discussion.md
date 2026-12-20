@@ -209,20 +209,25 @@ Data flows from `src/read/motion.ts` through `ReadApi` to `ui/lib/read.ts`. Fram
 
 The filmstrip never animates. It fits the UI motion guard on its base.
 
-### 3.8 The motion panel (advisory; P1, C2, U9)
+### 3.8 The motion panel (advisory, bring your own key; P1, C2, U9)
 
-- **Runner:** SimMan's stored-image judge with run-time personas, the tool ui-quality-passes hardened for this job.
-- **Judges:** 30 judges in 6 cohorts, in `scenarios/motion/judges.yaml`.
+Owner decision 2026-12-19: the panel sits separate from the motion pass and runs on the user's own API key. Users can bring their own judges or their own panel and work out their own pieces.
+
+- **Separate:** `ariadne motion panel`, opt-in, run on stored frames after the pass. Never part of the pass, `npm test` or CI.
+- **Key:** the user's own, from the variable named by `motion.panel.keyEnv` (default `ANTHROPIC_API_KEY`) or a key file. It is held only in the child process env and never logged. Ariadne ships no key and spends nothing of its own; Ariadne's own runs put the Portunus key into the same variable.
+- **Runner:** the built-in runner, SimMan's stored-image judge with run-time personas (the tool ui-quality-passes hardened for this job). Or `motion.panel.command`: the user's own program, which gets the frames and context as JSON on stdin and must write `motion-panel.json` in the published schema.
+- **Judges:** 30 default judges in 6 cohorts, in `scenarios/motion/judges.yaml`. `motion.panel.judges` points at the user's own file instead, checked by the same strict reader.
 - **First story, read-only:** checks that SimMan can take a filmstrip image (or a set of frames) with a cached shared prefix. If it can't, the change goes in as a SimMan PR, not a second runner.
 - **Prompt rules:**
   - the judges see frames and the probe's context, **not** the measured numbers;
   - the prompt names the conditions not shown (touch, dark, reduced motion).
 - **Output:** `motion-panel.json`, advisory, shown beside the findings and never changing one.
-- **Spend:**
-  - its own limits, `scenarios/motion/spend-limits.json`, with a $20 beta ceiling and a per-call cap set from the prototype's measured cost ($0.08 per filmstrip call) plus margin;
-  - the ledger module with its own file, under kind `motion-panel`, reserved per session as the ledger defines;
-  - the shared $100 plan ceiling is untouched.
-- **Without a key:** it skips with a reason.
+- **Spend:** the user's.
+  - `motion.panel.maxUsd` is required to run; there is no default.
+  - A per-call cap is set from the prototype's measured cost ($0.08 per filmstrip call) plus margin.
+  - The ledger module keeps its own file, under kind `motion-panel`, reserved per session.
+  - The prototype's cost was about $1.6 per 12 interactions × 30 judges.
+- **Without a key or a limit:** it skips or refuses with a reason naming what is missing.
 
 ### 3.9 Calibration (P2, U7, U9, H16)
 
@@ -302,7 +307,7 @@ The 2026-12-19 options page (`/pantheon/scratch/ariadne/motion-passes/options/`)
 ## 5. Dependencies and Constraints
 
 - `feat/motion-passes` merged to `dev` (UI motion guard, kit, the pass commits).
-- `ariadne check` live rules are already on `dev` (`9597715`, `194d503`). This epic stays beside them until beta exit.
+- `ariadne check` live rules are already on `dev` (`9597715`, `194d503`). This epic stays beside them, labelled beta, for as long as the owner keeps the label (there is no exit bar).
 - Third-party motion passes wait for `ariadne-calibration` gate `g2-security-plan-audit` (third-party crawling). Signed-in frames are out of the beta (the probe browser refuses signed-in). Signed-in crawl observation records no images.
 - SimMan judge stories `simman-pr5-judge-stored-image` and `simman-pr7-personas` (ui-quality-passes) for the panel.
 - Constraints:
@@ -314,11 +319,12 @@ The 2026-12-19 options page (`/pantheon/scratch/ariadne/motion-passes/options/`)
 
 ## 6. Open Questions (for the owner)
 
-1. Beta exit: the report shows at least 80 % agreement on mapped flags over the corpus plus 5 exemplar sites, and the owner signs off. Is that the bar?
-2. The panel's own $20 ceiling, outside the shared $100: approve?
-3. Crawl observation is off by default. Should flayr dev crawls turn it on once it lands?
+1. Crawl observation is off by default. Should flayr dev crawls turn it on once it lands?
 
-Decided by the owner on 2026-12-19: people choose and the panel advises; motion improvement is offered as option sets (ten per kind by default, adjustable, with defaults across sites). See 3.10 and 3.11.
+Decided by the owner on 2026-12-19:
+- **Beta:** no exit bar. The beta flag stays while we play with it, maybe for good, and comes off only if the owner decides so. `motion-beta-exit` is parked. The calibration report informs; it gates nothing.
+- **Panel:** it sits separate and runs on the user's own API key and spend limit, with their own judges or panel if they like (3.8).
+- **People choose and the panel advises.** Motion improvement is offered as option sets: ten per kind by default, adjustable, with defaults across sites (3.10, 3.11).
 
 ## 7. Verification Strategy
 

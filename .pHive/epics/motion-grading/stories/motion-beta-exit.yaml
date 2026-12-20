@@ -1,9 +1,7 @@
 id: motion-beta-exit
 epic: motion-grading
-title: >-
-  Beta exit (owner-gated): move the motion checks into ariadne check findings, triage and gates once calibration
-  meets the bar
-status: backlog-gated
+title: 'Parked: taking the beta label off (only if the owner decides to; there is no exit bar)'
+status: parked
 complexity: medium
 methodology: bdd
 slice: S7
@@ -11,15 +9,17 @@ depends_on:
 - motion-calibration-corpus
 metric:
   applies: false
-  justification: Owner-gated placeholder; it is planned in full, with its own metric, when the beta exit is approved.
+  justification: >-
+    Parked placeholder; it is planned, with its own metric, only if the owner decides to remove the beta label.
 description: >-
-  Only after the owner signs off on the calibration report (owner question 1). Move the decisive motion checks into
-  src/quality/rules.ts under a rules-version bump, decide which become decisive gates, and retire the beta labels.
-  Planned in full when picked up.
+  Owner decision 2026-12-19: motion grading keeps its beta flag while we play with it, perhaps for good. There is
+  no exit bar and no planned exit. If the owner later decides to take the label off, this story is planned then:
+  move the motion checks the owner names into src/quality/rules.ts under a rules-version bump, decide which become
+  gates, and retire the beta labels.
 acceptance_criteria:
 - >-
-  Given the owner's sign-off recorded in D22, when this story is planned, then it names the rules version bump and
-  the gates affected
+  Given no owner decision to remove the beta label, when the epic is executed, then this story is skipped and every
+  motion surface stays labelled beta
 steps:
 - id: research
   description: >-

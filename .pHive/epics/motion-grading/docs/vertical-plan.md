@@ -13,7 +13,7 @@ Scale: medium (design discussion rev 2, §8). This plan combines the horizontal 
 | Rules | Eight motion checks plus `motion-flight`; own version, thresholds and classes | motion-checks, motion-crawl-observation |
 | Read layer and routes | `src/read/motion.ts`, `/api/motion-frame` | motion-read-api |
 | Review UI | Motion (beta) panel, set section, edge display, panel display | motion-ui-panels, motion-edges-ui, motion-panel |
-| Dev tooling | SimMan fit spike, motion panel, ledger file and limits | motion-panel-simman-fit, motion-panel |
+| Dev tooling | SimMan fit spike; motion panel on the user's own key and limit, with their own judges or command | motion-panel-simman-fit, motion-panel |
 | Calibration and docs | Re-measure at the pass commits, report, docs, public skills | motion-calibration-corpus, motion-docs-skill |
 | Preferences (rev 3) | Named owner picks beside the panel's view; accessibility never a preference | motion-human-preference |
 | Catalogue (dostal-tools) | At least ten options per kind across twelve kinds, tested | motion-option-catalogue |
@@ -46,7 +46,7 @@ graph LR
   panel --> corpus
   ui --> docs[motion-docs-skill]
   checks --> docs
-  corpus --> exit[motion-beta-exit]
+  corpus -.-> exit["motion-beta-exit (parked)"]
   checks --> pref[motion-human-preference]
   panel --> pref
   cat["motion-option-catalogue ‖ bounded-slice (dostal-tools)"]
@@ -66,7 +66,7 @@ Legend: `A --> B` means B depends on A. `‖` marks a story that may run in para
 | S4 UI | motion-read-api, motion-ui-panels | People see Motion (beta) in the review UI |
 | S5 Crawl observation | motion-crawl-observation, motion-edges-ui | Opt-in observation of real presses, signed-in too; `motion-flight` |
 | S6 Panel, calibration, docs | motion-panel-simman-fit, motion-panel, motion-calibration-corpus, motion-docs-skill | Advisory panel, calibration report, docs |
-| S7 Beta exit | motion-beta-exit (owner-gated) | Planned when the owner signs off |
+| S7 Beta label (parked) | motion-beta-exit (parked) | Not planned: the beta flag stays, maybe for good; only an owner decision would take it off |
 | S6 (rev 3) | motion-human-preference | Owner picks are named preferences, shown beside the panel's view |
 | S8 Motion improvement for any site (rev 3) | motion-option-catalogue, motion-options-offer, motion-picks-apply | A site that asks gets option sets per kind (ten by default), people pick, Ariadne writes a patch |
 
@@ -97,7 +97,7 @@ METRICS:
 - motion-pass-capture — motion.lab.measures_exact (up): 0 → all lab pages with declared motion; window: story test step; verify_at: test
 - motion-checks — motion.lab.planted_defects_found (up): 0 → every planted defect; window: story test step; verify_at: test
 - motion-panel — motion.panel.usd_per_run (down): 1.61 → at or under 1.61 per 12 probes × 30 judges; window: first two runs; verify_at: test
-- motion-calibration-corpus — motion.calibration.mapped_flag_agreement (up): unmeasured → reported (beta exit asks 0.8); window: calibration report; verify_at: review
+- motion-calibration-corpus — motion.calibration.mapped_flag_agreement (up): unmeasured → reported (informative; there is no beta exit bar); window: calibration report; verify_at: review
 - motion-option-catalogue — motion.catalogue.options_per_kind (up): 5 → at least 10 for each of 12 kinds; window: story test step; verify_at: test
 - motion-options-offer — motion.offer.kinds_with_full_set (up): 0 → 1.0; window: story test step; verify_at: test
 - motion-picks-apply — motion.apply.accessibility_findings_after (down): unmeasured → 0; window: story test step; verify_at: test

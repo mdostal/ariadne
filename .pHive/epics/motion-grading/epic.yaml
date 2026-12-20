@@ -47,11 +47,16 @@ planning_docs:
   grill_record: .pHive/epics/motion-grading/docs/grill-record.md
   vertical_plan: .pHive/epics/motion-grading/docs/vertical-plan.md
 owner_questions:
-- >-
-  Beta exit bar: at least 80% agreement on mapped flags over the corpus plus 5 exemplar sites, and owner sign-off?
-- 'The motion panel''s own USD 20 ceiling, outside the shared USD 100: approve?'
 - Turn motion.observeCrawl on for flayr dev crawls once it lands?
 owner_decisions:
+- decided: '2026-12-19'
+  decision: >-
+    No beta exit bar: the beta flag stays while we play with it, maybe for good; it comes off only if the owner
+    decides so (motion-beta-exit is parked).
+- decided: '2026-12-19'
+  decision: >-
+    The motion panel sits separate and runs on the user's own API key and spend limit; users may bring their own
+    judges or their own panel command. Ariadne ships no key and no spend of its own for it.
 - decided: '2026-12-19'
   decision: >-
     People choose; the panel advises. Motion improvement is offered as option sets (ten per kind by default, adjustable,
@@ -160,8 +165,8 @@ stories:
   - motion-frames
 - id: motion-panel
   title: >-
-    The motion panel (advisory): 30 judges via SimMan, numbers-free prompts, its own spend limits and ledger file,
-    motion-panel.json shown beside findings
+    The motion panel (advisory, bring your own key): 30 default judges or the user's own, numbers-free prompts,
+    the user's spend limit, motion-panel.json shown beside findings
   slice: S6
   complexity: medium
   status: backlog
@@ -188,12 +193,10 @@ stories:
   - motion-ui-panels
   - motion-checks
 - id: motion-beta-exit
-  title: >-
-    Beta exit (owner-gated): move the motion checks into ariadne check findings, triage and gates once calibration
-    meets the bar
+  title: 'Parked: taking the beta label off (only if the owner decides to; there is no exit bar)'
   slice: S7
   complexity: medium
-  status: backlog-gated
+  status: parked
   depends_on:
   - motion-calibration-corpus
 - id: motion-human-preference

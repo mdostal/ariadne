@@ -22,9 +22,10 @@ description: >-
   (`kind: 'ariadne-quality-motion-edges'`, `schema: 1`: one record per pressed edge with declared timing, properties
   and keyframe extents). Each has a strict parser that refuses an unknown schema or kind and an atomic writer through
   src/paths.ts (writePrivateAtomic). Add the `motion` config section `{ enabled: false, observeCrawl: false, maxProbesPerState:
-  12, maxStates: 200, settleCapMs: 3000 }` with strict key validation, left out of configHash entirely like `contrast`
-  (it says how a snapshot is read or observed, not what is crawled). Document both artifacts in docs/graph-schema.md
-  section Sibling artifacts.
+  12, maxStates: 200, settleCapMs: 3000, panel: { keyEnv: 'ANTHROPIC_API_KEY', maxUsd: null, judges: null, command:
+  null } }` with strict key validation (the panel runs on the user's own key and limit), left out of configHash
+  entirely like `contrast` (it says how a snapshot is read or observed, not what is crawled). Document both artifacts
+  in docs/graph-schema.md section Sibling artifacts.
 acceptance_criteria:
 - >-
   Given a motion.json with schema 2 or a different kind, when it is parsed, then the reader refuses it with an Unsupported...Error
