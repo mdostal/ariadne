@@ -1,0 +1,107 @@
+id: motion-lab-fixtures
+epic: motion-grading
+title: 'The /v2/motion fixture lab: one page per planted motion defect, good controls, and the safety traps'
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S1
+depends_on: []
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: >-
+    Fixture-only story: it adds test pages and a request log, and no user-facing number changes until the probes
+    run against them in motion-pass-capture.
+description: >-
+  Add /v2/motion/* pages to the fixture app (never linked from v1; catalogued in test/fixtures/README.md). Each
+  page declares its motion in CSS or the Web Animations API with exact timings so later stories assert exact measures.
+  Pages: good-lift (160 ms, 2 px), slow-rows (list rows with 600 ms hover), far-hover (16 px), tilt (pointer-tracking
+  rotate), bounce (overshoot 10 px), snap (transform changes with no transition while colour transitions), no-reduce
+  (still translates under reduce), loop-no-pause, loop-with-pause (a Pause button in the same landmark), spinner
+  (32x32 role=progressbar, infinite), width-anim (animates width), neighbour-shift (hover grows a sibling's margin),
+  no-feedback (role=button, nothing changes on hover or focus), prefetch-excluded (hover fetches an excludeRoutes
+  path), hover-post (hover POSTs), risky-transitionend (a transitionend handler fetches a risky URL), otp-card (an
+  OTP input inside a hovered card), raf-only (motion by requestAnimationFrame), dialog-open (a safe button opens
+  a dialog with a 280 ms enter). The server logs every request so tests can assert which were made or blocked.
+acceptance_criteria:
+- >-
+  Given the fixture app, when /v2/motion/ is listed, then every page above exists, is catalogued in test/fixtures/README.md,
+  and no v1 page links to it
+- >-
+  Given each page, when its source is read, then the declared duration, distance and properties match a table in
+  the README that later tests import
+- >-
+  Given the request log, when a lab page is loaded with no interaction, then only its document, styles and scripts
+  are requested
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: test/fixtures/server.ts
+    purpose: The fixture app; add the /v2/motion routes and the request log hook
+  - path: test/fixtures/pages/v2-stuck.ts
+    purpose: Precedent page with an animation (the animationcancel hang)
+  - path: test/fixture-app.test.ts
+    purpose: Enforces the catalogue
+files_to_modify:
+- file: test/fixtures/pages/v2-motion.ts
+  change: see description
+- file: test/fixtures/server.ts
+  change: see description
+- file: test/fixtures/README.md
+  change: see description
+- file: test/fixture-app.test.ts
+  change: see description
+cross_cutting:
+- concern: documentation
+  action: test/fixtures/README.md catalogue rows for every /v2/motion page
+- concern: crawl-safety
+  action: >-
+    The trap pages (prefetch-excluded, hover-post, risky-transitionend) exist so the probe interceptor can be proven;
+    they must not be reachable from v1
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S1; depends_on []

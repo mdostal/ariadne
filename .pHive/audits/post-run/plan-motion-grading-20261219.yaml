@@ -1,0 +1,9 @@
+run_id: plan-motion-grading-20261219
+skill: plan
+timestamp: "2026-12-19T17:40:00Z"
+gate_lift_fired: false
+methodology: bdd
+methodology_source: hive-config
+story_specs_produced: 15
+nonsensical_defaults: []
+warnings_emitted: 0

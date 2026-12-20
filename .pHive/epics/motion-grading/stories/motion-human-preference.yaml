@@ -1,0 +1,119 @@
+id: motion-human-preference
+epic: motion-grading
+title: >-
+  People choose, the panel advises: owner picks as named preferences beside the panel's view, and the 2026-12-19
+  divergence as the first record
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S6
+depends_on:
+- motion-checks
+- motion-panel
+metric:
+  applies: false
+  justification: >-
+    It records and shows human decisions; the agreement it reports is an observation about taste, not a number the
+    story should move.
+description: >-
+  Design discussion 3.10. Add scenarios/motion/preferences.yaml per target with a strict reader (src/motion/preferences.ts).
+  Each entry: id, match (a probe selector pattern or a catalogue option id), allows (motion check ids), pickedBy,
+  decided (date), panel (mean, flags, the panel's own pick) and reason. The motion checks consult it: a finding
+  that a preference names, of a check it allows, is reported with class preference ("Owner's pick"), shown but not
+  counted with the decisive findings. Accessibility is not a preference: the reader refuses any entry that allows
+  motion-reduced-motion, motion-layout or focus parity. The Motion (beta) panel shows the pick (who, when, why)
+  and the panel's view side by side. The calibration report gains a divergence section: per option set, did the
+  person and the panel's majority agree. The first record is the owner's judgement of 2026-12-19: agreed with the
+  panel on cards (thread edge) and thumbnails (lift and label); chose against it on buttons (bounce 3.1/10 and fill
+  sweep, over the thread underline), the viewer (spring zoom 3.6/10 over the plain zoom) and page changes (title
+  morph 6.4/10 plus the thread line, over the thread line alone); 2 of 5 agree. Ariadne's own UI guard already works
+  this way (MOTION_PREFERENCES in test/ui-guard-exceptions.ts, from feat/motion-passes).
+acceptance_criteria:
+- >-
+  Given a preference allowing motion-slow on .btn-solid:hover, when a probe there measures 380 ms, then the finding
+  has class preference, names the pick and is not counted with the decisive findings
+- >-
+  Given the same 380 ms hover on a selector no preference names, when checked, then motion-slow is reported as usual
+- >-
+  Given a preference that allows motion-reduced-motion or motion-layout, when preferences.yaml loads, then it is
+  refused with "accessibility is not a preference"
+- >-
+  Given motion-panel.json and a preference for a probe, when the Motion (beta) panel shows it, then the owner's
+  pick and the panel's view appear side by side, each labelled
+- >-
+  Given the 2026-12-19 record, when the divergence section is built, then it shows 2 of 5 sets agreeing and the
+  three the owner chose against the panel, with the panel's scores
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: ui-design
+  description: >-
+    Delegate to /design for wireframes (atomic external call; see skills/design/SKILL.md). Beta label, still filmstrip,
+    fits the UI motion guard.
+  agent: ui-designer
+  delegates_to: design
+  depends_on:
+  - behavior-spec
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - ui-design
+  inputs:
+  - source: step_output
+    step: ui-design
+    key: wireframe_brief
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: test/ui-guard-exceptions.ts
+    purpose: >-
+      MOTION_PREFERENCES: the named-preference precedent (selector pattern, allowed findings, who, when, panel view,
+      reason)
+  - path: /pantheon/scratch/ariadne/motion-passes/options/panel.json
+    purpose: The panel's scores and picks for the 25 options of 2026-12-19
+  - path: src/motion/contract.ts
+    purpose: Q5 findings gain the preference class (from motion-d22-contracts)
+cross_cutting:
+- concern: documentation
+  action: >-
+    docs/motion.md section "People choose; the panel advises"; D22 amended: thresholds are defaults a named preference
+    may override, never for accessibility
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S6; depends_on ['motion-checks', 'motion-panel']

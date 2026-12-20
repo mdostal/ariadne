@@ -1,0 +1,101 @@
+id: motion-calibration-corpus
+epic: motion-grading
+title: >-
+  Calibration report: re-measure Ariadne's site and review UI at the four pass commits, a fresh numbers-free panel,
+  agreement per check
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S6
+depends_on:
+- motion-checks
+- motion-panel
+metric:
+  applies: true
+  name: motion.calibration.mapped_flag_agreement
+  direction: up
+  unit: fraction
+  baseline: null
+  target: 'reported (informative: there is no beta exit bar)'
+  window: calibration report
+  source:
+    kind: manual
+    ref: docs/motion/calibration.md
+  verify_at: review
+  owner: reviewer
+description: >-
+  Design discussion 3.9. In a sandbox, run ariadne motion over Ariadne's own site build and review UI at 36c5157,
+  3baff2c, 78b514b and a87c061. Store the re-measured digests and a fresh numbers-free panel's labels in scenarios/motion/corpus/
+  (no secrets; own UI and fixture data only). Exclude press, pointer paths and the theme toggle, and list them.
+  Write docs/motion/calibration.md: per check agreement rate, precision and recall against majority flags (too_slow
+  -> slow; too_much -> far, wild, flight; too_subtle -> no-feedback), unmapped flags as gaps, and identical measures
+  labelled differently as panel noise. A report, not a gate: thresholds change only by owner decision recorded in
+  D22.
+acceptance_criteria:
+- >-
+  Given the four commits, when re-measured, then the corpus holds one digest per reproducible interaction per commit
+  and lists the excluded ones
+- >-
+  Given the corpus and labels, when the report is built, then it shows agreement, precision and recall per check,
+  gaps and noise, and no threshold is changed by it
+- >-
+  Given the re-measured row hover at 220 ms on all four commits, when reported, then the differing labels appear
+  under panel noise
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: scripts/ui-sandbox.sh
+    purpose: Build by SHA and start look instances
+  - path: /pantheon/scratch/ariadne/motion-passes/panel
+    purpose: The prototype panel results (pass 1 labels are excluded)
+cross_cutting:
+- concern: ui-sandbox-only
+  action: The review UI is captured only on sandbox instances
+- concern: documentation
+  action: docs/motion/calibration.md
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S6; depends_on ['motion-checks', 'motion-panel']

@@ -1,0 +1,128 @@
+id: motion-options-offer
+epic: motion-grading
+title: >-
+  ariadne motion offer: when a site asks for motion improvement, option sets per element kind (ten by default),
+  judged live by people, with measures and the panel as advice
+status: backlog
+complexity: high
+methodology: bdd
+slice: S8
+depends_on:
+- motion-option-catalogue
+- motion-human-preference
+- motion-pass-capture
+metric:
+  applies: true
+  name: motion.offer.kinds_with_full_set
+  direction: up
+  unit: fraction of detected kinds
+  baseline: 0
+  target: '1.0: every detected kind offered with N options (10 by default)'
+  window: story test step
+  source:
+    kind: test
+    ref: test/motion-offer.test.ts on the /v2/motion lab
+  verify_at: test
+  owner: tester
+description: >-
+  Design discussion 3.11. `ariadne motion offer <config> [--kinds cards,buttons,...] [--per-kind N] [--panel] [--use-defaults]`
+  (beta). From the latest snapshot, find which kinds the site has and a sample of each (cards that are whole links,
+  solid and outline buttons, text links, image links, page links, thumbnails, rows, tabs, dialogs, forms, notices)
+  from the graph's controls and captured states. For each kind take N options from the pinned catalogue (default
+  10), house defaults first. The review UI serves the offer at /motion/offer/<id> (beta): each option runs live
+  on a sample of the site's own element (its markup and CSS where it can be cloned safely, else its screenshot),
+  with what it does, its spec, liveliness, budget fit, the motion pass's measures of the demo and, with --panel,
+  the motion panel's score and flags as advice. People rate each 1 to 5, pick one per kind, write a note, and may
+  mark a pick "my default". Picks go to motion-picks.json (Q7, kind ariadne-motion-picks, schema 1) with the panel's
+  view and the measures beside each; a pick outside the budget becomes a preferences.yaml entry. House defaults
+  (scenarios/motion/house-defaults.yaml under the Ariadne home) hold a default option per kind across sites; --use-defaults
+  preselects them and a person can change any. Local-first: without --panel there is no key and no network call.
+acceptance_criteria:
+- >-
+  Given a snapshot with cards, buttons and image links, when offer runs with no flags, then the page shows those
+  three kinds with ten options each and omits kinds the site does not have
+- >-
+  Given --kinds buttons --per-kind 5, when offer runs, then only buttons are offered, with five options
+- >-
+  Given house defaults, when the page opens, then each kind's default is first and preselected, and choosing another
+  replaces it
+- >-
+  Given ratings, a pick and a note per kind, when saved, then motion-picks.json holds them with the panel's view
+  and the measures beside each pick, and a pick outside the budget is also written to preferences.yaml
+- >-
+  Given no key and no --panel, when offer runs, then it completes with measures only and makes no network call
+- >-
+  Given a browser with reduced motion, when the offer page shows a demo, then the demo shows its reduced-motion
+  end state and says so
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: ui-design
+  description: >-
+    Delegate to /design for wireframes (atomic external call; see skills/design/SKILL.md). Beta label, still filmstrip,
+    fits the UI motion guard.
+  agent: ui-designer
+  delegates_to: design
+  depends_on:
+  - behavior-spec
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - ui-design
+  inputs:
+  - source: step_output
+    step: ui-design
+    key: wireframe_brief
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: /pantheon/scratch/ariadne/motion-passes/options
+    purpose: 'The 2026-12-19 options page: sections, live demos, 1-5 ratings, pick and note saved per section'
+  - path: src/read
+    purpose: The UI reads only through the read layer (ui/lib/read.ts re-exports src/read)
+  - path: src/motion/preferences.ts
+    purpose: Where an out-of-budget pick is written (from motion-human-preference)
+cross_cutting:
+- concern: ui-sandbox-only
+  action: The offer page is developed and checked on sandbox instances
+- concern: documentation
+  action: docs/motion.md "Offering motion options"; CLI help
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S8; depends_on ['motion-option-catalogue', 'motion-human-preference', 'motion-pass-capture']
