@@ -229,6 +229,8 @@ assertion("shell.tablet.targets-44-coarse", ["tablet"], async (page) => {
 assertion("shell.half.targets-apply", ["half-window"], async (page) => {
   await open(page, pathOf("set"));
   await expectTargets(page, ".section-tabs .tab", { width: true, gap: true });
+  // Folded under the set tabs (1.5): it shows at 44px once it has focus.
+  await page.locator(".back").focus();
   await expectTargets(page, ".back");
   await openStatesAll(page);
   await expectTargets(page, ".member-tabs .tab", { width: true });
@@ -318,16 +320,29 @@ assertion("shell.phone.breadcrumb-first-and-parent", ["phone"], async (page) => 
 });
 
 assertion("shell.phone.breadcrumb-folded-under-set-tabs", ["phone"], async (page) => {
-  // On a set page the back link goes where a tab on screen goes (the set's Members tab), so it costs one row only.
-  await open(page, pathOf("flows-table"));
-  const back = await page.locator(".back").getAttribute("href");
-  const members = await page.locator(".section-tabs a").first().getAttribute("href");
-  expect(back).toBe(members);
+  // On a set page the back link goes where a tab on screen goes (the set's Members tab), so it folds as 1.5
+  // says (integration-fixes-2, paying for the second row of wrapped set tabs): visually hidden, in the tree
+  // and in the Tab order, and shown in place at 44px while it has focus.
+  for (const p of [pathOf("flows-table"), pathOf("set"), pathOf("flow-detail")]) {
+    await open(page, p);
+    const link = page.locator(".back");
+    expect(await link.count()).toBe(1);
+    const tabHrefs = await page.locator(".section-tabs a, .primary-nav a").evaluateAll((as) => as.map((a) => new URL((a as HTMLAnchorElement).href).pathname));
+    expect(tabHrefs, `${p}: the back link goes where a tab goes`).toContain(new URL((await link.evaluate((a) => (a as HTMLAnchorElement).href))).pathname);
+    expect((await link.boundingBox())!.height, `${p}: folded`).toBeLessThanOrEqual(1);
+    await expect(link).toHaveAccessibleName(/^Back to /);
+    await link.focus();
+    expect((await link.boundingBox())!.height, `${p}: shown on focus`).toBeGreaterThanOrEqual(MIN - EPS);
+  }
+  // A page without set tabs keeps its back link in view.
+  await open(page, pathOf("state-detail"));
+  expect((await page.locator(".back").boundingBox())!.height).toBeGreaterThanOrEqual(MIN - EPS);
 });
 
 assertion("shell.phone.breadcrumb-links-44", ["phone"], async (page) => {
   for (const p of [pathOf("state-detail"), pathOf("set"), pathOf("flows-table")]) {
     await open(page, p);
+    await page.locator(".back").focus();
     await expectTargets(page, ".back");
   }
 });
@@ -710,7 +725,9 @@ assertion("shell.phone.reflow-shell", ["phone"], async (page) => {
   const [top] = await boxes(page, ".topbar");
   expect(top.h).toBeLessThanOrEqual(128);
   await expectTargets(page, ".primary-nav a", { gap: true });
+  await page.locator(".back").focus();
   await expectTargets(page, ".back");
+  await page.locator(".back").blur();
   await expectTargets(page, ".section-tabs .tab", { gap: true });
 });
 
