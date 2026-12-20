@@ -56,7 +56,7 @@ const CONTROLS: Expected[] = [
   'link "mobile 390×844"',
   // mobile-flow-detail: the Difference tile's in-page link to the engine note; the step thumbnails are
   // pointer-only links (tabindex -1, aria-hidden) with outlines, not regions and buttons.
-  'link "About engine B"',
+  'link "About engine B ↓"',
   'region "Publish a campaign · desktop 1440×900 · 5 steps"',
   'link "Home"',
   'link "Step 1 of 3"',

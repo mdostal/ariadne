@@ -66,8 +66,8 @@ function DifferenceTile({ a, b }: { a: number | null; b: number | null }) {
           </span>
         </dd>
       ) : (
-        <dd className="muted" data-difference-none>
-          <span>
+        <dd className="muted">
+          <span data-difference-none>
             {DIFFERENCE_NEEDS_BOTH_TEXT} · {SAME_PATH_TEXT}
           </span>{" "}
           <AboutEngineB />

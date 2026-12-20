@@ -481,7 +481,7 @@ test.describe("Flow detail", () => {
     await open(page, `${FLOWS}/sugg-4be1a09c?member=mobile`);
     await expect(page.locator('[data-engine="A"] [data-timing-failed]')).toHaveText(TIMING_FAILED);
     await expect(page.locator("[data-timing-label]")).toHaveCount(0);
-    await expect(stepRow(page, 1).locator('.step-ops[data-engine="A"]')).toHaveText("not timed");
+    await expect(stepRow(page, 1).locator('.step-ops[data-engine="A"]')).toHaveText("not timed", SHOWN); // without the card label (mobile-flow-detail)
     expect(await page.locator("body").innerText()).not.toContain(ENGINE_ERROR);
   });
 
