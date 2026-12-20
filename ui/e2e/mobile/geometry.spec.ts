@@ -21,7 +21,9 @@
 //   check 9   no two interactive elements overlap. Boxes are clipped to every ancestor that clips its
 //             overflow; nested pairs are not compared; .ov-box (the overlay boxes, which nest) is exempt;
 //             the window and every scroll container are at position 0, so a sticky header is measured
-//             in its flow position. Sizes: C9 check_sizes check-9.
+//             in its flow position. A control under fixed chrome (a position: fixed ancestor) that the
+//             page can scroll to sit wholly on screen above it is not an overlap: the bottom bar at
+//             421-760 px, whose height the body reserves (integration-fixes-2). Sizes: C9 check_sizes check-9.
 //   check 10  no clipped text without a way to read it. An element whose overflow is hidden or clip, and
 //             that cuts off some of its own text, fails, unless the pointer is fine (C15 touch: false) and
 //             the nearest title on the clipped text's path holds the element's full text. Sizes: C9
@@ -370,6 +372,27 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     const moduleAlone = await page.evaluate<ProbeResult>(`(${QUALITY_SRC})().probe(${JSON.stringify(args)})`);
     expect(moduleAlone.notes).toEqual([expect.stringMatching(/at scroll position 300 /)]);
     expect(await page.evaluate(() => window.scrollY), "the module does not scroll").toBe(300);
+  });
+
+  test("check 9: fixed chrome over in-flow content holds only when the page scrolls the content clear of it", async ({ page }) => {
+    const args: ProbeArgs = { check: 9, touch: false, overlapExempt: ".ov-box" };
+    const vh = page.viewportSize()!.height;
+    // A bottom bar 56px tall; a link whose bottom is 36px below the bar's top at scroll position 0.
+    const bar = "nav{position:fixed;left:0;right:0;bottom:0;height:56px}nav a{display:block;height:56px}";
+    const link = `main a{display:block;height:40px;margin-top:${vh - 60}px}`;
+    const html = `<main><a href="#x">Last</a></main><nav><a href="#bar">Bar</a></nav>`;
+    // The page reserves the bar's height, so it scrolls the link clear: no overlap, and a note says why.
+    await plant(page, `${bar}${link}body{padding-bottom:56px}`, html);
+    const reserved = await measure(page, args);
+    expect(reserved.problems).toEqual([]);
+    expect(reserved.notes).toContainEqual("1 pair(s) under fixed chrome that the page scrolls clear");
+    // Without the room, the link stays under the bar: an overlap.
+    await plant(page, `${bar}${link}`, html);
+    expect((await measure(page, args)).problems).toEqual([expect.stringMatching(/1 overlapping pair\(s\): a "Last" and a "Bar" overlap by/)]);
+    // Fixed chrome at the top covers content at scroll position 0 however far the page scrolls: an overlap.
+    await plant(page, "header{position:fixed;left:0;right:0;top:0;height:56px}header a{display:block;height:56px}main{height:3000px;padding-top:20px}main a{display:block;height:40px}",
+      `<header><a href="#top">Top</a></header><main><a href="#x">First</a></main>`);
+    expect((await measure(page, args)).problems).toEqual([expect.stringMatching(/1 overlapping pair\(s\)/)]);
   });
 
   test("check 10: clipped text fails on touch; at a fine pointer a title with the full text makes it pass", async ({ page }) => {

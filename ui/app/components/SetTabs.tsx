@@ -4,10 +4,12 @@
 // (ui-priorities-editor: the set's target's editor, /targets/<target>/priorities, shown only for a slug
 // target; it is a target page, so it is never the current tab here); later stories add theirs here. The
 // set id is checked by the page before it is passed in, and is URL-encoded here. The current tab is marked
-// by aria-current (styled by weight and border as well as colour).
+// by aria-current (styled by weight and border as well as colour). `flowsQuery` ("?curves=…" or "") is
+// added to the Flows tab's link: Flow detail passes its curves choice, so going back by the tab keeps it, as
+// its back link does (mobile addendum 1.5 and 7.1, flow-detail.all.flows-tab-keeps-curves).
 import { isTarget } from "@/lib/priorities";
 
-export function SetTabs({ setId, target, here }: { setId: string; target: string; here: "members" | "features" | "flows" | "suggestions" | "quality" }) {
+export function SetTabs({ setId, target, here, flowsQuery = "" }: { setId: string; target: string; here: "members" | "features" | "flows" | "suggestions" | "quality"; flowsQuery?: string }) {
   const base = `/sets/${encodeURIComponent(setId)}`;
   return (
     <nav className="section-tabs" aria-label="Set sections">
@@ -23,7 +25,7 @@ export function SetTabs({ setId, target, here }: { setId: string; target: string
           </a>
         </li>
         <li>
-          <a className="tab" href={`${base}/flows`} aria-current={here === "flows" ? "page" : undefined} data-set-tab="flows">
+          <a className="tab" href={`${base}/flows${flowsQuery}`} aria-current={here === "flows" ? "page" : undefined} data-set-tab="flows">
             Flows
           </a>
         </li>

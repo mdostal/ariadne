@@ -113,8 +113,9 @@ async function openMetricTree(page: Page): Promise<void> {
 }
 
 const viewer = (page: Page) => page.locator("dialog[data-viewer]");
-async function openViewer(page: Page, size: Size): Promise<Locator> {
-  const opener = page.locator(`[data-open-viewer="${size === "phone" ? "preview" : "toolbar"}"]`);
+/** Opens the viewer from "Open full screen" under the preview (the phone's and, since integration-fixes-2, the tablet's). */
+async function openViewer(page: Page, _size: Size): Promise<Locator> {
+  const opener = page.locator('[data-open-viewer="preview"]');
   await opener.click();
   await expect(viewer(page)).toHaveAttribute("open", "");
   const img = viewer(page).locator("img[data-viewer-shot]");
@@ -254,7 +255,7 @@ assertion("state-detail.phone.open-full-screen", ["phone"], async (page) => {
   await expectTarget(opener, "Open full screen");
   // It follows the preview.
   expect((await rect(opener)).y).toBeGreaterThanOrEqual((await rect(page.locator(".shot-col .shot-crop"))).bottom - ROUND);
-  await expect(page.locator('[data-open-viewer="toolbar"]')).toBeHidden();
+  await expect(page.locator(".ov-open")).toHaveCount(1);
   await openViewer(page, "phone");
 });
 
@@ -548,6 +549,10 @@ assertion("state-detail.phone.state-partial", ["phone"], async (page) => {
 });
 
 // ---------- tablet (4.2) ----------
+// integration-fixes-2 (owner call): at the tablet the screenshot is the phone's preview, cut at the fold, with
+// "Open full screen" under it and the zoom buttons in the viewer, so the page is the only vertical scroll owner
+// and a drag on the screenshot moves the page (addendum 2.2 and AC1 win over 4.2's 80vh region). The items
+// list keeps its five columns and loses its 60vh scroll.
 
 assertion("state-detail.tablet.single-column", ["tablet"], async (page) => {
   await openLoaded(page);
@@ -555,27 +560,54 @@ assertion("state-detail.tablet.single-column", ["tablet"], async (page) => {
   const side = await rect(page.locator(".side-col"));
   expect(Math.abs(shot.x - side.x), "one column").toBeLessThanOrEqual(ROUND);
   expect(side.y).toBeGreaterThanOrEqual(shot.bottom - ROUND);
-  const vh = await page.evaluate(() => innerHeight);
-  const region = await page.locator(".shot-col .shot-scroll").evaluate((e) => ({ oy: getComputedStyle(e).overflowY, mh: parseFloat(getComputedStyle(e).maxHeight) }));
-  expect(region.oy).toBe("auto");
-  expect(region.mh).toBeCloseTo(vh * 0.8, 0);
   await allLayersOn(page);
-  const items = await page.locator(".items-scroll").first().evaluate((e) => ({ oy: getComputedStyle(e).overflowY, mh: parseFloat(getComputedStyle(e).maxHeight) }));
-  expect(items.oy).toBe("auto");
-  expect(items.mh).toBeCloseTo(vh * 0.6, 0);
+  expect(await verticalOwners(page), "no element scrolls vertically but the document").toEqual([]);
+  const region = await page.locator(".shot-col .shot-scroll").evaluate((e) => ({ oy: getComputedStyle(e).overflowY, mh: getComputedStyle(e).maxHeight }));
+  expect(region, "the screenshot is not a scroll region").toEqual({ oy: "visible", mh: "none" });
+  const items = await page.locator(".items-scroll").first().evaluate((e) => getComputedStyle(e).maxHeight);
+  expect(items, "the items list has no inner vertical scroll").toBe("none");
+});
+
+assertion("state-detail.tablet.preview-fold-crop", ["tablet"], async (page) => {
+  await openLoaded(page);
+  const fold = Number(await foldPx(page));
+  const m = await page.evaluate(() => {
+    const crop = document.querySelector(".shot-col .shot-crop") as HTMLElement;
+    const img = document.querySelector("img[data-shot]") as HTMLImageElement;
+    return { cropped: crop.hasAttribute("data-cropped"), cropH: crop.getBoundingClientRect().height, cropW: crop.getBoundingClientRect().width, imgW: img.getBoundingClientRect().width, natW: img.naturalWidth };
+  });
+  expect(m.cropped).toBe(true);
+  expect(Math.abs(m.imgW - m.cropW), "fit width").toBeLessThanOrEqual(ROUND);
+  expect(Math.abs(m.cropH - (m.cropW * fold) / m.natW), "cut at the fold (viewport.height)").toBeLessThanOrEqual(ROUND);
 });
 
 assertion("state-detail.tablet.viewer-available", ["tablet"], async (page) => {
   await openLoaded(page);
-  for (const name of ["Fit width", "100 %", "Jump to fold"]) await expect(page.locator(".shot-col .ov-toolbar").getByRole("button", { name, exact: true })).toBeVisible();
-  const opener = page.locator('[data-open-viewer="toolbar"]');
+  // Zoom moved into the viewer, as on the phone; the one opener follows the preview.
+  for (const name of ["Fit width", "100 %", "Jump to fold"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  const opener = page.locator('[data-open-viewer="preview"]');
   await expect(opener).toBeVisible();
-  await expect(page.locator('[data-open-viewer="preview"]')).toBeHidden();
+  await expect(page.locator(".ov-open")).toHaveCount(1);
+  expect((await rect(opener)).y).toBeGreaterThanOrEqual((await rect(page.locator(".shot-col .shot-crop"))).bottom - ROUND);
   await openViewer(page, "tablet");
   expect(await viewer(page).evaluate((d) => d.matches(":modal"))).toBe(true);
   await expectTarget(viewer(page).locator("[data-viewer-close]"), "Close");
+  for (const name of ["Fit width", "100 %", "Jump to fold"]) await expect(viewer(page).getByRole("button", { name, exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(opener).toBeFocused();
+});
+
+assertion("state-detail.tablet.row-below-fold-opens-viewer", ["tablet"], async (page) => {
+  await openLoaded(page, BELOW_FOLD_PATH);
+  await allLayersOn(page);
+  const below = await page.locator(".shot-col button.ov-box[data-below-crop]").first().getAttribute("data-item");
+  expect(below, "the fixture has a control below the fold").toBeTruthy();
+  const ref = page.locator(`[data-items-list] tr[data-item="${below}"] button.item-ref`).first();
+  await ref.click();
+  await expect(viewer(page)).toHaveAttribute("open", "");
+  await expect(viewer(page).locator(`.ov-box[data-item="${below}"]`).first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(ref).toBeFocused();
 });
 
 assertion("state-detail.tablet.no-sideways", ["tablet"], async (page) => {
@@ -595,11 +627,14 @@ assertion("state-detail.tablet.targets-44", ["tablet"], async (page) => {
 
 assertion("state-detail.tablet.fold-line", ["tablet"], async (page) => {
   await openLoaded(page);
-  const fold = page.locator(".shot-col [data-fold]");
-  await expect(fold).toBeAttached();
-  await page.locator(".shot-col .ov-toolbar").getByRole("button", { name: "Jump to fold" }).click();
-  await expect(fold).toBeInViewport();
-  await expect(page.locator("[data-fold-edge]")).toBeHidden();
+  // The fold is the preview's bottom edge, as on the phone; the line inside the frame is the desktop's.
+  const edge = page.locator("[data-fold-edge]");
+  await expect(edge).toBeVisible();
+  await expect(edge).toHaveText(`fold · ${await foldPx(page)} px (viewport height)`);
+  const e = await rect(edge);
+  const c = await rect(page.locator(".shot-col .shot-crop"));
+  expect(Math.abs(e.bottom - c.bottom), "the fold line is the preview's bottom edge").toBeLessThanOrEqual(2);
+  await expect(page.locator(".shot-col [data-fold]")).toBeHidden();
 });
 
 assertion("state-detail.tablet.page-states", ["tablet"], async (page) => {

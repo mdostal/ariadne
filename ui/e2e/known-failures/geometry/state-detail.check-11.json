@@ -9,5 +9,5 @@
   "scheme": null,
   "fix_story": "intake",
   "recorded": "2026-12-20",
-  "note": "At phone, after mobile-state-detail (compact h1, title first; zoom buttons moved into the viewer): .state-detail starts 523px down on loaded (62% of 844) and 431px on stale and not-measured (51%), over chrome_max_fraction_phone (40%). The addendum measured 367px for this view (4.1, 2.3) and already says State detail fails at 0.40; it did not count pass 2's verdict and Copy link (loaded: y 370-493), which sit between the title row and .state-detail. Needs an owner call: apply the proposed 0.45 (2.3), and decide whether the verdict counts as primary content (it is about the data; .view-verdict, .state-detail would start at 370px, 43.8%)."
+  "note": "At phone, re-measured by integration-fixes-2 with pass 2's verdict counted as primary ([data-verdict], .state-detail; owner call): stale and not-measured now hold; loaded still fails, the verdict starting 369.8px down (43.8% of 844), over chrome_max_fraction_phone (40%). Above it: the shell, the back link, the compact h1 (title, then route), and the coverage, state id and Compare viewports row. Kept at 0.40 on the owner's word; it would hold under the addendum's proposed 0.45 (2.3)."
 }

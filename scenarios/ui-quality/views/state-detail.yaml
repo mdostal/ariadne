@@ -14,7 +14,10 @@
 # Checks left out: 4 (no table with a sticky column). Check 6 applies: the screenshot.
 # Tests: no keyboard; the view's keyboard assertions are in ui/e2e/state-detail.spec.ts, not one of
 # the seven new keyboard specs.
-# Exception: overlay boxes are measured through the items list that mirrors them (C1 example).
+# Exception: overlay boxes are measured through the items list that mirrors them (C1 example); the
+# sweep applies the same equivalent to axe's target-size rule (WCAG 2.5.8; integration-fixes-2).
+# Primary (integration-fixes-2, owner call): pass 2's verdict ([data-verdict], the sentence about this
+# state's data, right after the title row) counts as primary content, as on the States and Flows tables.
 schema: 1
 id: state-detail
 kind: route
@@ -22,11 +25,11 @@ source: ui/app/snapshots/[id]/states/[stateId]/page.tsx
 route: /snapshots/{snapshotId}/states/{stateId}
 seed: worst-case
 page_states: { loaded: state-detail.loaded, stale: state-detail.stale, not-measured: state-detail.not-measured, error: state-detail.error }
-primary: ".state-detail"
+primary: "[data-verdict], .state-detail"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]
 tests: [tree, modes]
 exceptions:
-  - { check: 2, selector: ".ov-box", rule: equivalent, mirror: ".items-scroll .item-ref" }
+  - { check: 2, selector: ".ov-box", rule: equivalent, mirror: ".items-list .item-ref" }
 budgets: []

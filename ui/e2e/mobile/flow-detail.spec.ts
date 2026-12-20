@@ -364,10 +364,20 @@ assertion("flow-detail.phone.member-tabs", ["phone"], async (page) => {
   expect(await page.locator("nav[aria-label='Members'] .tab", { hasText: "· not found" }).count()).toBeGreaterThan(0);
 });
 
-assertion("flow-detail.all.flows-tab-keeps-curves", ["phone", "tablet"], async () => {
-  // A proposed change for the view stories that needs SetTabs (a shared component this story may not edit) to take the
-  // page's query; asked for in the story report. Listed, not held.
-  test.skip(true, "needs SetTabs to carry the curves choice: a shell change asked for in mobile-flow-detail's report");
+assertion("flow-detail.all.flows-tab-keeps-curves", ["phone", "tablet"], async (page) => {
+  // SetTabs carries the page's curves choice on the Flows tab (integration-fixes-2), as the back link does.
+  const loaded = pathOf();
+  const flowsPath = new URL(loaded, "http://x").pathname.replace(/\/flows\/[^/]+$/, "/flows");
+  const tab = page.locator('.section-tabs a[data-set-tab="flows"]');
+  await open(page, loaded);
+  await expect(tab).toHaveAttribute("href", flowsPath);
+  const sep = loaded.includes("?") ? "&" : "?";
+  await open(page, `${loaded}${sep}curves=none`);
+  await expect(tab).toHaveAttribute("href", `${flowsPath}?curves=none`);
+  await expect(tab).toHaveAttribute("aria-current", "page");
+  // The back link to the Flows table goes to the same place.
+  const back = await page.locator("a[data-back]").first().getAttribute("href");
+  expect(back).toBe(`${flowsPath}?curves=none`);
 });
 
 assertion("flow-detail.phone.tiles", ["phone"], async (page) => {

@@ -225,7 +225,7 @@ export default async function FlowDetail({ params, searchParams }: {
         </span>
         {scored.stale && <StaleBadge reason={scored.stale} remeasure />}
       </div>
-      <SetTabs setId={set.id} target={set.target} here="flows" />
+      <SetTabs setId={set.id} target={set.target} here="flows" flowsQuery={curvesQuery} />
 
       <div className="flow-options">
         <details className="view-options">

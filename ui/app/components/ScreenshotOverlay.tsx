@@ -45,14 +45,15 @@
 // top-left at the box's width. Nothing scrolls and nothing animates.
 //
 // Phone and tablet (mobile-state-detail, mobile addendum 4; the 'full' variant only):
-// - Phone layout, (max-width: 720px): the screenshot is a fit-width preview cut at the fold (the first
+// - Phone and tablet layouts, (max-width: 1100px): the screenshot is a fit-width preview cut at the fold (the first
 //   screen, previewCrop in ui/lib/overlay-layers.ts), not a scroll region; the fold line is its bottom
 //   edge. An inline SVG with the cut's viewBox gives the preview its height, so no style is written for
 //   it. Boxes below the cut are not drawn in the preview (data-below-crop); their rows open the viewer.
 //   Fit width, 100 % and Jump to fold leave the toolbar for the viewer; "Open full screen" follows the
-//   preview. The items list is the primary control: two-line rows, no inner scroll.
-// - Tablet layout, 721 to 1100 px: today's single column and scroll regions; "Open full screen" joins
-//   the zoom buttons. Wider: unchanged, and the viewer has no opener.
+//   preview. The items list is the primary control, with no inner scroll (two-line rows on the phone).
+//   The tablet took the preview in integration-fixes-2, so the page is its only vertical scroll owner and a
+//   drag on the screenshot moves the page (addendum 2.2, check 5). Wider: unchanged, and the viewer has
+//   no opener.
 // - The viewer is a native modal <dialog>: the page behind is inert, Escape closes it, Tab stays in it,
 //   and on close focus returns to the control that opened it. It shows the screenshot at 100 % in its
 //   own scroll region (the browser's pan and pinch), the zoom buttons, and Previous and Next box buttons
@@ -87,8 +88,8 @@ type Zoom = "fit" | "actual";
 /** Where a frame is drawn: the page's screenshot region, the full-screen viewer, or a step thumbnail. */
 type Where = "inline" | "viewer" | "thumb";
 
-/** The phone layout (mobile addendum, layout conditions): any pointer. */
-const PHONE_LAYOUT = "(max-width: 720px)";
+/** Where the preview is cut at the fold: the phone and tablet layouts (mobile addendum, layout conditions), any pointer. */
+const PREVIEW_LAYOUT = "(max-width: 1100px)";
 const FOCUSABLE = "button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
 /** Scrolls `region` so `el` sits in its middle, at once (never smooth, and never the window). */
@@ -301,11 +302,11 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
   }
 
   /**
-   * A row's reference button. In the phone layout a box below the preview's cut is not drawn there, so
+   * A row's reference button. In the phone and tablet layouts a box below the preview's cut is not drawn there, so
    * its row opens the viewer on it; otherwise the row focuses and selects its box, as before.
    */
   function selectRow(key: string, item: OverlayItem, from: HTMLElement) {
-    if (belowCrop(item.box) && window.matchMedia(PHONE_LAYOUT).matches) {
+    if (belowCrop(item.box) && window.matchMedia(PREVIEW_LAYOUT).matches) {
       openViewer(from, key);
       return;
     }
@@ -500,12 +501,6 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
               )}
             </div>
           )}
-          {/* Tablet layout only (721 to 1100 px): the viewer's opener beside the zoom buttons. */}
-          {drawable && (
-            <button type="button" className="btn ov-open ov-open-toolbar" onClick={(e) => openViewer(e.currentTarget, null)} data-open-viewer="toolbar">
-              Open full screen
-            </button>
-          )}
         </div>
         {hasImage && foldY !== null && foldY >= height && (
           <p className="muted" data-fold-note>
@@ -538,7 +533,7 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
                 )}
               </div>
             </div>
-            {/* Phone layout only: the viewer's opener under the preview. */}
+            {/* Phone and tablet layouts only: the viewer's opener under the preview. */}
             {drawable && (
               <button type="button" className="btn ov-open ov-open-preview" onClick={(e) => openViewer(e.currentTarget, null)} data-open-viewer="preview">
                 Open full screen
