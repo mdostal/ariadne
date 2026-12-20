@@ -48,6 +48,21 @@
 // label, never colour or dash alone. RouteGraph is the phone's default view (≤ 600 px) and an Explore
 // option elsewhere; the state canvas stays mounted under it and is resized when it shows again.
 //
+// Phone and tablet layouts (mobile-app-graph; mobile addendum 3.1, 3.2 and 9). Layout keys on width,
+// target size on width or a coarse pointer. In the phone layout (720 px and narrower) the controls fold
+// into one "View options" disclosure (the shared .view-options classes of globals.css; from 721 px it is
+// drawn inline as the bar it was), and a List / Map switch (the `pane` URL parameter the page checks,
+// list by default) shows one pane at a time: the list, with no inner scroll, its first 50 matches and
+// "Show 50 more", and a selected row's details inline under it; or the map, at most
+// map_max_fraction_phone of the screen tall, with its toolbar (Explore map, Fit, zoom in, zoom out) and
+// the details of a tapped node under it. The canvas is laid out when it is first shown, not while the
+// List pane hides it. From 721 to 1100 px the list and the map sit in two columns with the details below.
+// Explore map (`aria-pressed`) shows wherever the pointer is coarse, whatever the width: until it is
+// pressed, Cytoscape's user panning and zooming are off and its touch handlers never see a touch, so a
+// swipe that starts on the canvas moves the page. It ends on a second press, on Escape with focus in the
+// map pane, on a pane switch or on leaving the page; it is never in the URL. Fit and zoom change the view
+// at once: nothing here animates.
+//
 // Focus + neighbourhood: selecting a state (canvas tap, list click or Enter) dims every node outside its
 // 1-hop (or 2-hop) in/out neighbourhood over ALL traversable edges, inferred ones included even while the
 // toggle hides them. Escape clears the selection.
@@ -59,14 +74,14 @@
 // "__________cytoscape_stylesheet" exists, so this component renders an empty, hidden one and the rule
 // lives in graph.css. The canvas wrapper exposes machine-readable data-* attributes (counts, line
 // styles, selection, node positions in CSS px) that mirror what Cytoscape drew, for the e2e and tools.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { Core, ElementDefinition, StylesheetJson } from "cytoscape";
-import type { Coverage, GraphNodeView, GraphViewModel } from "@/lib/graph-view";
+import { LIST_STEP, showMoreLabel, type Coverage, type GraphNodeView, type GraphPane, type GraphViewModel } from "@/lib/graph-view";
 import type { ColorGroup, GraphColoring, NodeMark } from "@/lib/graph-color";
 import { graphQuery, isFiltered, keptNodes, NO_MATCH_TEXT, type GraphFilters as Filters, type GraphView } from "@/lib/graph-filter";
 import { quintileBin, scoreStep, type Step } from "@/lib/scale";
-import { viewQuery, type Scope } from "@/lib/score-words";
+import { SCOPE_LABEL, viewQuery, type Scope } from "@/lib/score-words";
 import { CrawledLink } from "./CrawledLink";
 import { GraphColorControls } from "./GraphColorControls";
 import { GraphFilters } from "./GraphFilters";
@@ -94,7 +109,8 @@ export const MAX_DRAWN_EDGES = 16_000;
 /** A layout still running after this is stopped and the canvas is not drawn. */
 export const LAYOUT_TIMEOUT_MS = 60_000;
 
-type Phase = "layout" | "ready" | "too-large" | "timeout" | "failed";
+/** "idle": not laid out yet, because the List pane hides the canvas in the phone layout. */
+type Phase = "idle" | "layout" | "ready" | "too-large" | "timeout" | "failed";
 type Hops = 1 | 2;
 
 interface Probe {
@@ -309,9 +325,37 @@ const NEUTRAL: GraphColoring = { color: "", label: "", leaf: false, marks: null,
 const NO_COLOR: GraphColorProps = { groups: [], selectedCurves: "none", curvesOptions: [], disabledNote: "Not measured yet." };
 const DEFAULT_VIEW: GraphView = { color: "", scope: "fold", curves: "current", cov: "all", prefix: "", band: "all" };
 
+/** The phone layout and the target-size pointer rule (mobile addendum 1.1, 1.2), as media queries. */
+const PHONE_LAYOUT = "(max-width: 720px)";
+const COARSE = "(pointer: coarse)";
+/** One zoom button press: this factor in or out, about the canvas's centre. */
+const ZOOM_STEP = 1.25;
+const EXPLORE_OFF = "Pan and zoom are off. Press Explore map to move the map.";
+const EXPLORE_ON = "Pan and zoom are on. Press Explore map or Escape to stop.";
+
+/** Whether a media query matches, kept current; false on the server and before hydration. */
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const upd = () => setOn(mq.matches);
+    upd();
+    mq.addEventListener("change", upd);
+    return () => mq.removeEventListener("change", upd);
+  }, [query]);
+  return on;
+}
+
 export function AppGraph({
   snapshotId, model, coloring = NEUTRAL, colorProps = NO_COLOR, view = DEFAULT_VIEW, prefixes = [], hub = null, reached = null,
+  pane = "list", identity = null, phoneVerdict = null,
 }: {
+  /** The checked `pane` parameter (phone layout only). */
+  pane?: GraphPane;
+  /** The page's identity line (set · role · member · snapshot id), first in View options. */
+  identity?: ReactNode;
+  /** The verdict, drawn at the top of the List pane in the phone layout (the page draws it above from 721 px). */
+  phoneVerdict?: ReactNode;
   /** The hub's node index (lib/verdicts.ts hotspots), or null. */
   hub?: number | null;
   /** The most reached state's node index, or null. */
@@ -352,7 +396,11 @@ export function AppGraph({
   /** The Nodes choice once made here (or given in the URL); null leaves it to the width. */
   const nodesChoice = useRef<"states" | "routes" | null>(view.nodes ?? null);
   /** The URL of a view: this page with its checked parameters (defaults left out). */
-  const urlOf = (v: GraphView): string => `/graph/${encodeURIComponent(snapshotId)}${graphQuery(v, viewQuery(v.scope, v.curves))}`;
+  const urlOf = (v: GraphView, p: GraphPane = pane): string => {
+    const q = graphQuery(v, viewQuery(v.scope, v.curves));
+    // `pane` is left out at its default (list), like every other parameter.
+    return `/graph/${encodeURIComponent(snapshotId)}${p === "map" ? `${q}${q ? "&" : "?"}pane=map` : q}`;
+  };
   const currentView = (over: Partial<GraphView> = {}): GraphView => ({ color: cv.color, scope: cv.scope, curves: cv.curves, ...filters, nodes: nodesChoice.current, ...over });
   const changeColor = (patch: { color?: string; scope?: Scope; curves?: string }) => {
     const next = { ...cv, ...patch, shown: patch.curves ?? cv.shown };
@@ -390,13 +438,43 @@ export function AppGraph({
 
   const layoutEdges = useMemo(() => edges.filter((e) => e.kind !== "inferred").length, [edges]);
   const tooLarge = nodes.length > MAX_NODES || layoutEdges > MAX_EDGES || edges.length > MAX_DRAWN_EDGES;
-  const [phase, setPhase] = useState<Phase>(tooLarge ? "too-large" : "layout");
+  const [phase, setPhase] = useState<Phase>(tooLarge ? "too-large" : "idle");
+  const narrow = useMedia(PHONE_LAYOUT);
+  const coarse = useMedia(COARSE);
+  /** The phone layout's List pane: the canvas is hidden, details show inline, the list is bounded. */
+  const listPane = narrow && pane === "list";
+  // The canvas is laid out once it is first shown (app-graph.phone.layout-on-show); then it stays.
+  const [mapShown, setMapShown] = useState(false);
+  useEffect(() => {
+    if (pane !== "list") {
+      setMapShown(true);
+      return;
+    }
+    const mq = window.matchMedia(PHONE_LAYOUT);
+    const upd = () => {
+      if (!mq.matches) setMapShown(true);
+    };
+    upd();
+    mq.addEventListener("change", upd);
+    return () => mq.removeEventListener("change", upd);
+  }, [pane]);
+  /** Explore map (coarse pointer only): pan and zoom are off until it is pressed. */
+  const [explore, setExplore] = useState(false);
+  const gated = coarse && !explore;
+  /** Cytoscape's user pan and zoom as last set (the data-user-pan probe), null before the canvas is ready. */
+  const [userPan, setUserPan] = useState<boolean | null>(null);
+  const gatedRef = useRef(gated);
+  gatedRef.current = gated;
+  const [limit, setLimit] = useState(LIST_STEP);
+  const focusAfterMore = useRef<number | null>(null);
   const [timing, setTiming] = useState<{ layoutMs: number; interactiveMs: number } | null>(null);
   const [probe, setProbe] = useState<Probe | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const selectedRef = useRef<number | null>(null);
   selectedRef.current = selected;
   const detailsRef = useRef<HTMLElement>(null);
+  const inlineRef = useRef<HTMLLIElement>(null);
+  const mapPaneRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [hops, setHops] = useState<Hops>(1);
   // CHANGED in pass 2: performed edges only until the person asks for the inferred ones.
@@ -404,10 +482,9 @@ export function AppGraph({
   const showInferredRef = useRef(false);
   // The Routes graph (option B's route structure): the phone's default, an Explore option elsewhere. Pass 3:
   // the choice is kept in the URL (`?nodes=`); with none, the width decides.
+  // mobile-app-graph: the phone's Map pane opens on the state canvas (addendum 3.1), so the width no longer
+  // picks the Routes graph; it shows when chosen.
   const [routesView, setRoutesViewState] = useState(view.nodes === "routes");
-  useEffect(() => {
-    if (!view.nodes && window.matchMedia("(max-width: 600px)").matches) setRoutesViewState(true);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const setRoutesView = (on: boolean) => {
     setRoutesViewState(on);
     nodesChoice.current = on ? "routes" : "states";
@@ -460,7 +537,10 @@ export function AppGraph({
     if (!q) return kept;
     return kept.filter((i) => nodes[i].route.toLowerCase().includes(q) || nodes[i].title.toLowerCase().includes(q));
   }, [nodes, kept, query]);
-  const activeIndex = filtered.includes(active) ? active : filtered[0] ?? -1;
+  // The phone layout's list shows the first `limit` matches (addendum 3.1); a new search or filter starts again at 50.
+  useEffect(() => setLimit(LIST_STEP), [query, kept]);
+  const shown = useMemo(() => (narrow ? filtered.slice(0, limit) : filtered), [narrow, filtered, limit]);
+  const activeIndex = shown.includes(active) ? active : shown[0] ?? -1;
 
   const refreshProbe = useCallback(() => {
     const cy = cyRef.current;
@@ -488,7 +568,7 @@ export function AppGraph({
   // ---- layout in the worker, then the canvas ----
   useEffect(() => {
     const { nodes, routes, edges } = modelRef.current;
-    if (tooLarge || nodes.length === 0) return;
+    if (tooLarge || nodes.length === 0 || !mapShown) return;
     const container = containerRef.current;
     if (!container) return;
     const ac = new AbortController();
@@ -506,6 +586,7 @@ export function AppGraph({
         import("cytoscape"),
         import("@/lib/graph-layout"),
       ]);
+      setPhase("layout");
       // The position cache first (t-047): stored positions for exactly these nodes skip the worker.
       const t0 = performance.now();
       const key = await layoutCacheKey(layoutKeyRef.current);
@@ -551,6 +632,9 @@ export function AppGraph({
         autoungrabify: true,
         boxSelectionEnabled: false,
         hideEdgesOnViewport: edges.length > 2000,
+        // Explore map: with a coarse pointer, pan and zoom start off (the effect below keeps them in step).
+        userPanningEnabled: !gatedRef.current,
+        userZoomingEnabled: !gatedRef.current,
       });
       cyRef.current = cy;
       cy.on("tap", "node.state", (ev) => {
@@ -576,7 +660,28 @@ export function AppGraph({
       cyRef.current = null;
     };
     // modelRef holds the graph of `layoutKey`; the effect must not re-run for a new props object.
-  }, [layoutKey, tooLarge, refreshProbe]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layoutKey, tooLarge, refreshProbe, mapShown]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- Explore map: user pan and zoom follow the gate (Cytoscape's API only, no style write) ----
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy || phase !== "ready") return;
+    cy.userPanningEnabled(!gated);
+    cy.userZoomingEnabled(!gated);
+    setUserPan(cy.userPanningEnabled() && cy.userZoomingEnabled());
+  }, [gated, phase]);
+  // While gated, a touch never reaches Cytoscape (it binds touchstart on the container and cancels the
+  // moves of a drag that starts on a node), so the browser scrolls the page. A tap still selects: the
+  // browser's compatibility mouse events reach Cytoscape as a click.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const stop = (e: TouchEvent) => {
+      if (gatedRef.current) e.stopPropagation();
+    };
+    el.addEventListener("touchstart", stop, { capture: true, passive: true });
+    return () => el.removeEventListener("touchstart", stop, { capture: true });
+  }, []);
 
   // ---- recolour in place: one class and one label per state node ----
   useEffect(() => {
@@ -669,8 +774,11 @@ export function AppGraph({
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // Escape with focus in the map pane ends Explore mode (addendum 3.1, app-graph.phone.explore-ends).
+      if (mapPaneRef.current?.contains(document.activeElement)) setExplore(false);
       const prev = selectedRef.current;
-      const inDetails = prev !== null && !!detailsRef.current?.contains(document.activeElement);
+      const inDetails =
+        prev !== null && (!!detailsRef.current?.contains(document.activeElement) || !!inlineRef.current?.contains(document.activeElement) || itemRefs.current.get(prev) === document.activeElement);
       setSelected(null);
       if (!inDetails) return;
       const row = itemRefs.current.get(prev);
@@ -696,22 +804,22 @@ export function AppGraph({
     setSelected(i);
   };
   const focusItem = (pos: number) => {
-    const i = filtered[Math.max(0, Math.min(filtered.length - 1, pos))];
+    const i = shown[Math.max(0, Math.min(shown.length - 1, pos))];
     if (i === undefined) return;
     setActive(i);
     itemRefs.current.get(i)?.focus();
   };
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && filtered.length > 0) {
+    if (e.key === "Enter" && shown.length > 0) {
       e.preventDefault();
-      selectFromList(filtered[0]);
+      selectFromList(shown[0]);
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       focusItem(0);
     }
   };
   const onItemKey = (e: KeyboardEvent<HTMLButtonElement>, pos: number) => {
-    const to = e.key === "ArrowDown" ? pos + 1 : e.key === "ArrowUp" ? pos - 1 : e.key === "Home" ? 0 : e.key === "End" ? filtered.length - 1 : null;
+    const to = e.key === "ArrowDown" ? pos + 1 : e.key === "ArrowUp" ? pos - 1 : e.key === "Home" ? 0 : e.key === "End" ? shown.length - 1 : null;
     if (to === null) return;
     e.preventDefault();
     focusItem(to);
@@ -720,6 +828,27 @@ export function AppGraph({
     cyRef.current?.fit(undefined, 24);
     refreshProbe();
   };
+  /** Zoom in (factor > 1) or out about the canvas's centre, at once (no animation). */
+  const zoomBy = (factor: number) => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.zoom({ level: Math.min(cy.maxZoom(), Math.max(cy.minZoom(), cy.zoom() * factor)), renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+    refreshProbe();
+  };
+  const showMore = () => {
+    focusAfterMore.current = limit;
+    setLimit(limit + LIST_STEP);
+  };
+  // "Show more" keeps focus on the first new row.
+  useEffect(() => {
+    const at = focusAfterMore.current;
+    if (at === null) return;
+    focusAfterMore.current = null;
+    const i = shown[at];
+    if (i === undefined) return;
+    setActive(i);
+    itemRefs.current.get(i)?.focus();
+  }, [shown]);
 
   const sel = selected !== null ? nodes[selected] : null;
   const hubNode = hub !== null ? nodes[hub] ?? null : null;
@@ -733,105 +862,199 @@ export function AppGraph({
         ? `The layout did not finish within ${LAYOUT_TIMEOUT_MS / 1000} s, so the graph is not drawn. The state list and details still work.`
         : phase === "failed"
           ? "Could not lay out this graph, so it is not drawn. The state list and details still work."
-          : phase === "layout"
+          : phase === "layout" || phase === "idle"
             ? `Laying out ${count(nodes.length, "state")}…`
             : cacheState === "hit"
               ? `Laid out ${count(nodes.length, "state")} from the layout this browser saved earlier.`
               : `Laid out ${count(nodes.length, "state")} in ${((timing?.layoutMs ?? 0) / 1000).toFixed(1)} s.`;
+  // The closed View options' summary (addendum 1.7, 3.1): colour, scope and "showing k of n", as plain text.
+  const colorWord = colorProps.disabledNote === null ? (coloring.marks ? coloring.label : "none") : colorProps.disabledNote.startsWith("Not measured") ? "not measured" : "off";
+  const optionsSummary = `Colour by: ${colorWord} · ${SCOPE_LABEL[cv.scope]} · showing ${fmt(kept.length)} of ${fmt(nodes.length)}`;
+  const more = filtered.length - shown.length;
+  // The List / Map switch's links keep every other parameter (the current colour, scope, curves and filters).
+  const paneHref = (p: GraphPane) => urlOf(currentView(), p);
+
+  /** The selected state's details: in the side panel, or inline under its row in the phone layout's List pane. */
+  const detailsBody = (s: GraphNodeView, si: number) => (
+    <>
+      <p className="graph-details-title" data-details-title>
+        <span className="mono">{s.route || "(no route)"}</span> · {s.title || "(no title)"}
+      </p>
+      <dl className="graph-facts">
+        <dt>Route</dt>
+        <dd data-fact="route">{s.route || "(no route)"}</dd>
+        <dt>Title</dt>
+        <dd data-fact="title">{s.title || "(no title)"}</dd>
+        <dt>Discovery depth</dt>
+        <dd data-fact="depth">{s.depth ?? "—"}</dd>
+        <dt>Coverage</dt>
+        <dd data-fact="coverage">
+          <CoverageWord coverage={s.coverage} />
+        </dd>
+        <dt>Shape</dt>
+        <dd data-fact="shape">
+          {s.start ? "start (diamond)" : s.deadEnd ? "dead end (octagon)" : "other (ellipse)"}
+          {si === hub && " · hub (double ring)"}
+        </dd>
+        {marks?.[si] && (
+          <>
+            <dt>Fill: {coloring.label}</dt>
+            <dd data-fact="color">
+              <MarkValue mark={marks[si]} />
+            </dd>
+          </>
+        )}
+        <dt>Links</dt>
+        <dd data-fact="links">
+          {count(degree[si].out, "state")} out · {count(degree[si].in, "state")} in
+        </dd>
+        <dt>URL</dt>
+        <dd data-fact="url">
+          <CrawledLink url={s.url} />
+        </dd>
+      </dl>
+      <h3 className="section-heading">Blocked edges (not drawn)</h3>
+      {s.blocked.length === 0 ? (
+        <p className="muted" data-blocked-none>
+          none
+        </p>
+      ) : (
+        <ul className="graph-blocked" data-blocked>
+          {s.blocked.map((b, k) => (
+            <li key={k}>
+              <span className="tag">{b.kind}</span> {b.label}
+              {b.reason && <span className="muted"> · {b.reason}</span>}
+              {b.targetUrl && (
+                <>
+                  {" "}
+                  → <CrawledLink url={b.targetUrl} />
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>
+        <a className="btn" href={`/snapshots/${encodeURIComponent(snapshotId)}/states/${encodeURIComponent(s.id)}`} data-open-state>
+          Open state
+        </a>
+      </p>
+    </>
+  );
 
   return (
-    <div className="graph-view" data-graph-view>
+    <div className="graph-view" data-graph-view data-pane={pane}>
       {/* Stops Cytoscape inserting its own <style> element, which the nonce CSP would block (see above). */}
       <span hidden id="__________cytoscape_stylesheet" />
       {/* Pass 3: a bypass past the options and the hotspot chips to the drawing itself. */}
       <a className="skip-local" href={routesView ? "#route-graph" : "#graph-drawing"} data-skip-graph>
         Skip to graph
       </a>
-      <section className="graph-controls panel" aria-label="Graph options">
-        {(hubNode || reachedNode || partialCount > 0) && (
-          <div className="hotspots" role="group" aria-label="Hotspots" data-hotspots>
-            {hubNode && hub !== null && (
-              <button type="button" className="btn btn-quiet hotspot" aria-pressed={selected === hub} onClick={() => selectFromList(hub)} data-hotspot="hub">
-                Hub: <span className="mono">{hubNode.route || "(no route)"}</span>
-                {hubNode.start && " start"}
-              </button>
+      <section className="graph-controls context-bar panel" aria-label="Graph options">
+        {/* Addendum 1.7: closed on a phone; from 721 px (where ::details-content is supported) drawn inline. */}
+        <details className="view-options" data-view-options>
+          <summary>
+            <span className="view-options-label">View options</span>
+            <span className="view-options-summary" data-view-summary>
+              {optionsSummary}
+            </span>
+          </summary>
+          <div className="view-options-body">
+            {identity && (
+              <p className="muted graph-identity" data-graph-identity>
+                {identity}
+              </p>
             )}
-            {reachedNode && reached !== null && reached !== hub && (
-              <button type="button" className="btn btn-quiet hotspot" aria-pressed={selected === reached} onClick={() => selectFromList(reached)} data-hotspot="reached">
-                Reached most: <span className="mono">{reachedNode.route || "(no route)"}</span>
-              </button>
+            {(hubNode || reachedNode || partialCount > 0) && (
+              <div className="hotspots" role="group" aria-label="Hotspots" data-hotspots>
+                {hubNode && hub !== null && (
+                  <button type="button" className="btn btn-quiet hotspot" aria-pressed={selected === hub} onClick={() => selectFromList(hub)} data-hotspot="hub">
+                    Hub: <span className="mono">{hubNode.route || "(no route)"}</span>
+                    {hubNode.start && " start"}
+                  </button>
+                )}
+                {reachedNode && reached !== null && reached !== hub && (
+                  <button type="button" className="btn btn-quiet hotspot" aria-pressed={selected === reached} onClick={() => selectFromList(reached)} data-hotspot="reached">
+                    Reached most: <span className="mono">{reachedNode.route || "(no route)"}</span>
+                  </button>
+                )}
+                {partialCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-quiet hotspot"
+                    aria-pressed={filters.cov === "partial"}
+                    onClick={() => changeFilters({ cov: filters.cov === "partial" ? "all" : "partial" })}
+                    data-hotspot="partial"
+                  >
+                    Partial: {fmt(partialCount)}
+                  </button>
+                )}
+              </div>
             )}
-            {partialCount > 0 && (
-              <button
-                type="button"
-                className="btn btn-quiet hotspot"
-                aria-pressed={filters.cov === "partial"}
-                onClick={() => changeFilters({ cov: filters.cov === "partial" ? "all" : "partial" })}
-                data-hotspot="partial"
-              >
-                Partial: {fmt(partialCount)}
-              </button>
-            )}
+            <span className="graph-check-row">
+              <label className="graph-check">
+                <input type="checkbox" checked={showInferred} onChange={(e) => setShowInferred(e.target.checked)} data-inferred-toggle />
+                Show inferred edges <span className="muted">({fmt(inferredCount)})</span>
+              </label>
+              <Explain e={EXPLAIN.inferred} />
+            </span>
+            <details className="graph-explore" open={exploreOpen || undefined} data-graph-explore>
+              <summary>
+                Explore <span className="muted">colour by, scope, curves, coverage, route prefix, band, 1 or 2 hops, routes graph</span>
+              </summary>
+              <div className="graph-explore-body">
+                <GraphColorControls
+                  groups={colorProps.groups}
+                  color={cv.color}
+                  scope={cv.scope}
+                  curves={cv.shown}
+                  curvesOptions={colorProps.curvesOptions}
+                  disabledNote={colorProps.disabledNote}
+                  pending={pending}
+                  onChange={changeColor}
+                />
+                <GraphFilters filters={effective} prefixes={prefixes} bandNote={bandNote} kept={kept.length} total={nodes.length} onChange={changeFilters} />
+                <fieldset className="graph-hops">
+                  <legend>Neighbourhood</legend>
+                  {([1, 2] as const).map((h) => (
+                    <label key={h} className="graph-radio">
+                      <input type="radio" name={`${uid}-hops`} value={h} checked={hops === h} onChange={() => setHops(h)} />
+                      {h === 1 ? "1 hop" : "2 hops"}
+                    </label>
+                  ))}
+                </fieldset>
+                <fieldset className="graph-hops">
+                  <legend>Nodes</legend>
+                  <label className="graph-radio">
+                    <input type="radio" name={`${uid}-nodes`} checked={!routesView} onChange={() => setRoutesView(false)} data-nodes="states" />
+                    States graph
+                  </label>
+                  <label className="graph-radio">
+                    <input type="radio" name={`${uid}-nodes`} checked={routesView} onChange={() => setRoutesView(true)} data-nodes="routes" />
+                    Routes graph
+                  </label>
+                </fieldset>
+              </div>
+            </details>
           </div>
-        )}
-        <span className="graph-check-row">
-          <label className="graph-check">
-            <input type="checkbox" checked={showInferred} onChange={(e) => setShowInferred(e.target.checked)} data-inferred-toggle />
-            Show inferred edges <span className="muted">({fmt(inferredCount)})</span>
-          </label>
-          <Explain e={EXPLAIN.inferred} />
-        </span>
-        <button type="button" className="btn" onClick={fit} disabled={phase !== "ready" || routesView}>
-          Fit
-        </button>
-        <p role="status" className="graph-status muted" data-graph-status={phase}>
-          {status}
-        </p>
+        </details>
       </section>
 
-      <details className="graph-explore panel" open={exploreOpen || undefined} data-graph-explore>
-        <summary>
-          Explore <span className="muted">colour by, scope, curves, coverage, route prefix, band, 1 or 2 hops, routes graph</span>
-        </summary>
-        <div className="graph-explore-body">
-          <GraphColorControls
-            groups={colorProps.groups}
-            color={cv.color}
-            scope={cv.scope}
-            curves={cv.shown}
-            curvesOptions={colorProps.curvesOptions}
-            disabledNote={colorProps.disabledNote}
-            pending={pending}
-            onChange={changeColor}
-          />
-          <GraphFilters filters={effective} prefixes={prefixes} bandNote={bandNote} kept={kept.length} total={nodes.length} onChange={changeFilters} />
-          <fieldset className="graph-hops">
-            <legend>Neighbourhood</legend>
-            {([1, 2] as const).map((h) => (
-              <label key={h} className="graph-radio">
-                <input type="radio" name={`${uid}-hops`} value={h} checked={hops === h} onChange={() => setHops(h)} />
-                {h === 1 ? "1 hop" : "2 hops"}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset className="graph-hops">
-            <legend>Nodes</legend>
-            <label className="graph-radio">
-              <input type="radio" name={`${uid}-nodes`} checked={!routesView} onChange={() => setRoutesView(false)} data-nodes="states" />
-              States graph
-            </label>
-            <label className="graph-radio">
-              <input type="radio" name={`${uid}-nodes`} checked={routesView} onChange={() => setRoutesView(true)} data-nodes="routes" />
-              Routes graph
-            </label>
-          </fieldset>
-        </div>
-      </details>
+      {/* Addendum 3.1: the phone layout's List / Map switch; navigation, so a full render of the chosen pane. */}
+      <nav className="graph-pane-switch" aria-label="Graph pane" data-pane-switch>
+        {(["list", "map"] as const).map((p) => (
+          <a key={p} className="tab" href={paneHref(p)} aria-current={pane === p ? "page" : undefined} data-pane-link={p}>
+            {pane === p && <Icon name="check" size={14} />}
+            {p === "list" ? "List" : "Map"}
+          </a>
+        ))}
+      </nav>
 
       {routesView && <RouteGraph model={model} hub={hub} showInferred={showInferred} />}
 
       <div className="graph-columns">
         <section className="graph-list panel" aria-labelledby={`${uid}-list`}>
+          {phoneVerdict && <div className="graph-verdict-narrow">{phoneVerdict}</div>}
           <h2 id={`${uid}-list`} className="section-heading">
             States <span className="count">({filtered.length === nodes.length ? fmt(nodes.length) : `${fmt(filtered.length)} of ${fmt(nodes.length)}`})</span>
           </h2>
@@ -854,17 +1077,25 @@ export function AppGraph({
             Enter selects the first match; arrow keys move through the list.
           </p>
           {kept.length === 0 ? (
-            <p className="empty" data-no-match>
-              {NO_MATCH_TEXT}
-            </p>
+            <div className="graph-no-match">
+              <p className="empty" data-no-match>
+                {NO_MATCH_TEXT}
+              </p>
+              {/* Addendum 3.1 (No match): Clear filters in the List pane, where the closed View options cannot reach. */}
+              {narrow && (
+                <button type="button" className="btn" onClick={() => changeFilters({ cov: "all", prefix: "", band: "all" })} data-clear-filters-list>
+                  Clear filters
+                </button>
+              )}
+            </div>
           ) : filtered.length === 0 ? (
             <p className="empty">No state matches this search.</p>
           ) : (
             <ul className="graph-items" aria-label="States" data-graph-list>
-              {filtered.map((i, pos) => {
+              {shown.map((i, pos) => {
                 const n = nodes[i];
                 const outside = hood !== null && !hood.has(i);
-                return (
+                return [
                   <li key={n.id}>
                     <button
                       type="button"
@@ -875,6 +1106,7 @@ export function AppGraph({
                       className={`graph-item${outside ? " outside" : ""}`}
                       tabIndex={i === activeIndex ? 0 : -1}
                       aria-current={selected === i ? "true" : undefined}
+                      aria-expanded={listPane ? selected === i : undefined}
                       data-state-id={n.id}
                       data-outside={outside ? "true" : undefined}
                       onClick={() => selectFromList(i)}
@@ -896,20 +1128,47 @@ export function AppGraph({
                         </span>
                       )}
                     </button>
-                  </li>
-                );
+                  </li>,
+                  listPane && selected === i && (
+                    <li key={`${n.id}-details`} ref={inlineRef} className="graph-inline-details" aria-label={`Details of ${n.route || "(no route)"}`} data-inline-details>
+                      {detailsBody(n, i)}
+                    </li>
+                  ),
+                ];
               })}
             </ul>
           )}
+          {narrow && more > 0 && (
+            <button type="button" className="btn graph-more" onClick={showMore} data-show-more>
+              {showMoreLabel(more)}
+            </button>
+          )}
         </section>
 
-        <div id="graph-drawing" tabIndex={-1} className={routesView ? "graph-canvas-wrap graph-canvas-off" : "graph-canvas-wrap"}>
+        <div id="graph-drawing" ref={mapPaneRef} tabIndex={-1} className={routesView ? "graph-canvas-wrap graph-canvas-off" : "graph-canvas-wrap"} data-map-pane>
+          <div className="graph-map-toolbar" role="group" aria-label="Map" data-map-toolbar>
+            {coarse && (
+              <button type="button" className="btn graph-explore-map" aria-pressed={explore} onClick={() => setExplore(!explore)} disabled={phase !== "ready"} data-explore-map>
+                {explore && <Icon name="check" size={14} />}
+                Explore map
+              </button>
+            )}
+            <button type="button" className="btn" onClick={fit} disabled={phase !== "ready" || routesView}>
+              Fit
+            </button>
+            <button type="button" className="btn" aria-label="Zoom in" onClick={() => zoomBy(ZOOM_STEP)} disabled={phase !== "ready" || routesView} data-zoom="in">
+              +
+            </button>
+            <button type="button" className="btn" aria-label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={phase !== "ready" || routesView} data-zoom="out">
+              −
+            </button>
+          </div>
           <div
             ref={containerRef}
             className="graph-canvas"
             role="img"
             aria-label={
-              phase === "ready" || phase === "layout"
+              phase === "ready" || phase === "layout" || phase === "idle"
                 ? `App graph of ${count(nodes.length, "state")} in ${count(routes.length, "route")} and ${count(edges.length, "edge")}.${
                     kept.length < nodes.length ? ` Filters show ${fmt(kept.length)} of ${fmt(nodes.length)} states.` : ""
                   }${coloring.marks ? ` Nodes are filled by ${coloring.label}.` : ""} The state list holds the same states.`
@@ -938,78 +1197,28 @@ export function AppGraph({
             data-recolor-ms={recolorMs === null ? undefined : recolorMs.toFixed(1)}
             data-filter-ms={filterMs === null ? undefined : filterMs.toFixed(1)}
             data-hub={probe?.hub}
+            data-user-pan={userPan === null ? undefined : String(userPan)}
           />
+          <p role="status" className="graph-status muted" data-graph-status={phase}>
+            {status}
+          </p>
+          {coarse && (
+            <p className="graph-status muted" aria-live="polite" data-explore-status={explore ? "on" : "off"}>
+              {explore ? EXPLORE_ON : EXPLORE_OFF}
+            </p>
+          )}
         </div>
 
         <aside ref={detailsRef} className="graph-details" aria-labelledby={`${uid}-details`} data-graph-details>
           <h2 id={`${uid}-details`} className="section-heading">
             Selected state
           </h2>
-          {sel ? (
-            <>
-              <p className="graph-details-title" data-details-title>
-                <span className="mono">{sel.route || "(no route)"}</span> · {sel.title || "(no title)"}
-              </p>
-              <dl className="graph-facts">
-                <dt>Route</dt>
-                <dd data-fact="route">{sel.route || "(no route)"}</dd>
-                <dt>Title</dt>
-                <dd data-fact="title">{sel.title || "(no title)"}</dd>
-                <dt>Discovery depth</dt>
-                <dd data-fact="depth">{sel.depth ?? "—"}</dd>
-                <dt>Coverage</dt>
-                <dd data-fact="coverage">
-                  <CoverageWord coverage={sel.coverage} />
-                </dd>
-                <dt>Shape</dt>
-                <dd data-fact="shape">
-                  {sel.start ? "start (diamond)" : sel.deadEnd ? "dead end (octagon)" : "other (ellipse)"}
-                  {selected === hub && " · hub (double ring)"}
-                </dd>
-                {marks?.[selected!] && (
-                  <>
-                    <dt>Fill: {coloring.label}</dt>
-                    <dd data-fact="color">
-                      <MarkValue mark={marks[selected!]} />
-                    </dd>
-                  </>
-                )}
-                <dt>Links</dt>
-                <dd data-fact="links">
-                  {count(degree[selected!].out, "state")} out · {count(degree[selected!].in, "state")} in
-                </dd>
-                <dt>URL</dt>
-                <dd data-fact="url">
-                  <CrawledLink url={sel.url} />
-                </dd>
-              </dl>
-              <h3 className="section-heading">Blocked edges (not drawn)</h3>
-              {sel.blocked.length === 0 ? (
-                <p className="muted" data-blocked-none>
-                  none
-                </p>
-              ) : (
-                <ul className="graph-blocked" data-blocked>
-                  {sel.blocked.map((b, k) => (
-                    <li key={k}>
-                      <span className="tag">{b.kind}</span> {b.label}
-                      {b.reason && <span className="muted"> · {b.reason}</span>}
-                      {b.targetUrl && (
-                        <>
-                          {" "}
-                          → <CrawledLink url={b.targetUrl} />
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p>
-                <a className="btn" href={`/snapshots/${encodeURIComponent(snapshotId)}/states/${encodeURIComponent(sel.id)}`} data-open-state>
-                  Open state
-                </a>
-              </p>
-            </>
+          {listPane ? (
+            <p className="muted" data-details-inline-note>
+              A selected state&apos;s details open under its row in the list. Escape closes them.
+            </p>
+          ) : sel && selected !== null ? (
+            detailsBody(sel, selected)
           ) : (
             <p className="muted" data-details-empty>
               Select a state in the list or on the graph. Escape clears the selection.

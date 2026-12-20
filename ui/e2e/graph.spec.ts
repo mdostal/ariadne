@@ -374,7 +374,8 @@ test.describe("focus and neighbourhood", () => {
     await expect(page.locator('[data-graph-details] [data-fact="coverage"]')).toHaveText("unexplored");
     await item(page, partial.id).click();
     await expect(page.locator('[data-graph-details] [data-fact="coverage"]')).toHaveText("partial");
-    await expect(page.locator("[data-partial]")).toContainText("Partial crawl.");
+    // The verdict above the graph (from 721 px; the phone layout draws its copy in the List pane).
+    await expect(page.locator(".graph-verdict-wide [data-partial]")).toContainText("Partial crawl.");
   });
 
   test("the neighbourhood counts inferred edges while they are hidden", async ({ page }) => {
@@ -580,31 +581,42 @@ test.describe("pass 2 (option C): the verdict, the hotspots and the route graph"
     await expect(page.locator("[data-graph-explore]")).toHaveJSProperty("open", true);
   });
 
-  test("on a phone the route graph is the default view, with the hotspots above it", async ({ browser, baseURL }) => {
+  // mobile-app-graph (mobile addendum 3.1): the phone layout opens on the List pane; the Routes graph shows
+  // when chosen, in the Map pane. The phone's own assertions are ui/e2e/mobile/app-graph.spec.ts.
+  test("on a phone the list is the default pane, the verdict tops it, and the route graph shows when chosen", async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     try {
       const page = await context.newPage();
       const res = await page.goto(`/graph/${GRAPH_ID}`);
       expect(res?.status()).toBe(200);
-      await expect(page.locator("[data-route-graph]")).toBeVisible();
-      await expect(page.locator('[data-nodes="routes"]')).toBeChecked();
-      await expect(page.locator('[data-hotspot="hub"]')).toBeVisible();
-      await expect(page.locator("[data-verdict-sentence]")).toBeVisible();
-      // An explicit choice in the URL wins over the phone's default (pass 3).
-      await page.goto(`/graph/${GRAPH_ID}?nodes=states`);
-      await expect(page.locator('[data-nodes="states"]')).toBeChecked();
+      await expect(page.locator("[data-graph-list]")).toBeVisible();
       await expect(page.locator("[data-route-graph]")).toHaveCount(0);
+      await expect(canvas(page)).toBeHidden();
+      await expect(page.locator(".graph-list [data-verdict-sentence]")).toBeVisible();
+      // The hotspots sit in View options, closed on load.
+      await expect(page.locator('[data-hotspot="hub"]')).toBeHidden();
+      await page.locator("[data-view-options] > summary").click();
+      await expect(page.locator('[data-hotspot="hub"]')).toBeVisible();
+      // An explicit Nodes choice shows the route graph in the Map pane.
+      await page.goto(`/graph/${GRAPH_ID}?nodes=routes&pane=map`);
+      await expect(page.locator("[data-route-graph]")).toBeVisible();
+      await expect(page.locator("[data-graph-list]")).toBeHidden();
     } finally {
       await context.close();
     }
   });
 
-  test("at 720 (the split pane) the canvas comes before the state list; Skip to graph reaches it (pass 3)", async ({ page }) => {
+  test("at 720 (the phone layout) the list comes first; in the Map pane Skip to graph reaches the canvas", async ({ page }) => {
     await page.setViewportSize({ width: 720, height: 900 });
-    await openGraph(page, GRAPH_ID);
-    const canvasTop = (await page.locator(".graph-canvas-wrap").boundingBox())!.y;
-    const listTop = (await page.locator(".graph-list").boundingBox())!.y;
-    expect(canvasTop).toBeLessThan(listTop);
+    await page.goto(`/graph/${GRAPH_ID}`);
+    await expect(page.locator("[data-graph-list]")).toBeVisible();
+    await expect(canvas(page)).toBeHidden();
+    // Not laid out while the List pane hides it (app-graph.phone.layout-on-show).
+    await expect(canvas(page)).toHaveAttribute("data-layout", "idle");
+    await page.locator('[data-pane-link="map"]').click();
+    await expect(page).toHaveURL(/[?&]pane=map(&|$)/);
+    await expect(canvas(page)).toHaveAttribute("data-layout", "ready", { timeout: 60_000 });
+    await expect(page.locator("[data-graph-list]")).toBeHidden();
     const skip = page.locator("[data-skip-graph]");
     await skip.focus();
     await expect(skip).toBeVisible();
@@ -1180,8 +1192,8 @@ test.describe("[ui-graph-color-filter] colour by and filters", () => {
     await expect(canvas(page)).toHaveAttribute("data-layout-runs", "0");
   });
 
-  test("filter, colour and scope parameters are allowlisted and never echoed", async ({ page }) => {
-    const res = await page.goto(`/graph/${GC_DESKTOP_ID}?color=%3Cb%3Ebold&cov=%3Ci%3Ex&band=99&prefix=%2Fnope-echo&scope=whole&curves=bogus-echo`);
+  test("filter, colour, scope and pane parameters are allowlisted and never echoed", async ({ page }) => {
+    const res = await page.goto(`/graph/${GC_DESKTOP_ID}?color=%3Cb%3Ebold&cov=%3Ci%3Ex&band=99&prefix=%2Fnope-echo&scope=whole&curves=bogus-echo&pane=pane-echo`);
     expect(res?.status()).toBe(200);
     await expect(canvas(page)).toHaveAttribute("data-layout", "ready", { timeout: 60_000 });
     await expect(canvas(page)).toHaveAttribute("data-color", "");
@@ -1192,6 +1204,11 @@ test.describe("[ui-graph-color-filter] colour by and filters", () => {
     const body = await page.locator("main").innerText();
     for (const s of ["nope-echo", "bogus-echo", "<b>", "<i>"]) expect(body.includes(s), s).toBe(false);
     await expect(page.locator("main b, main i")).toHaveCount(0);
+    // mobile-app-graph: an unknown pane is the list; no text and no link carries it.
+    const hrefs = await page.locator("main a[href]").evaluateAll((els) => els.map((e) => e.getAttribute("href") ?? ""));
+    expect(hrefs.filter((h) => h.includes("pane-echo"))).toEqual([]);
+    expect(await page.locator("main").textContent()).not.toContain("pane-echo");
+    await expect(page.locator('[data-pane-link="list"]')).toHaveAttribute("aria-current", "page");
   });
 
   test("AC6: the scope toggle switches items.controls' values and quantiles; connectivity.betweenness ignores it", async ({ page }) => {

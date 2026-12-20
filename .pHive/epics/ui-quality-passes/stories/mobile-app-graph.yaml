@@ -1,7 +1,7 @@
 id: mobile-app-graph
 epic: ui-quality-passes
 title: "App graph in the phone layout: list first, a List / Map switch in the URL, a capped map with Explore mode"
-status: pending
+status: done
 complexity: high
 methodology: bdd
 step: 6

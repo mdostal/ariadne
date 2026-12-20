@@ -10,7 +10,10 @@
 # field without a name. The loopback tag (it prints the instance's port) is left out. Self-redesign pass
 # 3: the banner holds the brand, the Primary tabs Inbox, Sets and Jobs (their counts are patterns) and
 # Go to; a list row is one link to its sheet. A Back link replaces the Breadcrumb navigation, so none is
-# listed.
+# listed. mobile-app-graph: the graph's options sit in the View options disclosure (mobile addendum 1.7),
+# drawn inline from 721 px but still the <details> element's unnamed group in the tree (a listed desktop
+# difference); Fit, zoom in and zoom out are the map's toolbar, above the canvas. The List / Map switch is
+# a phone-layout control and is not in the desktop tree.
 - link "Skip to content":
   - /url: "#main"
 - banner:
@@ -39,11 +42,11 @@
     - button "Copy link"
   - link "Skip to graph"
   - region "Graph options":
-    - group "Hotspots":
-      - 'button "Hub: / start"'
-      - 'button "Reached most: /reports"'
-    - checkbox "Show inferred edges (0)"
-    - button "Fit"
+    - group:
+      - group "Hotspots":
+        - 'button "Hub: / start"'
+        - 'button "Reached most: /reports"'
+      - checkbox "Show inferred edges (0)"
   - region "States (14)":
     - searchbox "Search by route or title"
     - list "States":
@@ -75,5 +78,9 @@
         - button "/archive Archive dead end complete"
       - listitem:
         - button "/reports/scheduled Scheduled reports dead end complete"
+  - group "Map":
+    - button "Fit"
+    - button "Zoom in"
+    - button "Zoom out"
   - complementary "Selected state":
     - region "Legend"

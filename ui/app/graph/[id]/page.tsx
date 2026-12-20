@@ -27,6 +27,14 @@
 // change since the previous crawl of this member as facts), built from the same view model the canvas
 // draws. The "Partial crawl" notice merged into it. The hub and the most reached state go to AppGraph as
 // node indexes for its hotspot chips and the hub's double ring.
+//
+// Phone layout (mobile-app-graph; mobile addendum 3.1 and 3.2). One more URL parameter, checked against a
+// fixed list and never echoed: `pane` (list / map; absent or anything else is list, ui/lib/graph-view.ts
+// asPane). It changes the phone layout only (720 px and narrower), where the List / Map switch shows one
+// pane at a time; wider, the list and the map both show and `pane` changes nothing. The identity line and
+// the graph's controls sit in AppGraph's "View options" (addendum 1.7). The verdict is drawn twice from
+// the same data: above the graph from 721 px, and at the top of the List pane on a phone, so the list
+// starts on the first screen; CSS shows one of the two.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
@@ -37,7 +45,7 @@ import { plural, text } from "@/lib/format";
 import { familiesOf } from "@/lib/columns";
 import { colorGroups, colorParam, graphColoring, type ColorFamily } from "@/lib/graph-color";
 import { asBand, asCoverageFilter, asNodes, asPrefix, asScope, routePrefixes, type GraphView } from "@/lib/graph-filter";
-import { graphViewModel, type Coverage } from "@/lib/graph-view";
+import { asPane, graphViewModel, type Coverage } from "@/lib/graph-view";
 import { SCOPE_LABEL } from "@/lib/score-words";
 import { curvesParam, readCurves, readScores, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
 import { AppGraph } from "../../components/AppGraph";
@@ -210,10 +218,30 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
   const verdict = graphVerdict(model.nodes, model.edges, prev?.edges ?? null);
   const spots = hotspots(model.nodes, model.edges);
 
+  const identity = (
+    <>
+      {set ? `${set.target} · ${set.role}` : `${text(snap?.target)} · ${text(snap?.role)}`} · {viewportLabel} · <span className="mono">{id}</span>
+    </>
+  );
+  const verdictOf = () => (
+    <Verdict
+      v={verdict}
+      label="Graph verdict"
+      extra={
+        n > 0 && partial + unexplored > 0 ? (
+          <span data-partial>
+            Partial crawl. {fmt(complete)} complete · {fmt(partial)} partial · {fmt(unexplored)} unexplored; dead ends are only marked on complete states
+          </span>
+        ) : undefined
+      }
+      actions={<CopyLink />}
+    />
+  );
+
   return (
     <>
       <Crumbs here={`${viewportLabel} · Graph`} set={setCrumb} />
-      <div className="title-row">
+      <div className="title-row graph-title-row">
         <h1 id="page-title">App graph</h1>
         <span className="mono" data-graph-summary>
           {count(n, "state")}, {count(model.edges.length, "edge")}
@@ -221,48 +249,43 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
         {scored?.stale && <StaleBadge reason={scored.stale} remeasure />}
       </div>
       <SnapshotTabs id={id} />
-      <p className="muted">
-        {set ? `${set.target} · ${set.role}` : `${text(snap?.target)} · ${text(snap?.role)}`} · {viewportLabel} · <span className="mono">{id}</span>
-      </p>
-      <Verdict
-        v={verdict}
-        label="Graph verdict"
-        extra={
-          n > 0 && partial + unexplored > 0 ? (
-            <span data-partial>
-              Partial crawl. {fmt(complete)} complete · {fmt(partial)} partial · {fmt(unexplored)} unexplored; dead ends are only marked on complete states
-            </span>
-          ) : undefined
-        }
-        actions={<CopyLink />}
-      />
-      {scores.kind === "ok" && scores.curvesFailed && (
-        <p className="notice" role="note" data-curves-failed>
-          Could not read the selected scoring curves, so every value is shown uncalibrated.
-        </p>
-      )}
-      {curvesList.unavailable && (
-        <p className="notice" role="note">
-          Could not list the scoring curves.
-        </p>
-      )}
       {n === 0 ? (
-        <section className="panel" aria-label="Empty graph">
-          <p className="empty" data-graph-empty>
-            This snapshot has no states.
-          </p>
-        </section>
+        <>
+          <section className="panel" aria-label="Empty graph">
+            <p className="empty" data-graph-empty>
+              This snapshot has no states.
+            </p>
+          </section>
+          <p className="muted">{identity}</p>
+          {verdictOf()}
+        </>
       ) : (
-        <AppGraph
-          snapshotId={id}
-          model={model}
-          coloring={coloring}
-          colorProps={{ groups, selectedCurves: selectedCurvesOf(scores, curves, curvesList), curvesOptions: curvesList.names, disabledNote }}
-          view={view}
-          prefixes={prefixes}
-          hub={spots.hub?.index ?? null}
-          reached={spots.reached?.index ?? null}
-        />
+        <>
+          <div className="graph-verdict-wide">{verdictOf()}</div>
+          {scores.kind === "ok" && scores.curvesFailed && (
+            <p className="notice" role="note" data-curves-failed data-page-state="curves-failed">
+              Could not read the selected scoring curves, so every value is shown uncalibrated.
+            </p>
+          )}
+          {curvesList.unavailable && (
+            <p className="notice" role="note">
+              Could not list the scoring curves.
+            </p>
+          )}
+          <AppGraph
+            snapshotId={id}
+            model={model}
+            coloring={coloring}
+            colorProps={{ groups, selectedCurves: selectedCurvesOf(scores, curves, curvesList), curvesOptions: curvesList.names, disabledNote }}
+            view={view}
+            prefixes={prefixes}
+            hub={spots.hub?.index ?? null}
+            reached={spots.reached?.index ?? null}
+            pane={asPane(first(sp.pane))}
+            identity={identity}
+            phoneVerdict={verdictOf()}
+          />
+        </>
       )}
     </>
   );
