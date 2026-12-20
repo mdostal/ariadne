@@ -342,6 +342,16 @@ test.describe("column picker", () => {
     await expect(page).toHaveURL(/cols=items\.controls%2Citems\.actions/);
     await expect(page.locator('thead th[scope="colgroup"]')).toHaveText(["State", "Items", "Scores"]);
     await expect(page.locator('thead th[data-sort-col^="items."]')).toHaveCount(13);
+    // The column-group row is a table row (the inbox's `.group-head` flex rule no longer reaches it): the
+    // Items cell spans its 13 columns.
+    await expect(page.locator("#states-table thead tr.group-head")).toHaveCSS("display", "table-row");
+    const span = await page.locator("#states-table thead").evaluate((h) => {
+      const g = [...h.querySelectorAll('tr.group-head th')].find((t) => t.textContent?.trim() === "Items")!.getBoundingClientRect();
+      const leaves = [...h.querySelectorAll('th[data-sort-col^="items."]')].map((t) => t.getBoundingClientRect());
+      return { g: [g.left, g.right], l: [Math.min(...leaves.map((r) => r.left)), Math.max(...leaves.map((r) => r.right))] };
+    });
+    expect(Math.abs(span.g[0] - span.l[0])).toBeLessThan(1);
+    expect(Math.abs(span.g[1] - span.l[1])).toBeLessThan(1);
     await page.getByRole("button", { name: "Columns · Items" }).click();
     await expect(page.getByRole("region", { name: "Columns" }).getByRole("button", { name: "Items" })).toHaveAttribute("aria-pressed", "true");
 
@@ -672,6 +682,21 @@ test.describe("pages (t-049)", () => {
     }
   });
 
+  test("Download CSV on page 2 saves every row of the current sort, all pages in order, one header (integration-fixes-1)", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page, `${PAGED}?view=all&scope=page&cols=${encodeURIComponent("items.links")}&sort=items.links:desc&page=2`);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), page.locator("[data-download-csv]").click()]);
+    const text = fs.readFileSync((await download.path())!, "utf8");
+    const lines = text.split("\r\n").slice(0, -1);
+    expect(lines).toHaveLength(1 + PAGED_N);
+    expect(lines[0].split(",")[0]).toContain("Route");
+    const route = new Map(PAGED_STATES.map((s) => [s.id, s.route]));
+    expect(lines.slice(1).map((l) => l.split(",")[0])).toEqual(pagedOrder("desc").map((id) => route.get(id)));
+    await expect(page.locator("[data-export-bar] [role=status]").first()).toHaveText(new RegExp(`all ${PAGED_N} rows of its 3 pages`));
+    // The page on screen is unchanged: still page 2.
+    await expect(pager(page).locator("[data-pager-range]")).toHaveText(`States ${STATES_PAGE_SIZE + 1}–${2 * STATES_PAGE_SIZE} of ${PAGED_N}`);
+  });
+
   test("AC7: the pager by keyboard (Tab order, Enter, a visible focus ring) and axe in light and dark", async ({ page }) => {
     test.setTimeout(180_000);
     await open(page, `${PAGED}?view=all&page=2`);
@@ -740,6 +765,12 @@ test.describe("phone layout (mobile-states-table)", () => {
     expect({ ...after, page: "2" }).toEqual(before);
     // The rows are cards in this layout.
     await expect(page.locator("table#states-table tbody tr[data-state-id]").first()).toHaveCSS("display", "flex");
+    // The route is the card's first line: the shared card rule (globals.css) outranks the table's sticky,
+    // padded and bordered row-header rules with no page rule undoing them.
+    const route = page.locator('table#states-table tbody tr[data-state-id] th[scope="row"]').first();
+    for (const [prop, value] of [["position", "static"], ["padding-left", "0px"], ["border-bottom-width", "0px"], ["max-width", "none"]] as const) {
+      await expect(route).toHaveCSS(prop, value);
+    }
   });
 
   test("states-table.phone.sort-select: on page 2, a choice writes `sort`, opens page one and orders all states", async ({ page }) => {

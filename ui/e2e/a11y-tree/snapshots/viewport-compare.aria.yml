@@ -55,7 +55,7 @@
             - paragraph:
               - link "full page"
           - cell:
-            - button "tablet 768×1024 · 2 same-route states"
+            - button "Pick 1 of 2 same-route states in tablet 768×1024"
           - cell:
             - link /^mobile 390×844 screenshot of “Reports”( Open state)?$/
             - paragraph:

@@ -494,7 +494,7 @@ export default async function ViewportCompare({ params, searchParams }: {
                 >
                   <div className="compare-shot">
                     {c.kind === "several" && (
-                      <SwitcherEntryView entry={{ ...c.entry, matches: c.options }} current={snapshot} query={stateQuery} />
+                      <SwitcherEntryView entry={{ ...c.entry, matches: c.options }} current={snapshot} query={stateQuery} pick />
                     )}
                     {c.kind !== "several" && c.kind !== "current" && c.kind !== "match" && (
                       <SwitcherEntryView entry={c.entry} current={snapshot} query={stateQuery} />

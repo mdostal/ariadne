@@ -23,7 +23,12 @@ source: ui/app/progress/page.tsx
 route: /progress
 seed: worst-case
 page_states: { loaded: progress.loaded }
-primary: "[data-section=\"running\"]"
+# Primary (integration-fixes-1): the jobs list as a whole, not its Running group. Which group a running job
+# sits in depends on the clock (a heartbeat over 2 minutes old moves it to "Needs you", and the seed's
+# restamped measure job crosses that line 2 minutes after `start`), so `[data-section="running"]` was there
+# on a fresh instance and gone 2 minutes later (check 11 then measured #main). The list is always there
+# on the loaded page and starts at the same place whatever the clock.
+primary: "[data-section=\"jobs\"]"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 5, 7, 8, 9, 10, 11]

@@ -121,6 +121,8 @@ test.describe("Flows table", () => {
       await expect(th).toHaveText(size);
       await expect(th).toHaveAttribute("scope", "colgroup");
     }
+    // The member row is a table row, not the inbox's flex `.group-head`.
+    await expect(page.locator("thead tr.group-head")).toHaveCSS("display", "table-row");
     expect(await page.locator("tbody tr[data-flow-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-flow-id")))).toEqual(DECLARED);
     await expect(page.locator('tr[data-kind="auto"]')).toHaveCount(0);
 

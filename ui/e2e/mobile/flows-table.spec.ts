@@ -182,6 +182,13 @@ assertion("flows-table.phone.card-order", ["phone"], async (page) => {
   for (const c of cells.slice(2, scores)) expect(c.col).toMatch(/^(path\.|timings\.)/);
   for (const c of cells.slice(scores)) expect(c.col).toMatch(/^(family:path|complexity)$/);
   for (let i = 1; i < cells.length; i++) expect(cells[i].top, `${cells[i].col} under ${cells[i - 1].col}`).toBeGreaterThanOrEqual(cells[i - 1].bottom - EPS);
+  // The name cell takes the shared card rule (globals.css) over the tables' row-header rules, and a card has
+  // no rule between members.
+  const name = row.locator("th.flow-name");
+  for (const [prop, value] of [["position", "static"], ["padding-left", "0px"], ["border-bottom-width", "0px"], ["min-width", "0px"]] as const) {
+    await expect(name).toHaveCSS(prop, value);
+  }
+  await expect(row.locator(".member-start").first()).toHaveCSS("border-left-width", "0px");
 });
 
 assertion("flows-table.phone.kind-tag", ["phone"], async (page) => {

@@ -30,7 +30,7 @@
 .switcher-text svg { flex: none; }
 
 .switcher-chooser { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; width: 100%; }
-.switcher-button { gap: 0.4rem; text-align: left; }
+.switcher-button { position: relative; gap: 0.4rem; text-align: left; }
 .switcher-options {
   list-style: none;
   margin: 0;

@@ -937,7 +937,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         <>
         {/* The card labels: one rule per shown value column (cardLabelCss), under 721 px only. */}
         {labelCss && <style nonce={nonce}>{labelCss}</style>}
-        <ExportBar tableId="states-table" name={[set ? `${set.target}-${set.role}` : "", viewportLabel, "states"]} what="states table" />
+        <ExportBar tableId="states-table" name={[set ? `${set.target}-${set.role}` : "", viewportLabel, "states"]} what="states table" pages={slice.pages} page={slice.page} />
         <div className="table-scroll states-scroll" role="region" aria-labelledby="states-caption" tabIndex={0}>
           <table className="facts states-table card-table" id="states-table">
             <caption id="states-caption">

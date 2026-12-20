@@ -21,6 +21,7 @@ import { GoTo } from "./components/GoTo";
 import { Icon } from "./components/Icon";
 import { LogoLockup, LogoMark } from "./components/Logo";
 import { PrimaryNav } from "./components/PrimaryNav";
+import { SchemeChange } from "./components/SchemeChange";
 import { loadInbox } from "@/lib/inbox";
 import "./globals.css";
 import "./motion.css";
@@ -52,6 +53,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <body>
+        <SchemeChange />
         <a className="skip-link" href="#main">
           Skip to content
         </a>

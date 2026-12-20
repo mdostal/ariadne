@@ -20,11 +20,16 @@
 //   path is built with resolveIn(), and every file is read through openIn(), which checks the
 //   descriptor it opened. Nothing below the runs root is reached through a symlink. A refusal is a
 //   NotFoundError, whatever the reason.
-// - Every call reads the files again. The caches are keyed by content, so they can never be out of
-//   date (src/read/scores.ts): loadScores' scored result (scores.json bytes + curves version), the
-//   parsed scores.json (its bytes; shared by loadScores and leafQuantiles) and leafQuantiles' result
-//   (the bytes of every member it covers), and sameRoute's parsed member states (each graph file's
-//   bytes; src/read/sets.ts).
+// - Every call opens its files again (through openIn) and stamps each open descriptor with fstat (dev,
+//   ino, size, mtime and, for most, ctime). A file whose stamp is unchanged is not read or parsed again:
+//   its recorded hash or parsed result is used. A changed stamp reads and parses the file again.
+//   - The scores, sameRoute, run-summary and screenshot caches (t-048, t-038: src/read/scores.ts
+//     openFileIn and settled, sets.ts, screenshot.ts) trust a stamp only once the file had settled (a
+//     second old) when it was recorded, and the scores caches are keyed by the sha256 of the bytes:
+//     loadScores' scored result (scores.json + curves version), the parsed scores.json (shared by
+//     loadScores and leafQuantiles), leafQuantiles' result (every member it covers).
+//   - The quality findings (src/read/findings.ts) and the crawl progress (src/read/queue.ts) are kept by
+//     stamp alone.
 import type { CoverageCounts, LeafRegistry, SetScoresFile, StaleReason } from '../measure/scores.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
 import type { CrawlSetManifest, CrawlSetMember } from '../crawl/crawl-set-types.ts';
