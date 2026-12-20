@@ -1,7 +1,7 @@
 id: perf-read-caches
 epic: ui-quality-passes
 title: "t-048: validate the read caches with stat before hashing, and cache summarizeRun by the same key"
-status: pending
+status: done
 complexity: medium
 methodology: bdd
 step: 6
