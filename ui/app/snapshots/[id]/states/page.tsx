@@ -30,6 +30,14 @@
 // is "All N states" at the same URL with `view=all`; a URL that carries any table parameter (scope, cols,
 // sort, group, findings) opens the table too, so older links still land on it. The table view adds
 // "Download CSV" and "Copy link" (components/ExportBar.tsx, client side from the rendered table).
+//
+// Pages (t-049, story perf-states-pagination): the table renders one page of STATES_PAGE_SIZE rows
+// (ui/lib/columns.ts), chosen by the `page` URL parameter (left out on page 1, so an old URL opens page
+// one; a bad value opens page one, one past the end opens the last page; never echoed). Rows are
+// filtered and sorted over all states first and sliced after, so page 2 continues page 1's order; group
+// by route groups the rows of the page. The h1, the caption and the partial-crawl counts count all
+// states. A page change keeps every other parameter (components/Pager.tsx, plain links); a new sort,
+// column choice, scope, curves, group or findings filter, or another member, opens page one.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
@@ -44,7 +52,7 @@ import { compareHref } from "@/lib/compare-url";
 import { leafCell as leafCellOf, leavesOf, type LeafCell } from "@/lib/leaf-cells";
 import { SCOPE_LABEL, shortName, unitWord as unitWordOf, viewQuery, type Scope } from "@/lib/score-words";
 import { curvesParam, readCurves, readScores, scoresLabel, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
-import { familiesOf, parseCols, presetsFor, serializeCols, type ColumnFamily, type Selection } from "@/lib/columns";
+import { familiesOf, pageSlice, parseCols, parsePage, presetsFor, serializeCols, STATES_PAGE_SIZE, type ColumnFamily, type Selection } from "@/lib/columns";
 import { CoverageLabel, StaleBadge } from "../../../components/Badges";
 import { ColumnPicker } from "../../../components/ColumnPicker";
 import { ComplexityValue, FamilyValue, LeafValue } from "../../../components/LeafCells";
@@ -58,6 +66,7 @@ import { Verdict } from "@/app/components/Verdict";
 import { ExportBar, CopyLink } from "@/app/components/ExportBar";
 import { ScreenshotThumb } from "@/app/components/ScreenshotThumb";
 import { Explain } from "@/app/components/Explain";
+import { Pager } from "@/app/components/Pager";
 import { EXPLAIN } from "@/lib/explain";
 import { howReached } from "@/lib/how-reached";
 import { previousMember } from "@/lib/previous-crawl";
@@ -88,10 +97,12 @@ interface View {
   findings: string;
   /** The "All N states" table (view=all), else the verdict and the busiest 5. */
   all: boolean;
+  /** The table page, 1-based (clamped to the last page once the rows are known). */
+  page: number;
 }
 
 /** The table parameters: a URL with any of them opens the table view. */
-const TABLE_PARAMS = ["scope", "cols", "sort", "group", "findings"] as const;
+const TABLE_PARAMS = ["scope", "cols", "sort", "group", "findings", "page"] as const;
 /** How many busiest states the first view shows. */
 const BUSIEST = 5;
 /** The three chips of a busiest card (state leaves, above the fold). */
@@ -111,6 +122,7 @@ function queryOf(v: View, over: Partial<View> = {}): URLSearchParams {
   if (p.group) q.set("group", "route");
   if (p.findings) q.set("findings", p.findings);
   if (p.all) q.set("view", "all");
+  if (p.page > 1) q.set("page", String(p.page));
   return q;
 }
 
@@ -328,6 +340,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
     group: first(sp.group) === "route",
     findings: "",
     all: first(sp.view) === "all" || TABLE_PARAMS.some((k) => first(sp[k]) !== undefined),
+    page: parsePage(first(sp.page)),
   };
 
   // Scores first; the graph only when there are no scores to list the states from.
@@ -409,11 +422,15 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
     if (filter === "decisive" || filter === "judge-confirms") return entry.counts[filter] > 0;
     return entry.checks.has(filter.slice("check:".length));
   }) : allRows;
-  const rows = sortRows(filtered, view.sort, view.scope);
+  // Sort every state, then slice one page: page 2 continues page 1's order (t-049).
+  const listed = sortRows(filtered, view.sort, view.scope);
+  const slice = pageSlice(view.page, listed.length, STATES_PAGE_SIZE);
+  view.page = slice.page;
+  const rows = listed.slice(slice.start, slice.end);
   const counts = { complete: 0, partial: 0, unexplored: 0 };
   // Coverage describes the crawl, so it is counted over every state, whatever the findings filter shows.
   for (const r of allRows) if (r.coverage) counts[r.coverage]++;
-  const shown = view.findings ? `${rows.length} of ${allRows.length}` : `${rows.length}`;
+  const shown = view.findings ? `${listed.length} of ${allRows.length}` : `${listed.length}`;
 
   const measured = scored !== null;
   const shownFamilies = measured ? FAMILIES.filter((f) => f.leaves.some((l) => view.cols.leaves.includes(l.id))) : [];
@@ -426,7 +443,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
   const totalCols = stateCols + shownFamilies.reduce((n, f) => n + leafCols(f).length, 0) + scoreCols + (compareSet ? 1 : 0);
   /** A leaf column is "score" when the selected curves calibrate it here, "relative" when it is coloured by quantile. */
   const columnTag = (leafId: string): "score" | "relative" | null =>
-    rows.some((r) => r.leaves.get(leafId)?.calibration === "calibrated") ? "score" : quantiles ? "relative" : null;
+    listed.some((r) => r.leaves.get(leafId)?.calibration === "calibrated") ? "score" : quantiles ? "relative" : null;
 
   const stale: StaleReason | null = scored?.stale ?? null;
   const setCrumb = set ? { href: `/sets/${encodeURIComponent(set.id)}`, label: `${set.target} · ${set.role}` } : undefined;
@@ -440,7 +457,8 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       else groups.push({ route: r.route, rows: [r] });
     }
   }
-  const keep = Object.fromEntries([...queryOf(view).entries()].filter(([k]) => k !== "cols"));
+  // A new column choice opens page one.
+  const keep = Object.fromEntries([...queryOf(view, { page: 1 }).entries()].filter(([k]) => k !== "cols"));
 
   // ---- the first view (option C): the verdict and the busiest 5, by controls above the fold ----
   const g = graph ?? (() => {
@@ -489,7 +507,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       <a href={firstViewHref} aria-current={view.all ? undefined : "page"} data-view="busiest">
         Busiest {Math.min(BUSIEST, ranked.length) || BUSIEST}
       </a>
-      <a href={hrefOf(id, view, { all: true })} aria-current={view.all ? "page" : undefined} data-view="all">
+      <a href={hrefOf(id, view, { all: true, page: 1 })} aria-current={view.all ? "page" : undefined} data-view="all">
         All {plural(allRows.length, "state")}
       </a>
     </nav>
@@ -655,7 +673,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
             </section>
           )}
           <p className="more-link">
-            <a className="btn" href={hrefOf(id, view, { all: true })} data-all-states>
+            <a className="btn" href={hrefOf(id, view, { all: true, page: 1 })} data-all-states>
               <Icon name="table" />
               All {plural(allRows.length, "state")}
             </a>{" "}
@@ -671,7 +689,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       <section className="context-bar panel" aria-label="View options">
         {set && <MemberNav set={set} id={id} view={view} />}
         <form method="get" action={pathOf(id)} className="view-form">
-          <Hidden v={view} omit={["scope", "curves", "group", "findings"]} />
+          <Hidden v={view} omit={["scope", "curves", "group", "findings", "page"]} />
           <fieldset className="scope-field">
             <legend>Scope</legend>
             {(["fold", "page"] as const).map((s) => (
@@ -759,10 +777,10 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
 
       {/* The sort buttons in the headers submit this form (form="sort-form"), keeping the other parameters. */}
       <form id="sort-form" method="get" action={pathOf(id)}>
-        <Hidden v={view} omit={["sort"]} />
+        <Hidden v={view} omit={["sort", "page"]} />
       </form>
 
-      {rows.length === 0 ? (
+      {listed.length === 0 ? (
         <p className="empty panel">{view.findings ? "No states match this findings filter." : "This snapshot has no states."}</p>
       ) : (
         <>
@@ -770,7 +788,8 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         <div className="table-scroll states-scroll" role="region" aria-labelledby="states-caption" tabIndex={0}>
           <table className="facts states-table" id="states-table">
             <caption id="states-caption">
-              {view.findings ? `${shown} states` : plural(rows.length, "state")} · {viewportLabel} · {SCOPE_LABEL[view.scope]}
+              {view.findings ? `${shown} states` : plural(listed.length, "state")} · {viewportLabel} · {SCOPE_LABEL[view.scope]}
+              {slice.pages > 1 && ` · page ${slice.page} of ${slice.pages}`}
             </caption>
             <colgroup span={stateCols} />
             {shownFamilies.map((f) => (
@@ -863,6 +882,17 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
             )}
           </table>
         </div>
+        {slice.pages > 1 && (
+          <Pager
+            label="States pages"
+            noun="States"
+            from={slice.start + 1}
+            to={slice.end}
+            total={listed.length}
+            prevHref={slice.page > 1 ? hrefOf(id, view, { page: slice.page - 1 }) : null}
+            nextHref={slice.page < slice.pages ? hrefOf(id, view, { page: slice.page + 1 }) : null}
+          />
+        )}
         </>
       )}
       </>)}
@@ -878,7 +908,7 @@ function MemberNav({ set, id, view }: { set: SetViewports; id: string; view: Vie
         {set.viewports.map((v) => (
           <li key={v.name}>
             {v.snapshotId && isSnapshotId(v.snapshotId) ? (
-              <a className="tab" href={hrefOf(v.snapshotId, view)} aria-current={v.snapshotId === id ? "page" : undefined} data-member={v.name}>
+              <a className="tab" href={hrefOf(v.snapshotId, view, { page: 1 })} aria-current={v.snapshotId === id ? "page" : undefined} data-member={v.name}>
                 {v.name} {v.width}×{v.height}
               </a>
             ) : (

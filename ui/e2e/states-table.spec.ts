@@ -3,12 +3,16 @@
 // the column picker and its presets, sorting, scope and member toggles, group by route, the badges,
 // axe in light and dark, the XSS harness, and no tracked-file writes.
 // Spec: .pHive/epics/ui-complexity-scoring/specs/ui-states-table.feature
+// Pages (t-049, perf-states-pagination): .pHive/epics/ui-quality-passes/specs/perf-states-pagination.feature
 //
 // beforeAll writes the table fixture set (fixtures/make-table-set.ts: a desktop member with 3 states
 // and a mobile member with 5, hand-written scores.json files) into E2E_RUNS; afterAll removes it, the
-// curves file it copies into ARIADNE_HOME and the no-curves server it starts. This file runs after
+// curves file it copies into ARIADNE_HOME and the no-curves server it starts. For the pages tests it also
+// writes a larger snapshot (PAGED_ID, PAGED_N states, more than two pages), derived in this file from the
+// desktop member's files: no crawl set, coverage and items.links cycling through every kind of value. This file runs after
 // scores-curves.spec.ts (alphabetical order, one worker), which also uses NO_REPO_CURVES_PORT.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -17,6 +21,7 @@ import { E2E_CURVES_REPO, E2E_HOME, E2E_RUNS, NO_REPO_CURVES_PORT, RUNS_SUMMARY,
 import { armXss, expectNoXss, HOSTILE_TEXT, XSS_SNAPSHOT_ID, XSS_STATE_ID } from "./fixtures/hostile";
 import { DESKTOP_STATES, MOBILE_STATES, TABLE_DESKTOP_ID, TABLE_MOBILE_ID, TABLE_SET_ID } from "./fixtures/table-set";
 import { axe } from "./helpers";
+import { STATES_PAGE_SIZE } from "../lib/columns";
 
 test.describe.configure({ mode: "serial" });
 
@@ -36,9 +41,75 @@ let noRepo: ChildProcess | null = null;
 let violations = 0;
 
 const gitStatus = (): string => spawnSync("git", ["status", "--porcelain"], { cwd: REPO, encoding: "utf8" }).stdout;
+// ---------- the pages fixture (t-049) ----------
+
+const PAGED_ID = "table-signed-out-paged-20261121T000000Z";
+const PAGED = `/snapshots/${PAGED_ID}/states`;
+/** Two full pages and a short third one. */
+const PAGED_N = 2 * STATES_PAGE_SIZE + 37;
+type PagedLinks = number | "n/a" | "failed" | null;
+interface PagedState { id: string; route: string; coverage: "complete" | "partial" | "unexplored"; links: PagedLinks }
+const PAGED_STATES: PagedState[] = Array.from({ length: PAGED_N }, (_, i) => ({
+  id: `f${i.toString(16).padStart(15, "0")}`,
+  route: `/p${String(i % 23).padStart(2, "0")}`,
+  coverage: (["complete", "partial", "unexplored"] as const)[i % 3],
+  // A third of the states have no value (n/a, failed, not measured); the rest repeat values, so ties occur.
+  links: i % 9 === 0 ? "n/a" : i % 9 === 1 ? "failed" : i % 9 === 2 ? null : (i * 37) % 101,
+}));
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** The order sorting all states by items.links gives (the page's rule): values first, ties by route then id, no value last. */
+function pagedOrder(dir: "asc" | "desc"): string[] {
+  return [...PAGED_STATES].sort((a, b) => {
+    const tie = cmp(a.route, b.route) || cmp(a.id, b.id);
+    const av = typeof a.links === "number" ? a.links : null;
+    const bv = typeof b.links === "number" ? b.links : null;
+    if (av === null || bv === null) return av === bv ? tie : av === null ? 1 : -1;
+    return (dir === "desc" ? bv - av : av - bv) || tie;
+  }).map((s) => s.id);
+}
+
+/** Writes PAGED_ID from the desktop member's graph.json and scores.json (written by make-table-set.ts). */
+function writePagedSnapshot(): void {
+  const src = path.join(E2E_RUNS, TABLE_DESKTOP_ID);
+  const graph = JSON.parse(fs.readFileSync(path.join(src, "graph.json"), "utf8"));
+  const scores = JSON.parse(fs.readFileSync(path.join(src, "scores.json"), "utf8"));
+  const baseState = graph.states[0];
+  const baseScores = scores.states[D[0]];
+  graph.snapshot = { ...graph.snapshot, id: PAGED_ID, crawlSet: null };
+  graph.states = PAGED_STATES.map((s, i) => ({
+    ...baseState, id: s.id, route: s.route, title: `Paged ${i}`, url: `http://127.0.0.1/paged/${i}`,
+    explored: s.coverage !== "unexplored", actionsCapped: s.coverage === "partial" ? 1 : 0, depthCapped: false,
+  }));
+  const graphText = JSON.stringify(graph, null, 2);
+  const states: Record<string, unknown> = {};
+  PAGED_STATES.forEach((s, i) => {
+    const entry = JSON.parse(JSON.stringify(baseScores));
+    entry.route = s.route;
+    entry.title = `Paged ${i}`;
+    entry.coverage = s.coverage;
+    const scopes = Object.keys(entry.leaves["items.links"]);
+    if (s.links === null) delete entry.leaves["items.links"];
+    else {
+      const v = s.links === "n/a" ? { value: null, status: "n/a", coverage: null, error: null }
+        : s.links === "failed" ? { value: null, status: "failed", coverage: null, error: "fixture: failed on purpose" }
+          : { value: s.links, status: "ok", coverage: null, error: null };
+      entry.leaves["items.links"] = Object.fromEntries(scopes.map((sc) => [sc, v]));
+    }
+    states[s.id] = entry;
+  });
+  const out = {
+    ...scores, snapshotId: PAGED_ID, crawlSet: null, states,
+    graphHash: createHash("sha256").update(Buffer.from(graphText)).digest("hex"),
+  };
+  const dir = path.join(E2E_RUNS, PAGED_ID);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(dir, "graph.json"), graphText);
+  fs.writeFileSync(path.join(dir, "scores.json"), JSON.stringify(out));
+}
+
 const runs = (): RunsSummary => JSON.parse(fs.readFileSync(RUNS_SUMMARY, "utf8")) as RunsSummary;
 const removeTableSet = (): void => {
-  for (const p of [path.join(E2E_RUNS, "sets", TABLE_SET_ID), path.join(E2E_RUNS, TABLE_DESKTOP_ID), path.join(E2E_RUNS, TABLE_MOBILE_ID)]) {
+  for (const p of [path.join(E2E_RUNS, "sets", TABLE_SET_ID), path.join(E2E_RUNS, TABLE_DESKTOP_ID), path.join(E2E_RUNS, TABLE_MOBILE_ID), path.join(E2E_RUNS, PAGED_ID)]) {
     fs.rmSync(p, { recursive: true, force: true });
   }
 };
@@ -50,6 +121,7 @@ test.beforeAll(() => {
     cwd: REPO, encoding: "utf8", timeout: 120_000, env: { ...process.env, ARIADNE_RUNS: E2E_RUNS },
   });
   expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+  writePagedSnapshot();
   fs.rmSync(path.join(HOME_CURVES, `${TEST_CURVES}.json`), { force: true });
   fs.rmSync(path.join(HOME_CURVES, "current.json"), { force: true });
 });
@@ -350,6 +422,8 @@ test.describe("sorting, scope, members, grouping", () => {
 
   test("AC8: every row links to its State detail route", async ({ page }) => {
     await open(page, `${DESKTOP}?view=all`);
+    // One page of rows: no pager (t-049).
+    await expect(page.locator("nav.pager")).toHaveCount(0);
     for (const s of DESKTOP_STATES) {
       await expect(row(page, s.id).getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `${DESKTOP}/${s.id}`);
       await expect(row(page, s.id).getByRole("rowheader")).toHaveText(s.route);
@@ -501,6 +575,129 @@ test.describe("pass 2: verdict first", () => {
     // A route with one state has no tabs.
     await open(page, `${DESKTOP}/${D[0]}`);
     await expect(page.locator("nav[data-sibling-tabs]")).toHaveCount(0);
+  });
+});
+
+// ---------- pages (t-049, story perf-states-pagination) ----------
+
+test.describe("pages (t-049)", () => {
+  const pager = (page: Page): Locator => page.getByRole("navigation", { name: "States pages" });
+  const params = (url: string): Record<string, string> => Object.fromEntries([...new URL(url).searchParams.entries()].sort());
+  const bodyRows = (page: Page): Locator => page.locator("table#states-table tbody tr[data-state-id]");
+
+  test("AC1: no `page` opens page one: at most one page of rows; the h1, caption and partial-crawl counts count every state", async ({ page }) => {
+    const counts = { complete: 0, partial: 0, unexplored: 0 };
+    for (const s of PAGED_STATES) counts[s.coverage]++;
+    // The table view, an old table URL (a table parameter, no `page`), and a page=1 URL all open page one.
+    for (const url of [`${PAGED}?view=all`, `${PAGED}?scope=page`, `${PAGED}?view=all&page=1`]) {
+      await open(page, url);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(`States · ${PAGED_N}`);
+      await expect(bodyRows(page)).toHaveCount(STATES_PAGE_SIZE);
+      await expect(page.locator("#states-caption")).toContainText(`${PAGED_N} states · `);
+      await expect(page.locator("#states-caption")).toContainText(" · page 1 of 3");
+      await expect(page.getByRole("note").filter({ hasText: "Partial crawl." }))
+        .toContainText(`${counts.complete} complete · ${counts.partial} partial · ${counts.unexplored} unexplored`);
+      await expect(pager(page).locator("[data-pager-range]")).toHaveText(`States 1–${STATES_PAGE_SIZE} of ${PAGED_N}`);
+      await expect(pager(page).getByRole("link", { name: "Previous page" })).toHaveCount(0);
+      await expect(pager(page).getByRole("link", { name: "Next page" })).toHaveAttribute("href", /[?&]page=2(&|$)/);
+    }
+    // The table body holds one copy of the rows (mobile-states-table will style the same DOM).
+    expect(await page.locator("tr[data-state-id]").count()).toBe(STATES_PAGE_SIZE);
+  });
+
+  test("AC2: a bad `page` opens page one, one past the end opens the last page, never echoed, 200; unknown ids stay 404", async ({ page }) => {
+    for (const bad of ["0", "-1", "abc", "1.5", "+2", "2e1", "zzpage<b>x</b>", "1234567", ""]) {
+      await open(page, `${PAGED}?view=all&page=${encodeURIComponent(bad)}`);
+      await expect(pager(page).locator("[data-pager-range]"), bad).toHaveText(`States 1–${STATES_PAGE_SIZE} of ${PAGED_N}`);
+      await expect(bodyRows(page)).toHaveCount(STATES_PAGE_SIZE);
+    }
+    expect(await page.locator("main").innerHTML()).not.toContain("zzpage");
+    for (const big of ["4", "99", "999999"]) {
+      await open(page, `${PAGED}?view=all&page=${big}`);
+      await expect(pager(page).locator("[data-pager-range]"), big).toHaveText(`States ${2 * STATES_PAGE_SIZE + 1}–${PAGED_N} of ${PAGED_N}`);
+      await expect(bodyRows(page)).toHaveCount(PAGED_N - 2 * STATES_PAGE_SIZE);
+      await expect(pager(page).getByRole("link", { name: "Next page" })).toHaveCount(0);
+      // The links are built from the clamped page, not the asked one.
+      await expect(pager(page).getByRole("link", { name: "Previous page" })).toHaveAttribute("href", /[?&]page=2(&|$)/);
+      expect(await page.locator("main").innerHTML()).not.toContain(`page=${big}`);
+    }
+    for (const p of ["/snapshots/no-such-snapshot-20261121T000000Z/states?page=2", "/snapshots/..%2Fx/states?page=2", "/snapshots/.hidden/states?view=all&page=2"]) {
+      expect((await page.request.get(p, { maxRedirects: 0 })).status(), p).toBe(404);
+    }
+  });
+
+  test("AC3: Next and Previous keep sort, cols, scope, curves and group; only `page` changes; a new sort opens page one", async ({ page }) => {
+    test.setTimeout(180_000);
+    const start = `${PAGED}?view=all&scope=page&curves=none&cols=${encodeURIComponent("items.controls,items.links,complexity")}&sort=items.links:desc&group=route`;
+    await open(page, start);
+    const headers = await page.locator("thead th[data-sort-col]").allInnerTexts();
+    const before = params(page.url());
+    await pager(page).getByRole("link", { name: "Next page" }).click();
+    await expect(page).toHaveURL(/[?&]page=2(&|$)/);
+    const after = params(page.url());
+    expect(after.page).toBe("2");
+    delete after.page;
+    expect(after).toEqual(before);
+    expect(await page.locator("thead th[data-sort-col]").allInnerTexts()).toEqual(headers);
+    await expect(header(page, "items.links")).toHaveAttribute("aria-sort", "descending");
+    await expect(page.locator("tbody[data-route-group]").first()).toBeVisible();
+    // Group by route groups the rows of this page only.
+    const grouped = await page.locator("tbody[data-route-group] tr[data-state-id]").count();
+    expect(grouped).toBe(STATES_PAGE_SIZE);
+    await pager(page).getByRole("link", { name: "Previous page" }).click();
+    await expect(page).not.toHaveURL(/[?&]page=/);
+    expect(params(page.url())).toEqual(before);
+    // From page 2, a header sort opens page one of the new order.
+    await open(page, `${start}&page=2`);
+    await header(page, "items.controls").getByRole("button").click();
+    await expect(header(page, "items.controls")).toHaveAttribute("aria-sort", "ascending");
+    expect(params(page.url()).page).toBeUndefined();
+    await expect(pager(page).locator("[data-pager-range]")).toHaveText(`States 1–${STATES_PAGE_SIZE} of ${PAGED_N}`);
+  });
+
+  test("AC4: pages 1, 2 and the last read in order equal sorting all states; rows with no value are last overall", async ({ page }) => {
+    test.setTimeout(180_000);
+    for (const dir of ["asc", "desc"] as const) {
+      const seen: (string | null)[] = [];
+      for (const n of [1, 2, 3]) {
+        await open(page, `${PAGED}?view=all&scope=page&sort=items.links:${dir}${n > 1 ? `&page=${n}` : ""}`);
+        seen.push(...(await rowOrder(page)));
+      }
+      expect(seen, dir).toEqual(pagedOrder(dir));
+      // The no-value rows ('n/a', 'failed', 'not measured') fill the end of the last pages.
+      const firstNone = PAGED_STATES.length - PAGED_STATES.filter((s) => typeof s.links !== "number").length;
+      expect(seen.slice(firstNone).every((id) => typeof PAGED_STATES.find((s) => s.id === id)?.links !== "number")).toBe(true);
+      expect(firstNone).toBeLessThan(2 * STATES_PAGE_SIZE);  // they start on page 2, so the check crosses a page
+    }
+  });
+
+  test("AC7: the pager by keyboard (Tab order, Enter, a visible focus ring) and axe in light and dark", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page, `${PAGED}?view=all&page=2`);
+    const nav = pager(page);
+    await expect(nav.locator("[data-pager-range]")).toHaveText(`States ${STATES_PAGE_SIZE + 1}–${2 * STATES_PAGE_SIZE} of ${PAGED_N}`);
+    // Reading order: from the table's last row link, Tab reaches Previous, then Next.
+    await bodyRows(page).last().getByRole("rowheader").getByRole("link").focus();
+    await page.keyboard.press("Tab");
+    await expect(nav.getByRole("link", { name: "Previous page" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const next = nav.getByRole("link", { name: "Next page" });
+    await expect(next).toBeFocused();
+    const ring = await next.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) };
+    });
+    expect(ring.style).not.toBe("none");
+    expect(ring.width).toBeGreaterThan(0);
+    await expectAxeClean(page, "States table, page 2 with the pager");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/[?&]page=3(&|$)/);
+    await expect(pager(page).locator("[data-pager-range]")).toHaveText(`States ${2 * STATES_PAGE_SIZE + 1}–${PAGED_N} of ${PAGED_N}`);
+    await bodyRows(page).last().getByRole("rowheader").getByRole("link").focus();
+    await page.keyboard.press("Tab");
+    await expect(pager(page).getByRole("link", { name: "Previous page" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/[?&]page=2(&|$)/);
   });
 });
 
