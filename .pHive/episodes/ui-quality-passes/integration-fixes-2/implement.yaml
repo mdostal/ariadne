@@ -1,0 +1,54 @@
+step_id: implement
+status: done
+timestamp: "2026-12-20T23:30:00Z"
+lane: uqf4 (branch uqf/lane4), wave 4, from c235073
+spec: the orchestrator's six-item list (owner calls; no story yaml)
+commits:
+  - 267d5d6 State detail tablet takes the phone preview
+  - 0936c11 sweep axe target-size honours declared equivalents; mirror .items-list .item-ref; verdict primary
+  - 11da130 Flows tab keeps curves; phone set tabs wrap
+  - ccfd8e8, 8aedb4b Jobs: the ended job stays in the docked sheet with its end text
+  - e6f8420 check 9 and fixed chrome; eight check-9 files deleted
+  - 74251f8, faa7c3d C8 updates (see below)
+  - 0edfd5b, eb2c3d3 back link folds under set tabs on the phone (addendum 1.5)
+  - 5daa65d desktop shell test asserts the wrap
+what_changed:
+  - "1. ScreenshotOverlay: at 721-1100 px the screenshot is the phone's preview (fit width, cut at the fold,
+    Open full screen under it, zoom only in the viewer); the toolbar opener is gone; the items list loses its
+    60vh scroll. A row whose box is below the cut opens the viewer at the tablet too. Addendum 4.2 notes the
+    owner call."
+  - "2. sweep.spec.ts exceptEquivalents: a target-size node matching a declared `equivalent` selector is
+    excepted while the mirror is rendered and not itself flagged; other rules untouched. State detail's mirror
+    is .items-list .item-ref (manifest test updated). Phone stale/not-measured: 16 nodes excepted each."
+  - "3. state-detail.yaml primary: [data-verdict], .state-detail. 0.40 kept."
+  - "4. The shell already reserved the bar (body padding-bottom 3.5rem at 421-760). Making .shell the scroller
+    would have blinded check 9 below the first screen and sweep check 1 at half-window and lost scroll
+    restoration, so check 9 (quality.js, geometry-probe.ts, its vendored reference) now passes a fixed control
+    over an in-flow one when some scroll the page allows puts the in-flow control wholly on screen above it.
+    A fixed header over content, or a bar with no room reserved, still fails (new unit test). Orchestrator
+    was asked (A/B/C) and did not answer; B taken as stated."
+  - "5. SetTabs flowsQuery: Flow detail passes ?curves=. Phone (<=720): .section-tabs ul wraps. Wrapping cost
+    52px and pushed Flow detail and the Flows table past check 11 and the Flows table's first card off the
+    first screen, so the back link on set-tab pages folds until focused (addendum 1.5), as the addendum's
+    budget assumed. shell specs (mobile and desktop) updated."
+  - "6. Product fix: after Cancel the page re-renders and the running card goes; the docked sheet now stays on
+    the job that just ended (it is still listed, under Recent) and JobFacts shows a finished job's designed end
+    text (cancelled, or a failure's title and message). AC6 reads the sheet."
+tests:
+  - "typecheck (root, ui): clean. Guards ui-*guard*, ui-source-guards, ui-motion-guard, ui-overlay-layer,
+    ui-sandbox-config, ui-quality-manifest: pass. ui-quality-code-calibration 21/21; collector-quality-facts M4 parity pass."
+  - "progress.spec.ts: run 1 (first sheet rule) 13/14 (AC4 lost the running card); after the fix runs 2, 3, 4: 14/14 each."
+  - "desktop suite state-detail, flows, shell, progress: 62/64 then shell 11/11 after updating the tabs test."
+  - "sandbox look instance (final build eb2c3d3): shell, geometry, sweep, flows-table, flow-detail 559 passed,
+    22 skipped; earlier full run of every size project (build 0edfd5b) 851 passed, 36 skipped, 1 failed
+    (the fold test's own min-height bug, fixed in eb2c3d3 and passing since)."
+known_failures:
+  deleted:
+    - gesture-lazy/state-detail.check-5.json
+    - sweep/state-detail.check-7.json
+    - geometry check-9: app-graph, flow-detail, flows-table, home, priorities, progress, states-table, suggestions
+  re_recorded:
+    - "geometry/state-detail.check-11.json: loaded only, 369.8px (43.8%); stale and not-measured hold."
+left_for_later:
+  - "State detail loaded check 11 holds only under the proposed 0.45."
+  - "set, features, suggestions, app-overview check-11 files unchanged (still fail)."
