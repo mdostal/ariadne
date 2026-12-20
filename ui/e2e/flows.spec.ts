@@ -106,6 +106,8 @@ async function open(page: Page, url: string): Promise<void> {
 
 const row = (page: Page, id: string): Locator => page.locator(`tr[data-flow-id="${id}"]`);
 const cell = (page: Page, id: string, member: string, col: string): Locator => row(page, id).locator(`td[data-member="${member}"][data-col="${col}"]`);
+/** A cell's text as the table shows it: innerText, without its card label (mobile-flows-table: shown on cards only). */
+const SHOWN = { useInnerText: true } as const;
 const stepRow = (page: Page, n: number): Locator => page.locator(`tr[data-step="${n}"]`);
 const title = (id: string): string => STATES.find((s) => s.id === id)?.title ?? "";
 
@@ -126,11 +128,12 @@ test.describe("Flows table", () => {
     await expect(publish.locator("th a")).toHaveText("Publish a campaign");
     await expect(publish.locator("th a")).toHaveAttribute("href", `${FLOWS}/publish-campaign?curves=none`);
     await expect(publish.locator(".flow-id")).toHaveText("publish-campaign");
-    await expect(publish.locator('[data-kind-tag="config"]')).toHaveText("config");
-    await expect(row(page, "sugg-4be1a09c").locator("[data-kind-tag]")).toHaveText("accepted suggestion");
-    await expect(row(page, "invite-accept").locator("[data-kind-tag]")).toHaveText("joined");
+    // The Kind cell (mobile-flows-table: the name cell holds a second copy of the tag, shown on cards only).
+    await expect(publish.locator('td[data-col="kind"] [data-kind-tag="config"]')).toHaveText("config");
+    await expect(row(page, "sugg-4be1a09c").locator('td[data-col="kind"] [data-kind-tag]')).toHaveText("accepted suggestion");
+    await expect(row(page, "invite-accept").locator('td[data-col="kind"] [data-kind-tag]')).toHaveText("joined");
     for (const m of ["desktop", "tablet", "mobile"]) {
-      await expect(cell(page, "publish-campaign", m, "status")).toHaveText("resolved");
+      await expect(cell(page, "publish-campaign", m, "status")).toHaveText("resolved", SHOWN);
       await expect(cell(page, "publish-campaign", m, "path.steps")).toContainText("5 steps");
       await expect(cell(page, "publish-campaign", m, "path.clicks")).toContainText("4 clicks");
       await expect(cell(page, "publish-campaign", m, "path.typing")).toContainText("11 chars");
@@ -152,7 +155,7 @@ test.describe("Flows table", () => {
     expect(await page.locator('tr[data-kind="auto"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-flow-id")))).toEqual(AUTO);
     const link = row(page, `auto:${W1}`).locator("th a");
     await expect(link).toHaveAttribute("href", `${FLOWS}/auto%3A${W1}?curves=none`);
-    await expect(row(page, `auto:${W1}`).locator("[data-kind-tag]")).toHaveText("auto");
+    await expect(row(page, `auto:${W1}`).locator('td[data-col="kind"] [data-kind-tag]')).toHaveText("auto");
     await link.click();
     await page.waitForURL(new RegExp(`/flows/auto%3A${W1}`));
     await expect(page.locator("h1")).toHaveText("Step 1 of 3");
@@ -185,8 +188,8 @@ test.describe("Flows table", () => {
     await expect(page.locator("[data-legend-relative] .scale-legend-title")).toHaveText("relative within each viewport");
     await expect(page.locator("[data-legend-score]")).toHaveCount(0);
     for (const m of ["desktop", "tablet", "mobile"]) {
-      await expect(cell(page, "publish-campaign", m, "family:path")).toHaveText("not yet calibrated");
-      await expect(cell(page, "publish-campaign", m, "complexity")).toHaveText("not yet calibrated");
+      await expect(cell(page, "publish-campaign", m, "family:path")).toHaveText("not yet calibrated", SHOWN);
+      await expect(cell(page, "publish-campaign", m, "complexity")).toHaveText("not yet calibrated", SHOWN);
       await expect(page.locator(`th[data-sort-col="m${FLW_MEMBERS.findIndex((x) => x.name === m)}:path.steps"] [data-tag]`)).toHaveText("relative");
     }
   });
@@ -197,7 +200,7 @@ test.describe("Flows table", () => {
     await expect(page.locator('tbody [data-palette="score"]')).toHaveCount(0);
     await expect(cell(page, "publish-campaign", "desktop", "path.steps").locator('[data-palette="relative"]')).toHaveCount(1);
     await expect(page.locator("[data-legend-score]")).toContainText(TEST_CURVES);
-    await expect(cell(page, "publish-campaign", "desktop", "family:path")).toHaveText("not yet calibrated");
+    await expect(cell(page, "publish-campaign", "desktop", "family:path")).toHaveText("not yet calibrated", SHOWN);
   });
 
   test("AC3: a curves version anchoring path.steps at desktop switches only those cells to the score palette", async ({ page }) => {
@@ -217,7 +220,7 @@ test.describe("Flows table", () => {
     // The desktop Path cost family now has a score (one calibrated leaf), with its "basic average" tag.
     await expect(cell(page, "publish-campaign", "desktop", "family:path").locator('[data-palette="score"]')).toHaveCount(1);
     await expect(cell(page, "publish-campaign", "desktop", "family:path")).toContainText("basic average");
-    await expect(cell(page, "publish-campaign", "tablet", "family:path")).toHaveText("not yet calibrated");
+    await expect(cell(page, "publish-campaign", "tablet", "family:path")).toHaveText("not yet calibrated", SHOWN);
     await expect(page.locator("[data-legend-score]")).toContainText(FLOW_CURVES);
     await expect(page.locator("[data-legend-relative] .scale-legend-title")).toHaveText("relative within each viewport");
   });
@@ -233,7 +236,7 @@ test.describe("Flows table", () => {
       await expect(td.locator("[data-palette]")).toHaveCount(0);
     }
     await expect(row(page, "invite-accept").locator('td[data-member="tablet"][data-status="not-found"]')).toContainText(JOINED_ERROR);
-    await expect(cell(page, "invite-accept", "desktop", "status")).toHaveText("resolved");
+    await expect(cell(page, "invite-accept", "desktop", "status")).toHaveText("resolved", SHOWN);
   });
 
   test("a per-flow engine failure reads 'failed' with no colour, never the raw error", async ({ page }) => {
