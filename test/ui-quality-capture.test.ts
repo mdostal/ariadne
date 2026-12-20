@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { instanceHash, KEY_VARS } from '../scripts/ui-quality/judge-session.ts';
 import { fillRoute, loadManifest, readYaml, REPO_ROOT as MANIFEST_REPO_ROOT, SIZES_PATH, VIEWS_DIR } from '../scripts/ui-quality/manifest.ts';
 import {
-  ALLOWED_ACTS, CAPTURE_SIZES, checkScenario, DENSITY_QUERY, deviceString, GenError, generateScenarios, parseSeedIndex,
+  ALLOWED_ACTS, CAPTURE_SIZES, checkScenario, DENSITY_QUERY, deviceString, FULL_LOOK_STOPS, GenError, generateScenarios, parseSeedIndex,
   readSeedIndex, scenarioActs, writeScenarios,
 } from '../scripts/ui-quality/gen-scenarios.ts';
 import {
@@ -119,7 +119,23 @@ const cap = at("--captures");
 fs.mkdirSync(cap, { recursive: true });
 const vs = c.viewportSize || [w, h];
 if (!c.noViewport) fs.writeFileSync(path.join(cap, "viewport-0.png"), png(vs[0], vs[1]));
-fs.writeFileSync(path.join(cap, "full.png"), png(c.fullWidth || w + 200, h + 1500));
+// A touch size's scenario ends with a look (VQM-08): real, decodable viewport PNGs under full/, one per stop
+// (solid, a shade per stop, the path tail in a tEXt chunk), and the scroll positions in the stdout report.
+const zlib = require("node:zlib");
+const scen = JSON.parse(fs.readFileSync(argv[1], "utf8").split("\\n").slice(1).join("\\n"));
+const lookDo = scen.steps[2] && scen.steps[2].do.look !== undefined ? scen.steps[2].do : null;
+const chunk = (type, body) => { const h = Buffer.alloc(8); h.writeUInt32BE(body.length, 0); h.write(type, 4, "latin1"); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(Buffer.concat([h.subarray(4), body])) >>> 0, 0); return Buffer.concat([h, body, crc]); };
+const realPng = (pw, ph, shade) => { const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(pw, 0); ihdr.writeUInt32BE(ph, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((pw * 3 + 1) * ph, shade); for (let y = 0; y < ph; y++) raw[y * (pw * 3 + 1)] = 0;
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", ihdr), chunk("tEXt", Buffer.from("m\\0" + device + argv[1].slice(-40))), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]); };
+const cssH = Number(m[2]), pageH = c.lookPageHeight || cssH * 2;
+const scroll = lookDo ? lookDo.stops.map((f) => ({ top: f * (pageH - cssH), scrollHeight: pageH, clientHeight: cssH })) : null;
+if (lookDo) {
+  fs.mkdirSync(path.join(cap, "full"), { recursive: true, mode: 0o700 });
+  lookDo.stops.forEach((f, k) => { if (k !== c.lookSkip) fs.writeFileSync(path.join(cap, "full", k + ".png"), realPng(w, h, 10 * k)); });
+} else {
+  fs.writeFileSync(path.join(cap, "full.png"), png(c.fullWidth || w + 200, h + 1500));
+}
 if (c.plant) fs.writeFileSync(c.plant, "");
 const file = at("--report");
 fs.mkdirSync(file + ".steps", { mode: 0o700 });
@@ -132,7 +148,7 @@ const steps = ["Open", "Store the visible part", "Store the whole page"].map((ac
 const report = Object.assign({ schema: 1, scenario: "s", result: c.result || "pass", simman_sha: c.sha || at("--build-id"), models: { grounding: "m", verify: "m" },
   device, read_only: argv.includes("--read-only"), skip_verify: argv.includes("--skip-verify"), steps }, c.top || {});
 fs.writeFileSync(file, JSON.stringify(report), { mode: 0o600 });
-process.stdout.write(JSON.stringify({ scenario: argv[1].slice(-40), flowPassed: (c.exit || 0) === 0, steps: [] }) + "\\n");
+process.stdout.write(JSON.stringify({ scenario: argv[1].slice(-40), flowPassed: (c.exit || 0) === 0, steps: scroll ? [{}, {}, { look: { images: [], scroll } }] : [] }) + "\\n");
 process.exit(c.exit || 0);
 `;
 
@@ -278,7 +294,9 @@ describe('gen-scenarios.ts', () => {
           const q = DENSITY_QUERY[key];
           assert.equal(c.path, q === undefined ? route : `${route}${route.includes('?') ? '&' : '?'}${q}`);
           assert.equal(c.dir, `${e.id}/${ps}/${size}/light`);
-          assert.deepEqual(c.scenario.steps.map((s) => s.do), [{ goto: c.path }, { capture: 'viewport-0', viewport: true }, { capture: 'full' }]);
+          // [VQM-08] at a touch size the whole page is a look at the full-page stops, stitched by capture.ts
+          const third = manifest.sizes[size]?.touch ? { look: 'full', stops: [...FULL_LOOK_STOPS] } : { capture: 'full' };
+          assert.deepEqual(c.scenario.steps.map((s) => s.do), [{ goto: c.path }, { capture: 'viewport-0', viewport: true }, third]);
         }
       }
     }
@@ -294,7 +312,7 @@ describe('gen-scenarios.ts', () => {
       assert.equal(mode(f), 0o600);
       const doc = readYaml(f);
       const acts = scenarioActs(doc);
-      assert.deepEqual(acts, ['goto', 'capture', 'capture'], f);
+      assert.deepEqual(acts, ['goto', 'capture', /\/(phone|tablet)\.yaml$/.test(f) ? 'look' : 'capture'], f);
       for (const a of acts) assert.ok((ALLOWED_ACTS as readonly string[]).includes(a));
       for (const banned of ['vision', 'tapRole', 'tapText', 'fill', 'wait']) assert.equal(acts.includes(banned), false);
       assert.equal(Object.hasOwn(doc as object, 'baseUrl'), false);
@@ -306,14 +324,15 @@ describe('gen-scenarios.ts', () => {
     assert.throws(() => writeScenarios(root, gen.captures), GenError);
   });
 
-  test('checkScenario refuses any act but goto and capture, an absolute goto and an unknown capture', () => {
+  test('checkScenario refuses any act but goto, capture and the full-page look, an absolute goto, an unknown capture and any other look', () => {
     const good = gen.captures[0]?.scenario;
     assert.ok(good);
     const withDo = (d: Record<string, unknown>): unknown => ({ ...good, steps: [...good.steps, { action: 'a', expected: 'e', do: d }] });
     for (const d of [{ vision: 'the button' }, { tapRole: 'Measure' }, { tapText: 'Cancel' }, { fill: '#q', value: 'x' }, { wait: 500 }]) {
       assert.throws(() => checkScenario(withDo(d)), GenError, JSON.stringify(d));
     }
-    for (const d of [{ goto: 'http://127.0.0.1:9/' }, { goto: '//evil/' }, { capture: 'other' }, { capture: 'full', width: 400 }, { capture: 'viewport-0' }]) {
+    for (const d of [{ goto: 'http://127.0.0.1:9/' }, { goto: '//evil/' }, { capture: 'other' }, { capture: 'full', width: 400 }, { capture: 'viewport-0' },
+      { look: 'other', stops: [...FULL_LOOK_STOPS] }, { look: 'full', stops: [0, 1] }, { look: 'full', stops: [...FULL_LOOK_STOPS], rubric: 'r.yaml', persona: 'p.yaml' }]) {
       assert.throws(() => checkScenario(withDo(d)), GenError, JSON.stringify(d));
     }
     assert.throws(() => checkScenario({ ...good, baseUrl: 'http://x' }), GenError);
@@ -613,6 +632,30 @@ describe('capture.ts', () => {
     // [review finding 1] a failed run leaves no image: not in the root, not in the session folder
     assert.deepEqual(pngsUnder(i.root), []);
     assert.deepEqual(pngsUnder(join(SCRATCH, 'capture-sessions', i.build)), []);
+    setControl({});
+  });
+
+  test('[VQM-08] at a touch size full.png is stitched from the look\'s viewport images; a missing or too-short look fails that run', async () => {
+    setControl({ lookPageHeight: 1700 });
+    const i = makeInstance();
+    const r = await capture(captureArgsFor(i));
+    assert.equal(r.status, 0, r.stderr);
+    for (const [size, w, h] of [['phone', 780, 3400], ['tablet', 1536, 3400]] as const) {
+      const f = join(i.root, 'home', 'loaded', size, 'light', 'full.png');
+      const buf = readFileSync(f);
+      assert.deepEqual([buf.readUInt32BE(16), buf.readUInt32BE(20)], [w, h], size);
+    }
+    // the stand-in's mouse full.png is 200 px wider than the viewport: the desktop one is still SimMan's own
+    assert.equal(readFileSync(join(i.root, 'home', 'loaded', 'desktop', 'light', 'full.png')).readUInt32BE(16), 1640);
+    for (const [c, why] of [[{ lookSkip: 5 }, /the look image full\/5\.png was not written/], [{ lookPageHeight: 20000 }, /the full page could not be stitched: rows \d+ to \d+ of the page are in no image/]] as const) {
+      setControl(c);
+      const j = makeInstance();
+      const q = await capture(captureArgsFor(j));
+      assert.equal(q.status, 4, q.stderr);
+      assert.match(q.stderr, new RegExp(`failed: home loaded phone: ${why.source}`));
+      assert.match(q.stderr, /images: 4 stored, 8 from the manifest/);
+      assert.deepEqual(pngsUnder(join(SCRATCH, 'capture-sessions', j.build)), []);
+    }
     setControl({});
   });
 

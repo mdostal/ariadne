@@ -55,8 +55,12 @@
 //     (no model call was made), names the device, has three steps, and every step image is
 //     report.json.steps/NN.png;
 //   - every step's page_origin is an instance origin [SEC MAJ-1];
+//   - at a touch size, the look's images (full/0.png to full/11.png) are each exactly the device's viewport and
+//     stitch.ts joins them into full.png with the scroll positions of the stdout report, every row of the page
+//     covered (VQM-08: a full-page screenshot drops touch emulation in Chromium and shows the mouse layout; a
+//     viewport screenshot keeps it). A stitched full.png is the viewport's width: horizontal overflow is not in it;
 //   - 0.png is exactly the device's viewport in pixels, and full.png at least that each way (a page wider than
-//     the viewport gives a wider full-page image: the horizontal overflow is part of what full.png shows);
+//     the viewport gives a wider full-page image at a mouse size: the horizontal overflow is part of what it shows);
 //   - the page's text holds no deny string and no key shape (simman-smoke.ts pageDenyHits: the server's HTML of
 //     the same path on the instance, at any status; scripts and comments dropped; tags removed as '' and as ' ';
 //     shown attributes and style text read too, style text also with its CSS escapes decoded; entities decoded and
@@ -79,7 +83,8 @@
 // content_sha256 must be the one it had before the first run, and the SimMan worktree is checked again; only then
 // are the kept runs moved into the capture root, never over an existing file (link, then unlink):
 //   <root>/<view>/<page_state>/<size>/light/0.png        the viewport image at scroll stop 0 (kind viewport)
-//   <root>/<view>/<page_state>/<size>/light/full.png     the full-page image (kind full, scroll_stop null)
+//   <root>/<view>/<page_state>/<size>/light/full.png     the full-page image (kind full, scroll_stop null); at a
+//                                                         touch size stitched from viewport images (see above)
 //   <root>/<view>/<page_state>/<size>/light/report.json  the run report that made them, with report.json.steps/
 // and every run work folder left in the session folder is deleted. Then index.json (C5) is written last, to a
 // temporary name and renamed: schema 1, build_sha, seed_id, content_sha256, simman_sha, captured_at,
@@ -120,9 +125,10 @@ import {
   checkCaptureSize, checkPageOrigins, checkRunReport, denyStrings, deviceSize, instanceOrigins, pageDenyHits, pngSize, textDenyHits,
 } from './simman-smoke.ts';
 import {
-  checkScenario, CONDITION, DENSITY_QUERY, FULL_CAPTURE, FULL_FILE, GenError, generateScenarios, readSeedIndex, SCROLL_STOP,
-  VIEWPORT_CAPTURE, VIEWPORT_FILE, writeScenarios, type PlannedCapture, type Skipped,
+  checkScenario, CONDITION, DENSITY_QUERY, FULL_CAPTURE, FULL_FILE, FULL_LOOK_STOPS, fullIsLook, GenError, generateScenarios, readSeedIndex,
+  SCROLL_STOP, VIEWPORT_CAPTURE, VIEWPORT_FILE, writeScenarios, type PlannedCapture, type Skipped,
 } from './gen-scenarios.ts';
+import { lookStops, StitchError, stitchFullPage } from './stitch.ts';
 
 // The C5 index reader lives in instance.ts (one reader for every consumer); its names are re-exported here.
 export { IMAGE_KEYS, INDEX_KEYS, INDEX_OPTIONAL_KEYS, readCaptureIndex, verifiedImages, type CaptureIndex, type IndexImage };
@@ -320,6 +326,40 @@ export function fullSizeProblem(png: Buffer, device: string): string | null {
   return got.width >= w && got.height >= h ? null : `the full capture ${FULL_FILE} is ${got.width}x${got.height}, smaller than the ${w}x${h} viewport`;
 }
 
+/**
+ * [VQM-08] At a touch size the scenario's third step is a look: <captures>/full/0.png to <n - 1>.png, one viewport
+ * image per FULL_LOOK_STOPS stop, with the scroll positions in the stdout report's third step. Each must be a
+ * file of exactly the device's viewport; they are stitched (stitch.ts) into <captures>/full.png, which must not
+ * exist yet. Any problem fails the run only.
+ */
+export function stitchLook(captures: string, out: Record<string, unknown> | null, device: string): void {
+  const d = deviceSize(device);
+  if (d === null) throw new RunFailed('the device size cannot be read');
+  const steps = out !== null && Array.isArray(out.steps) ? (out.steps as unknown[]) : [];
+  const shots: Buffer[] = [];
+  try {
+    const stops = lookStops(steps[2], FULL_LOOK_STOPS.length);
+    for (let k = 0; k < FULL_LOOK_STOPS.length; k++) {
+      const f = join(captures, FULL_CAPTURE, `${k}.png`);
+      let ok = false;
+      try {
+        ok = lstatSync(f).isFile();
+      } catch {
+        // missing
+      }
+      if (!ok) throw new RunFailed(`the look image ${FULL_CAPTURE}/${k}.png was not written`);
+      const buf = readFileSync(f);
+      checkCaptureSize(buf, 'viewport', device, `${FULL_CAPTURE}/${k}`);
+      shots.push(buf);
+    }
+    writeFileSync(join(captures, FULL_FILE), stitchFullPage(shots, stops, d.scale), { mode: 0o600, flag: 'wx' });
+  } catch (e) {
+    if (e instanceof RunFailed) throw e;
+    if (e instanceof StitchError || e instanceof Refusal) throw new RunFailed(`the full page could not be stitched: ${(e as Error).message.replace(/^refused \[[^\]]*\]: /, '')}`);
+    throw new RunFailed(`the full page could not be stitched (${(e as NodeJS.ErrnoException).code ?? 'error'})`);
+  }
+}
+
 async function runOne(
   s: Session, c: PlannedCapture, label: string,
   o: { wt: string; root: string; pin: string; st: InstanceState; origins: string[]; deny: string[]; baseUrl: string },
@@ -353,6 +393,7 @@ async function runOne(
   if (run.code !== 0 || out === null || out.flowPassed !== true) throw new RunFailed(`simman run exited ${run.code ?? run.signal}, or its report's flowPassed is not true`);
   const viewport = join(captures, `${VIEWPORT_CAPTURE}.png`);
   const full = join(captures, `${FULL_CAPTURE}.png`);
+  if (fullIsLook(c.scenario)) stitchLook(captures, out, c.device);
   for (const f of [viewport, full]) {
     let ok = false;
     try {
