@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "flows-table",
+  "check": "check-11",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "intake",
+  "recorded": "2026-12-20",
+  "note": "At phone, since integration-fixes-2 made the set tabs wrap (mobile addendum 1.6, shell.phone.tabs-wrap; the sideways row cut its last tab off): the tabs take two 44px rows (+52px). On stale the primary (.notice[data-page-state], [data-verdict], [data-ranked-flows], .context-bar .scale-legend, .flows-table) starts 362.8px down (43% of 844), over chrome_max_fraction_phone (40%); the other page states hold. The addendum's budget (2.3) paid for the second tab row by folding the breadcrumb under the set tabs (1.5); pass 3's back link (to the set, where the Members tab goes) still takes a 44px row. Needs an owner call: fold the back link under the set tabs as 1.5 says (about 52px back), or apply the proposed 0.45."
+}

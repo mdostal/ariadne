@@ -289,7 +289,7 @@ Today's h1 (1.25rem, the display face, uppercase, `globals.css:167-173`) has no 
 | 2 (target size) | `inline-link`: an anchor with `display: inline` whose parent block holds other text takes 24px | `app-graph`: `{ check: 2, selector: ".graph-canvas", rule: equivalent, mirror: ".graph-items .graph-item" }` (unchanged). `state-detail`: `{ check: 2, selector: ".ov-box", rule: equivalent, mirror: ".items-list .item-ref" }` (the mirror moves from `.items-scroll` because the phone layout drops that region's scroll; `.items-list` exists, `ScreenshotOverlay.tsx:331`) and `{ check: 2, selector: ".viewer-dialog .ov-box", rule: equivalent, mirror: ".viewer-dialog .viewer-step" }` (both added by the view story). `states-table`, `flows-table`, `viewport-compare`, `flow-detail`: none. Flow detail's thumbnail boxes stop being buttons (7.1), so the 46x7px `.ov-box` defect of decision 25 is fixed, not excepted. |
 | 4 (sticky column) | none | none. Phone: no sticky column in any of the six. Tablet: the States table's State column and the Flows table's name column stay sticky at most 34% of the width; Viewport compare and Flow detail have none. Sticky header rows are not columns. |
 | 5 (a swipe moves the page) | none | none. The two things that may take a swipe do so only after an explicit act and the check runs with both off: App graph with "Explore map" on (3.2), and the State detail viewer while open (4.1). |
-| 9 (no overlap) | none in C9. Built into the check, not C9 entries (C9's `exception_rules` holds only `inline-link` and `equivalent`): `geometry.spec.ts` exempts `.ov-box` (nested controls) and sticky headers, measuring at scroll position 0 (`CHECK9_EXEMPT`). This addendum adds nothing to either. | none |
+| 9 (no overlap) | none in C9. Built into the check, not C9 entries (C9's `exception_rules` holds only `inline-link` and `equivalent`): `geometry.spec.ts` exempts `.ov-box` (nested controls) and sticky headers, measuring at scroll position 0 (`CHECK9_EXEMPT`). This addendum adds nothing to either. Since integration-fixes-2 the check also passes a control under fixed chrome that the page can scroll to sit wholly on screen above it (the bottom bar, whose height the body reserves). | none |
 | 10 (clipped text) | none on touch; at `half-window` a `title` attribute counts as a way to read clipped text | none |
 | 11 (chrome above primary) | none | none; each view's `primary` (2.3) meets the proposed 0.45 on the fixture and with a two-line title, and each view states the title length at which it would fail |
 
@@ -576,6 +576,8 @@ Page states, phone:
 ### 4.2 Tablet layout (768)
 
 **Drawn against:** `state-detail/loaded/tablet/light/full.png` (view `state-detail`, page state `loaded`, size `tablet` 768x1024).
+
+**Changed by owner call (integration-fixes-2, 2026-12-20).** 2.2 (no check-5 exception) and the story's AC1 win over this section. At 768 the screenshot is the phone's preview: fit width, cut at the fold, "Open full screen" under it, and the zoom buttons only in the viewer. The items list loses its 60vh scroll, so the page is the only vertical scroll owner. The sketch and the statements below about the 80vh region, the toolbar zoom and the fold line inside the frame are replaced; `ui/e2e/mobile/state-detail.spec.ts` asserts the new layout.
 
 Default taken: single column, inner scroll regions kept, viewer available.
 
