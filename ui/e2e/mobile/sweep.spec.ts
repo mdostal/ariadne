@@ -7,7 +7,9 @@
 //            (pickers are found on the page, not listed in C1). Sizes: C9 check_sizes check-1.
 //   check 7  axe with the WCAG 2.2 AA tag (helpers.ts AXE_TAGS_WCAG22), in light and in dark. C9 is
 //            silent: every size the entry lists. Geometry does not change with the colour scheme, so only
-//            this check runs twice.
+//            this check runs twice. axe's target-size rule honours the view's declared `equivalent`
+//            exceptions (C1), as WCAG 2.5.8 allows: a box measured through its mirror is not a violation
+//            while the mirror is rendered and passes the rule itself (exceptEquivalents below).
 //   check 8  no console error, no page error, no failed request and no subresource answering 400 or more
 //            (the document's own status belongs to the page state: not-found answers 404). Sizes: every
 //            size the entry lists.
@@ -122,13 +124,43 @@ async function check1(page: Page, base: string, ps: PageState, notes: string[]):
   return problems;
 }
 
-/** Check 7 on one page state: the violations per scheme. */
-async function check7(page: Page, base: string, ps: PageState, out: Record<Scheme, string[]>): Promise<void> {
+/** An `equivalent` exception of the view's entry (C1): `selector` is measured through `mirror`. */
+type Equivalent = { selector: string; mirror: string };
+
+/**
+ * WCAG 2.5.8's Equivalent exception, applied to axe's target-size rule (integration-fixes-2): a node that
+ * matches (or sits inside) the selector of one of the view's declared `equivalent` exceptions is not a
+ * violation when the mirror matches at least one rendered element and no mirror element is itself a
+ * target-size violation in the same run. Every other rule, and every node outside a declared selector, is
+ * left as axe reports it. Nodes whose target cannot be found again are kept. Returns the nodes excepted.
+ */
+export async function exceptEquivalents(page: Page, violations: { id: string; nodes: string[] }[], equivalents: readonly Equivalent[]): Promise<{ violations: { id: string; nodes: string[] }[]; excepted: string[] }> {
+  const ts = violations.find((v) => v.id === "target-size");
+  if (!ts || equivalents.length === 0) return { violations, excepted: [] };
+  const keep = await page.evaluate(({ nodes, eqs }) => {
+    const find = (t: string): Element | null => { try { return document.querySelector(t); } catch { return null; } };
+    const flagged = nodes.map(find);
+    const usable = eqs.filter((q) => {
+      const mirrors = [...document.querySelectorAll(q.mirror)].filter((m) => m.getClientRects().length > 0);
+      return mirrors.length > 0 && !flagged.some((f) => f !== null && mirrors.includes(f));
+    });
+    return flagged.map((el) => el === null || !usable.some((q) => el.matches(q.selector) || el.closest(q.selector) !== null));
+  }, { nodes: ts.nodes, eqs: [...equivalents] });
+  const kept = ts.nodes.filter((_, i) => keep[i]);
+  const excepted = ts.nodes.filter((_, i) => !keep[i]);
+  const rest = violations.filter((v) => v !== ts);
+  return { violations: kept.length > 0 ? [...rest, { id: ts.id, nodes: kept }] : rest, excepted };
+}
+
+/** Check 7 on one page state: the violations per scheme, after the view's declared equivalents. */
+async function check7(page: Page, base: string, ps: PageState, out: Record<Scheme, string[]>, equivalents: readonly Equivalent[], notes: string[]): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
   await open(page, base, ps);
   for (const scheme of SCHEMES) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const v of await axe(page, AXE_TAGS_WCAG22)) out[scheme].push(`${ps.name}: ${v.id} at ${v.nodes.slice(0, 3).join(", ")}${v.nodes.length > 3 ? ` (+${v.nodes.length - 3})` : ""}`);
+    const { violations, excepted } = await exceptEquivalents(page, await axe(page, AXE_TAGS_WCAG22), equivalents);
+    if (excepted.length > 0) notes.push(`${ps.name} (${scheme}): ${excepted.length} target-size node(s) excepted through a declared equivalent`);
+    for (const v of violations) out[scheme].push(`${ps.name}: ${v.id} at ${v.nodes.slice(0, 3).join(", ")}${v.nodes.length > 3 ? ` (+${v.nodes.length - 3})` : ""}`);
   }
   await page.emulateMedia({ colorScheme: "light" });
 }
@@ -221,7 +253,10 @@ for (const view of inputs.views) {
           confirm(r, null);
         } else if (n === 7) {
           const found: Record<Scheme, string[]> = { light: [], dark: [] };
-          for (const ps of states) await check7(page, base, ps, found);
+          const equivalents = view.exceptions.filter((e) => e.rule === "equivalent").map((e) => ({ selector: e.selector, mirror: e.mirror }));
+          const notes: string[] = [];
+          for (const ps of states) await check7(page, base, ps, found, equivalents, notes);
+          for (const note of notes) testInfo.annotations.push({ type: "equivalent", description: note });
           const errors: string[] = [];
           for (const scheme of SCHEMES) {
             try {
