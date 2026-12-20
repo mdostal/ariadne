@@ -1,7 +1,7 @@
 id: drift-skeletons-error
 epic: ui-quality-passes
 title: "A route-level error panel (error.tsx), static image placeholders, and a static skeleton only on views with a measured wait of over one second"
-status: pending
+status: done
 complexity: medium
 methodology: bdd
 step: 6

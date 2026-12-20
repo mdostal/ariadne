@@ -85,7 +85,8 @@
   /* room for the tags of boxes at the very top of the page */
   padding-top: 1.1rem;
 }
-.shot-frame { position: relative; }
+/* A flat fill holds the image's reserved box while it loads (drift-skeletons-error); the image covers it. */
+.shot-frame { position: relative; background: var(--paper); }
 .shot-frame img { display: block; height: auto; }
 .shot-frame.zoom-fit { width: 100%; }
 .shot-frame.zoom-fit img { width: 100%; }
