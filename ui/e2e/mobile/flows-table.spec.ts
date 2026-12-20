@@ -199,7 +199,7 @@ assertion("flows-table.phone.kind-tag", ["phone"], async (page) => {
 assertion("flows-table.phone.card-not-found", ["phone"], async (page) => {
   await open(page, tableOf());
   const row = card(page, "Export the archive");
-  const status = row.locator('td[data-col="status"][data-status="not-found"]');
+  const status = row.locator('td[data-mi="0"][data-col="status"][data-status="not-found"]');
   await expect(status).toBeVisible();
   const badge = status.locator('[data-badge="not-found"]');
   await expect(badge).toHaveText("not found");
@@ -313,20 +313,21 @@ assertion("flows-table.phone.aria-labelled-values", ["phone"], async (page) => {
   await open(page, tableOf("loaded", "curves=none"));
   const row = card(page, "Create a report");
   const member = await page.locator("details.view-options nav[aria-label='Members'] a.tab").first().getAttribute("data-member");
+  // The card's aria snapshot: one line per value cell, in the card's order (the header row is out of the tree).
   const snapshot = await row.ariaSnapshot();
+  const announced = snapshot.split("\n").map((l) => l.match(/^\s*- (?:cell|gridcell|generic|paragraph|text)\b:? ?"?(.*?)"?:?$/)?.[1]).filter((x): x is string => !!x && !/^text: /.test(x));
   const cells = (await cardCells(row)).filter((c) => c.col !== "name");
   expect(cells.length).toBeGreaterThan(3);
-  for (const c of cells) {
+  expect(announced.length, `one entry per value cell in:\n${snapshot}`).toBe(cells.length);
+  cells.forEach((c, i) => {
     expect(c.label, `${c.col} has a card label`).not.toBe("");
-    expect(snapshot.split(c.label).length - 1, `"${c.label}" is announced once in the card`).toBe(1);
-    // Within its own cell, the label comes first, before the value's text.
-    const cellSnap = await row.locator(`td[data-mi="0"][data-col="${c.col}"]`).ariaSnapshot();
-    const firstText = cellSnap.replace(/^[\s\S]*?(?:text|cell|generic)?:?\s*"?/, "");
-    expect(cellSnap.indexOf(c.label), `${c.col}: label first`).toBeGreaterThanOrEqual(0);
-    expect(cellSnap.slice(0, cellSnap.indexOf(c.label)).replace(/[-:\s"']|cell|text|generic|paragraph|\//g, ""), `${c.col}: nothing before the label (${firstText.slice(0, 40)})`).toBe("");
-  }
+    // Its column name first, exactly once, then the value's own text.
+    expect(announced[i].startsWith(`${c.label} `), `${c.col}: "${announced[i]}" begins with "${c.label}"`).toBe(true);
+    expect(announced[i].split(c.label).length - 1, `${c.col}: "${c.label}" once`).toBe(1);
+    expect(announced[i].length).toBeGreaterThan(c.label.length + 1);
+  });
   // The member it belongs to is named (the status label).
-  expect(snapshot).toContain(`Status · ${member}`);
+  expect(announced[0]).toContain(`Status · ${member}`);
 });
 
 assertion("flows-table.phone.first-data-on-first-screen", ["phone"], async (page) => {

@@ -18,6 +18,9 @@
 
 /* mobile-flows-table (mobile addendum 6.1 and 6.2): layout only. The cards, the sort select, View options
    and the edge hint are the shared classes of globals.css; nothing here draws a card or animates. */
+/* The header's member row is a table row: the inbox's .group-head (display: flex, globals.css) shares the
+   class name and otherwise turns it into one cell, which stretched the name column to the row's width. */
+.flows-table tr.group-head { display: table-row; }
 /* The kind tag sits in the name cell on a card (line 1, beside the name) and in the Kind cell in the table. */
 .flow-kind-card { display: none; }
 /* The identity line is the first row of the bar at 721 px and wider (the body's first row on a phone). */
