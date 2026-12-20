@@ -1,0 +1,14 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-20T20:45:00Z"
+artifacts:
+  - .pHive/audits/visual-qa-mobile/2026-12-20T2030/report.md
+notes:
+  - "Read-only audit of the six views at phone (390x844) and tablet (768x1024) against mobile-addendum.md at b1291ba. The /hive:visual-qa procedure was run by hand as the ui-designer (story risk 1), not through the Skill tool."
+  - "Instance: look sandbox on port 3383 from build c2350736 (the build already made by another wave-4 lane from the same tip; build refused build-exists), stub deny-all, data fixture, seed_id 88105fd5. Stopped after the probes; its data folder deleted. SimMan worktree at the pin b260b746 made for the capture and removed after."
+  - "Capture: capture.ts over the six views, 108 runs, 0 failed, 216 images; phone and tablet 108 (27 page states x 2 sizes x 2 kinds). Root /pantheon/scratch/ariadne/ui-quality/captures/c2350736df11e787364add7afc6ad3d661899d9a/, copy of the phone and tablet images (re-hashed, 108 of 108 match index.json) in /pantheon/scratch/ariadne/lanes/uqf3/captures/. Extra probe images (opened disclosures, ?view=all, Map pane, viewer, 320x844, tablet viewport shots) in /pantheon/scratch/ariadne/lanes/uqf3/probe/ and tablet-screens/. Captures kept, not committed."
+  - "No key reached the capture (env -u on the five key variables; capture.ts allowlists SimMan's env). Spend ledger 67 lines before and after."
+  - "Result: 483 rows (statement x view x size; n/a not counted): 281 match, 101 carry a finding, 101 covered by the phone spec. Matched ratio 281/382 = 0.74 of rows judged from stills. 27 findings: 1 blocker, 7 major, 11 minor, 8 nit (nit is outside C12; kept in a separate block)."
+  - "Checked by script: every one of the 214 addendum names has a row except the 7 half-window names (out of scope, listed); every cited spec test exists in ui/e2e/mobile at the size cited; the 27 records validate with findings.ts validateFinding (id computed in scratch only, nit read as minor), each image_sha256 is the index entry for its view/page_state/size, build_sha matches the root, no record has an id."
+  - "Not done: full Playwright suites and npm test not run (no product file changed). No C8 file added or deleted. Story status not changed (the brief for this lane said to commit only the report and this episode)."
+  - "Left for later: VQM-08, the tablet full.png images drop touch emulation, so baseline/final grading images at touch sizes show a mouse layout; the 0.45 chrome ruling (VQM-07) and the addendum amendments in the nit records go to intake."
