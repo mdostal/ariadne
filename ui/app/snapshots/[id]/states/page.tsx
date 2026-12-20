@@ -287,8 +287,12 @@ function sortRows(rows: Row[], sort: View["sort"], scope: Scope): Row[] {
   return keyed.map((k) => k.r);
 }
 
-/** The one value a card leads with (globals.css .card-prominent); a plain cell at 721 px and wider. */
-const prominentClass = (on: boolean | undefined): string | undefined => (on ? "card-prominent" : undefined);
+/**
+ * The one value a card leads with (globals.css .card-prominent); a plain cell at 721 px and wider. Spread
+ * as a prop only when set: an undefined className is still written into the page's RSC payload, once per
+ * cell, which the C11 byte budget feels at 200 rows.
+ */
+const prominentClass = (on: boolean | undefined): { className?: string } => (on ? { className: "card-prominent" } : {});
 
 function LeafTd({ row, leafId, scope, quantiles, quantileKey, prominent }: {
   row: Row; leafId: string; scope: Scope; quantiles: LeafQuantiles | null; quantileKey: string | null; prominent?: boolean;
@@ -296,7 +300,7 @@ function LeafTd({ row, leafId, scope, quantiles, quantileKey, prominent }: {
   const c = leafCell(row, leafId, scope);
   const q = c.kind === "value" && quantileKey !== null ? quantiles?.[`${leafId}@state` as keyof LeafQuantiles]?.[quantileKey] : undefined;
   return (
-    <td data-col={leafId} data-raw={c.kind === "none" ? c.words : c.value} className={prominentClass(prominent)}>
+    <td data-col={leafId} data-raw={c.kind === "none" ? c.words : c.value} {...prominentClass(prominent)}>
       <LeafValue cell={c} unit={unitWord(leafId)} quantile={q} />
     </td>
   );
@@ -304,7 +308,7 @@ function LeafTd({ row, leafId, scope, quantiles, quantileKey, prominent }: {
 
 function FamilyTd({ fam, familyId, prominent }: { fam: ScoredFamily | undefined; familyId: string; prominent?: boolean }) {
   return (
-    <td data-col={`family:${familyId}`} className={prominentClass(prominent)}>
+    <td data-col={`family:${familyId}`} {...prominentClass(prominent)}>
       <FamilyValue fam={fam} />
     </td>
   );
@@ -312,7 +316,7 @@ function FamilyTd({ fam, familyId, prominent }: { fam: ScoredFamily | undefined;
 
 function ComplexityTd({ subject, prominent }: { subject: ScoredSubject | null; prominent?: boolean }) {
   return (
-    <td data-col="complexity" className={prominentClass(prominent)}>
+    <td data-col="complexity" {...prominentClass(prominent)}>
       <ComplexityValue subject={subject} />
     </td>
   );
