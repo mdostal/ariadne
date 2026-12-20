@@ -4,21 +4,27 @@
 (function (root) {
   'use strict';
 
-  // Sequential blue ramp (one hue, light -> dark), validated as an ordinal ramp against each
-  // surface with the dataviz validator (docs/chart.md). Dark mode is its own selection, light end
-  // first on the dark surface too, so "more complex" always reads as "more ink".
+  // The digest score (0-100, fixed bins) is neither a within-set rank nor a calibrated score, so it
+  // takes a neutral grey ramp, not a blue or an orange one: the five steps of the mobile addendum
+  // (.pHive/design/ariadne-ui-g1/mobile-addendum.md, section 10), validated for contrast there. Dark mode
+  // has its own steps, light end first on the dark surface too, so "more complex" always reads as "more
+  // ink". The other values are Pantheon tokens (ui/app/globals.css): surface = paper, text = ink,
+  // muted = steel-text, edge = steel, section = paper-raised, sectionStroke = hair, accent = brass.
   var PALETTE = {
     light: {
-      surface: '#fcfcfb', text: '#0b0b0b', muted: '#52514e', edge: '#9a9994', section: '#f0efec',
-      sectionStroke: '#d8d7d2', accent: '#eb6834',
-      bins: ['#86b6ef', '#5598e7', '#2a78d6', '#1c5cab', '#0d366b'],
+      surface: '#eaecec', text: '#1e2225', muted: '#5a636c', edge: '#6b7580', section: '#f4f5f5',
+      sectionStroke: '#c7cdd0', accent: '#a8783a',
+      bins: ['#a7a7a7', '#919191', '#6f6f6f', '#505050', '#343434'],
     },
     dark: {
-      surface: '#1a1a19', text: '#f0efec', muted: '#c3c2b7', edge: '#6b6a65', section: '#262624',
-      sectionStroke: '#383835', accent: '#d95926',
-      bins: ['#184f95', '#256abf', '#3987e5', '#6da7ec', '#b7d3f6'],
+      surface: '#14171a', text: '#e7e9ea', muted: '#98a1a8', edge: '#838d95', section: '#1b1f22',
+      sectionStroke: '#30363b', accent: '#c99a5c',
+      bins: ['#505050', '#686868', '#898989', '#a8a8a8', '#c7c7c7'],
     },
   };
+
+  /** What the colour encodes, wherever a legend names it. */
+  var SCORE_LABEL = 'digest score (uncalibrated)';
 
   /** Index of the colour bin for a 0-100 score, given the bin upper bounds. */
   function binIndex(score, bounds) {
@@ -272,7 +278,9 @@
     (opts.sections || []).forEach(function (s) { grow(s.x, s.y, s.x + s.w, s.y + s.h); });
     if (!opts.nodes.length) { minX = 0; minY = 0; maxX = 400; maxY = 100; }
     var pad = 20, headH = 64;
-    var w = Math.max(480, Math.ceil(maxX - minX + 2 * pad));
+    // The legend row (drawn below) is wider since the score label is longer: the picture is at least as wide.
+    var legendW = SCORE_LABEL.length * 5.5 + 10 + labels.reduce(function (a, l) { return a + 20 + l.length * 6; }, 0) + 52 + 66 + 15 * 5.5;
+    var w = Math.max(480, Math.ceil(legendW + 2 * pad), Math.ceil(maxX - minX + 2 * pad));
     var h = Math.ceil(maxY - minY + 2 * pad + headH);
     var ox = pad - minX, oy = pad + headH - minY;
     var out = [];
@@ -288,8 +296,8 @@
     if (opts.subtitle) out.push('<text x="' + pad + '" y="44" font-size="11" fill="' + P.muted + '">' + esc(opts.subtitle) + '</text>');
     // Legend: score bins, then heavy and dead end.
     var lx = pad, ly = 58;
-    out.push('<text x="' + lx + '" y="' + ly + '" font-size="10" fill="' + P.muted + '">Score</text>');
-    lx += 34;
+    out.push('<text x="' + lx + '" y="' + ly + '" font-size="10" fill="' + P.muted + '">' + SCORE_LABEL + '</text>');
+    lx += SCORE_LABEL.length * 5.5 + 10;
     colors.forEach(function (c, i) {
       out.push('<circle cx="' + (lx + 5) + '" cy="' + (ly - 3) + '" r="5" fill="' + c + '"/>');
       out.push('<text x="' + (lx + 13) + '" y="' + ly + '" font-size="10" fill="' + P.text + '">' + esc(labels[i]) + '</text>');
@@ -333,7 +341,7 @@
   }
 
   root.AriadneShared = {
-    PALETTE: PALETTE, binIndex: binIndex, binColors: binColors, colorFor: colorFor, binLabels: binLabels,
+    PALETTE: PALETTE, SCORE_LABEL: SCORE_LABEL, binIndex: binIndex, binColors: binColors, colorFor: colorFor, binLabels: binLabels,
     nodeSize: nodeSize, parseFilter: parseFilter, matchTerm: matchTerm, matchAll: matchAll,
     flowsByNode: flowsByNode, search: search, renderSvg: renderSvg, OPS: OPS,
     LABEL_BOX: LABEL_BOX, elkGraph: elkGraph, readElk: readElk,

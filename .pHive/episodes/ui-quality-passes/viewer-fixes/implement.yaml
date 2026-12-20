@@ -1,0 +1,20 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-20T00:00:00Z"
+artifacts:
+  - src/viewer/shared.js
+  - src/viewer/viewer.js
+  - src/viewer/viewer.css
+  - src/viewer/index.html
+  - docs/chart.md
+  - test/chart-site-quality.test.ts
+  - .pHive/epics/ui-quality-passes/specs/viewer-fixes.feature
+notes:
+  - "Ramp: PALETTE.bins is the mobile addendum's section 10 ramp (light #a7a7a7..#343434, dark #505050..#c7c7c7); one SCORE_LABEL 'digest score (uncalibrated)' in shared.js feeds the legend (computed-at-build suffix kept after it), the SVG export and svg/<id>.svg. The static SVG is widened to fit the longer legend row."
+  - "Tokens: the eight custom properties per theme and PALETTE surface/text/muted/edge/section/sectionStroke/accent are ui/app/globals.css values (paper, paper-raised, hair, ink, steel-text, brass, brass-text, crit-text; edge = steel). Every border-radius is 0 but the legend swatches."
+  - "Sizes: legend, tags and footer at 0.75rem (the 10px phone legend override removed). One block @media (max-width: 720px), (pointer: coarse): controls, chips, chip number inputs, the close button, panel link buttons, the route link and sortable headers at least 44x44, 8px gaps in the filter rows and panel lists, 16px text in text fields, 24px-high footer inline links. Fine pointer above 720px unchanged (tested)."
+  - "Reduced motion: both cy.animate calls take animMs(250), 0 when prefers-reduced-motion matches at call time."
+  - "Axe fixes beyond the files_to_modify notes: the panel's scrolling controls table (.ctl) gets tabindex=0, role=region and a name (scrollable-region-focusable); #theme loses aria-label 'Toggle dark mode' so its name is its visible text 'Dark'/'Light' (label-content-name-mismatch). The toggle's behaviour is unchanged."
+  - "C8 deleted (7): viewer-graph.{check-2,check-3,viewer.axe,viewer.reduced-motion}.json, viewer-table.{check-2,check-3,viewer.axe}.json. Metric baseline 7, now 0. No guide-card file touched in this story."
+  - "Tests: test/chart-site-quality.test.ts 36/36 pass (27 before + 9 new: no-reduced-motion 250 ms, ramp values, tokens and radii, ramp and label in light and dark incl. PNG pixels and exported SVG, static SVG, Dark toggle light and dark, fine-pointer sizes). test/chart-site.test.ts + test/chart.test.ts 13/13 unchanged. Guard tests (ui-fold, ui-motion, ui-network-surface, ui-source-guards) 18/18."
+  - "Not run: the whole npm test suite (brief: hours on this host)."
