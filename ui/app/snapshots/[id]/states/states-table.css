@@ -46,7 +46,7 @@
 
   /* No sticky column (5.1): the route is the card's first line, full width. The shared card rule loses
      to the table's own sticky rule on specificity, so it is restated for this table. */
-  #states-table tbody th[scope="row"] { position: static; max-width: none; }
+  #states-table tbody th[scope="row"] { position: static; max-width: none; padding: 0; border: 0; }
 
   /* Card order (5.1): route, title, coverage, then the prominent value, "n more values", the rest when
      open (in column order), and "Compare viewports" last. */

@@ -12,8 +12,11 @@
 // Not here: states-table.phone.pager-touch needs a member with more than one page of states
 // (STATES_PAGE_SIZE); the worst-case seed has none, so it runs in the existing suite on its paged fixture
 // at 390x844 with touch (e2e/states-table.spec.ts, "phone layout"). Its test here is a listed skip.
+import fs from "node:fs";
+import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readSandboxState, seedIndexPath } from "../sandbox-state";
+import { probe, sizeCheckArgs, type ProbeArgs, type ProbeResult } from "./geometry-probe";
 import { loadBrowserInputs, thresholdValue } from "./inputs";
 
 const state = readSandboxState();
@@ -425,3 +428,42 @@ assertion("states-table.tablet.page-states", "tablet", async (page) => {
   await open(page, pathOf("error"));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Could not read this snapshot");
 });
+
+// ---------- the clean checks on the table view ----------
+// geometry.spec.ts measures the route's own URL, which opens the verdict view; the table's cards and its
+// tablet layout are `?view=all`. So checks 2, 3, 9 and 10 run here on the table view (loaded, grouped,
+// one card open, not measured, partial), with the probes geometry.spec.ts uses and every number from C9.
+
+/** src/browser/quality.js (checks 2, 9 and 10), read as text as geometry.spec.ts reads it. */
+const QUALITY_SRC = fs.readFileSync(path.join(__dirname, "..", "..", "..", "src", "browser", "quality.js"), "utf8").trim();
+
+function measure(page: Page, args: ProbeArgs): Promise<ProbeResult> {
+  if (args.check === 3) return page.evaluate(probe, args);
+  return page.evaluate<ProbeResult>(`(function () { window.scrollTo(0, 0); return (${QUALITY_SRC})().probe(${JSON.stringify(args)}); })()`);
+}
+
+for (const size of ["phone", "tablet"] as const) {
+  assertion(`states-table table view: checks 2, 3, 9 and 10`, size, async (page) => {
+    const touch = inputs.sizes[size].touch;
+    const args: ProbeArgs[] = [
+      sizeCheckArgs(2, touch, num), sizeCheckArgs(3, touch, num), { check: 9, touch, overlapExempt: ".ov-box" }, { check: 10, touch },
+    ];
+    const pages: [string, string | null][] = [
+      [tableOf(), null],
+      [tableOf("loaded", `cols=${encodeURIComponent(LOADED_COLS)}&group=route`), size === "phone" ? "#states-table .card-more summary" : null],
+      [tableOf("not-measured", ""), null],
+      [tableOf("partial", ""), null],
+    ];
+    const problems: string[] = [];
+    for (const [p, open1] of pages) {
+      await open(page, p);
+      if (open1) await page.locator(open1).first().click();
+      for (const a of args) {
+        const r = await measure(page, a);
+        expect(r.broken, `${p} check-${a.check}`).toBeNull();
+        problems.push(...r.problems.map((x) => `${p} check-${a.check}: ${x}`));
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+}
