@@ -78,10 +78,30 @@
 .step-route { display: block; font-size: 0.75rem; color: var(--steel-text); }
 .step-blocked { display: block; margin-top: 0.3rem; }
 
-/* A step thumbnail: the full page scaled to the cell's width, scrolled to its box (ScreenshotOverlay, 'thumb'). */
-.ov-thumb { width: 15rem; max-width: 100%; }
-.ov-thumb .shot-scroll { max-height: 11rem; }
-.ov-thumb-missing { width: 15rem; max-width: 100%; padding: 1.4rem 0.8rem; text-align: center; }
+/* A step thumbnail (ScreenshotOverlay, 'thumb'): a static 16:9 crop around the pressed control, a link to
+   State detail. The <img> is the box (its aspect ratio reserved before the image loads); after mount its
+   object-view-box shows the crop window, and the boxes sit on a page-sized layer moved by the same window.
+   Before mount the image shows its top-left at the box's width. Where the page is shorter than the window,
+   the rest of the box is --paper-raised. Nothing scrolls inside it. */
+.ov-thumb, .ov-thumb-missing { display: block; position: relative; width: 15rem; max-width: 100%; aspect-ratio: 16 / 9; }
+.ov-thumb { overflow: hidden; background: var(--paper-raised); outline: 1px solid var(--hair); outline-offset: -1px; }
+.ov-thumb-img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+.ov-thumb-img[data-placed] { object-fit: contain; }
+.ov-thumb-page { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.ov-thumb-page:not([data-placed]) { visibility: hidden; }
+.ov-thumb .ov-box { cursor: inherit; }
+/* No screenshot: the same box, dashed, the words centred; not a link. */
+.ov-thumb-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0.4rem 0.8rem;
+  border: 1px dashed var(--steel);
+  background: var(--paper-raised);
+  color: var(--steel-text);
+  text-align: center;
+}
 
 .op-list { display: flex; flex-wrap: wrap; gap: 0.2rem 0.7rem; list-style: none; margin: 0; padding: 0; font-family: var(--font-mono); font-size: 0.8rem; }
 .op-code { font-weight: 600; }
@@ -114,17 +134,65 @@
   font-size: 0.85rem;
 }
 
+/* Tablet layout rules, 721 to 1100 px (mobile addendum 7.2): the table stays; the thumbnail column narrows
+   from 16rem to 10rem (160 px), with the same crop, link and placeholder. */
+@media (min-width: 721px) and (max-width: 1100px) {
+  .flow-steps .step-from { width: 10rem; min-width: 10rem; }
+  .ov-thumb, .ov-thumb-missing { width: 10rem; }
+}
+
+/* Phone layout, 720 px and under (mobile addendum 7.1). The card itself is the shared .card-table row of
+   globals.css; these rules only lay the cells out: the number and the action on the first line, then the
+   thumbnail at the card's width and the state link, then engine A's operators and subtotal, then B's. */
+@media (max-width: 720px) {
+  /* The page column already spaces its regions; the panel adds no margin of its own (check 11). */
+  .flow-options { margin: 0; border: 1px solid var(--hair); background: var(--paper-raised); }
+  .flow-options .view-options-body { padding: 0 0.6rem 0.6rem; }
+  .flow-options .flow-member-tabs { margin: 0; }
+  /* The choices wrap beside the label, not under it, so the closed summary stays two lines (check 11). */
+  .flow-options .view-options-summary { flex: 1 1 12rem; min-width: 0; }
+
+  .flow-steps tbody tr[data-step] { flex-flow: row wrap; column-gap: 0.6rem; }
+  /* The facts table's row-header and column rules (padding, rules, right-aligned subtotals) outrank the
+     shared card rule; on a card every cell is a plain block. */
+  .flow-steps tbody tr[data-step] > * { flex: 1 1 100%; order: 3; min-width: 0; position: static; padding: 0; border: 0; background: none; text-align: left; }
+  .flow-steps tbody tr[data-step] > .step-n { flex: none; order: 0; width: auto; }
+  .flow-steps tbody tr[data-step] > .step-action { flex: 1 1 0; order: 1; }
+  .flow-steps tbody tr[data-step] > .step-from { order: 2; width: auto; }
+  .flow-steps .step-n .card-label { display: inline; }
+  .flow-steps .step-subtotal .seconds { justify-content: flex-start; }
+  .ov-thumb, .ov-thumb-missing { width: 100%; }
+
+  /* The seam: a full-width hatched band between two segments' cards, not a card. */
+  .flow-steps tbody tr.seam-row { padding: 0; background: none; border: 0; }
+  .flow-steps tbody tr.seam-row > td {
+    padding: 0.4rem;
+    border: 1px dashed var(--ink-soft);
+    background-image: repeating-linear-gradient(45deg, var(--hair) 0 2px, transparent 2px 8px);
+    text-align: center;
+  }
+
+  /* Tiles: two columns, Engine A and B side by side, Difference full width, the two counts side by side. */
+  .flow-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+  .flow-tiles .fact-tile { min-width: 0; padding: 0.4rem 0.5rem; }
+  .flow-tiles .fact-tile :is(dt, dd) { line-height: 1.3; }
+  .flow-tiles .flow-difference { grid-column: 1 / -1; }
+  .flow-tiles .flow-total-value { display: block; font-size: 1.25rem; line-height: 1.2; }
+  .flow-tiles .seconds-label { display: block; font-size: 0.75rem; }
+  .flow-tiles .flow-difference dd { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.6rem; }
+  .flow-tiles .flow-difference .flow-total-value { display: inline; }
+  .flow-tiles .flow-difference-note { flex-basis: 100%; }
+}
+
 /* ---------- Engine A/B (G1 brief view 10c; ui-engine-ab) ---------- */
 /* Engine B's columns start with a rule, so its operators never read as A's. No colour for A against B. */
 .flow-steps th.engine-b-start, .flow-steps td.step-ops-b { border-left: 2px solid var(--hair); }
 .flow-difference .flow-total-value { font-family: var(--font-mono); }
 .flow-difference-note { display: block; margin-top: 0.2rem; }
 .flow-total-reason { display: block; margin-top: 0.2rem; }
-.engine-caveat { max-width: 60rem; font-size: 0.85rem; margin: 0.2rem 0 0.8rem; }
-
-/* Pass 3: on a narrow screen the member tabs are one scrolling row, not six full-width lines above the steps. */
-@media (max-width: 760px) {
-  .flow-member-tabs { min-width: 0; max-width: 100%; }
-  .flow-member-tabs ul { position: relative; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
-  .flow-member-tabs li { flex: none; }
+/* The engine note sits after the steps (mobile addendum 7.1); the Difference tile's "About engine B" links to it. */
+.engine-caveat { max-width: 60rem; font-size: 0.85rem; margin: 0.8rem 0; }
+.flow-tiles .flow-engine-link { margin-left: 0.4rem; white-space: nowrap; }
+@media (max-width: 720px), (pointer: coarse) {
+  .flow-tiles .flow-engine-link { min-height: 2.75rem; }
 }

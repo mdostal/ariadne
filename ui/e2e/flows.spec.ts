@@ -379,9 +379,15 @@ test.describe("Flow detail", () => {
       const img = stepRow(page, n).locator("img[data-shot]");
       await expect(img).toHaveAttribute("src", `/api/screenshot/${DESKTOP}/${froms[n - 1]}`);
       await expect(img).toHaveAttribute("alt", `Step ${n}: ${title(froms[n - 1])}, ${controls[n - 1]} outlined`);
-      expect(await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), `step ${n} thumbnail loaded`).toBe(true);
-      await expect(stepRow(page, n).locator("th[scope=row]")).toHaveText(String(n));
+      // mobile-flow-detail: the thumbnail loads lazily, so it is brought into view first.
+      await expect(img).toHaveAttribute("loading", "lazy");
+      await img.scrollIntoViewIfNeeded();
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { message: `step ${n} thumbnail loaded` }).toBe(true);
+      // The row header holds the card label "Step", shown on cards only.
+      await expect(stepRow(page, n).locator("th[scope=row]")).toHaveText(String(n), SHOWN);
       await expect(stepRow(page, n).locator("a[data-state-link]")).toHaveAttribute("href", `/snapshots/${DESKTOP}/states/${froms[n - 1]}`);
+      // The thumbnail is a pointer-only link to the same State detail (mobile-flow-detail).
+      await expect(stepRow(page, n).locator("a[data-thumb-link]")).toHaveAttribute("href", `/snapshots/${DESKTOP}/states/${froms[n - 1]}`);
     }
     for (let n = 1; n <= 4; n++) {
       await expect(stepRow(page, n).locator('.ov-box[data-kind="pressed"][data-style="solid"]')).toHaveCount(1);
@@ -391,7 +397,8 @@ test.describe("Flow detail", () => {
     const blockedBox = last.locator('.ov-box[data-kind="blocked"][data-style="hatched"]');
     await expect(blockedBox).toHaveCount(1);
     await expect(blockedBox).toHaveAttribute("data-placed", "");
-    await expect(blockedBox).toHaveAttribute("aria-label", 'blocked: button "Publish"');
+    // An outline inside the link, not a button (mobile-flow-detail): its label is data, not a name.
+    await expect(blockedBox).toHaveAttribute("data-label", 'blocked: button "Publish"');
     // AC4 as amended in execution review round 1: the risk the crawler recorded (the fixture Publish: destructive).
     await expect(last.locator("[data-blocked-text]")).toHaveText("Blocked: never pressed (destructive)");
     await expect(page.locator('[data-legend="step"] [data-legend-kind="blocked"]')).toContainText("blocked, never pressed");
@@ -474,7 +481,7 @@ test.describe("Flow detail", () => {
     await open(page, `${FLOWS}/sugg-4be1a09c?member=mobile`);
     await expect(page.locator('[data-engine="A"] [data-timing-failed]')).toHaveText(TIMING_FAILED);
     await expect(page.locator("[data-timing-label]")).toHaveCount(0);
-    await expect(stepRow(page, 1).locator('.step-ops[data-engine="A"]')).toHaveText("not timed");
+    await expect(stepRow(page, 1).locator('.step-ops[data-engine="A"]')).toHaveText("not timed", SHOWN); // without the card label (mobile-flow-detail)
     expect(await page.locator("body").innerText()).not.toContain(ENGINE_ERROR);
   });
 

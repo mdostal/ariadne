@@ -15,6 +15,10 @@
 # Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
 # 7567073, so neither is a page state here.
 # Checks left out: 4 (the steps table has no sticky column). Check 6 applies: step thumbnails.
+# mobile-flow-detail (mobile addendum 2.2, 2.3 and 7): `primary` is the addendum's, the partial notice
+# (data-page-state), the not-found panel, the fact tiles and the steps; no exceptions (the thumbnail's
+# boxes are outlines inside a link, not controls). Phone and tablet assertions:
+# ui/e2e/mobile/flow-detail.spec.ts.
 # Tests: keyboard is gated by ui/e2e/keyboard/engine-ab.spec.ts (the engine A/B part of flow detail;
 # a11y-keyboard-specs maps flows to flows-table).
 schema: 1
@@ -24,7 +28,7 @@ source: ui/app/sets/[setId]/flows/[flowId]/page.tsx
 route: /sets/{setId}/flows/{flowId}
 seed: worst-case
 page_states: { loaded: flow-detail.loaded, partial: flow-detail.partial, stale: flow-detail.stale, not-found: flow-detail.not-found }
-primary: ".flow-steps"
+primary: ".notice[data-page-state], .flow-not-found, .flow-tiles, .flow-steps"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]

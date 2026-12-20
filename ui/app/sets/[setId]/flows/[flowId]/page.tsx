@@ -10,6 +10,12 @@
 // aligned by step. No timings.B reads "engine B not measured"; a failure recorded in timingErrors adds
 // the designed reason, never the raw one.
 //
+// Phone and tablet (mobile-flow-detail, mobile addendum 7): the member tabs sit in the shared View options
+// disclosure (globals.css; at 721 px and wider it lays out inline, so the tabs show as before); the
+// partial-path notice sits above the tiles and the engine note after the steps, at every width (one DOM);
+// the Difference tile links to the engine note. The steps table becomes cards at 720 px and under
+// (FlowSteps). A member tab reached with ?member= keeps focus after the reload (autofocus).
+//
 // The flow id is checked with isFlowId (a declared slug or auto:<state id>) and the member against the
 // set's viewport names; anything else, and an id no member has, is the 404 page. Nothing is echoed.
 // Reads only through @/lib/read: loadSetViewports, loadScores per member (the tabs' statuses; cached
@@ -29,6 +35,7 @@ import { text } from "@/lib/format";
 import {
   actionWords, blockedText, controlLabel, declaredSegments, decodeFlowParam, ENGINE_B_FAILED_TEXT, ENGINE_B_MISSING_TEXT, engineTiming, flowHref,
   flowsPath, flowValue, kindTag, navigateUrl, PARTIAL_PATH_TEXT, segmentRole, segmentView, stepOperators, subtotalOf, TIMING_FAILED_TEXT,
+  viewOptionsSummary,
 } from "@/lib/flows-view";
 import { cleanBox } from "@/lib/overlay-layers";
 import { curvesParam, readCurves, readScores, type ScoresRead } from "@/lib/scores-view";
@@ -194,6 +201,11 @@ export default async function FlowDetail({ params, searchParams }: {
   const seg = segmentView(rawSteps.map((s) => s.segment), rec.path?.seams, declared);
   const steps = rawSteps.map((s, i) => ({ ...s, segment: seg.segments[i] }));
   const roles = Array.from({ length: seg.count }, (_, i) => segmentRole(scored.raw.measureConfig?.flows, flowId, i));
+  /** A member's status on its tab: null when the flow resolved there. */
+  const statusOf = (x: Member): string | null =>
+    x.record ? (x.record.status === "resolved" ? null : "not found") : x.snapshotId ? "not measured" : "not crawled";
+  // The closed View options' summary: the set (its breadcrumb link is folded on a phone), then the member and its status.
+  const optionsSummary = viewOptionsSummary([`${set.target} · ${set.role}`, `${m.name} ${m.size}`, statusOf(m) ?? "resolved"]);
   const memberHref = (x: Member): string => {
     const q = new URLSearchParams();
     q.set("member", x.name);
@@ -215,27 +227,44 @@ export default async function FlowDetail({ params, searchParams }: {
       </div>
       <SetTabs setId={set.id} target={set.target} here="flows" />
 
-      <nav className="member-tabs flow-member-tabs" aria-label="Members">
-        <ul>
-          {members.map((x) => {
-            const status = x.record ? (x.record.status === "resolved" ? null : "not found") : x.snapshotId ? "not measured" : "not crawled";
-            const words = `${x.name} ${x.size}${status ? ` · ${status}` : ""}`;
-            return (
-              <li key={x.name}>
-                {x.record ? (
-                  <a className="tab" href={memberHref(x)} aria-current={x === m ? "page" : undefined} data-member={x.name} data-member-status={status ?? "resolved"}>
-                    {words}
-                  </a>
-                ) : (
-                  <span className="tab tab-off" data-member={x.name} data-member-status={status ?? ""}>
-                    {words}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+      <div className="flow-options">
+        <details className="view-options">
+          <summary>
+            <span className="view-options-label">View options</span>{" "}
+            <span className="view-options-summary">{optionsSummary}</span>
+          </summary>
+          <div className="view-options-body">
+            <nav className="member-tabs flow-member-tabs" aria-label="Members">
+              <ul>
+                {members.map((x) => {
+                  const status = statusOf(x);
+                  const words = `${x.name} ${x.size}${status ? ` · ${status}` : ""}`;
+                  return (
+                    <li key={x.name}>
+                      {x.record ? (
+                        <a
+                          className="tab"
+                          href={memberHref(x)}
+                          aria-current={x === m ? "page" : undefined}
+                          autoFocus={x === m && asked !== undefined}
+                          data-member={x.name}
+                          data-member-status={status ?? "resolved"}
+                        >
+                          {words}
+                        </a>
+                      ) : (
+                        <span className="tab tab-off" data-member={x.name} data-member-status={status ?? ""}>
+                          {words}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          </div>
+        </details>
+      </div>
 
       {!resolved ? (
         <section className="panel flow-not-found" aria-labelledby="not-found-heading" data-not-found>
@@ -251,10 +280,8 @@ export default async function FlowDetail({ params, searchParams }: {
         </section>
       ) : (
         <>
-          <Tiles rec={rec} a={totalA} b={totalB} />
-          <EngineCaveat />
           {coverage !== undefined && coverage !== "complete" && (
-            <p className="notice" role="note" data-partial-path>
+            <p className="notice" role="note" data-partial-path data-page-state="partial">
               {PARTIAL_PATH_TEXT}
             </p>
           )}
@@ -263,6 +290,7 @@ export default async function FlowDetail({ params, searchParams }: {
               Could not read this member&apos;s graph, so the steps show no thumbnails.
             </p>
           )}
+          <Tiles rec={rec} a={totalA} b={totalB} />
           <section aria-labelledby="steps-heading" className="flow-steps-section">
             <h2 id="steps-heading" className="section-heading">
               Steps<span className="count"> {steps.length}</span>
@@ -275,6 +303,7 @@ export default async function FlowDetail({ params, searchParams }: {
               label={label}
               bLabel={bLabel}
               caption={`${name} · ${m.name} ${m.size} · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`}
+              note={<EngineCaveat />}
             />
           </section>
         </>

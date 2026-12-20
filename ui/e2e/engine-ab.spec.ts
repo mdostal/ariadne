@@ -210,7 +210,7 @@ test.describe("Flow detail: engine A and engine B", () => {
     await expect(tile(page, "B").locator("[data-timing-label]")).toHaveCount(0);
     await expect(page.locator("[data-timing-reason]")).toHaveCount(0);
     await expect(page.locator("td.step-ops-b")).toHaveCount(5);
-    for (const td of await page.locator("td.step-ops-b").all()) await expect(td).toHaveText(MISSING);
+    for (const td of await page.locator("td.step-ops-b").all()) await expect(td).toHaveText(MISSING, { useInnerText: true }); // without the card label (mobile-flow-detail)
     await expect(page.locator("[data-difference-none]")).toHaveText("needs both engines' timings · same path, two engines");
     await expect(page.locator("[data-difference-value]")).toHaveCount(0);
     await expect(page.locator(".flows-error, [data-flows-error]")).toHaveCount(0);
@@ -226,7 +226,7 @@ test.describe("Flow detail: engine A and engine B", () => {
     await expect(tile(page, "A").locator("[data-total-seconds]")).toHaveText(totalText(s.flows["sugg-4be1a09c"].timings.A.seconds));
     await expect(tile(page, "B").locator("[data-timing-failed]")).toContainText(MISSING);
     await expect(tile(page, "B").locator("[data-timing-reason]")).toHaveText(B_FAILED);
-    await expect(page.locator("td.step-ops-b")).toHaveText(MISSING);
+    await expect(page.locator("td.step-ops-b")).toHaveText(MISSING, { useInnerText: true }); // without the card label (mobile-flow-detail)
     expect(await page.locator("body").innerText()).not.toContain(reason as string);
     expect(await page.content()).not.toContain(reason as string);
     await expectAxeClean(page, "Flow detail: B failed");

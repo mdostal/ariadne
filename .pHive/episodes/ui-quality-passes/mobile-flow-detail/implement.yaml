@@ -1,0 +1,87 @@
+step_id: implement
+status: done
+timestamp: "2026-12-20T21:00:00Z"
+lane: uqf1 (branch uqf/lane1)
+commits:
+  - ed7d76e Steps as cards from one table, a static lazy 16:9 crop that links to State detail, member tabs in View options, notice above the tiles and engine note after the steps
+  - eb00814 Phone spec, desktop specs and tree snapshot follow the markup, C1 primary, card cells plain on the phone
+  - e6a5e8e Delete the check-2, check-5, check-6 and check-11 files; check-9 at half-window recorded for intake (the fixed bottom bar); summary wraps beside its label; BDD feature
+  - 4733aa8 Member tab keeps focus after the reload (focus-after-action file deleted); desktop specs read cell text without the card label
+  - e235223 crop-16-9 also measured at the 320 px reflow width
+  - (this commit) this record, story status
+what_changed:
+  - "ScreenshotOverlay.tsx, thumb variant only: the 11rem scroll region and the scroll-to-box effect are gone.
+    The thumbnail is a 16:9 box (addendum 7.1) holding the same /api/screenshot/<snapshot>/<state> image with
+    loading=\"lazy\"; after mount the crop window (cw = min(W, max(480, 4w)), ch = min(H, cw*9/16), centred on
+    the control's box, kept inside the page) is applied through React's style prop as object-view-box on the
+    img and a positioned overlay layer, so the img box itself keeps 16:9 before and after load. The boxes in a
+    thumbnail are aria-hidden spans (no button inside the link) carrying data-label; the pressed/blocked/risky
+    outlines keep their styles. With href the thumbnail is an <a> (tabIndex -1, aria-hidden; the From state
+    name is the focusable link). Missing or broken screenshot: the addendum's dashed placeholder at the same
+    reserved size. The full variant and the viewer are unchanged; thumbCrop is exported for the spec."
+  - "FlowSteps.tsx: one table serves both layouts (.facts .flow-steps .card-table). Each value cell starts with a
+    CardLabel (From state, Action, A operators[ · label], A subtotal); the row header reads Step n; the seam row
+    is .card-band; the thumbnail links to stateHref; an optional note slot renders between the table and the
+    operator key (the engine caveat)."
+  - "OperatorBreakdown.tsx exports CardLabel. EngineAB.tsx: B operators / B subtotal labels on the B cells; an
+    'About engine B ↓' link after the Difference value jumps to the engine note (id engine-note, tabIndex -1);
+    data-difference-none moved to the inner span."
+  - "page.tsx: member tabs inside the shared View options disclosure with a summary line (set, member, status);
+    the active member tab has autoFocus after a member change (keyboard focus-after-action holds); the partial
+    and graph notices sit above the tiles; the engine caveat is passed as the FlowSteps note."
+  - "flows.css, Flow detail and Engine A/B sections only: thumbnail box 15rem 16:9, placeholder, tablet
+    thumbnail column 10rem; phone: card cells reset (padding, border, sticky, alignment), order number+action
+    then thumbnail then operators, seam band full width with the hatch, tiles two columns with Difference full
+    width, View options summary wraps beside its label; target sizes on the pointer rule. Removed
+    `.ov-thumb .shot-scroll` and the old 760px member-tab scroll rule. No card or sort-select rule added; no
+    transition, animation or smooth scrolling."
+  - "test/ui-guard-exceptions.ts: style-prop line numbers moved (353, 373, 444) and two new thumb entries
+    (409 img, 410 overlay span)."
+  - "C1 scenarios/ui-quality/views/flow-detail.yaml: primary = .notice[data-page-state], .flow-not-found,
+    .flow-tiles, .flow-steps; exceptions none."
+  - "New ui/e2e/mobile/flow-detail.spec.ts (one test per named assertion, phone and tablet) and
+    .pHive/epics/ui-quality-passes/specs/mobile-flow-detail.feature."
+tests:
+  - "ui/e2e/mobile/flow-detail.spec.ts (sandbox config, phone + tablet, look instance at 4733aa8/e235223): 28 passed,
+    2 skipped (flow-detail.all.flows-tab-keeps-curves, needs a SetTabs change)."
+  - "Sandbox config --grep flow-detail at 4733aa8 (geometry, sweep, gesture-lazy, tree, this spec): 68 passed,
+    3 skipped, 1 failed (perf screenshot-budget, which needs a perf instance). On a perf instance: screenshot-budget
+    2/2 passed. Skips: the two curves skips and gesture check-5 at tablet (nothing measured: no inner region)."
+  - "Earlier sandbox run (ed7d76e): 30 passed, 2 failed (check-11 partial at phone 348.7 > 337.6; check-9 at
+    half-window); fixed / recorded in e6a5e8e."
+  - "Desktop suite e2e/flows.spec.ts + e2e/engine-ab.spec.ts + e2e/keyboard/engine-ab.spec.ts +
+    e2e/keyboard/flows.spec.ts: first run 26 passed, 4 failed, 12 did not run; after the fixes 42/42 passed."
+  - "Unit: ui-source-guards, fold, network-surface, overlay-layer, sandbox-config, manifest, thresholds, pass3-shell,
+    verdicts, flows-argv, read-flows, scorecard, quality-findings: all passed (144 + 40 + 64 + 57 in the grouped runs)."
+  - "test/ui-motion-guard.test.ts: 4 failed, pre-existing and not from this story: it flags the comment
+    'Without animation:' at ui/e2e/mobile/state-detail.spec.ts:345 (wave 2); it fails the same on the base."
+  - "ui tsc --noEmit and root npm run typecheck: clean."
+known_failures:
+  deleted:
+    - ui/e2e/known-failures/geometry/flow-detail.check-2.json
+    - ui/e2e/known-failures/geometry/flow-detail.check-11.json
+    - ui/e2e/known-failures/gesture-lazy/flow-detail.check-5.json
+    - ui/e2e/known-failures/gesture-lazy/flow-detail.check-6.json
+    - ui/e2e/known-failures/keyboard/flow-detail.keyboard.focus-after-action.json
+  added:
+    - "ui/e2e/known-failures/geometry/flow-detail.check-9.json (half-window, fix_story intake: the fixed bottom bar
+      overlaps a.ov-thumb at scroll 0; same cause as flows-table and states-table check-9)"
+  left: []
+outside_files_to_modify:
+  - "ui/e2e/keyboard/engine-ab.spec.ts: CONTROLS list follows the markup (About engine B link, no thumbnail regions or
+    buttons, From state links)."
+  - "ui/e2e/a11y-tree/snapshots/flow-detail.aria.yml: member tabs under the View options group, Difference definition
+    with the About engine B link, each From state cell a link, the engine note after the table."
+shell_requests:
+  - "SetTabs: flow-detail.all.flows-tab-keeps-curves needs the Flows tab to carry the curves parameter from Flow
+    detail; SetTabs is shared, so the assertion is test.skip with the reason."
+  - "Set tabs on the phone are one sideways row (the last tab is cut, 'Qu'); shell layout."
+  - "test/ui-motion-guard.test.ts flags a comment in e2e/mobile/state-detail.spec.ts:345 ('Without animation:'); reword
+    the comment or make the guard skip comments."
+not_met_as_written:
+  - "Named assertion flow-detail.all.flows-tab-keeps-curves is skipped (SetTabs, shell request above)."
+  - "Before hydration the thumbnail shows the page's top-left at the box width (object-fit cover), not the crop:
+    the crop needs a style value and no style attribute may be server-rendered."
+  - "The addendum's breadcrumb assumption predates the pass-3 back link; the page keeps the BackLink."
+  - "scripts/env.sh npm test does not exit 0 because of the pre-existing motion-guard failure above; the full npm test
+    and the full sandbox run were not run (lane rules: touched tests and guards only)."
