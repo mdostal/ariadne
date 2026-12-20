@@ -135,8 +135,9 @@ describe('loading the sandbox config', () => {
     const r = spawnSync(process.execPath, [join(UI, 'node_modules', '@playwright', 'test', 'cli.js'), 'test', '--config', 'playwright.sandbox.config.ts', '--list', '--reporter=list'], { cwd: UI, env: e, encoding: 'utf8', timeout: 300_000 });
     assert.equal(r.status, 0, r.stderr);
     const projects = new Set([...r.stdout.matchAll(/^\s+\[([a-z-]+)\] › /gm)].map((m) => m[1]));
-    assert.deepEqual([...projects].sort(), ['desktop', 'half-window', 'phone', 'reflow', 'tablet', 'tablet-landscape']);
-    // perf matches only e2e/perf/, which holds no spec yet; the six size projects list the sweep.
+    assert.deepEqual([...projects].sort(), ['desktop', 'half-window', 'perf', 'phone', 'reflow', 'tablet', 'tablet-landscape']);
+    // perf matches only e2e/perf/ (the Step 6 budget specs, e.g. graph-budget.spec.ts); the six size projects list the sweep.
+    assert.match(r.stdout, /\[perf\] › perf\/graph-budget\.spec\.ts:\d+:\d+ › /);
     assert.match(r.stdout, /\[phone\] › mobile\/sweep\.spec\.ts:\d+:\d+ › home check-1 at phone/);
     assert.doesNotMatch(r.stdout, /\[phone\] › mobile\/sweep\.spec\.ts:\d+:\d+ › home check-1 at tablet/, 'a size test is listed only in its own project');
   });

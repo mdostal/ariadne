@@ -84,16 +84,18 @@ export interface MeasureButtonProps {
   initialJob: PublicJob | null;
   /** Where several buttons share a page (the inbox): the set's name, read after the label by a screen reader. */
   context?: string;
+  /** The button's text when given (drift-measure-action: "Measure this snapshot"); otherwise built as below. */
+  label?: string;
 }
 
-export function MeasureButton({ id, kind, measured, initialJob, context }: MeasureButtonProps) {
+export function MeasureButton({ id, kind, measured, initialJob, context, label: givenLabel }: MeasureButtonProps) {
   const [jobId, setJobId] = useState<string | null>(initialJob?.id ?? null);
   const [initial, setInitial] = useState<PublicJob | null>(initialJob);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [posting, setPosting] = useState(false);
   const [active, setActive] = useState(initialJob !== null && !isTerminal(initialJob.state));
   const busy = posting || (jobId !== null && active);
-  const label = `${measured ? "Re-measure" : "Measure"}${kind === "set" ? " set" : ""}`;
+  const label = givenLabel ?? `${measured ? "Re-measure" : "Measure"}${kind === "set" ? " set" : ""}`;
 
   const start = async () => {
     if (busy) return;

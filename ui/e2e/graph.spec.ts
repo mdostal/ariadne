@@ -36,6 +36,8 @@ const LARGE_STATES = 1001;
 const CORRUPT_ID = "graphcorrupt-fixture-signed-out-desktop-20261123T000000Z";
 const OLD_SCHEMA_ID = "graphv1-fixture-signed-out-desktop-20261123T000000Z";
 const EXTRA_ID = "eeeeeeeeeeeeeeee";
+/** perf-graph-layout-cache (t-047): a copy of GRAPH_ID's graph that the changed-hash test edits on disk. */
+const CACHE_ID = "graphcache-fixture-signed-out-desktop-20261220T000000Z";
 const DANGLING_ID = "ffffffffffffffff";
 
 const runs = (): RunsSummary => JSON.parse(fs.readFileSync(RUNS_SUMMARY, "utf8")) as RunsSummary;
@@ -159,6 +161,7 @@ test.beforeAll(() => {
     fs.writeFileSync(path.join(dir, "graph.json"), JSON.stringify(graph));
   };
   write(GRAPH_ID, g);
+  write(CACHE_ID, { ...structuredClone(g), snapshot: { ...structuredClone(g.snapshot), id: CACHE_ID } });
   const empty = structuredClone(base);
   empty.snapshot.id = EMPTY_ID;
   empty.snapshot.crawlSet = null;
@@ -187,7 +190,7 @@ test.beforeAll(() => {
 });
 
 test.afterAll(() => {
-  for (const id of [GRAPH_ID, EMPTY_ID, LARGE_ID, CORRUPT_ID, OLD_SCHEMA_ID]) fs.rmSync(path.join(E2E_RUNS, id), { recursive: true, force: true });
+  for (const id of [GRAPH_ID, EMPTY_ID, LARGE_ID, CORRUPT_ID, OLD_SCHEMA_ID, CACHE_ID]) fs.rmSync(path.join(E2E_RUNS, id), { recursive: true, force: true });
 });
 
 // ---------- AC1 ----------
@@ -708,6 +711,216 @@ test.describe("[SEC MAJ-1] CSP", () => {
     await expect(page.locator("span#__________cytoscape_stylesheet")).toHaveCount(1);
     expect(violations).toEqual([]);
   });
+
+  test("a cached second visit (positions read from IndexedDB) raises no CSP violation (t-047)", async ({ page }) => {
+    const violations: string[] = [];
+    page.on("console", (m) => {
+      if (/Content Security Policy|Content-Security-Policy/i.test(m.text())) violations.push(m.text());
+    });
+    page.on("pageerror", (e) => violations.push(`pageerror: ${e.message}`));
+    await page.addInitScript(() => {
+      document.addEventListener("securitypolicyviolation", (e) => console.error(`Content-Security-Policy violation: ${e.violatedDirective} ${e.blockedURI}`));
+    });
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "hit");
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "0");
+    await clickNode(page, synthetic.states[1].id);
+    await page.getByRole("button", { name: "Fit" }).click();
+    await page.keyboard.press("Escape");
+    expect(violations).toEqual([]);
+  });
+});
+
+// ---------- perf-graph-layout-cache (t-047): positions kept in the browser by the graph's hash ----------
+// Spec: .pHive/epics/ui-quality-passes/specs/perf-graph-layout-cache.feature. Each test has a fresh
+// browser context (an empty IndexedDB); a second visit in the same test reuses it on purpose.
+
+test.describe("[t-047] the layout position cache", () => {
+  const DB = "ariadne-graph-layout";
+  const STORE = "positions";
+  type Entry = { key: string; n: unknown; xy: unknown; at: number };
+
+  /** Every stored entry, read in the page. */
+  const entries = (page: Page): Promise<Entry[]> =>
+    page.evaluate(
+      ([db, store]) =>
+        new Promise<Entry[]>((resolve, reject) => {
+          const open = indexedDB.open(db);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const d = open.result;
+            if (!d.objectStoreNames.contains(store)) {
+              d.close();
+              return resolve([]);
+            }
+            const req = d.transaction(store, "readonly").objectStore(store).getAll();
+            req.onsuccess = () => {
+              d.close();
+              resolve(req.result as Entry[]);
+            };
+            req.onerror = () => reject(req.error);
+          };
+        }),
+      [DB, STORE] as const,
+    );
+  /** Replaces the `xy` and `n` of every stored entry. */
+  const spoil = (page: Page, xy: unknown, n?: number) =>
+    page.evaluate(
+      ([db, store, xy, n]) =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open(db);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const d = open.result;
+            const tx = d.transaction(store, "readwrite");
+            const os = tx.objectStore(store);
+            const all = os.getAll();
+            all.onsuccess = () => {
+              for (const e of all.result as Entry[]) os.put({ ...e, xy, n: n ?? e.n });
+            };
+            tx.oncomplete = () => {
+              d.close();
+              resolve();
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      [DB, STORE, xy, n ?? null] as const,
+    );
+
+  test("first visit: one layout, stored in the browser only; second visit: no worker, no layout, the same positions", async ({ page }) => {
+    const workers: Worker[] = [];
+    page.on("worker", (w) => workers.push(w));
+    const writes: string[] = [];
+    page.on("request", (r) => {
+      if (!["GET", "HEAD"].includes(r.method())) writes.push(`${r.method()} ${r.url()}`);
+    });
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+    expect(workers.length, "the first visit started the layout worker").toBe(1);
+    const first = await canvas(page).getAttribute("data-node-positions");
+    const stored = await entries(page);
+    expect(stored.map((e) => e.key)).toEqual([expect.stringMatching(/^graph-[0-9a-f]{64}$/)]);
+    expect(stored[0].n).toBe(synthetic.states.length);
+
+    workers.length = 0;
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "hit");
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "0");
+    await expect(page.locator("[data-graph-status]")).toContainText(`Laid out ${plural(synthetic.states.length, "state")} from the layout this browser saved earlier.`);
+    await expect.poll(() => canvas(page).getAttribute("data-node-positions")).toBe(first);
+    expect(workers, "no worker on the cached visit").toEqual([]);
+    expect(writes, "the graph page sends no write request").toEqual([]);
+    expect((await entries(page)).length).toBe(1);
+  });
+
+  test("a changed graph (a state added) runs the layout again and stores it under the new hash", async ({ page }) => {
+    const file = path.join(E2E_RUNS, CACHE_ID, "graph.json");
+    const original = fs.readFileSync(file, "utf8");
+    try {
+      await openGraph(page, CACHE_ID);
+      await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+      const [before] = (await entries(page)).map((e) => e.key);
+
+      const g = JSON.parse(original) as Graph;
+      g.states.push({ ...structuredClone(g.states[2]), id: "c0c0c0c0c0c0c0c0", route: "/added", title: "Added state", parent: g.states[0].id, depth: 1 } as State);
+      fs.writeFileSync(file, JSON.stringify(g));
+      await openGraph(page, CACHE_ID);
+      await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+      await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+      await expect(canvas(page)).toHaveAttribute("data-state-nodes", String(g.states.length));
+      const keys = (await entries(page)).map((e) => e.key);
+      expect(keys).toHaveLength(2);
+      expect(keys).toContain(before);
+      // The new hash's entry is used on the next visit.
+      await openGraph(page, CACHE_ID);
+      await expect(canvas(page)).toHaveAttribute("data-layout-runs", "0");
+    } finally {
+      fs.writeFileSync(file, original);
+    }
+  });
+
+  test("stored positions that cannot be used (malformed, too few, wrong count) fall back to the layout; never markup", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+    const n = synthetic.states.length;
+    const bad: [string, unknown, number?][] = [
+      ["text, not numbers", Array.from({ length: 2 * n }, () => '<img src=x onerror="window.__cacheXss=1">')],
+      ["a string", '<script>window.__cacheXss=1</script>'],
+      ["too few positions", Array.from({ length: 2 * (n - 1) }, (_, i) => i)],
+      ["a count that differs from the nodes", Array.from({ length: 2 * (n + 1) }, (_, i) => i), n + 1],
+      ["not finite", Array.from({ length: 2 * n }, () => null)],
+    ];
+    for (const [what, xy, count] of bad) {
+      await spoil(page, xy, count);
+      await openGraph(page, GRAPH_ID);
+      await expect(canvas(page), what).toHaveAttribute("data-layout-runs", "1");
+      await expect(canvas(page), what).toHaveAttribute("data-layout-cache", "stored");
+      await expect(page.locator("[data-graph-status]"), what).toContainText(`Laid out ${plural(n, "state")} in `);
+      expect(await page.evaluate(() => (window as { __cacheXss?: number }).__cacheXss), what).toBeUndefined();
+      await expect(page.locator("[data-graph-view] img"), what).toHaveCount(0);
+      // The fallback overwrote the entry with good positions.
+      const [e] = await entries(page);
+      expect(e.n, what).toBe(n);
+      expect(Array.isArray(e.xy) && (e.xy as unknown[]).length === 2 * n && (e.xy as unknown[]).every((v) => typeof v === "number"), what).toBe(true);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test("with no IndexedDB the layout runs on every visit and the page shows no error", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "indexedDB", {
+        configurable: true,
+        get() {
+          throw new DOMException("storage is blocked", "SecurityError");
+        },
+      });
+    });
+    for (let visit = 1; visit <= 2; visit++) {
+      await openGraph(page, GRAPH_ID);
+      await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+      await expect(canvas(page)).toHaveAttribute("data-layout-cache", "off");
+      await expect(page.locator("[data-graph-status]")).toContainText(`Laid out ${plural(synthetic.states.length, "state")} in `);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test("the 4,000-edge cap counts the edges the layout uses: 4,001 inferred edges are drawn, left out of the layout (t-047, B8)", async ({ page }) => {
+    const id = "graphwide-fixture-signed-out-desktop-20261220T000000Z";
+    const dir = path.join(E2E_RUNS, id);
+    const g = structuredClone(base);
+    g.snapshot.id = id;
+    g.snapshot.crawlSet = null;
+    const ids = g.states.map((st) => st.id);
+    const extra = 4001;
+    for (let k = 0; k < extra; k++) {
+      const from = ids[k % ids.length];
+      const to = ids[(k + 1 + Math.floor(k / ids.length)) % ids.length];
+      g.edges.push({ from, to, action: { type: "click", controlKey: null, value: null }, label: `link ${k}`, activated: false, risk: null, targetUrl: null, note: "inferred-from-href" });
+    }
+    const drawn = drawnEdges(g);
+    const inferred = drawn.filter((e) => e.note === "inferred-from-href").length;
+    expect(drawn.length).toBeGreaterThan(4000);
+    expect(drawn.length - inferred).toBeLessThanOrEqual(4000);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, "graph.json"), JSON.stringify(g));
+    try {
+      await openGraph(page, id);
+      await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+      await expect(canvas(page)).toHaveAttribute("data-edges", String(drawn.length));
+      await page.getByRole("checkbox", { name: /Show inferred edges/ }).check();
+      await expect(canvas(page)).toHaveAttribute("data-visible-inferred", String(inferred));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 // =====================================================================================================
@@ -929,7 +1142,8 @@ test.describe("[ui-graph-color-filter] colour by and filters", () => {
     await expect(page).toHaveURL(/[?&]band=25(&|$)/);
     console.log(`[perf] graph filter ${await canvas(page).getAttribute("data-filter-ms")} ms for ${S.length} states`);
 
-    // A reload restores the filters from the URL.
+    // A reload restores the filters from the URL (and reads the positions back from the browser, t-047).
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
     await page.reload();
     await expect(canvas(page)).toHaveAttribute("data-layout", "ready", { timeout: 60_000 });
     await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${keptIds.length} of ${S.length}`);
@@ -961,7 +1175,9 @@ test.describe("[ui-graph-color-filter] colour by and filters", () => {
     await pickColor(page, "");
     await expect(page.locator('[data-filter="band"]')).toBeDisabled();
     await expect(page.locator("[data-band-note]")).toHaveText("Colour by a raw leaf to filter by its quantile band.");
-    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+    // perf-graph-layout-cache (t-047): after the reload above the positions came from this browser's
+    // cache, so this page load ran no layout, and the colour and filter changes since added none.
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "0");
   });
 
   test("filter, colour and scope parameters are allowlisted and never echoed", async ({ page }) => {

@@ -9,8 +9,14 @@
 //
 // Layout: elkjs in a Web Worker (ui/lib/graph-layout.ts), applied as Cytoscape positions (the 'preset'
 // layout). Nothing lays out on the main thread. The list is usable while the worker runs. Past
-// MAX_NODES states or MAX_EDGES edges the canvas is not drawn at all (the list and details still work),
-// and a layout that has not finished after LAYOUT_TIMEOUT_MS is stopped the same way.
+// MAX_NODES states, MAX_EDGES performed edges or MAX_DRAWN_EDGES edges in all the canvas is not drawn at
+// all (the list and details still work), and a layout that has not finished after LAYOUT_TIMEOUT_MS is
+// stopped the same way. Inferred edges are drawn but left out of the layout's input (t-047).
+//
+// Position cache (perf-graph-layout-cache, t-047): the positions are kept in this browser's IndexedDB
+// under a SHA-256 of `layoutKey`. A visit that finds them starts no worker; data-layout-runs counts real
+// worker layouts only (0 on such a visit), and data-layout-cache says what the cache did: "hit" (read),
+// "stored" (laid out, then written), "miss" (laid out, write pending) or "off" (no usable store).
 //
 // Encodings (never colour alone, a legend for each): node shape = start diamond / dead end octagon /
 // other ellipse; node border = coverage (solid complete, dashed partial, dotted unexplored); edge line =
@@ -76,9 +82,15 @@ import "./graph.css";
  * on dragon (docs/runs/2026-11-23-flayr-graph-view.md): flayr's 115 states / 799 edges lay out in about
  * 1.7 s; synthetic graphs of 500 / 2,000 take about 13 s and 1,000 / 4,000 about 28 s, and 1,500 /
  * 6,000 does not finish within the timeout.
+ *
+ * t-047: MAX_EDGES counts the edges the layout uses (performed ones); inferred edges are left out of ELK's
+ * input and still drawn. On flayr's desktop member 1,322 of 1,603 drawn edges are inferred, so the cap
+ * that hit at about 380 states (audit B8) now hits after MAX_NODES. MAX_DRAWN_EDGES bounds what Cytoscape
+ * holds in all (performed plus inferred; flayr's density gives about 10,500 at MAX_NODES).
  */
 export const MAX_NODES = 1000;
 export const MAX_EDGES = 4000;
+export const MAX_DRAWN_EDGES = 16_000;
 /** A layout still running after this is stopped and the canvas is not drawn. */
 export const LAYOUT_TIMEOUT_MS = 60_000;
 
@@ -376,7 +388,8 @@ export function AppGraph({
   const itemRefs = useRef(new Map<number, HTMLButtonElement>());
   const centerNext = useRef(false);
 
-  const tooLarge = nodes.length > MAX_NODES || edges.length > MAX_EDGES;
+  const layoutEdges = useMemo(() => edges.filter((e) => e.kind !== "inferred").length, [edges]);
+  const tooLarge = nodes.length > MAX_NODES || layoutEdges > MAX_EDGES || edges.length > MAX_DRAWN_EDGES;
   const [phase, setPhase] = useState<Phase>(tooLarge ? "too-large" : "layout");
   const [timing, setTiming] = useState<{ layoutMs: number; interactiveMs: number } | null>(null);
   const [probe, setProbe] = useState<Probe | null>(null);
@@ -464,7 +477,11 @@ export function AppGraph({
   modelRef.current = model;
   const hubRef = useRef(hub);
   hubRef.current = hub;
+  const layoutKeyRef = useRef(layoutKey);
+  layoutKeyRef.current = layoutKey;
+  /** Worker layouts this mount really ran (a visit served from the position cache runs none). */
   const layoutRuns = useRef(0);
+  const [cacheState, setCacheState] = useState<"hit" | "miss" | "stored" | "off" | null>(null);
   const [recolorMs, setRecolorMs] = useState<number | null>(null);
   const [filterMs, setFilterMs] = useState<number | null>(null);
 
@@ -485,13 +502,32 @@ export function AppGraph({
       cy.edges(".inferred").style("display", showInferredRef.current ? "element" : "none");
     };
     (async () => {
-      const [{ default: cytoscape }, { layoutInWorker }] = await Promise.all([import("cytoscape"), import("@/lib/graph-layout")]);
-      layoutRuns.current += 1;
-      const laid = await layoutInWorker(
-        { nodeRoute: nodes.map((n) => n.routeId), routes: routes.length, edges: edges.map((e) => [e.from, e.to] as const) },
-        { timeoutMs: LAYOUT_TIMEOUT_MS, signal: ac.signal },
-      );
+      const [{ default: cytoscape }, { layoutInWorker, layoutCacheKey, readCachedPositions, writeCachedPositions }] = await Promise.all([
+        import("cytoscape"),
+        import("@/lib/graph-layout"),
+      ]);
+      // The position cache first (t-047): stored positions for exactly these nodes skip the worker.
+      const t0 = performance.now();
+      const key = await layoutCacheKey(layoutKeyRef.current);
+      const cached = key ? await readCachedPositions(key, nodes.length) : null;
       if (ac.signal.aborted) return;
+      let laid: { positions: { x: number; y: number }[]; ms: number };
+      if (cached) {
+        laid = { positions: cached, ms: performance.now() - t0 };
+        setCacheState("hit");
+      } else {
+        layoutRuns.current += 1;
+        // Inferred edges are drawn but do not shape the layout (t-047).
+        const layoutInput = edges.filter((e) => e.kind !== "inferred").map((e) => [e.from, e.to] as const);
+        laid = await layoutInWorker({ nodeRoute: nodes.map((n) => n.routeId), routes: routes.length, edges: layoutInput }, { timeoutMs: LAYOUT_TIMEOUT_MS, signal: ac.signal });
+        if (ac.signal.aborted) return;
+        setCacheState(key ? "miss" : "off");
+        if (key) {
+          void writeCachedPositions(key, laid.positions).then((ok) => {
+            if (!ac.signal.aborted) setCacheState(ok ? "stored" : "off");
+          });
+        }
+      }
       const elements: ElementDefinition[] = [
         ...routes.map((r, i) => ({ group: "nodes" as const, data: { id: `r${i}`, label: r || "(no route)" }, classes: "route" })),
         ...nodes.map((n, i) => ({
@@ -692,14 +728,16 @@ export function AppGraph({
   const inferredCount = edges.filter((e) => e.kind === "inferred").length;
   const status =
     phase === "too-large"
-      ? `This graph is too large to draw here: ${count(nodes.length, "state")} and ${count(edges.length, "edge")} (the canvas draws at most ${fmt(MAX_NODES)} states and ${fmt(MAX_EDGES)} edges). The state list and details still work.`
+      ? `This graph is too large to draw here: ${count(nodes.length, "state")} and ${count(edges.length, "edge")} (the canvas draws at most ${fmt(MAX_NODES)} states, ${fmt(MAX_EDGES)} performed edges and ${fmt(MAX_DRAWN_EDGES)} edges in all). The state list and details still work.`
       : phase === "timeout"
         ? `The layout did not finish within ${LAYOUT_TIMEOUT_MS / 1000} s, so the graph is not drawn. The state list and details still work.`
         : phase === "failed"
           ? "Could not lay out this graph, so it is not drawn. The state list and details still work."
           : phase === "layout"
             ? `Laying out ${count(nodes.length, "state")}…`
-            : `Laid out ${count(nodes.length, "state")} in ${((timing?.layoutMs ?? 0) / 1000).toFixed(1)} s.`;
+            : cacheState === "hit"
+              ? `Laid out ${count(nodes.length, "state")} from the layout this browser saved earlier.`
+              : `Laid out ${count(nodes.length, "state")} in ${((timing?.layoutMs ?? 0) / 1000).toFixed(1)} s.`;
 
   return (
     <div className="graph-view" data-graph-view>
@@ -896,6 +934,7 @@ export function AppGraph({
             data-color={coloring.color}
             data-kept={kept.length}
             data-layout-runs={layoutRuns.current}
+            data-layout-cache={cacheState ?? undefined}
             data-recolor-ms={recolorMs === null ? undefined : recolorMs.toFixed(1)}
             data-filter-ms={filterMs === null ? undefined : filterMs.toFixed(1)}
             data-hub={probe?.hub}

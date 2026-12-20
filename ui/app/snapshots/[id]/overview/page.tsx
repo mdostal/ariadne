@@ -37,6 +37,8 @@ import { CoverageLabel, StaleBadge } from "../../../components/Badges";
 import { NoValue, ScorePill, ScoreScale } from "../../../components/ScoreScale";
 import "./overview.css";
 import { BackLink } from "@/app/components/BackLink";
+import { MeasureButton } from "@/app/components/MeasureButton";
+import { activeMeasureJobFor } from "@/lib/measure";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "App overview · Ariadne" };
@@ -668,9 +670,11 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
       </section>
 
       {scores.kind === "not-measured" && (
-        <p className="notice" role="note" data-not-measured>
-          Not measured yet. Run <code>ariadne measure {measureTarget}</code>, then reload.
-        </p>
+        // drift-measure-action: the Measure action in place of the CLI sentence (brief rule (f)).
+        <div className="notice" role="note" data-not-measured>
+          <p className="job-message">Not measured yet.</p>
+          <MeasureButton id={id} kind="snapshot" measured={false} label="Measure this snapshot" initialJob={activeMeasureJobFor(id)} />
+        </div>
       )}
       {scores.kind === "unsupported" && (
         <p className="notice" role="note">

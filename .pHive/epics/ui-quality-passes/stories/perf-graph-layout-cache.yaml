@@ -1,7 +1,7 @@
 id: perf-graph-layout-cache
 epic: ui-quality-passes
 title: "t-047: cache the App graph's layout positions in the browser by graphHash, so a second visit runs no layout"
-status: pending
+status: done
 complexity: medium
 methodology: bdd
 step: 6
