@@ -162,7 +162,7 @@ const KB = "__ariadneKeyboard";
  * Lists the interactive controls of the page in document order and remembers the elements in the page
  * (window[KB]) for the walk. A control is a link with href, a button, an input other than hidden, a
  * select, a textarea, a details' summary, or any element with a tabindex of 0 or more; it counts when
- * it is enabled, rendered, not inert and not inside a closed details. Of a radio group only the checked
+ * it is enabled, rendered, not inert and not inside a closed details that hides it. Of a radio group only the checked
  * radio (else the first) is a Tab stop, so only it is listed.
  */
 export async function documentControls(page: Page): Promise<Control[]> {
@@ -220,7 +220,10 @@ export async function documentControls(page: Page): Promise<Control[]> {
         if (!(d instanceof HTMLDetailsElement) || d.querySelector(":scope > summary") !== el) return false;
         const outer = d.parentElement?.closest("details:not([open])");
         if (outer) return false;
-      } else if (el.closest("details:not([open])")) {
+      } else if (el.closest("details:not([open])") && !h.checkVisibility()) {
+        // A closed details hides its content, unless its content is drawn anyway: the shared
+        // "View options" details is not a disclosure at 721 px and wider (globals.css), and Tab reaches
+        // its controls there.
         return false;
       }
       return h.checkVisibility({ visibilityProperty: true });

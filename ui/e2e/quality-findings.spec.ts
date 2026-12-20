@@ -257,6 +257,9 @@ for (const width of [1440, 390]) {
         [quality, '[data-set-tab="quality"]'],
       ]) {
         await page.goto(url);
+        // At 720 and under the States table's options sit in its closed "View options" (mobile-states-table).
+        const viewOptions = page.locator("#states-options .view-options > summary");
+        if (await viewOptions.isVisible()) await viewOptions.click();
         await page.screenshot({ path: testInfo.outputPath(`${url === quality ? "quality" : url.includes(FLAGGED.id) ? "detail" : "states"}-${width}.png`), fullPage: true });
         await checkLayout(page, control, width === 390);
         if (url === quality) {
