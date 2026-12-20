@@ -16,6 +16,7 @@
 // table gains a one-line verdict per member and a Graph link; a Quality line (loadRunQuality per member)
 // and a Flows line (the declared flows of the measured members, linking to Flow detail) follow it.
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { isFlowId, isSetId, isSnapshotId, listCrawlSets, loadRunQuality, type CrawlSetSummary, type CurvesSelection } from "@/lib/read";
 import { formatTime } from "@/lib/format";
@@ -39,15 +40,15 @@ import { flowHref } from "@/lib/flows-view";
 import { text } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
-// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
 export async function generateMetadata({ params }: { params: Promise<{ setId: string }> }): Promise<Metadata> {
   const { setId } = await params;
-  return { title: isSetId(setId) ? `Crawl set · ${setId} · Ariadne` : "Not found · Ariadne" };
+  return { title: isSetId(setId) && findSet(setId) ? `Crawl set · ${setId} · Ariadne` : "Not found · Ariadne" };
 }
 
-function findSet(setId: string): CrawlSetSummary | null {
-  return listCrawlSets().find((s): s is CrawlSetSummary => s.readable && s.id === setId) ?? null;
-}
+/** One read per request: the title and the page share it (React cache). */
+const findSet = cache((setId: string): CrawlSetSummary | null => listCrawlSets().find((s): s is CrawlSetSummary => s.readable && s.id === setId) ?? null);
 
 /**
  * This set's inbox items (pass 1, option C: the set badges expanded into an attention strip). Measure and

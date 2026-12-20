@@ -38,6 +38,7 @@
 // (scored result cached by scores.json hash and curves) and leafQuantiles once per viewport class
 // (cached by the class members' scores.json hashes).
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import {
   isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, leafQuantiles, loadGraph, stateCoverage,
@@ -63,13 +64,18 @@ import "./compare.css";
 import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
-// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
-export async function generateMetadata({ params }: { params: Promise<{ setId: string }> }): Promise<Metadata> {
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ setId: string }>; searchParams: Promise<SearchParams> }): Promise<Metadata> {
   const { setId } = await params;
-  return { title: isSetId(setId) ? `Viewport compare · ${setId} · Ariadne` : "Not found · Ariadne" };
+  const sp = await searchParams;
+  const ok = isSetId(setId) && isSnapshotId(first(sp.snapshot)) && isStateId(first(sp.state)) && switcherOf(setId, first(sp.snapshot) as string, first(sp.state) as string).kind !== "none";
+  return { title: ok ? `Viewport compare · ${setId} · Ariadne` : "Not found · Ariadne" };
 }
 
 type SearchParams = Record<string, string | string[] | undefined>;
+/** The switcher's data, read once per request: the title and the page share it (React cache). */
+const switcherOf = cache(loadSwitcher);
 type Coverage = "complete" | "partial" | "unexplored";
 
 const FAMILIES: ColumnFamily[] = familiesOf(LEAF_REGISTRY.leaves);
@@ -207,7 +213,7 @@ export default async function ViewportCompare({ params, searchParams }: {
   const colsParam = serializeCols(cols) === DEFAULT_COLS ? null : serializeCols(cols);
 
   // Same route, through the switcher's data: an unknown set, a snapshot outside it or a state not in it is a 404.
-  const switcher = loadSwitcher(setId, snapshot, state);
+  const switcher = switcherOf(setId, snapshot, state);
   if (switcher.kind === "none") notFound();
   const here = comparePath(setId);
   const selfHref = compareHref(setId, { snapshot, state, scope, curves, cols: colsParam });

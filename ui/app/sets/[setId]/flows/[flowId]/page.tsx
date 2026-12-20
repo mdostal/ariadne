@@ -49,10 +49,12 @@ import "../flows.css";
 import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
-// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
 export async function generateMetadata({ params }: { params: Promise<{ setId: string; flowId: string }> }): Promise<Metadata> {
-  const { setId, flowId } = await params;
-  return { title: isSetId(setId) && isFlowId(flowId) ? `Flow ${flowId} · ${setId} · Ariadne` : "Not found · Ariadne" };
+  const { setId, flowId: rawFlowId } = await params;
+  const flowId = decodeFlowParam(rawFlowId);
+  return { title: isFlowId(flowId) && readSet(setId) ? `Flow ${flowId} · ${setId} · Ariadne` : "Not found · Ariadne" };
 }
 
 type SearchParams = Record<string, string | string[] | undefined>;

@@ -42,10 +42,11 @@ import { MeasureButton } from "@/app/components/MeasureButton";
 import { activeMeasureJobFor } from "@/lib/measure";
 
 export const dynamic = "force-dynamic";
-// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  return { title: isSnapshotId(id) ? `App overview · ${id} · Ariadne` : "Not found · Ariadne" };
+  return { title: isSnapshotId(id) && readGraph(id) !== null ? `App overview · ${id} · Ariadne` : "Not found · Ariadne" };
 }
 
 type SearchParams = Record<string, string | string[] | undefined>;

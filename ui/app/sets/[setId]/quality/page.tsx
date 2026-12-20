@@ -12,10 +12,17 @@ import "./quality.css";
 import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
-// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
 export async function generateMetadata({ params }: { params: Promise<{ setId: string }> }): Promise<Metadata> {
   const { setId } = await params;
-  return { title: isSetId(setId) ? `Quality · ${setId} · Ariadne` : "Not found · Ariadne" };
+  if (!isSetId(setId)) return { title: "Not found · Ariadne" };
+  try {
+    loadSetViewports(setId);
+  } catch (error) {
+    if (error instanceof NotFoundError) return { title: "Not found · Ariadne" };
+  }
+  return { title: `Quality · ${setId} · Ariadne` };
 }
 
 function readQuality(member: SetViewports["viewports"][number]): QualityMember {

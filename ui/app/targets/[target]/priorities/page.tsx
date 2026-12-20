@@ -17,10 +17,11 @@ import { PrioritiesEditor, type PriorityRow } from "../../../components/Prioriti
 import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
-// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
 export async function generateMetadata({ params }: { params: Promise<{ target: string }> }): Promise<Metadata> {
   const { target } = await params;
-  return { title: isTargetSlug(target) ? `Priorities · ${target} · Ariadne` : "Not found · Ariadne" };
+  return { title: isKnownTarget(target) ? `Priorities · ${target} · Ariadne` : "Not found · Ariadne" };
 }
 
 function row(p: OverlayPriority): PriorityRow {

@@ -1164,11 +1164,12 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
   .card-table tbody tr:not(.card-band):has(a[href]):hover > th[scope="row"] { background-color: transparent; }
 }
 /* Pressed (:active, mouse, touch or key), on every pointer: the addendum's fill and ink border, text
-   unchanged; a solid button or a toggle that is on goes ink with paper text. `html` lifts these over the
-   controls' own fills and over motion.css's hover border, so a press always shows. */
+   unchanged; a solid button or a toggle that is on goes ink with paper text. `html` (and the doubled class)
+   lifts these over the controls' own fills and over motion.css's hover colours, so a press always shows. */
 html :is(.btn, button, .tab, .sort-btn, .view-switch a, .card-link, .card-head a, summary):active:not([aria-disabled="true"], .btn-solid, [aria-pressed="true"]) { background-color: var(--verdigris-soft); border-color: var(--ink); }
 html .btn:active:not([aria-disabled="true"]):not(.btn-solid):not([aria-pressed="true"]) { border-color: var(--ink); }
 html :is(.btn-solid, [aria-pressed="true"]):active:not([aria-disabled="true"]) { background-color: var(--ink); border-color: var(--ink); color: var(--paper-raised); }
+html .btn.btn:is(.btn-solid, [aria-pressed="true"]):active:not([aria-disabled="true"]) { color: var(--paper-raised); }
 
 /* Numbers: tabular in every table and card, so digits line up; a value cell of a table is right-aligned
    (a card sets its cells left again, globals.css "Table to card"). */
