@@ -50,7 +50,8 @@
   #states-table tbody tr:has(> .card-more details[open]) > td[data-col]:not([data-col="title"], [data-col="coverage"], [data-col="findings"], [data-col="compare"], [data-col="no-values"], .card-prominent) {
     display: block;
   }
-  #states-table tbody tr > td[data-col="compare"] { order: 4; }
+  /* 8px from "n more values" (the card's own gap is 4px). */
+  #states-table tbody tr > td[data-col="compare"] { order: 4; padding-top: var(--space-1); }
 
   /* A value's column name, first in its cell (the .card-label look of globals.css). */
   #states-table tbody tr > td[data-col]:not([data-col="title"], [data-col="coverage"], [data-col="findings"], [data-col="compare"], [data-col="no-values"])::before {
@@ -71,7 +72,8 @@
 /* Tablet (5.2): the table stays; the sticky State column is at most 16rem (a third of 768) and the
    Route column at least 10rem, so a route breaks every ten characters or so, not every three. */
 @media (min-width: 721px) and (max-width: 1100px) {
-  #states-table th[scope="row"] { min-width: 10rem; max-width: 16rem; }
+  /* A table cell's max-width does not cap its column, but a set width does (the route wraps anywhere). */
+  #states-table th[scope="row"] { box-sizing: border-box; width: 16rem; min-width: 10rem; max-width: 16rem; }
 }
 
 /* Target sizes: rows 44px tall and "Compare viewports" a 44px link. */

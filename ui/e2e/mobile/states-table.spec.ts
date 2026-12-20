@@ -217,8 +217,12 @@ assertion("states-table.phone.card-grouped", "phone", async (page) => {
 assertion("states-table.phone.no-sticky", "phone", async (page) => {
   for (const p of [tableOf(), tableOf("loaded", `cols=${encodeURIComponent(LOADED_COLS)}&group=route`)]) {
     await open(page, p);
+    // As check 4 counts them: rendered cells that stick to a side (a sticky header row is not a column).
     const sticky = await page.locator("#states-table").evaluate((t) =>
-      [...t.querySelectorAll("*")].filter((e) => getComputedStyle(e).position === "sticky").length);
+      [...t.querySelectorAll("th, td")].filter((e) => {
+        const cs = getComputedStyle(e);
+        return e.getClientRects().length > 0 && cs.position === "sticky" && (cs.left !== "auto" || cs.right !== "auto");
+      }).length);
     expect(sticky, p).toBe(0);
   }
   expect(num("sticky_max_fraction.phone")).toBe(0);
@@ -349,7 +353,7 @@ assertion("states-table.phone.state-error", "phone", async (page) => {
   await open(page, pathOf("error"));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Could not read this snapshot");
   for (const name of ["Retry", "Back to Sets"]) {
-    const b = await boxOf(page.getByRole("link", { name }));
+    const b = await boxOf(page.getByRole("region", { name: "Error" }).getByRole("link", { name }));
     expect(b.h, name).toBeGreaterThanOrEqual(MIN - EPS);
   }
 });
@@ -376,8 +380,12 @@ assertion("states-table.tablet.rows-44", "tablet", async (page) => {
 assertion("states-table.tablet.sticky-third", "tablet", async (page) => {
   await open(page, tableOf());
   const vw = page.viewportSize()!.width;
+  // As check 4 counts them: rendered cells that stick to a side (a sticky header row is not a column).
   const widths = await page.locator("#states-table").evaluate((t) =>
-    [...t.querySelectorAll("th, td")].filter((e) => getComputedStyle(e).position === "sticky").map((e) => e.getBoundingClientRect().width));
+    [...t.querySelectorAll("th, td")].filter((e) => {
+      const cs = getComputedStyle(e);
+      return e.getClientRects().length > 0 && cs.position === "sticky" && (cs.left !== "auto" || cs.right !== "auto");
+    }).map((e) => e.getBoundingClientRect().width));
   expect(widths.length).toBeGreaterThan(0);
   for (const w of widths) expect(w).toBeLessThanOrEqual(STICKY_TABLET * vw + EPS);
 });
