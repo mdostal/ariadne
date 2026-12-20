@@ -51,13 +51,19 @@ import { curvesParam, readCurves, readScores, selectedCurves as selectedCurvesOf
 import { AppGraph } from "../../components/AppGraph";
 import { StaleBadge } from "../../components/Badges";
 import { BackLink } from "@/app/components/BackLink";
+import { SnapshotTabs } from "@/app/components/SnapshotTabs";
 import { Verdict } from "@/app/components/Verdict";
 import { CopyLink } from "@/app/components/ExportBar";
 import { graphVerdict, hotspots } from "@/lib/verdicts";
 import { previousMember } from "@/lib/previous-crawl";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "App graph · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return { title: isSnapshotId(id) && load(id) !== null ? `App graph · ${id} · Ariadne` : "Not found · Ariadne" };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
@@ -99,30 +105,6 @@ const enc = encodeURIComponent;
 /** The page's back link (pass 1: one back link replaces the breadcrumb): the member's set, else Sets. `here` is kept for the callers. */
 function Crumbs({ set }: { here: string; set?: { href: string; label: string } }) {
   return set ? <BackLink href={set.href} label={set.label} /> : <BackLink href="/sets" label="Sets" />;
-}
-
-function SnapshotTabs({ id }: { id: string }) {
-  return (
-    <nav className="section-tabs" aria-label="Snapshot sections">
-      <ul>
-        <li>
-          <a className="tab" href={`/snapshots/${enc(id)}/states`}>
-            States
-          </a>
-        </li>
-        <li>
-          <a className="tab" href={`/snapshots/${enc(id)}/overview`}>
-            App overview
-          </a>
-        </li>
-        <li>
-          <a className="tab" href={`/graph/${enc(id)}`} aria-current="page">
-            Graph
-          </a>
-        </li>
-      </ul>
-    </nav>
-  );
 }
 
 export default async function GraphPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }) {
@@ -248,7 +230,7 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
         </span>
         {scored?.stale && <StaleBadge reason={scored.stale} remeasure />}
       </div>
-      <SnapshotTabs id={id} />
+      <SnapshotTabs id={id} here="graph" />
       {n === 0 ? (
         <>
           <section className="panel" aria-label="Empty graph">

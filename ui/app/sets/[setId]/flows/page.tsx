@@ -79,7 +79,12 @@ import { flowsVerdict, listWords, type FlowVerdictRow } from "@/lib/verdicts";
 import { Sheet, SheetLink } from "@/app/components/Sheet";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Flows · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
+export async function generateMetadata({ params }: { params: Promise<{ setId: string }> }): Promise<Metadata> {
+  const { setId } = await params;
+  return { title: readSet(setId) !== null ? `Flows · ${setId} · Ariadne` : "Not found · Ariadne" };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 

@@ -407,7 +407,7 @@ h1 {
   text-decoration: none;
   white-space: nowrap;
 }
-.primary-nav a:hover { color: var(--tab-active); }
+@media (hover: hover) { .primary-nav a:hover { color: var(--tab-active); } }
 .primary-nav a[aria-current="page"] {
   color: var(--tab-active);
   font-weight: var(--font-weight-semibold);
@@ -493,11 +493,12 @@ h1 {
   color: var(--ink);
   text-decoration: none;
 }
-.goto-results a:hover, .goto-results a:focus-visible, .goto-results a[data-active] {
+.goto-results a:focus-visible, .goto-results a[data-active] {
   background: var(--verdigris-soft);
   box-shadow: inset 3px 0 0 var(--thread);
   outline-offset: -2px;
 }
+@media (hover: hover) { .goto-results a:hover { background: var(--verdigris-soft); box-shadow: inset 3px 0 0 var(--thread); } }
 .goto-detail { color: var(--steel-text); font-size: var(--text-sm); text-align: right; overflow-wrap: normal; }
 @media (max-width: 600px) { .goto-results a { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding-top: var(--space-1); padding-bottom: var(--space-1); } .goto-detail { text-align: left; } }
 .goto-hint { margin: 0; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--hair); color: var(--steel-text); font-size: var(--text-sm); }
@@ -527,7 +528,7 @@ main:focus { outline: none; }
   font-weight: var(--font-weight-semibold);
   text-decoration: none;
 }
-.back:hover { text-decoration: underline; }
+@media (hover: hover) { .back:hover { text-decoration: underline; } }
 /* A page's one way on (Not found): its own line, a 44 px target. */
 .next-step a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 
@@ -597,7 +598,7 @@ main:focus { outline: none; }
   text-decoration: none;
   white-space: nowrap;
 }
-.tab:hover { color: var(--tab-active); }
+@media (hover: hover) { .tab:hover { color: var(--tab-active); } }
 .tab[aria-current="page"] {
   color: var(--tab-active);
   font-weight: var(--font-weight-semibold);
@@ -788,7 +789,7 @@ main:focus { outline: none; }
 .item-badge { display: flex; }
 .item-text { display: flex; flex-direction: column; min-width: 0; }
 .item-title { font-weight: var(--font-weight-semibold); color: var(--ink); text-decoration: none; display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-height: 1.5rem; }
-a.item-title:hover { color: var(--madder-text); text-decoration: underline; }
+@media (hover: hover) { a.item-title:hover { color: var(--madder-text); text-decoration: underline; } }
 .item-when { font: var(--font-weight-regular) var(--text-xs) var(--font-mono); color: var(--steel-text); }
 .why { font-size: var(--text-sm); color: var(--ink-soft); }
 .item-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
@@ -832,7 +833,7 @@ details:not([open]) > :not(summary) { display: none; }
 .latest li { display: flex; flex-direction: column; gap: 0.125rem; padding: 0.375rem 0; border-top: 1px solid var(--hair); }
 .latest li:first-child { border-top: 0; }
 .latest a { display: flex; justify-content: space-between; gap: var(--space-2); min-height: 1.75rem; align-items: center; color: var(--ink); text-decoration: none; }
-.latest a:hover { color: var(--madder-text); }
+@media (hover: hover) { .latest a:hover { color: var(--madder-text); } }
 .ok-text { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--ok-text); font-size: var(--text-sm); font-weight: var(--font-weight-medium); }
 .quiet { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--steel-text); }
 .first-run { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); }
@@ -862,7 +863,7 @@ details:not([open]) > :not(summary) { display: none; }
 }
 .set-row-name { display: flex; flex-direction: column; min-width: 0; }
 .set-row-name a { font-weight: var(--font-weight-semibold); color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; min-height: 1.5rem; }
-.set-row-name a:hover { color: var(--madder-text); text-decoration: underline; }
+@media (hover: hover) { .set-row-name a:hover { color: var(--madder-text); text-decoration: underline; } }
 .set-role { font-weight: var(--font-weight-regular); color: var(--ink-soft); }
 .set-time { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--steel-text); }
 .set-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -945,7 +946,7 @@ details:not([open]) > :not(summary) { display: none; }
 
 .export-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }
 .btn-quiet { border-color: var(--hair); color: var(--ink-soft); }
-.btn-quiet:hover { border-color: var(--steel); color: var(--ink); }
+@media (hover: hover) { .btn-quiet:hover { border-color: var(--steel); color: var(--ink); } }
 .copy-wrap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .copy-said { font-size: var(--text-sm); color: var(--steel-text); }
 .copy-said:empty { display: none; }
@@ -1128,8 +1129,8 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
   color: var(--ink);
   text-decoration: none;
 }
-.row:hover { background: var(--paper); }
-.row:hover .item-title, .row:hover .row-title { color: var(--madder-text); text-decoration: underline; }
+@media (hover: hover) { .row:hover { background: var(--paper); } }
+@media (hover: hover) { .row:hover .item-title, .row:hover .row-title { color: var(--madder-text); text-decoration: underline; } }
 .row[aria-current] { background: var(--verdigris-soft); box-shadow: inset 3px 0 0 var(--thread); }
 .row:focus-visible { outline-offset: -3px; }
 .row-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
@@ -1141,6 +1142,49 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
 .lead-icon[data-tone="ok"] { background: var(--ok-bg); color: var(--ok-text); }
 .lead-icon[data-tone="warn"] { background: var(--warn-bg); color: var(--warn-text); }
 .row-plain { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4); }
+
+/* ---------- polish (polish-non-motion; mobile addendum 1.11): hover, pressed, numbers, scroll room ----------
+   Instant state changes, not motion: nothing here sets a transition or an animation. The owner's motion is
+   in motion.css (a button's sweep, bounce and squash, a row's thread, a thumbnail's lift); where it moves a
+   control, the colours below are where it lands, and where it already draws a state (a button's hover
+   fill) it is kept.
+   Hover (Portunus's pattern), only where the device can hover, so a tap never leaves a stuck hover: a
+   table row that links somewhere takes the soft verdigris fill, a card and a bordered control the
+   verdigris border, a plain link the text-safe brass (--link-pantheon). List rows (.row) keep pass 3's
+   paper fill above, so a hovered row never looks like the selected one (verdigris-soft and the thread). */
+@media (hover: hover) {
+  /* A table shown as cards (720 px and under) has a border of its own: it turns verdigris as well. */
+  tbody tr:not(.card-band):has(a[href]):hover { background-color: var(--verdigris-soft); border-color: var(--verdigris); }
+  tbody tr:not(.card-band):has(a[href]):hover > th[scope="row"] { background-color: var(--verdigris-soft); }
+  .card:has(a[href]):hover { border-color: var(--verdigris); }
+  a:not([class]):hover, .card-link:hover { color: var(--link-pantheon); }
+  :is(.member-tabs, .overview-members, .features-members, .sibling-tabs) .tab:hover, .explain > summary:hover, .goto-open:hover { border-color: var(--verdigris); }
+}
+/* Pressed (:active, mouse, touch or key), on every pointer: the addendum's fill and ink border, text
+   unchanged; a solid button or a toggle that is on goes ink with paper text. `html` (and the doubled class)
+   lifts these over the controls' own fills and over motion.css's hover colours, so a press always shows. */
+html :is(.btn, button, .tab, .sort-btn, .view-switch a, .card-link, .card-head a, summary):active:not([aria-disabled="true"], .btn-solid, [aria-pressed="true"]) { background-color: var(--verdigris-soft); border-color: var(--ink); }
+html .btn:active:not([aria-disabled="true"]):not(.btn-solid):not([aria-pressed="true"]) { border-color: var(--ink); }
+html :is(.btn-solid, [aria-pressed="true"]):active:not([aria-disabled="true"]) { background-color: var(--ink); border-color: var(--ink); color: var(--paper-raised); }
+html .btn.btn:is(.btn-solid, [aria-pressed="true"]):active:not([aria-disabled="true"]) { color: var(--paper-raised); }
+
+/* Numbers: tabular in every table and card, so digits line up; a value cell of a table is right-aligned
+   (a card sets its cells left again, globals.css "Table to card"). */
+table, .card { font-variant-numeric: tabular-nums; }
+:is(td, th).num, td[data-raw] { text-align: right; }
+
+/* Scroll room: a jump (#id), the skip link or a keyboard move never leaves its target under a sticky bar.
+   On the page's scroller: the top bar (3.5 rem; 3 rem from 421 to 760 px; it scrolls away at 420 px and
+   under) and, on a phone, the compare view's member headers that stick under it. In the sideways table
+   regions: the sticky first column (the States table's state, the Flows table's flow: 18 rem at most; the
+   compare table's leaf: 14 rem). Padding on the scroller, so the lists that scroll inside themselves (the
+   graph list, the items table) keep their own scrolling. */
+html { scroll-padding-top: 4.5rem; }
+@media (max-width: 420px) { html { scroll-padding-top: 1rem; } }
+@media (max-width: 720px) { html:has(.compare-table) { scroll-padding-top: 8rem; } }
+@media (max-width: 420px) { html:has(.compare-table) { scroll-padding-top: 5rem; } }
+.states-scroll { scroll-padding-inline-start: 18rem; }
+.compare-scroll { scroll-padding-inline-start: 14rem; }
 
 /* ---------- sheets ---------- */
 .sheet { display: none; }

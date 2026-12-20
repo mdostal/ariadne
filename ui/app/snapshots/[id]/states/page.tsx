@@ -54,6 +54,7 @@
 //   resets `page`, as the header sort buttons do.
 // - A sort by Enter or click lands focus back on the control that sorted (SortFocus).
 import type { Metadata } from "next";
+import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import {
@@ -89,9 +90,19 @@ import { previousMember } from "@/lib/previous-crawl";
 import { quintileBin } from "@/lib/scale";
 import { statesVerdict } from "@/lib/verdicts";
 import { SortFocus } from "./SortFocus";
+import { SnapshotTabs } from "@/app/components/SnapshotTabs";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "States · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }): Promise<Metadata> {
+  const { id } = await params;
+  if (!isSnapshotId(id)) return { title: "Not found · Ariadne" };
+  // The page's own reads, in its order: the scores (shared through React cache), the graph only without them.
+  const curves = curvesParam(first((await searchParams).curves), readCurves());
+  const found = scoresOf(id, curves as CurvesSelection).kind === "ok" || readGraph(id) !== null;
+  return { title: found ? `States · ${id} · Ariadne` : "Not found · Ariadne" };
+}
 
 type Coverage = "complete" | "partial" | "unexplored";
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -126,6 +137,8 @@ const BUSIEST = 5;
 const CARD_LEAVES = ["items.controls", "items.actions", "items.links"] as const;
 
 const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
+/** The scores of a snapshot, read once per request: the title and the page share them (React cache). */
+const scoresOf = cache(readScores);
 
 /** The query string of `v` (defaults left out), for links and the picker. */
 function queryOf(v: View, over: Partial<View> = {}): URLSearchParams {
@@ -397,7 +410,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
   };
 
   // Scores first; the graph only when there are no scores to list the states from.
-  const scores = readScores(id, curves as CurvesSelection);
+  const scores = scoresOf(id, curves as CurvesSelection);
   let graph: SnapshotGraph | null = null;
   if (scores.kind !== "ok") {
     const g = readGraph(id);
@@ -675,25 +688,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         {/* ui-measure-action: Measure / Re-measure and its inline JobProgress (view 5b). */}
         <MeasureButton id={id} kind="snapshot" measured={scores.kind !== "not-measured"} initialJob={activeMeasureJobFor(id)} />
       </div>
-      <nav className="section-tabs" aria-label="Snapshot sections">
-        <ul>
-          <li>
-            <a className="tab" href={pathOf(id)} aria-current="page">
-              States
-            </a>
-          </li>
-          <li>
-            <a className="tab" href={`/snapshots/${encodeURIComponent(id)}/overview${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`}>
-              App overview
-            </a>
-          </li>
-          <li>
-            <a className="tab" href={`/graph/${encodeURIComponent(id)}`}>
-              Graph
-            </a>
-          </li>
-        </ul>
-      </nav>
+      <SnapshotTabs id={id} here="states" overviewQuery={view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""} />
       <Verdict
         v={verdict}
         label="States verdict"

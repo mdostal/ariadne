@@ -1,7 +1,7 @@
 id: polish-non-motion
 epic: ui-quality-passes
 title: "The non-motion polish list: hover inside (hover: hover), the addendum's pressed state, tabular numerals, per-page titles, scroll margins and one shared SnapshotTabs"
-status: pending
+status: partial
 complexity: medium
 methodology: bdd
 step: 6
