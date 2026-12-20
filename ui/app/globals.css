@@ -767,7 +767,9 @@ main:focus { outline: none; }
 .verdict { margin: 0; font-size: var(--text-lg); color: var(--ink); max-width: 48rem; }
 .verdict-sub { margin: 0; font-size: var(--text-sm); color: var(--steel-text); }
 .inbox-group { display: flex; flex-direction: column; gap: var(--space-2); }
-.group-head {
+/* Scoped to the inbox groups (home, Progress): the States and Flows tables name their column-group header
+   row `tr.group-head` too, and a flex row there turns the row into one cell. */
+.inbox-group .group-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -777,7 +779,7 @@ main:focus { outline: none; }
   text-transform: uppercase;
   color: var(--ink);
 }
-.group-head .count { font-weight: var(--font-weight-regular); color: var(--steel-text); letter-spacing: 0; }
+.inbox-group .group-head .count { font-weight: var(--font-weight-regular); color: var(--steel-text); letter-spacing: 0; }
 .items { list-style: none; margin: 0; padding: 0; background: var(--paper-raised); border: 1px solid var(--hair); }
 /* Pass 3: an item is a row link to its sheet; a "Needs you" job row adds Open job and Cancel under it. */
 .item { display: flex; flex-direction: column; }
@@ -1497,9 +1499,11 @@ img, svg, video, canvas { max-width: 100%; }
    ====================================================================================================== */
 
 /* View options */
+/* One line at every width (390 px included): the marker, the label, then the choices cut with an ellipsis.
+   The whole text stays in the summary's accessible name; the open body shows every choice. */
 .view-options > summary {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 0 var(--space-2);
   min-height: 2.75rem;
@@ -1509,8 +1513,12 @@ img, svg, video, canvas { max-width: 100%; }
   line-height: 1.4;
   cursor: pointer;
 }
-.view-options-label { font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--ink); }
-.view-options-summary { color: var(--steel-text); overflow-wrap: anywhere; }
+.view-options-label { flex: none; white-space: nowrap; font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--ink); }
+.view-options-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--steel-text); }
+/* The disclosure marker of View options and "n more values": a flex <summary> draws no ::marker, so a static
+   triangle stands in (closed ▸, open ▾). It is decoration (empty alt text) and never moves. */
+:is(.view-options > summary, .card-more summary)::before { content: "▸" / ""; flex: none; color: var(--steel-text); }
+:is(.view-options[open] > summary, .card-more details[open] > summary)::before { content: "▾" / ""; }
 .view-options-body { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-2); }
 /* Member tabs in the phone layout: a two-column grid of equal tabs; a label may wrap inside its 44 px tab. */
 @media (max-width: 720px) {
@@ -1560,12 +1568,16 @@ img, svg, video, canvas { max-width: 100%; }
     text-transform: uppercase;
     color: var(--steel-text);
   }
+  /* A row header on a card: the cell rule above, restated at a specificity over the tables' own row-header
+     rules (.states-table th[scope="row"] is sticky, .facts th[scope="row"] padded and bordered, the Flows
+     table's th.flow-name has a minimum width), so no page has to undo them. */
+  .card-table tbody tr > th[scope="row"] { position: static; min-width: 0; max-width: none; padding: 0; border: 0; background: none; }
   .card-table tbody tr > .card-head { font-weight: var(--font-weight-semibold); }
   .card-table tbody tr > .card-prominent { font-size: 1rem; }
   .card-table tbody tr > .card-rest { display: none; }
   .card-table tbody tr:has(> .card-more details[open]) > .card-rest { display: block; }
   .card-table tbody tr > .card-more { display: block; }
-  .card-more summary { display: flex; align-items: center; min-height: 2.75rem; cursor: pointer; color: var(--link); }
+  .card-more summary { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; cursor: pointer; color: var(--link); }
   .card-table tbody tr.card-band { padding: var(--space-2) 0.8rem; background: var(--verdigris-soft); border-color: var(--verdigris-soft); }
   .sort-select { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
   .sort-select label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

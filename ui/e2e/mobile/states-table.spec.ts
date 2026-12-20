@@ -140,7 +140,10 @@ assertion("states-table.phone.more-values", "phone", async (page) => {
   // Opened: the rest, in column order, each with its label (name, unit, tag); no request starts.
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
+  const marker = (): Promise<string> => more.evaluate((e) => getComputedStyle(e, "::before").content);
+  expect(await marker(), "a static disclosure marker, closed").toMatch(/▸/);
   await more.click();
+  expect(await marker(), "open").toMatch(/▾/);
   for (const c of await valueCells.all()) await expect(c).toBeVisible();
   const shown = (await visibleCells(card)).map((c) => c.col).filter((c) => cols.includes(c));
   const prominent = await card.locator(".card-prominent").getAttribute("data-col");

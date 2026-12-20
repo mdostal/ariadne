@@ -419,9 +419,25 @@ assertion("shell.phone.view-options-summary", ["phone"], async (page) => {
     const cs = getComputedStyle(e);
     const r = e.getBoundingClientRect();
     const parent = e.parentElement!.getBoundingClientRect();
-    return { h: r.height, w: r.width, pw: parent.width, size: parseFloat(cs.fontSize), lh: parseFloat(cs.lineHeight), font: cs.fontFamily };
+    const label = e.querySelector(".view-options-label")!.getBoundingClientRect();
+    const choices = e.querySelector(".view-options-summary")!.getBoundingClientRect();
+    return {
+      h: r.height, w: r.width, pw: parent.width, size: parseFloat(cs.fontSize), lh: parseFloat(cs.lineHeight), font: cs.fontFamily,
+      oneLine: Math.abs(label.top - choices.top) < 1 && choices.height < parseFloat(cs.lineHeight) * 1.5,
+      marker: getComputedStyle(e, "::before").content,
+    };
   });
   expect(s.h).toBeGreaterThanOrEqual(MIN - EPS);
+  // One line at 390 (label and choices side by side, the choices cut with an ellipsis): the 44 px minimum.
+  expect(s.oneLine).toBe(true);
+  expect(s.h).toBeLessThanOrEqual(MIN + EPS);
+  // A static disclosure marker, closed then open; it adds nothing to the summary's name.
+  expect(s.marker).toMatch(/▸/);
+  const summary = page.locator(`${bar} .view-options > summary`);
+  await summary.click();
+  expect(await summary.evaluate((e) => getComputedStyle(e, "::before").content)).toMatch(/▾/);
+  await summary.click();
+  expect(await summary.evaluate((e) => getComputedStyle(e, "::before").animationName + getComputedStyle(e, "::before").transitionDuration)).toBe("none0s");
   expect(s.w).toBeGreaterThanOrEqual(s.pw - 1);
   expect(s.size).toBe(12);
   expect(s.lh).toBeCloseTo(16.8, 1);
