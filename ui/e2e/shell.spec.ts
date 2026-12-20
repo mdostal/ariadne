@@ -177,19 +177,19 @@ test.describe("sheets", () => {
 
 test.describe("section tabs", () => {
   for (const width of [390, 360]) {
-    test(`${width} px: the set's sections are one scrolling row; the page never scrolls sideways`, async ({ page }) => {
+    test(`${width} px: the set's sections wrap (at most two rows), every tab whole on screen; the page never scrolls sideways`, async ({ page }) => {
+      // integration-fixes-2 (mobile addendum 1.6): pass 3's one scrolling row cut its last tab off at the
+      // window's edge; the tabs wrap instead.
       await page.setViewportSize({ width, height: 844 });
       const { setA } = runs();
       await page.goto(`/sets/${setA.id}/flows`);
       const list = page.getByRole("navigation", { name: "Set sections" }).locator("ul");
-      const tops = await list.locator("li").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-      expect(tops.length).toBeGreaterThan(2);
-      expect(new Set(tops).size, "tabs on one row").toBe(1);
-      await expect(list).toHaveCSS("overflow-x", "auto");
-      // Every section stays reachable: the last tab scrolls into view inside the row.
-      const last = list.locator("li a").last();
-      await last.scrollIntoViewIfNeeded();
-      await expect(last).toBeInViewport();
+      const boxes = await list.locator("li a").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), right: r.right }; }));
+      expect(boxes.length).toBeGreaterThan(2);
+      expect(new Set(boxes.map((b) => b.top)).size, "at most two rows").toBeLessThanOrEqual(2);
+      for (const b of boxes) expect(b.right, "a tab cut at the window's edge").toBeLessThanOrEqual(width + 1);
+      await expect(list).toHaveCSS("flex-wrap", "wrap");
+      expect(await list.evaluate((u) => u.scrollWidth - u.clientWidth), "the row does not scroll sideways").toBe(0);
       await noHorizontalOverflow(page);
     });
   }
