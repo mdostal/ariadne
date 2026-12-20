@@ -421,9 +421,12 @@ assertion("polish.scroll-room", SIZES, async (page, size) => {
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const linkIndex = await page.evaluate(() => {
     const links = [...document.querySelectorAll("main a[href]")];
-    return links.findIndex((a) => { const r = a.getBoundingClientRect(); return r.height > 0 && r.bottom < -40; });
+    return links.findLastIndex((a) => { const r = a.getBoundingClientRect(); return r.height > 0 && r.bottom < -40; });
   });
-  if (linkIndex >= 0) {
+  // The nearest link above the window, so the move really scrolls (the first link on the page would land at
+  // the top whatever the padding).
+  expect(linkIndex, "a link above the window after scrolling to the end").toBeGreaterThanOrEqual(0);
+  {
     const link = page.locator("main a[href]").nth(linkIndex);
     await link.focus();
     await page.waitForTimeout(100);
@@ -436,7 +439,7 @@ assertion("polish.scroll-room", SIZES, async (page, size) => {
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const cmp = await page.evaluate(() => {
     const els = [...document.querySelectorAll(".compare-table tbody a[href], .compare-table tbody button, .compare-table tbody summary")];
-    return els.findIndex((a) => { const r = a.getBoundingClientRect(); return r.height > 0 && r.bottom < -40; });
+    return els.findLastIndex((a) => { const r = a.getBoundingClientRect(); return r.height > 0 && r.bottom < -40; });
   });
   if (cmp >= 0) {
     const el = page.locator(".compare-table tbody a[href], .compare-table tbody button, .compare-table tbody summary").nth(cmp);
