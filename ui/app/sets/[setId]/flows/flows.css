@@ -31,10 +31,14 @@
   .flows-table th.flow-name { max-width: 33vw; }
 }
 @media (max-width: 720px) {
-  /* A card has no sticky column (the States table's row-header rule would keep the name sticky and narrow). */
-  .flows-table th.flow-name { position: static; min-width: 0; max-width: none; }
+  /* A card has no sticky column. The States table's and the facts table's row-header rules outrank the
+     shared card rule, so they are undone here for this page's name cell, and the member-start rule too. */
+  .flows-table th.flow-name { position: static; min-width: 0; max-width: none; padding: 0; border: 0; }
+  .flows-table .member-start { border-left: 0; }
   .flow-kind-card { display: inline; }
   .flows-table td[data-col="kind"] { display: none; }
+  /* A "not found" member: the reason sentence under the badge. */
+  .flows-table td[data-status="not-found"] .flow-error { flex-basis: 100%; }
   /* One member at a time: hide the cells (and caption parts) of every member but data-phone-member. */
   .flows-table[data-phone-member="0"] [data-mi]:not([data-mi="0"]),
   .flows-table[data-phone-member="1"] [data-mi]:not([data-mi="1"]),
@@ -44,7 +48,10 @@
   /* The first view: the view switch and the verdict close up under the set tabs, so the verdict starts on
      the first screen (check 11). */
   .flows-view-bar { margin-top: 0; }
-  .flows-view-bar + .view-verdict { margin-top: 0; }
+  .flows-view-bar + .view-verdict { margin: 0; }
+  /* The full table: the export buttons close up under the sort form, so the first card starts on the
+     first screen (flows-table.phone.first-data-on-first-screen). */
+  .flows-sort + .export-bar { margin: 0; }
 }
 
 /* ---------- Flow detail ---------- */

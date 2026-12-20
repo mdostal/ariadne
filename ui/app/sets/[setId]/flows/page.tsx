@@ -65,7 +65,7 @@ import {
 import { curvesParam, readCurves, readScores, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
 import { FlowKindTag, FlowStatusBadge, StaleBadge } from "../../../components/Badges";
 import { ColumnPicker } from "../../../components/ColumnPicker";
-import { CardLabel, ComplexityValue, FamilyValue, LeafValue } from "../../../components/LeafCells";
+import { ComplexityValue, FamilyValue, LeafValue } from "../../../components/LeafCells";
 import { NoValue, PlainValue, RELATIVE_EACH_VIEWPORT_TITLE, RelativeMark, ScoreScale } from "../../../components/ScoreScale";
 import { SetTabs } from "../../../components/SetTabs";
 import "../../../snapshots/[id]/states/states-table.css";
@@ -278,6 +278,18 @@ function SortTh({ col, sort, children, extra, form, className }: {
   );
 }
 
+/**
+ * A value's card label: the shared .card-label (globals.css shows it on a card only), first in its cell.
+ * Kept out of the "Download CSV" export (data-csv-skip), whose columns already carry the header's name.
+ */
+function CardLabel({ children }: { children: string }) {
+  return (
+    <span className="card-label" data-csv-skip>
+      {children}
+    </span>
+  );
+}
+
 /** Why a member has no values in its group: the designed words, or null when it has scores with flows. */
 function memberGap(m: Member): string | null {
   if (!m.snapshotId || m.scores === null) return "not crawled";
@@ -364,8 +376,8 @@ function MemberCells({ row, m, leaves, quantiles, labelOf }: {
         const q = c.kind === "value" ? quantiles?.[`${leafId}@flow` as keyof FlowQuantiles]?.[`${m.snapshotId}:${row.id}`] : undefined;
         return (
           <td key={leafId} data-member={m.name} data-mi={m.i} data-col={leafId} data-raw={c.kind === "none" ? c.words : c.value}>
+            <CardLabel>{labelOf(leafId)}</CardLabel>
             <LeafValue
-              label={labelOf(leafId)}
               cell={c}
               unit={flowUnit(leafId, DEFS.get(leafId)?.unit)}
               quantile={q}
@@ -389,28 +401,16 @@ function ScoreCells({ row, members, cols }: { row: Row; members: Member[]; cols:
         if (cols.families) {
           cells.push(
             <td key={`f${m.i}`} data-member={m.name} data-mi={m.i} data-col="family:path" className="member-start">
-              {gap !== null ? (
-                <>
-                  <CardLabel>{SCORE_CARD_LABELS.family}</CardLabel>
-                  <NoValue>{gap}</NoValue>
-                </>
-              ) : (
-                <FamilyValue fam={pathFamily(subject)} label={SCORE_CARD_LABELS.family} />
-              )}
+              <CardLabel>{SCORE_CARD_LABELS.family}</CardLabel>
+              {gap !== null ? <NoValue>{gap}</NoValue> : <FamilyValue fam={pathFamily(subject)} />}
             </td>,
           );
         }
         if (cols.complexity) {
           cells.push(
             <td key={`c${m.i}`} data-member={m.name} data-mi={m.i} data-col="complexity" className={cols.families ? undefined : "member-start"}>
-              {gap !== null ? (
-                <>
-                  <CardLabel>{SCORE_CARD_LABELS.complexity}</CardLabel>
-                  <NoValue>{gap}</NoValue>
-                </>
-              ) : (
-                <ComplexityValue subject={subject ?? null} label={SCORE_CARD_LABELS.complexity} />
-              )}
+              <CardLabel>{SCORE_CARD_LABELS.complexity}</CardLabel>
+              {gap !== null ? <NoValue>{gap}</NoValue> : <ComplexityValue subject={subject ?? null} />}
             </td>,
           );
         }
@@ -602,7 +602,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
     <tr key={r.id} data-flow-id={r.id} data-kind={r.kind}>
       <th scope="row" className="route-cell flow-name card-head">
         {r.linkable ? <a href={flowHref(set.id, r.id, detailQuery)}>{r.name}</a> : r.name}{" "}
-        <span className="flow-kind-card">
+        <span className="flow-kind-card" data-csv-skip>
           <FlowKindTag kind={r.kind} />
         </span>
         <span className="flow-id mono">{r.id}</span>
@@ -991,7 +991,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
       )}
 
       {/* The sort buttons in the headers submit this form (form="sort-form"), keeping the other parameters. */}
-      <form id="sort-form" method="get" action={flowsPath(set.id)}>
+      <form id="sort-form" method="get" action={flowsPath(set.id)} hidden>
         <Hidden v={view} omit={["sort", "page"]} />
       </form>
 
@@ -1008,7 +1008,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
       ) : (
         <>
         {/* The phone layout's sort (the headers' sort buttons are out of it): the shown member's columns. */}
-        <form method="get" action={flowsPath(set.id)} className="sort-select" data-sort-select>
+        <form method="get" action={flowsPath(set.id)} className="sort-select flows-sort" data-sort-select>
           <Hidden v={view} omit={["sort", "page"]} />
           <label>
             Sort by
