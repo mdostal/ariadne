@@ -48,12 +48,15 @@ async function open(page: Page, p: string): Promise<void> {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
-/** The States table's "All states" view (the table and its context bar). */
+/** The States table's "All states" view (the table and its context bar). Where its View options is a
+ *  disclosure (the phone layout, since mobile-states-table), it is opened, so the member tabs are on screen. */
 async function openStatesAll(page: Page): Promise<void> {
   await open(page, pathOf("states-table"));
   const href = await page.locator('.view-switch a[data-view="all"]').getAttribute("href");
   expect(href, "the States view switch links to All").toBeTruthy();
   await open(page, href!);
+  const summary = page.locator("#states-options .view-options > summary");
+  if (await summary.isVisible()) await summary.click();
 }
 
 /** One test per size; the body runs only in the project of that size. */
@@ -229,7 +232,8 @@ assertion("shell.half.targets-apply", ["half-window"], async (page) => {
   await expectTargets(page, ".back");
   await openStatesAll(page);
   await expectTargets(page, ".member-tabs .tab", { width: true });
-  await expectTargets(page, ".sort-btn");
+  // The header sort buttons, or in the phone layout (cards) the sort select that replaces them.
+  await expectTargets(page, ".sort-btn, .sort-select select, .sort-select .btn");
 });
 
 // ---------- 1.3: no motion in anything this story adds ----------
