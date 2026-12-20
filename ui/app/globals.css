@@ -1499,11 +1499,12 @@ img, svg, video, canvas { max-width: 100%; }
    ====================================================================================================== */
 
 /* View options */
-/* One line at every width (390 px included): the marker, the label, then the choices cut with an ellipsis.
-   The whole text stays in the summary's accessible name; the open body shows every choice. */
+/* The summary: the marker, then "View options" and the current choices as ONE run of text (the label and the
+   choices are display: contents, so their text is a single anonymous flex item that wraps as a sentence;
+   before, each was its own flex item and the label took a line of its own: three lines, 58 px, at 390).
+   At 390 a run takes two lines in the 44 px minimum, centred. Nothing is cut off (geometry check 10). */
 .view-options > summary {
   display: flex;
-  flex-wrap: nowrap;
   align-items: center;
   gap: 0 var(--space-2);
   min-height: 2.75rem;
@@ -1513,8 +1514,11 @@ img, svg, video, canvas { max-width: 100%; }
   line-height: 1.4;
   cursor: pointer;
 }
-.view-options-label { flex: none; white-space: nowrap; font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--ink); }
-.view-options-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--steel-text); }
+.view-options-label, .view-options-summary { display: contents; }
+.view-options-label { font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--ink); }
+/* A space between the label and the choices where the markup has none (adjacent spaces collapse). */
+.view-options-label::after { content: " "; }
+.view-options-summary { color: var(--steel-text); overflow-wrap: anywhere; }
 /* The disclosure marker of View options and "n more values": a flex <summary> draws no ::marker, so a static
    triangle stands in (closed ▸, open ▾). It is decoration (empty alt text) and never moves. */
 :is(.view-options > summary, .card-more summary)::before { content: "▸" / ""; flex: none; color: var(--steel-text); }

@@ -419,17 +419,23 @@ assertion("shell.phone.view-options-summary", ["phone"], async (page) => {
     const cs = getComputedStyle(e);
     const r = e.getBoundingClientRect();
     const parent = e.parentElement!.getBoundingClientRect();
-    const label = e.querySelector(".view-options-label")!.getBoundingClientRect();
-    const choices = e.querySelector(".view-options-summary")!.getBoundingClientRect();
+    // The label's and the choices' text, line by line: one run that starts on the label's line.
+    const lines = (el: Element): number[] => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return [...new Set([...range.getClientRects()].map((x) => Math.round(x.top)))];
+    };
     return {
       h: r.height, w: r.width, pw: parent.width, size: parseFloat(cs.fontSize), lh: parseFloat(cs.lineHeight), font: cs.fontFamily,
-      oneLine: Math.abs(label.top - choices.top) < 1 && choices.height < parseFloat(cs.lineHeight) * 1.5,
+      label: lines(e.querySelector(".view-options-label")!), choices: lines(e.querySelector(".view-options-summary")!),
       marker: getComputedStyle(e, "::before").content,
     };
   });
   expect(s.h).toBeGreaterThanOrEqual(MIN - EPS);
-  // One line at 390 (label and choices side by side, the choices cut with an ellipsis): the 44 px minimum.
-  expect(s.oneLine).toBe(true);
+  // integration-fixes-1: the label no longer takes a line of its own (three lines, 58 px, at 390). The
+  // choices start on the label's line, and the run fits the 44 px minimum (two lines at 390), nothing cut.
+  expect(s.label).toHaveLength(1);
+  expect(s.choices[0]).toBe(s.label[0]);
   expect(s.h).toBeLessThanOrEqual(MIN + EPS);
   // A static disclosure marker, closed then open; it adds nothing to the summary's name.
   expect(s.marker).toMatch(/▸/);
