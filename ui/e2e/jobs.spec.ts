@@ -153,7 +153,8 @@ for (const code of CODES) {
 
 // A status file written by a newer Ariadne: a failed job whose error code this UI has no text for. The
 // job page used to throw on it (no fallback in jobLabel and JobProgress); now every place that shows a
-// failed job gives the generic designed text with the code, never the raw message (integration-fixes-3).
+// failed job gives the generic designed text with the code, never the raw message (integration-fixes-3;
+// the inbox, Jobs page and cancel texts read the same errorText, test/ui-job-error-text.test.ts).
 test("failed with an error code this UI does not know: a generic designed title with the code, never the raw message", async ({ page }) => {
   const id = newJobId();
   const code = "from-a-newer-ariadne";
@@ -169,9 +170,6 @@ test("failed with an error code this UI does not know: a generic designed title 
     await expect(status).toContainText("This version of Ariadne has no text for this error code");
     expect(await page.content()).not.toContain("RAW-ERROR-TEXT");
     await expectAxeClean(page, "failed with an unknown code");
-    // The inbox and the Jobs page name it the same way.
-    await page.goto("/");
-    await expect(page.locator(`a[href="/jobs/${id}"]`).first()).toContainText(title);
   } finally {
     fs.rmSync(path.join(E2E_HOME, "jobs", `${id}.json`), { force: true });
   }
