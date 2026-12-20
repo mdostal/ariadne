@@ -316,7 +316,9 @@ a { color: var(--link); text-underline-offset: 2px; }
 
 ::selection { background: var(--selection-bg); }
 
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+/* Every focusable control type: links, buttons, fields, selects, checkboxes and radios (input), disclosures
+   (summary), scroll regions and roving items ([tabindex]). The forced-colours block at the end keeps it. */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible, [contenteditable]:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
@@ -1586,4 +1588,54 @@ img, svg, video, canvas { max-width: 100%; }
     background-attachment: local, local, scroll, scroll;
   }
   .table-scroll > table { background-color: transparent; }
+}
+
+/* ======================================================================================================
+   Forced colours (a11y-motion-forced-colors): Windows High Contrast and the like replace every colour
+   with the system's few and drop fills and shadows (SVG paint keeps its colours). What a fill or a shadow
+   carried here gets an outline, an underline or the system highlight instead, in system colour keywords
+   only. Every forced-colours rule of the UI is in this one block, selected by class; nothing in it
+   applies outside forced colours, and it adds no motion.
+   ====================================================================================================== */
+@media (forced-colors: active) {
+  /* Focus: every focusable control type keeps a 2 px outline, in the system highlight. */
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible, [contenteditable]:focus-visible {
+    outline: 2px solid Highlight;
+  }
+
+  /* Marks whose shape was a fill (chips, pills, badges, counts, finding tags): a 1 px outline inside the
+     box, so nothing moves. The text and the icons take the text colour: an icon in a badge keeps its own
+     colour otherwise, and a tag's light-on-dark text would stand on the forced light ground. */
+  .scale-chip, .scale-pill, .badge, .ncount, .lead-icon, .finding-tag { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .finding-tag { color: CanvasText; }
+  .badge svg { color: CanvasText; }
+
+  /* The current tab (section, member, sibling and primary tabs, the view switch): a 3 px underline in
+     place of the thread shadow. */
+  .tab[aria-current="page"], .primary-nav a[aria-current="page"], .view-switch a[aria-current="page"] {
+    text-decoration-line: underline;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 0.3em;
+  }
+  /* The current row, item or option: an outline inside its box in place of the fill and the thread. */
+  .row[aria-current], .goto-results a[data-active], .graph-item[aria-current="true"], .items-table tr[aria-current="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* Pressed buttons: the system highlight in place of the solid fill (the doubled class outranks the
+     overlay's and the graph's own pressed rules, which load later). A solid button reads as a button. */
+  .btn[aria-pressed="true"], .ov-view .btn.btn[aria-pressed="true"], .hotspot.hotspot[aria-pressed="true"] {
+    background-color: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+  .btn-solid:not([aria-pressed="true"]) { color: ButtonText; }
+
+  /* The progress bar, the inbox thread and the logo are SVG paint, which keeps its colours: map them. */
+  .job-bar .track { fill: Canvas; stroke: CanvasText; }
+  .job-bar .fill, .job-bar .sweep { fill: CanvasText; }
+  .thread-track { stroke: GrayText; }
+  .thread-done { stroke: CanvasText; }
+  .logo-ink { stroke: CanvasText; }
+  .logo-ink-fill { fill: CanvasText; }
 }
