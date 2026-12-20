@@ -6,7 +6,7 @@
 // The state comes from useJob(); ui-crawl-progress (2b) and ui-measure-action (3a) reuse both.
 import { useState } from "react";
 import type { JobErrorCode } from "../../../src/jobs.ts";
-import { ERROR_TEXT, KIND_LABEL, STATE_TEXT, waitingMessage, type JobAction } from "@/lib/job-messages";
+import { errorText, KIND_LABEL, STATE_TEXT, waitingMessage, type JobAction } from "@/lib/job-messages";
 import { jobLabel, jobView, type JobView } from "@/lib/job-view";
 import type { PublicJob } from "@/lib/public-job";
 import { Icon, type IconName } from "./Icon";
@@ -174,7 +174,7 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
       break;
     }
     case "failed": {
-      const t = ERROR_TEXT[job.error?.code ?? "internal"];
+      const t = errorText(job.error?.code);
       message = t.message;
       actions = t.actions;
       break;
@@ -217,7 +217,7 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
           </div>
         </dl>
       )}
-      {view === "failed" && <p className="job-error-title">{ERROR_TEXT[job.error?.code ?? "internal"].title}</p>}
+      {view === "failed" && <p className="job-error-title">{errorText(job.error?.code).title}</p>}
       {message && <p className="job-message">{message}</p>}
       {(view === "running" || view === "cancel-requested") && <ProgressBar job={job} />}
       {details && p && (view === "running" || view === "cancel-requested") && (p.frontier !== undefined || p.coverage) && (
@@ -251,7 +251,7 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
       )}
       {cancelError && (
         <p className="job-message" role="alert">
-          <strong>{ERROR_TEXT[cancelError].title}.</strong> {ERROR_TEXT[cancelError].message}
+          <strong>{errorText(cancelError).title}.</strong> {errorText(cancelError).message}
         </p>
       )}
       <p className="sr-only" aria-live="polite">
