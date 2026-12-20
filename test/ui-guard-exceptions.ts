@@ -33,17 +33,17 @@ export const INLINE_STYLE_EXCEPTIONS: readonly LineException[] = [
     reason: `The item tag: the same left and top as its box. ${OVERLAY_REASON}`,
   },
   {
-    file: 'app/components/ScreenshotOverlay.tsx', line: 443,
+    file: 'app/components/ScreenshotOverlay.tsx', line: 444,
     text: 'style={placed ? { top: pct(((foldY as number) / height) * 100) } : undefined}',
     reason: `The fold line: its top, from the fold height over the page height. ${OVERLAY_REASON}`,
   },
   {
-    file: 'app/components/ScreenshotOverlay.tsx', line: 408,
+    file: 'app/components/ScreenshotOverlay.tsx', line: 409,
     text: '<img ref={image} className="ov-thumb-img" src={src} width={width} height={height} alt={alt} loading="lazy" onError={() => setBroken(true)} data-thumb data-shot data-placed={placed ? "" : undefined} style={placed ? view : undefined} />',
     reason: `A Flow detail thumbnail's crop window (mobile-flow-detail): its object-view-box insets, from the pressed control's box. ${OVERLAY_REASON}`,
   },
   {
-    file: 'app/components/ScreenshotOverlay.tsx', line: 409,
+    file: 'app/components/ScreenshotOverlay.tsx', line: 410,
     text: '<span className="ov-thumb-page" aria-hidden="true" data-placed={placed ? "" : undefined} style={placed ? page : undefined}>',
     reason: `A Flow detail thumbnail's box layer: the page's left, top, width and height in the crop window (mobile-flow-detail). ${OVERLAY_REASON}`,
   },

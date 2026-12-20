@@ -10,7 +10,11 @@
 # listed, and no link, button or form field without a name. The loopback tag (it prints the instance's
 # port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs Inbox, Sets and
 # Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. A Back link replaces
-# the Breadcrumb navigation, so none is listed.
+# the Breadcrumb navigation, so none is listed. mobile-flow-detail: the member tabs sit in View options, a
+# <details> that lays out inline at this width (its summary hidden), so they are in its unnamed group
+# (mobile addendum 1.7); the Difference tile links to the engine note after the steps; a step thumbnail is
+# a pointer-only link (out of the tree) with its control drawn as an outline, so each row holds only the
+# from-state link.
 - link "Skip to content":
   - /url: "#main"
 - banner:
@@ -41,18 +45,23 @@
         - link "Quality"
       - listitem:
         - link "Priorities of worstcase"
-  - navigation "Members":
-    - list:
-      - listitem:
-        - link "desktop 1440×900"
-      - listitem:
-        - link "half-window 720×900"
-      - listitem:
-        - link "tablet 768×1024"
-      - listitem:
-        - link "mobile 390×844"
-      - listitem:
-        - link "narrow 320×640"
+  - group:
+    - navigation "Members":
+      - list:
+        - listitem:
+          - link "desktop 1440×900"
+        - listitem:
+          - link "half-window 720×900"
+        - listitem:
+          - link "tablet 768×1024"
+        - listitem:
+          - link "mobile 390×844"
+        - listitem:
+          - link "narrow 320×640"
+  - term: Difference
+  - definition:
+    - link "About engine B":
+      - /url: "#engine-note"
   - region /^Steps \d+$/:
     - region "Create a report · desktop 1440×900 · 4 steps":
       - table "Create a report · desktop 1440×900 · 4 steps":
@@ -60,25 +69,14 @@
         - rowgroup:
           - row:
             - cell:
-              - 'region "Screenshot: Step 1: Home, link \"Reports\" outlined"':
-                - group "Step control boxes":
-                  - 'button "pressed: link \"Reports\""'
               - link "Home"
           - row:
             - cell:
-              - 'region "Screenshot: Step 2: Reports, button \"New report\" outlined"':
-                - group "Step control boxes":
-                  - 'button "pressed: button \"New report\""'
               - link "Reports"
           - row:
             - cell:
-              - 'region "Screenshot: Step 3: New report, textbox \"Report name\" outlined"':
-                - group "Step control boxes":
-                  - 'button "pressed: textbox \"Report name\""'
               - link "New report"
           - row:
             - cell:
-              - 'region "Screenshot: Step 4: New report, button \"Create report\" outlined"':
-                - group "Step control boxes":
-                  - 'button "blocked: button \"Create report\""'
               - link "New report"
+    - note

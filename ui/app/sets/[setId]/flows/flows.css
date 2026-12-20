@@ -66,7 +66,6 @@
 .seconds { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem; justify-content: flex-end; }
 .seconds-value { font-family: var(--font-mono); font-weight: 600; }
 .flow-not-found p { margin: 0.4rem 0; }
-.flow-steps-section { margin-top: 0.8rem; }
 
 .flow-steps-legend { margin: 0.4rem 0; }
 .flow-steps { width: 100%; }
@@ -146,12 +145,15 @@
    globals.css; these rules only lay the cells out: the number and the action on the first line, then the
    thumbnail at the card's width and the state link, then engine A's operators and subtotal, then B's. */
 @media (max-width: 720px) {
-  .flow-options { margin: 0.6rem 0; border: 1px solid var(--hair); background: var(--paper-raised); }
+  /* The page column already spaces its regions; the panel adds no margin of its own (check 11). */
+  .flow-options { margin: 0; border: 1px solid var(--hair); background: var(--paper-raised); }
   .flow-options .view-options-body { padding: 0 0.6rem 0.6rem; }
   .flow-options .flow-member-tabs { margin: 0; }
 
   .flow-steps tbody tr[data-step] { flex-flow: row wrap; column-gap: 0.6rem; }
-  .flow-steps tbody tr[data-step] > * { flex: 1 1 100%; order: 3; min-width: 0; }
+  /* The facts table's row-header and column rules (padding, rules, right-aligned subtotals) outrank the
+     shared card rule; on a card every cell is a plain block. */
+  .flow-steps tbody tr[data-step] > * { flex: 1 1 100%; order: 3; min-width: 0; position: static; padding: 0; border: 0; background: none; text-align: left; }
   .flow-steps tbody tr[data-step] > .step-n { flex: none; order: 0; width: auto; }
   .flow-steps tbody tr[data-step] > .step-action { flex: 1 1 0; order: 1; }
   .flow-steps tbody tr[data-step] > .step-from { order: 2; width: auto; }
@@ -188,7 +190,7 @@
 .flow-total-reason { display: block; margin-top: 0.2rem; }
 /* The engine note sits after the steps (mobile addendum 7.1); the Difference tile's "About engine B" links to it. */
 .engine-caveat { max-width: 60rem; font-size: 0.85rem; margin: 0.8rem 0; }
-.flow-tiles .flow-engine-link { white-space: nowrap; }
+.flow-tiles .flow-engine-link { margin-left: 0.4rem; white-space: nowrap; }
 @media (max-width: 720px), (pointer: coarse) {
   .flow-tiles .flow-engine-link { min-height: 2.75rem; }
 }

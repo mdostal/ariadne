@@ -401,6 +401,7 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
         className="ov-thumb"
         {...(href ? { href, tabIndex: -1, "aria-hidden": true, "data-thumb-link": "" } : {})}
         data-ready={placed ? "" : undefined}
+        data-box={first ? `${first.x} ${first.y} ${first.width} ${first.height}` : undefined}
         data-crop={`${c.x} ${c.y} ${c.w} ${c.h}`}
         data-page={`${width} ${height}`}
       >

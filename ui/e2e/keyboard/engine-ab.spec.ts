@@ -54,21 +54,14 @@ const CONTROLS: Expected[] = [
   'link "desktop 1440×900"',
   'link "tablet 768×1024"',
   'link "mobile 390×844"',
+  // mobile-flow-detail: the Difference tile's in-page link to the engine note; the step thumbnails are
+  // pointer-only links (tabindex -1, aria-hidden) with outlines, not regions and buttons.
+  'link "About engine B"',
   'region "Publish a campaign · desktop 1440×900 · 5 steps"',
-  'region "Screenshot: Step 1: Home, link "New campaign" outlined"',
-  'button "pressed: link "New campaign""',
   'link "Home"',
-  'region "Screenshot: Step 2: Step 1 of 3, button "Next" outlined"',
-  'button "pressed: button "Next""',
   'link "Step 1 of 3"',
-  'region "Screenshot: Step 3: Step 2 of 3, textbox "Campaign name" outlined"',
-  'button "pressed: textbox "Campaign name""',
   'link "Step 2 of 3"',
-  'region "Screenshot: Step 4: Step 2 of 3, button "Next" outlined"',
-  'button "pressed: button "Next""',
   'link "Step 2 of 3"',
-  'region "Screenshot: Step 5: Step 3 of 3, button "Publish" outlined"',
-  'button "blocked: button "Publish""',
   'link "Step 3 of 3"',
 ];
 
