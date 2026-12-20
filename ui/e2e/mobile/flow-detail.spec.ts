@@ -137,17 +137,22 @@ assertion("flow-detail.phone.step-card-order", ["phone"], async (page) => {
 });
 
 assertion("flow-detail.phone.crop-16-9", ["phone"], async (page) => {
-  await open(page, pathOf());
-  const thumbs = page.locator(".flow-steps .ov-thumb");
-  expect(await thumbs.count()).toBeGreaterThan(0);
-  for (const t of await thumbs.all()) {
-    const b = await box(t);
-    expect(Math.abs(b.height - (b.width * 9) / 16), "16:9").toBeLessThanOrEqual(PX);
-    // Full card width: the thumbnail fills its cell, which spans the card's content box.
-    const cell = await box(t.locator("xpath=ancestor::td[1]"));
-    expect(Math.abs(b.width - cell.width), "the card's width").toBeLessThanOrEqual(PX);
-    const row = await box(t.locator("xpath=ancestor::tr[1]"));
-    expect(b.width).toBeGreaterThan(row.width * 0.8);
+  // At the phone size, and at the narrowest width the phone layout covers (C15 reflow; shell.phone.reflow-grids).
+  for (const width of [inputs.sizes.phone.width, inputs.sizes.reflow.width]) {
+    await page.setViewportSize({ width, height: inputs.sizes.phone.height });
+    await open(page, pathOf());
+    const thumbs = page.locator(".flow-steps .ov-thumb");
+    expect(await thumbs.count()).toBeGreaterThan(0);
+    for (const t of await thumbs.all()) {
+      const b = await box(t);
+      expect(Math.abs(b.height - (b.width * 9) / 16), `16:9 at ${width}`).toBeLessThanOrEqual(PX);
+      // Full card width: the thumbnail fills its cell, which spans the card's content box.
+      const cell = await box(t.locator("xpath=ancestor::td[1]"));
+      expect(Math.abs(b.width - cell.width), `the card's width at ${width}`).toBeLessThanOrEqual(PX);
+      const row = await box(t.locator("xpath=ancestor::tr[1]"));
+      expect(b.width).toBeGreaterThan(row.width * 0.8);
+    }
+    expect(await noSideways(page), `no sideways scroll at ${width}`).toBeLessThanOrEqual(1);
   }
 });
 
