@@ -1,7 +1,7 @@
 id: mobile-flow-detail
 epic: ui-quality-passes
 title: "Flow detail in the phone layout: steps as cards with cropped, lazy thumbnails and a full-width seam band"
-status: pending
+status: done
 complexity: medium
 methodology: bdd
 step: 6
