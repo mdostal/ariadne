@@ -7,7 +7,7 @@
     "phone"
   ],
   "scheme": null,
-  "fix_story": "mobile-state-detail",
-  "recorded": "2026-12-16",
-  "note": "axe target-size (wcag22aa) in light and dark at phone: in stale and not-measured, 16 nodes are under 24px, the overlay boxes (.ov-box) and the boxes' action buttons drawn at the screenshot's scale; loaded holds. The Items list beside the overlay holds the same controls at full size. Holds at desktop, tablet and half-window."
+  "fix_story": "intake",
+  "recorded": "2026-12-20",
+  "note": "axe target-size (wcag22aa) in light and dark at phone: in stale and not-measured, 16 nodes under 24px, the overlay boxes (.ov-box) of the fit-width preview drawn at the screenshot's scale (a 1440px page in about 360px); loaded holds (Risky layer only). The boxes stay buttons, as the addendum says (4.1 boxes-stay-buttons, 2.2), and the items list mirrors each at 44px: WCAG 2.5.8's Equivalent exception, which C1 writes for check 2 (rule equivalent, mirror .items-scroll .item-ref). axe cannot see that exception. Needs a harness change (sweep.spec.ts honouring the view's equivalent exceptions for axe target-size) or an owner call; mobile-state-detail did not hide the boxes from assistive technology to quiet axe. Holds at desktop, tablet and half-window."
 }

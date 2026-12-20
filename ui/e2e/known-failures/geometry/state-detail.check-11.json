@@ -7,7 +7,7 @@
     "phone"
   ],
   "scheme": null,
-  "fix_story": "mobile-state-detail",
+  "fix_story": "intake",
   "recorded": "2026-12-20",
-  "note": "At phone, re-measured by mobile-foundation on its tip (target sizes under the pointer rule, 8 px between tabs and rows): the labelled header is 49px; with the back link, h1, the verdict, Skip to findings and the overlay controls before it, .state-detail starts 382 to 629px down (45 to 75% of 844), over chrome_max_fraction_phone (40%)."
+  "note": "At phone, after mobile-state-detail (compact h1, title first; zoom buttons moved into the viewer): .state-detail starts 523px down on loaded (62% of 844) and 431px on stale and not-measured (51%), over chrome_max_fraction_phone (40%). The addendum measured 367px for this view (4.1, 2.3) and already says State detail fails at 0.40; it did not count pass 2's verdict and Copy link (loaded: y 370-493), which sit between the title row and .state-detail. Needs an owner call: apply the proposed 0.45 (2.3), and decide whether the verdict counts as primary content (it is about the data; .view-verdict, .state-detail would start at 370px, 43.8%)."
 }
