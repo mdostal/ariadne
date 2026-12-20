@@ -16,6 +16,47 @@
 .flows-error { border-left: 3px solid var(--warn-text); }
 .flows-error p { margin: 0.3rem 0; }
 
+/* mobile-flows-table (mobile addendum 6.1 and 6.2): layout only. The cards, the sort select, View options
+   and the edge hint are the shared classes of globals.css; nothing here draws a card or animates. */
+/* The header's member row is a table row: the inbox's .group-head (display: flex, globals.css) shares the
+   class name and otherwise turns it into one cell, which stretched the name column to the row's width. */
+.flows-table tr.group-head { display: table-row; }
+/* The kind tag sits in the name cell on a card (line 1, beside the name) and in the Kind cell in the table. */
+.flow-kind-card { display: none; }
+/* The identity line is the first row of the bar at 721 px and wider (the body's first row on a phone). */
+.context-bar .flows-identity { flex-basis: 100%; margin: 0; }
+@media (min-width: 721px) {
+  /* At five members or fewer every member is side by side, so the tabs belong to the phone layout. */
+  .context-bar .member-tabs[data-phone-only] { display: none; }
+}
+@media (min-width: 721px) and (max-width: 1100px) {
+  /* Tablet: the sticky name column takes at most a third of the width (C9 sticky_max_fraction.tablet). */
+  .flows-table th.flow-name { max-width: 33vw; }
+}
+@media (max-width: 720px) {
+  /* A card has no sticky column. The States table's and the facts table's row-header rules outrank the
+     shared card rule, so they are undone here for this page's name cell, and the member-start rule too. */
+  .flows-table th.flow-name { position: static; min-width: 0; max-width: none; padding: 0; border: 0; }
+  .flows-table .member-start { border-left: 0; }
+  .flow-kind-card { display: inline; }
+  .flows-table td[data-col="kind"] { display: none; }
+  /* A "not found" member: the reason sentence under the badge. */
+  .flows-table td[data-status="not-found"] .flow-error { flex-basis: 100%; }
+  /* One member at a time: hide the cells (and caption parts) of every member but data-phone-member. */
+  .flows-table[data-phone-member="0"] [data-mi]:not([data-mi="0"]),
+  .flows-table[data-phone-member="1"] [data-mi]:not([data-mi="1"]),
+  .flows-table[data-phone-member="2"] [data-mi]:not([data-mi="2"]),
+  .flows-table[data-phone-member="3"] [data-mi]:not([data-mi="3"]),
+  .flows-table[data-phone-member="4"] [data-mi]:not([data-mi="4"]) { display: none; }
+  /* The first view: the view switch and the verdict close up under the set tabs, so the verdict starts on
+     the first screen (check 11). */
+  .flows-view-bar { margin-top: 0; }
+  .flows-view-bar + .view-verdict { margin: 0; }
+  /* The full table: the export buttons close up under the sort form, so the first card starts on the
+     first screen (flows-table.phone.first-data-on-first-screen). */
+  .flows-sort + .export-bar { margin: 0; }
+}
+
 /* ---------- Flow detail ---------- */
 .flow-title { flex-wrap: wrap; gap: 0.5rem 0.8rem; }
 .flow-title h1 { overflow-wrap: anywhere; }

@@ -21,6 +21,11 @@
 # Primary (self-redesign pass 3): the route opens on its verdict view, the ranked flow rows (each opens
 # its sheet); the full table is one button away. `primary` names that first view, so check 11 and
 # capture measure it, not #main.
+# mobile-flows-table (owner from Step 6): the addendum's primary (2.3: a rule (g) page-state notice, the
+# legend, the table) with the first view's two parts added, which the addendum predates: the verdict (the
+# sentence the data reads as: how many flows reach their goal, which fail where, the costliest) and the
+# ranked rows. The View options summary, the view switch and the set tabs stay chrome. Exceptions: none
+# (addendum 6.1).
 schema: 1
 id: flows-table
 kind: route
@@ -28,7 +33,7 @@ source: ui/app/sets/[setId]/flows/page.tsx
 route: /sets/{setId}/flows
 seed: worst-case
 page_states: { loaded: flows-table.loaded, empty: flows-table.empty, stale: flows-table.stale, not-measured: flows-table.not-measured }
-primary: "[data-ranked-flows]"
+primary: ".notice[data-page-state], [data-verdict], [data-ranked-flows], .context-bar .scale-legend, .flows-table"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11]
