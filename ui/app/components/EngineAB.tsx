@@ -10,6 +10,9 @@
 //   failure, the tile adds the designed reason, never the raw one.
 // - A step with no B operators while B timed the flow: a dash in both B cells.
 // - The difference is text with an explicit sign; there is no colour scale for A against B.
+// - mobile-flow-detail (mobile addendum 7.1): the Difference tile links to the caveat ("About engine B ↓"),
+//   which the page places after the steps (ENGINE_NOTE_ID); on a card, engine B's operators and subtotal
+//   sit below A's, each cell starting with its column name (CardLabel).
 //
 // Every value comes from scores.json (PathTiming) and every label from flowTimingLabel (src/read); the
 // only arithmetic is B − A and B / A of the two stored totals, rounded for display (flows-view.ts).
@@ -19,7 +22,7 @@ import type { Operator } from "@/lib/read";
 import {
   DIFFERENCE_NEEDS_BOTH_TEXT, ENGINE_B_CAVEAT, ENGINE_B_MISSING_TEXT, engineDifference, MINUS, SAME_PATH_TEXT,
 } from "@/lib/flows-view";
-import { OperatorList, Subtotal, TotalTile } from "./OperatorBreakdown";
+import { CardLabel, OperatorList, Subtotal, TotalTile } from "./OperatorBreakdown";
 import { NoValue } from "./ScoreScale";
 
 /** One engine's total for the tiles: its stored seconds and label, or null with the designed words. */
@@ -32,7 +35,19 @@ export interface EngineTotal {
   reason?: string | null;
 }
 
-/** The Difference tile: B − A and B / A as text, the note "same path, two engines". */
+/** The engine note's element id: the Difference tile's in-page link points to it. */
+export const ENGINE_NOTE_ID = "engine-note";
+
+/** The in-page link from the Difference tile to the engine note. */
+function AboutEngineB() {
+  return (
+    <a className="flow-engine-link" href={`#${ENGINE_NOTE_ID}`} data-engine-note-link>
+      About engine B<span aria-hidden="true"> ↓</span>
+    </a>
+  );
+}
+
+/** The Difference tile: B − A and B / A as text, the note "same path, two engines", and the link to the engine note. */
 function DifferenceTile({ a, b }: { a: number | null; b: number | null }) {
   const d = engineDifference(a, b);
   return (
@@ -42,7 +57,8 @@ function DifferenceTile({ a, b }: { a: number | null; b: number | null }) {
         <dd>
           <span className="flow-total-value" data-difference-value={d.diff}>
             B {MINUS} A = {d.diff}
-          </span>
+          </span>{" "}
+          <AboutEngineB />
           <span className="cell-note flow-difference-note">
             <span data-ratio={d.ratio ?? ""}>{d.ratio !== null ? `B / A = ${d.ratio}` : "B / A: n/a (A is 0.0)"}</span>
             {" · "}
@@ -51,7 +67,10 @@ function DifferenceTile({ a, b }: { a: number | null; b: number | null }) {
         </dd>
       ) : (
         <dd className="muted" data-difference-none>
-          {DIFFERENCE_NEEDS_BOTH_TEXT} · {SAME_PATH_TEXT}
+          <span>
+            {DIFFERENCE_NEEDS_BOTH_TEXT} · {SAME_PATH_TEXT}
+          </span>{" "}
+          <AboutEngineB />
         </dd>
       )}
     </div>
@@ -69,10 +88,10 @@ export function EngineTiles({ a, b }: { a: EngineTotal; b: EngineTotal }) {
   );
 }
 
-/** The caveat under the tiles (docs/decisions.md D12, "What the comparison does and does not show"). */
+/** The engine note (docs/decisions.md D12, "What the comparison does and does not show"): after the steps. */
 export function EngineCaveat() {
   return (
-    <p className="muted engine-caveat" role="note" data-engine-caveat>
+    <p id={ENGINE_NOTE_ID} className="muted engine-caveat" role="note" tabIndex={-1} data-engine-caveat>
       {ENGINE_B_CAVEAT}
     </p>
   );
@@ -88,10 +107,11 @@ export function EngineBCells({ operators, subtotal, label }: { operators: Operat
     return (
       <>
         <td className="step-ops step-ops-b" data-engine="B" data-b-missing>
+          <CardLabel>B operators</CardLabel>
           <NoValue>{ENGINE_B_MISSING_TEXT}</NoValue>
         </td>
         <td className="step-subtotal" data-engine="B">
-          —
+          <CardLabel>B subtotal</CardLabel>—
         </td>
       </>
     );
@@ -100,10 +120,10 @@ export function EngineBCells({ operators, subtotal, label }: { operators: Operat
     return (
       <>
         <td className="step-ops step-ops-b" data-engine="B" data-b-none>
-          —<span className="sr-only"> no engine B operators for this step</span>
+          <CardLabel>B operators · {label}</CardLabel>—<span className="sr-only"> no engine B operators for this step</span>
         </td>
         <td className="step-subtotal" data-engine="B">
-          —
+          <CardLabel>B subtotal</CardLabel>—
         </td>
       </>
     );
@@ -111,9 +131,11 @@ export function EngineBCells({ operators, subtotal, label }: { operators: Operat
   return (
     <>
       <td className="step-ops step-ops-b" data-engine="B">
+        <CardLabel>B operators · {label}</CardLabel>
         <OperatorList operators={operators} />
       </td>
       <td className="step-subtotal" data-engine="B" data-subtotal={subtotal}>
+        <CardLabel>B subtotal</CardLabel>
         <Subtotal seconds={subtotal} label={label} engine="B" />
       </td>
     </>

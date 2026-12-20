@@ -20,22 +20,32 @@ const OVERLAY_REASON =
   'no class can carry a per-item position. The props are set after mount through the CSSOM, which the CSP allows ' +
   '(style-src has no unsafe-inline, and no style attribute is server-rendered).';
 
-/** Inline style (`style={`): exactly the three style props of ScreenshotOverlay.tsx. */
+/** Inline style (`style={`): exactly the five style props of ScreenshotOverlay.tsx. */
 export const INLINE_STYLE_EXCEPTIONS: readonly LineException[] = [
   {
-    file: 'app/components/ScreenshotOverlay.tsx', line: 187,
+    file: 'app/components/ScreenshotOverlay.tsx', line: 353,
     text: 'style={placed ? { ...at, width: pct(p.width), height: pct(p.height) } : undefined}',
     reason: `The item box: its left, top, width and height. ${OVERLAY_REASON}`,
   },
   {
-    file: 'app/components/ScreenshotOverlay.tsx', line: 200,
+    file: 'app/components/ScreenshotOverlay.tsx', line: 373,
     text: 'style={at}',
     reason: `The item tag: the same left and top as its box. ${OVERLAY_REASON}`,
   },
   {
-    file: 'app/components/ScreenshotOverlay.tsx', line: 319,
+    file: 'app/components/ScreenshotOverlay.tsx', line: 443,
     text: 'style={placed ? { top: pct(((foldY as number) / height) * 100) } : undefined}',
     reason: `The fold line: its top, from the fold height over the page height. ${OVERLAY_REASON}`,
+  },
+  {
+    file: 'app/components/ScreenshotOverlay.tsx', line: 408,
+    text: '<img ref={image} className="ov-thumb-img" src={src} width={width} height={height} alt={alt} loading="lazy" onError={() => setBroken(true)} data-thumb data-shot data-placed={placed ? "" : undefined} style={placed ? view : undefined} />',
+    reason: `A Flow detail thumbnail's crop window (mobile-flow-detail): its object-view-box insets, from the pressed control's box. ${OVERLAY_REASON}`,
+  },
+  {
+    file: 'app/components/ScreenshotOverlay.tsx', line: 409,
+    text: '<span className="ov-thumb-page" aria-hidden="true" data-placed={placed ? "" : undefined} style={placed ? page : undefined}>',
+    reason: `A Flow detail thumbnail's box layer: the page's left, top, width and height in the crop window (mobile-flow-detail). ${OVERLAY_REASON}`,
   },
 ];
 

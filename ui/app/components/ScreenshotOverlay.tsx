@@ -16,10 +16,14 @@
 //   initiallyHidden  layer ids that start turned off (State detail: Controls, when the Risky layer has items).
 //            Only while there is a picture to draw on: with no screenshot, or one that fails to load, the
 //            items list is the whole view, so every layer starts on.
-//   variant  'full' (default: State detail) or 'thumb' (Flow detail's step thumbnails, ui-flows): the
-//            image scaled to a thumbnail with its boxes, scrolled to the first box, and nothing else (no
-//            toolbar, fold line or items list). The caller's table row is the parallel text and carries
-//            the layer's legend once for every thumbnail.
+//   variant  'full' (default: State detail) or 'thumb' (Flow detail's step thumbnails, ui-flows): a
+//            static 16:9 crop of the image around the first box (thumbCrop, mobile addendum 7.1), with
+//            its boxes drawn as outlines, and nothing else (no toolbar, fold line, items list, scroll
+//            region or script that scrolls). The caller's table row is the parallel text and carries the
+//            layer's legend once for every thumbnail.
+//   href     'thumb' only: State detail of the thumbnail's state. The thumbnail is then a link for pointer
+//            and touch, out of the tab order and the tree (the caller's named state link goes to the same
+//            page), so its boxes are marks, never buttons.
 //
 // Encoding: one ink colour for every outline, with a white halo; the outline style carries the kind
 // (solid, dashed, dotted, double, hatched = double plus a 45° fill). Boxes are <button type="button">
@@ -33,6 +37,12 @@
 // (before or after hydration) shows "Could not load the screenshot." and no box or fold line.
 //
 // Element ids are prefixed with useId(), so several overlays can share one page (Flow detail).
+//
+// The thumbnail's crop (mobile-flow-detail, mobile addendum 7.1): the <img> is the 16:9 box itself (its
+// box never changes, so the placeholder reserves it before the image arrives), loaded lazily, and after
+// mount its object-view-box shows the crop window of the same image URL (no route parameter, no server
+// crop); the boxes sit on a page-sized layer moved by the same window. Before mount the image shows its
+// top-left at the box's width. Nothing scrolls and nothing animates.
 //
 // Phone and tablet (mobile-state-detail, mobile addendum 4; the 'full' variant only):
 // - Phone layout, (max-width: 720px): the screenshot is a fit-width preview cut at the fold (the first
@@ -52,6 +62,7 @@
 // Crawled text (labels, URLs) is only ever a React text node or attribute value, and URLs go
 // through CrawledLink (http: and https: only).
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { Box } from "../../../src/model.ts";
 import { inFold, inPreview, placeBox, previewCrop, readingOrder, styleOf, type OverlayItem, type OverlayLayer } from "@/lib/overlay-layers";
 import { CrawledLink } from "./CrawledLink";
 
@@ -66,13 +77,15 @@ export interface ScreenshotOverlayProps {
   before?: ReactNode;
   after?: ReactNode;
   variant?: "full" | "thumb";
+  /** 'thumb' only: the link target (State detail of the thumbnail's state), or null for no link. */
+  href?: string | null;
   /** Layer ids that start turned off (pass 2: State detail opens on the Risky layer, Controls one tick away). */
   initiallyHidden?: readonly string[];
 }
 
 type Zoom = "fit" | "actual";
-/** Where a frame is drawn: the page's screenshot region, or the full-screen viewer. */
-type Where = "inline" | "viewer";
+/** Where a frame is drawn: the page's screenshot region, the full-screen viewer, or a step thumbnail. */
+type Where = "inline" | "viewer" | "thumb";
 
 /** The phone layout (mobile addendum, layout conditions): any pointer. */
 const PHONE_LAYOUT = "(max-width: 720px)";
@@ -85,6 +98,23 @@ function centreIn(region: HTMLElement | null, el: Element | null | undefined): v
   const r = region.getBoundingClientRect();
   region.scrollTop += b.top - r.top - (r.height - b.height) / 2;
   region.scrollLeft += b.left - r.left - (r.width - b.width) / 2;
+}
+
+/** The thumbnail box's aspect ratio, width over height (mobile addendum 7.1: 16:9). */
+const THUMB_RATIO = 16 / 9;
+
+/**
+ * The thumbnail's crop window in the screenshot's page px (mobile addendum 7.1, flow-detail.phone.crop-window):
+ * width cw = min(W, max(480, 4w)) for a box w wide, height ch = min(H, cw × 9/16), centred on the box, then
+ * shifted the least distance that puts it inside the page. With no box the window sits at the top-left.
+ */
+export function thumbCrop(box: Box | null, width: number, height: number): { x: number; y: number; w: number; h: number } {
+  const w = Math.min(width, Math.max(480, 4 * (box?.width ?? 0)));
+  const h = Math.min(height, w / THUMB_RATIO);
+  const inside = (v: number, room: number): number => Math.min(Math.max(v, 0), Math.max(room, 0));
+  const x = box ? inside(box.x + box.width / 2 - w / 2, width - w) : 0;
+  const y = box ? inside(box.y + box.height / 2 - h / 2, height - h) : 0;
+  return { x, y, w, h };
 }
 
 /** "C3 of 12"; with several layers a tag's number is not its place, so "C6 · 2 of 5". */
@@ -120,7 +150,7 @@ function ordered(layer: OverlayLayer): Ordered[] {
   }));
 }
 
-export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layers, before, after, variant = "full", initiallyHidden = [] }: ScreenshotOverlayProps) {
+export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layers, before, after, variant = "full", href = null, initiallyHidden = [] }: ScreenshotOverlayProps) {
   const [placed, setPlaced] = useState(false);
   const [zoom, setZoom] = useState<Zoom>("fit");
   const hasImage = src !== null && width > 0 && height > 0;
@@ -170,17 +200,6 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
     const off = new Set(startedOff.split("\n"));
     setHiddenLayers((prev) => new Set([...prev].filter((id) => !off.has(id))));
   }, [broken, startedOff]);
-
-  // A thumbnail opens on its first box: the pressed control may sit far below the top of the page.
-  useEffect(() => {
-    if (variant !== "thumb" || !placed) return;
-    const box = boxes.current.values().next().value;
-    const region = box?.closest(".shot-scroll");
-    if (!box || !region) return;
-    const b = box.getBoundingClientRect();
-    const r = region.getBoundingClientRect();
-    region.scrollTop += b.top - r.top - r.height / 3;
-  }, [variant, placed]);
 
   // The viewer: shown as a modal once its content is rendered; a box asked for is brought into view.
   useEffect(() => {
@@ -315,7 +334,9 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
         const p = placeBox(box, width, height);
         const isSel = selected === o.key;
         const at = placed ? { left: pct(p.left), top: pct(p.top) } : undefined;
-        const BoxMark = layer.bands ? "span" : "button";
+        // A band, or a thumbnail's outline (the thumbnail is a link, which holds no button): a mark.
+        const mark = layer.bands || where === "thumb";
+        const BoxMark = mark ? "span" : "button";
         const below = where === "inline" && belowCrop(box) ? "" : undefined;
         const refs = where === "inline" ? boxes.current : viewerBoxes.current;
         return (
@@ -330,7 +351,7 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
               data-item={o.key}
               data-placed={placed ? "" : undefined}
               style={placed ? { ...at, width: pct(p.width), height: pct(p.height) } : undefined}
-              {...(layer.bands ? { "aria-hidden": true } : {
+              {...(mark ? { "aria-hidden": true, "data-label": where === "thumb" ? o.item.label : undefined } : {
                 type: "button",
                 "aria-label": o.item.label,
                 "aria-current": isSel ? "true" : undefined,
@@ -365,20 +386,34 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
         </p>
       );
     }
+    const first = visible.flatMap((l) => (l.bands ? [] : l.items)).find((i) => !i.hidden && !i.noBox)?.box ?? null;
+    const c = thumbCrop(first, width, height);
+    /** The 16:9 box's height in page px (the window's own height is less on a page shorter than it). */
+    const boxH = c.w / THUMB_RATIO;
+    const of = (v: number, whole: number) => pct((v / whole) * 100);
+    // The window as object-view-box insets (percentages of the image's natural size), and the page layer
+    // the boxes sit on, moved and scaled by the same window.
+    const view = { objectViewBox: `inset(${of(c.y, height)} ${of(width - c.x - c.w, width)} ${of(height - c.y - c.h, height)} ${of(c.x, width)})` };
+    const page = { left: of(-c.x, c.w), top: of(-c.y, boxH), width: of(width, c.w), height: of(height, boxH) };
+    const Thumb = href ? "a" : "div";
     return (
-      <div className="ov-thumb" data-ready={placed ? "" : undefined}>
-        <div className="shot-scroll" role="region" aria-label={`Screenshot: ${alt}`} tabIndex={0}>
-          <div className="shot-frame zoom-fit" data-zoom="fit">
-            {/* A plain <img>: the image is local and already sized; there is no optimizer (SEC MIN-4). */}
-            <img ref={image} src={src} width={width} height={height} alt={alt} onError={() => setBroken(true)} data-shot />
-            {visible.map((layer) => (
-              <div key={layer.id} className="ov-layer" role="group" aria-label={`${layer.name} boxes`} data-layer={layer.id}>
-                {boxesOf(layer)}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      <Thumb
+        className="ov-thumb"
+        {...(href ? { href, tabIndex: -1, "aria-hidden": true, "data-thumb-link": "" } : {})}
+        data-ready={placed ? "" : undefined}
+        data-crop={`${c.x} ${c.y} ${c.w} ${c.h}`}
+        data-page={`${width} ${height}`}
+      >
+        {/* A plain <img>: the image is local and already sized; there is no optimizer (SEC MIN-4). */}
+        <img ref={image} className="ov-thumb-img" src={src} width={width} height={height} alt={alt} loading="lazy" onError={() => setBroken(true)} data-thumb data-shot data-placed={placed ? "" : undefined} style={placed ? view : undefined} />
+        <span className="ov-thumb-page" aria-hidden="true" data-placed={placed ? "" : undefined} style={placed ? page : undefined}>
+          {visible.map((layer) => (
+            <span key={layer.id} className="ov-layer" data-layer={layer.id}>
+              {boxesOf(layer, "thumb")}
+            </span>
+          ))}
+        </span>
+      </Thumb>
     );
   }
 

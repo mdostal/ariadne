@@ -5,6 +5,9 @@
 // operators and subtotal for the same step (EngineAB's EngineBCells, ui-engine-ab view 10c): the two
 // engines are aligned by Operator.step, never operator by operator.
 //
+// - The thumbnail is a static 16:9 crop of the from-state's screenshot around the pressed control, loaded
+//   lazily; it links to State detail of the from-state (pointer and touch only: the named state link under
+//   it goes to the same page). No thumbnail scrolls (mobile-flow-detail, mobile addendum 7.1).
 // - A blocked step (the last control of a `to.control` flow, or a joined segment's end) is drawn in the
 //   'blocked' kind, the risky style (double outline, hatched), and its action adds
 //   "Blocked: never pressed (<risk kind>)".
@@ -12,11 +15,18 @@
 //   full-width hatched row reads "role switch: declared seam, not crawled", so a screen reader meets
 //   it between the two segments.
 // - A step whose state is not in this member's graph (a joined flow's later segment comes from
-//   another crawl set) or has no screenshot shows "No screenshot" instead of a thumbnail.
+//   another crawl set) or has no screenshot shows the "No screenshot" placeholder, the crop's size.
+//
+// Phone layout, (max-width: 720px) (mobile addendum 1.8 and 7.1): the same table, rendered once, is a list
+// of cards through the shared .card-table classes of globals.css. Every value cell starts with its column's
+// name in a .card-label span (shown on cards only); flows.css puts the number and the action first, then
+// the thumbnail and the state link, then engine A's operators and subtotal, then engine B's. The segment
+// rows are .card-band bands and the seam row a full-width hatched band.
 //
 // Every crawled string (titles, routes, control names, a navigate step's URL) is a React text node or
 // attribute value; a URL goes through CrawledLink. The page prepares the rows from the read library;
 // nothing here reads or computes. Server component.
+import type { ReactNode } from "react";
 import type { Box } from "../../../src/model.ts";
 import type { Operator } from "@/lib/read";
 import type { OverlayLayer, OverlayLegendEntry } from "@/lib/overlay-layers";
@@ -24,7 +34,7 @@ import { SEAM_TEXT } from "@/lib/flows-view";
 import { CrawledLink } from "./CrawledLink";
 import { Icon } from "./Icon";
 import { EngineBCells } from "./EngineAB";
-import { OPERATOR_KEY, OperatorList, Subtotal } from "./OperatorBreakdown";
+import { CardLabel, OPERATOR_KEY, OperatorList, Subtotal } from "./OperatorBreakdown";
 import { NoValue } from "./ScoreScale";
 import { ScreenshotOverlay } from "./ScreenshotOverlay";
 
@@ -76,11 +86,22 @@ function StepRow({ s, label, bLabel }: { s: StepView; label: string | null; bLab
   return (
     <tr data-step={s.n} data-segment={s.segment} data-blocked={s.blocked ? "" : undefined}>
       <th scope="row" className="step-n">
+        <CardLabel>Step </CardLabel>
         {s.n}
       </th>
       <td className="step-from">
+        <CardLabel>From state</CardLabel>
         {s.thumb ? (
-          <ScreenshotOverlay variant="thumb" src={s.thumb.src} width={s.thumb.width} height={s.thumb.height} foldY={null} alt={alt} layers={[stepLayer(s)]} />
+          <ScreenshotOverlay
+            variant="thumb"
+            src={s.thumb.src}
+            width={s.thumb.width}
+            height={s.thumb.height}
+            foldY={null}
+            alt={alt}
+            layers={[stepLayer(s)]}
+            href={s.stateHref}
+          />
         ) : (
           <p className="shot-missing ov-thumb-missing" data-no-screenshot>
             {s.inGraph ? "No screenshot" : "No screenshot: this state is in another crawl set"}
@@ -98,6 +119,7 @@ function StepRow({ s, label, bLabel }: { s: StepView; label: string | null; bLab
         </span>
       </td>
       <td className="step-action">
+        <CardLabel>Action</CardLabel>
         <span data-action>{s.action}</span>
         {s.navigateUrl !== null && (
           <>
@@ -113,8 +135,12 @@ function StepRow({ s, label, bLabel }: { s: StepView; label: string | null; bLab
           </strong>
         )}
       </td>
-      <td className="step-ops" data-engine="A">{s.operators ? <OperatorList operators={s.operators} /> : <NoValue>not timed</NoValue>}</td>
+      <td className="step-ops" data-engine="A">
+        <CardLabel>{label ? `A operators · ${label}` : "A operators"}</CardLabel>
+        {s.operators ? <OperatorList operators={s.operators} /> : <NoValue>not timed</NoValue>}
+      </td>
       <td className="step-subtotal" data-engine="A" data-subtotal={s.subtotal ?? undefined}>
+        <CardLabel>A subtotal</CardLabel>
         {s.subtotal !== null && label !== null ? <Subtotal seconds={s.subtotal} label={label} engine="A" /> : "—"}
       </td>
       <EngineBCells operators={s.bOperators} subtotal={s.bSubtotal} label={bLabel} />
@@ -122,7 +148,7 @@ function StepRow({ s, label, bLabel }: { s: StepView; label: string | null; bLab
   );
 }
 
-export function FlowSteps({ steps, seams, roles, joined, label, bLabel, caption }: {
+export function FlowSteps({ steps, seams, roles, joined, label, bLabel, caption, note }: {
   steps: StepView[];
   /** Indices of the first step of every later segment (FlowPath.seams). */
   seams: readonly number[];
@@ -134,6 +160,8 @@ export function FlowSteps({ steps, seams, roles, joined, label, bLabel, caption 
   /** flowTimingLabel for this member's engine B timing; null when the flow has no timings.B. */
   bLabel: string | null;
   caption: string;
+  /** What sits between the steps and the operator key (the page's engine note). */
+  note?: ReactNode;
 }) {
   const seamAt = new Set(seams.filter((i) => i > 0 && i < steps.length));
   // Contiguous runs of steps, cut at each seam (a joined flow) or nowhere (one segment).
@@ -159,7 +187,7 @@ export function FlowSteps({ steps, seams, roles, joined, label, bLabel, caption 
         </ul>
       </div>
       <div className="table-scroll" role="region" aria-labelledby="flow-steps-caption" tabIndex={0}>
-        <table className="facts flow-steps" data-steps>
+        <table className="facts flow-steps card-table" data-steps>
           <caption id="flow-steps-caption">{caption}</caption>
           <thead>
             <tr>
@@ -199,7 +227,7 @@ export function FlowSteps({ steps, seams, roles, joined, label, bLabel, caption 
                 </tr>
               )}
               {joined && (
-                <tr className="segment-row">
+                <tr className="segment-row card-band">
                   <th scope="rowgroup" colSpan={COLUMNS} data-segment-heading={g[0].segment}>
                     Segment {g[0].segment + 1}
                     {roles[g[0].segment] ? ` · role ${roles[g[0].segment]}` : ""}
@@ -213,6 +241,7 @@ export function FlowSteps({ steps, seams, roles, joined, label, bLabel, caption 
           ))}
         </table>
       </div>
+      {note}
       <p className="muted op-key" data-operator-key>
         Operators: {OPERATOR_KEY.map(([k, v]) => `${k} ${v}`).join(" · ")}. Engine B&apos;s operators name the Cogulator operator in
         parentheses (Look and Cognitive_processor are both M). Every figure is relative/predicted, never measured time.
