@@ -5,7 +5,7 @@
 // Spec: .pHive/epics/ui-complexity-scoring/specs/ui-crawl-sets-list.feature
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -20,7 +20,8 @@ import {
   type UnreadableCrawlSet,
 } from '../src/read/index.ts';
 import { activeSetIdsIn } from '../src/read/queue.ts';
-import { CHECKPOINT_HEAD_BYTES, chunksCompletedOf, listCrawlSetsIn, stateCoverage } from '../src/read/sets.ts';
+import { hashCounter } from '../src/read/scores.ts';
+import { CHECKPOINT_HEAD_BYTES, chunksCompletedOf, listCrawlSetsIn, runSummaries, stateCoverage } from '../src/read/sets.ts';
 import { writeGraphJson } from '../src/store.ts';
 import { sampleGraph } from './helpers.ts';
 import { bareSpecifiers, walkImports } from './import-walk.ts';
@@ -509,10 +510,161 @@ test('a finished snapshot reads only the head of a v1 checkpoint.json; a v2 one 
   assert.equal(member(set, 'tablet').chunksCompleted, 7);
   assert.equal(member(set, 'mobile').chunksCompleted, 0, 'C9 order: checkpointVersion is the first key a CheckpointV2 writer writes');
   assert.equal(opens.get(cpOf('desktop')), 1, 'v1: one open, for the head only');
-  assert.equal(opens.get(cpOf('tablet')), 2, 'v2: the head, then the whole file');
+  // t-048: the head and the whole file are read from the one descriptor the listing stamped.
+  assert.equal(opens.get(cpOf('tablet')), 1, 'v2: one open; the head, then the whole file, from that descriptor');
   // While a member is running (checkpoint only) the whole file is the graph's source, so key order does not matter.
   rmSync(join(r.root, snapFor(SET_A, 'mobile'), 'graph.json'));
   assert.equal(member(byId(list(r), SET_A), 'mobile').chunksCompleted, 7);
+});
+
+// ---------- t-048 (perf-read-caches): summaries kept across listing calls ----------
+// Spec: .pHive/epics/ui-quality-passes/specs/perf-read-caches.feature
+
+/** A whole second an hour back (utimes keeps it exactly). */
+const HOUR_AGO = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000);
+
+/** Puts the modification time of every file under `dir` an hour back, so the read library trusts their stamps. */
+function settleAll(dir: string): void {
+  for (const e of readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (e.isFile()) utimesSync(join(e.parentPath, e.name), HOUR_AGO, HOUR_AGO);
+  }
+}
+
+/** Replaces `file` by an atomic rename with `content`, settled. */
+function replaceFile(file: string, content: string | Buffer): void {
+  writeFileSync(`${file}.next`, content);
+  utimesSync(`${file}.next`, HOUR_AGO, HOUR_AGO);
+  renameSync(`${file}.next`, file);
+}
+
+/** Reads of file content (readFileSync and readSync on a descriptor) per file path, and bytes hashed, while `fn` runs. */
+function readsDuring<T>(fn: () => T): { result: T; reads: Map<string, number>; hashed: number } {
+  const reads = new Map<string, number>();
+  const note = (fd: unknown): void => {
+    if (typeof fd !== 'number') return;
+    const p = fs.readlinkSync(`/proc/self/fd/${fd}`);
+    reads.set(p, (reads.get(p) ?? 0) + 1);
+  };
+  const realFile = fs.readFileSync;
+  const realSync = fs.readSync;
+  fs.readFileSync = ((f: unknown, ...rest: unknown[]) => {
+    note(f);
+    return (realFile as (...a: unknown[]) => unknown)(f, ...rest);
+  }) as typeof fs.readFileSync;
+  fs.readSync = ((f: unknown, ...rest: unknown[]) => {
+    note(f);
+    return (realSync as (...a: unknown[]) => unknown)(f, ...rest);
+  }) as typeof fs.readSync;
+  syncBuiltinESMExports();
+  const before = hashCounter.bytes;
+  try {
+    return { result: fn(), reads, hashed: hashCounter.bytes - before };
+  } finally {
+    fs.readFileSync = realFile;
+    fs.readSync = realSync;
+    syncBuiltinESMExports();
+  }
+}
+
+const RUN_FILES = /\/(graph|scores|checkpoint)\.json$/;
+
+/** A measured set of three members (desktop and tablet measured, mobile with a v2 checkpoint), a loose snapshot, all settled. */
+function keptFixture(prefix: string): { r: ReturnType<typeof roots>; api: ReturnType<typeof createReadApi>; dirOf: (name: string) => string } {
+  const r = roots(prefix);
+  writeSet(r.root, SET_A, '2026-11-22T10:00:00Z', [vp('desktop'), vp('tablet'), vp('mobile')]);
+  const dirOf = (name: string): string => join(r.root, snapFor(SET_A, name));
+  for (const name of ['desktop', 'tablet']) measureRun(dirOf(name));
+  writeFileSync(join(dirOf('mobile'), 'checkpoint.json'), JSON.stringify({ checkpointVersion: 2, graph: memberGraph(SET_A, vp('mobile')), chunk: { index: 2, completed: 2, startedAt: 'x', usage: { timeSec: 1, newStates: 1 } } }));
+  const loose = sampleGraph();
+  loose.snapshot = { ...loose.snapshot, id: 'loose-1', startedAt: '2026-11-01T00:00:00Z' };
+  mkdirSync(join(r.root, 'loose-1'), { recursive: true });
+  writeGraphJson(loose, join(r.root, 'loose-1', 'graph.json'));
+  measureSet({ root: r.root, setId: SET_A }, { now: new Date('2026-11-22T12:00:00Z') });
+  settleAll(r.root);
+  return { r, api: createReadApi({ runsRoot: r.root, home: r.home }), dirOf };
+}
+
+test('t-048: listRuns, listCrawlSets and listSnapshots called again with unchanged files parse no graph.json and hash nothing', () => {
+  const { api } = keptFixture('kept-warm');
+  const cold = readsDuring(() => api.listRuns());
+  assert.ok(cold.hashed > 0 && [...cold.reads.keys()].some((p) => p.endsWith('graph.json')), 'the first listing reads and hashes');
+  const calls: [string, () => unknown][] = [['listRuns', () => api.listRuns()], ['listCrawlSets', () => api.listCrawlSets()], ['listSnapshots', () => api.listSnapshots()]];
+  for (const [name, call] of calls) {
+    const warm = readsDuring(call);
+    assert.deepEqual([...warm.reads.keys()].filter((p) => RUN_FILES.test(p)), [], `${name}: no graph.json, scores.json or checkpoint.json content is read`);
+    assert.equal(warm.hashed, 0, `${name}: no byte is hashed`);
+  }
+  const warm = api.listRuns();
+  assert.deepEqual(warm, cold.result, 'the kept summaries are the same listing');
+  assert.notEqual(warm.sets[0], cold.result.sets[0], 'a fresh object each call');
+  assert.ok(runSummaries.size <= runSummaries.max, 'the kept summaries are bounded');
+});
+
+test('t-048: a change to one run\'s graph.json, scores.json or checkpoint.json summarises that run alone again', () => {
+  const { api, dirOf } = keptFixture('kept-one');
+  api.listRuns();
+  const readDirs = (reads: Map<string, number>): string[] => [...new Set([...reads.keys()].filter((p) => RUN_FILES.test(p)).map((p) => p.replace(RUN_FILES, '')))];
+  // graph.json: one more state in desktop's graph.
+  const g = JSON.parse(readFileSync(join(dirOf('desktop'), 'graph.json'), 'utf8')) as Graph;
+  g.states.push({ ...g.states[0], id: hex(99), parent: null });
+  replaceFile(join(dirOf('desktop'), 'graph.json'), JSON.stringify(g));
+  let next = readsDuring(() => api.listRuns());
+  assert.deepEqual(readDirs(next.reads), [dirOf('desktop')], 'only desktop is read again');
+  let desktop = member(byId(next.result.sets, SET_A), 'desktop');
+  assert.equal(desktop.states, g.states.length);
+  assert.deepEqual(desktop.scores, { present: true, stale: 'graph-changed' }, 'staleness is judged on the new bytes');
+  assert.equal(byId(next.result.sets, SET_A).scoresSetStale, true, 'and the set file no longer matches');
+  // scores.json: tablet re-measured.
+  measureRun(dirOf('tablet'), { now: new Date('2026-11-22T13:00:00Z') });
+  settleAll(dirOf('tablet'));
+  next = readsDuring(() => api.listRuns());
+  assert.deepEqual(readDirs(next.reads), [dirOf('tablet')], 'only tablet is read again');
+  // checkpoint.json: mobile's crawl moves on a chunk.
+  const cp = JSON.parse(readFileSync(join(dirOf('mobile'), 'checkpoint.json'), 'utf8'));
+  cp.chunk.completed = 3;
+  replaceFile(join(dirOf('mobile'), 'checkpoint.json'), JSON.stringify(cp));
+  next = readsDuring(() => api.listRuns());
+  assert.deepEqual(readDirs(next.reads), [dirOf('mobile')], 'only mobile is read again');
+  assert.equal(member(byId(next.result.sets, SET_A), 'mobile').chunksCompleted, 3);
+  // The listing equals one read with nothing kept.
+  runSummaries.clear();
+  assert.deepEqual(api.listRuns(), next.result);
+  desktop = member(byId(api.listCrawlSets(), SET_A), 'desktop');
+  assert.equal(desktop.scores.stale, 'graph-changed');
+});
+
+test('t-048: staleness is judged again on every listing: an overlay change shows without any run file changing', () => {
+  const { r, api } = keptFixture('kept-overlay');
+  assert.equal(member(byId(api.listCrawlSets(), SET_A), 'desktop').scores.stale, null);
+  // An accepted flow in the target overlay changes the measure config measure would use now.
+  const overlay = {
+    overlayVersion: 1, target: 'fixture', updatedAt: '2026-11-24T00:00:00.000Z', priorities: [], suggestionStatus: {},
+    acceptedFlows: [{ id: 'sugg-0123abcd', name: 'Pricing', to: { route: '/pricing' }, fromSuggestion: null, priority: null, acceptedAt: '2026-11-24T00:00:00.000Z' }],
+  };
+  mkdirSync(join(r.home, 'targets', 'fixture'), { recursive: true });
+  writeFileSync(join(r.home, 'targets', 'fixture', 'overlay.json'), JSON.stringify(overlay));
+  const after = readsDuring(() => api.listCrawlSets());
+  const stale = member(byId(after.result, SET_A), 'desktop').scores.stale;
+  assert.equal([...after.reads.keys()].filter((p) => RUN_FILES.test(p)).length, 0, 'no run file is read');
+  assert.equal(stale, 'measure-config-changed', 'an accept since the measure');
+  assert.equal(stale, createReadApi({ runsRoot: r.root, home: r.home }).loadScores(snapFor(SET_A, 'desktop'), { curves: 'none' }).stale,
+    'the listing and loadScores judge alike');
+});
+
+test('[SEC MOD-4] t-048: a run file swapped for a symlink after a kept listing is refused as before', () => {
+  const { r, api, dirOf } = keptFixture('kept-link');
+  api.listRuns();
+  mkdirSync(join(r.base, 'elsewhere'));
+  const graphFile = join(dirOf('desktop'), 'graph.json');
+  renameSync(graphFile, join(r.base, 'elsewhere', 'graph.json'));
+  symlinkSync(join(r.base, 'elsewhere', 'graph.json'), graphFile);
+  const scoresFile = join(dirOf('tablet'), 'scores.json');
+  renameSync(scoresFile, join(r.base, 'elsewhere', 'scores.json'));
+  symlinkSync(join(r.base, 'elsewhere', 'scores.json'), scoresFile);
+  const set = byId(api.listCrawlSets(), SET_A);
+  assert.equal(set.members.some((m) => m.viewportName === 'desktop'), false, 'a symlinked graph.json: no summary');
+  assert.deepEqual(member(set, 'tablet').scores, { present: false, stale: null }, 'a symlinked scores.json counts as absent');
+  assert.equal(api.listSnapshots().some((s) => s.id === snapFor(SET_A, 'desktop')), false);
 });
 
 // ---------- loadScores: NoScoresError only for a truly absent scores.json ----------
