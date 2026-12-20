@@ -49,7 +49,11 @@ import "../flows.css";
 import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Flow · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+export async function generateMetadata({ params }: { params: Promise<{ setId: string; flowId: string }> }): Promise<Metadata> {
+  const { setId, flowId } = await params;
+  return { title: isSetId(setId) && isFlowId(flowId) ? `Flow ${flowId} · ${setId} · Ariadne` : "Not found · Ariadne" };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);

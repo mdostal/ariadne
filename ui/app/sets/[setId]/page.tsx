@@ -17,7 +17,7 @@
 // and a Flows line (the declared flows of the measured members, linking to Flow detail) follow it.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { isFlowId, isSnapshotId, listCrawlSets, loadRunQuality, type CrawlSetSummary, type CurvesSelection } from "@/lib/read";
+import { isFlowId, isSetId, isSnapshotId, listCrawlSets, loadRunQuality, type CrawlSetSummary, type CurvesSelection } from "@/lib/read";
 import { formatTime } from "@/lib/format";
 import { SetBadges, setBadges } from "../../components/Badges";
 import { MeasureButton } from "../../components/MeasureButton";
@@ -39,7 +39,11 @@ import { flowHref } from "@/lib/flows-view";
 import { text } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Crawl set · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+export async function generateMetadata({ params }: { params: Promise<{ setId: string }> }): Promise<Metadata> {
+  const { setId } = await params;
+  return { title: isSetId(setId) ? `Crawl set · ${setId} · Ariadne` : "Not found · Ariadne" };
+}
 
 function findSet(setId: string): CrawlSetSummary | null {
   return listCrawlSets().find((s): s is CrawlSetSummary => s.readable && s.id === setId) ?? null;

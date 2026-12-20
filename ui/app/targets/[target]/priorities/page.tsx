@@ -17,7 +17,11 @@ import { PrioritiesEditor, type PriorityRow } from "../../../components/Prioriti
 import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Priorities · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+export async function generateMetadata({ params }: { params: Promise<{ target: string }> }): Promise<Metadata> {
+  const { target } = await params;
+  return { title: isTargetSlug(target) ? `Priorities · ${target} · Ariadne` : "Not found · Ariadne" };
+}
 
 function row(p: OverlayPriority): PriorityRow {
   const isRoute = "route" in p.match;

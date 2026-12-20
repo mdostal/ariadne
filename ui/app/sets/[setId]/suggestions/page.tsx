@@ -28,7 +28,11 @@ import "./suggestions.css";
 import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Suggestions · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+export async function generateMetadata({ params }: { params: Promise<{ setId: string }> }): Promise<Metadata> {
+  const { setId } = await params;
+  return { title: isSetId(setId) ? `Suggestions · ${setId} · Ariadne` : "Not found · Ariadne" };
+}
 
 function findSet(setId: string): CrawlSetSummary | null {
   return listCrawlSets().find((s): s is CrawlSetSummary => s.readable && s.id === setId) ?? null;
