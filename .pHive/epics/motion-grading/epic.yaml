@@ -46,9 +46,13 @@ planning_docs:
   design_discussion: .pHive/epics/motion-grading/docs/design-discussion.md
   grill_record: .pHive/epics/motion-grading/docs/grill-record.md
   vertical_plan: .pHive/epics/motion-grading/docs/vertical-plan.md
-owner_questions:
-- Turn motion.observeCrawl on for flayr dev crawls once it lands?
+owner_questions: []
 owner_decisions:
+- decided: '2026-12-19'
+  decision: >-
+    flayr: when flayr v3 is done, Ariadne runs two more passes on it; on the final pass motion.observeCrawl is turned
+    on. Not on every flayr dev crawl. S1 and S5 (motion-d22-contracts, motion-lab-fixtures, motion-crawl-observation)
+    must have landed by then; S5 depends only on S1, so it can be built ahead of the rest of the epic.
 - decided: '2026-12-19'
   decision: >-
     No beta exit bar: the beta flag stays while we play with it, maybe for good; it comes off only if the owner

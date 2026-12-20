@@ -319,9 +319,10 @@ The 2026-12-19 options page (`/pantheon/scratch/ariadne/motion-passes/options/`)
 
 ## 6. Open Questions (for the owner)
 
-1. Crawl observation is off by default. Should flayr dev crawls turn it on once it lands?
+None open.
 
 Decided by the owner on 2026-12-19:
+- **flayr:** when flayr v3 is done, Ariadne runs two more passes on it. Crawl observation (`motion.observeCrawl`) is turned on for the **final** pass only, not for every flayr dev crawl. S1 and S5 must have landed by then; S5 depends only on S1, so it can be built ahead of the rest of the epic.
 - **Beta:** no exit bar. The beta flag stays while we play with it, maybe for good, and comes off only if the owner decides so. `motion-beta-exit` is parked. The calibration report informs; it gates nothing.
 - **Panel:** it sits separate and runs on the user's own API key and spend limit, with their own judges or panel if they like (3.8).
 - **People choose and the panel advises.** Motion improvement is offered as option sets: ten per kind by default, adjustable, with defaults across sites (3.10, 3.11).
