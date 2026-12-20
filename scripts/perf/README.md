@@ -47,6 +47,19 @@ baseline document belong to `perf-baseline-budgets` (contract C11).
 | `axe-cost.mjs` | B22 | `<url>...` | stdout only |
 | `reencode.mjs` | B19 | `[--out <dir>] <image>...` | stdout; with `--out`, the re-encoded images in `<dir>` (never in place) |
 
+Scripts added after the audit (not audit rows):
+
+| Script | Story | Arguments | Writes |
+|---|---|---|---|
+| `ab.mjs`, `cdp-profile.mjs`, `task-measure.mjs` | `perf-baseline-budgets` | see `docs/ui-quality/perf-baseline.md` sections 4 to 6 | stdout and the output folder named there |
+| `wait-measure.mjs` | `drift-skeletons-error` | `--state <instance>/state.json --out <dir under /pantheon/scratch> [--loads 10] [--warmup 2] [--views id,id] [--size desktop]` | `<out>/wait-measure.json` and `<out>/wait-measure.md`; prints the table |
+
+`wait-measure.mjs` measures the warm wait of each route view of the manifest (the view's `loaded` page
+state, ten loads after two warm-up loads) on a look or perf sandbox instance that runs the deny-all stub
+and serves the fixture seed. A view whose fastest load is over 1000 ms has a real wait and may get a
+static skeleton; the rule is printed as a verdict, nothing asserts it. Run it with
+`node --import tsx scripts/perf/wait-measure.mjs ...` through `scripts/env.sh`.
+
 Rows no script produces: B4 (checkpointSec / elapsedSec, read from graph.json stats), **B9 (a build
 figure: chunk sizes from `ui/.next/static`, gzip -9)**, B16 (wall time of `ariadne measure`), B17 and B21
 (read from the crawled graph.json stats), B18 (sizes listed from a run's `screens/`).
