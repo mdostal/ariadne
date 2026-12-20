@@ -52,7 +52,7 @@ const CONTROLS: Expected[] = [
   'region "Same route at 3 viewports · Above the fold"',
   'link "desktop 1440×900 screenshot of “Plans B”"',
   'link "full page"',
-  'button "tablet 768×1024 · 2 same-route states▾"',
+  'button "Pick 1 of 2 same-route states in tablet 768×1024▾"',
 ];
 
 const kb = new KeyboardChecks("viewport-compare");

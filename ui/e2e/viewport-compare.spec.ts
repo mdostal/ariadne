@@ -166,7 +166,9 @@ test.describe("Viewport compare", () => {
     await open(page, compareUrl(DB, "&curves=none"));
     const tablet = shot(page, "tablet");
     await expect(tablet).toHaveAttribute("data-column", "several");
-    const button = tablet.getByRole("button", { name: "tablet 768×1024 · 2 same-route states" });
+    // Mobile addendum 8.1: the visible text "Pick 1 of 2", the name naming the viewport.
+    const button = tablet.getByRole("button", { name: "Pick 1 of 2 same-route states in tablet 768×1024", exact: true });
+    await expect(button).toHaveText(/^Pick 1 of 2/);
     await expect(button).toHaveAttribute("aria-expanded", "false");
     // No values until a state is picked.
     await expect(tablet.locator("img")).toHaveCount(0);

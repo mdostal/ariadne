@@ -9,12 +9,6 @@
 // same-route states, mobile, narrow), and the seed's three-member compare set (ui/e2e/fixtures/compare-set.ts:
 // desktop, tablet, mobile; on /b tablet has two same-route states and mobile none; on /c mobile has no
 // screenshot). Page paths come from the seed index.
-//
-// Not asserted here: the chooser button's visible text "Pick 1 of n" and its name "Pick 1 of n same-route
-// states in <viewport size>" (viewport-compare.phone.chooser-fits, first half). The button's text is
-// ViewportSwitcher.tsx's, which this story may not edit; that test is a listed fixme until the component
-// takes the change asked for in the story report. The fit itself (full width, 44px, wraps, no clipping,
-// options full width and 44px, the pick URL) is asserted.
 import fs from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { CMP_SET_ID, cmpSnapshot, DA, DB, DC, MC, TB2 } from "../fixtures/compare-set";
@@ -309,6 +303,14 @@ assertion("viewport-compare.phone.chooser-fits", ["phone"], async (page) => {
     const td = shot(page, "tablet");
     await expect(td).toHaveAttribute("data-column", "several");
     const button = td.locator("button.switcher-button");
+    // The visible text "Pick 1 of n"; the name starts with it and names the viewport.
+    const visible = await button.evaluate((e) => {
+      const c = e.cloneNode(true) as HTMLElement;
+      for (const x of c.querySelectorAll(".sr-only, [aria-hidden='true']")) x.remove();
+      return (c.textContent ?? "").replace(/\s+/g, " ").trim();
+    });
+    expect(visible).toBe("Pick 1 of 2");
+    await expect(button).toHaveAccessibleName("Pick 1 of 2 same-route states in tablet 768×1024");
     const b = await boxOf(button);
     const shotBox = await boxOf(td.locator(".compare-shot"));
     expect(b.h).toBeGreaterThanOrEqual(MIN - EPS);
@@ -329,11 +331,6 @@ assertion("viewport-compare.phone.chooser-fits", ["phone"], async (page) => {
   // Picking still writes pick.<snapshotId>=<stateId>.
   await Promise.all([page.waitForURL(new RegExp(`[?&]pick\\.${cmpSnapshot("tablet")}=${TB2}(&|$)`)), shot(page, "tablet").locator(`a[data-match="${TB2}"]`).click()]);
   await expect(shot(page, "tablet")).toHaveAttribute("data-state-id", TB2);
-});
-
-test.fixme("viewport-compare.phone.chooser-fits (visible text \"Pick 1 of n\") at phone", { tag: "@phone" }, async () => {
-  // Needs ViewportSwitcher.tsx to render "Pick 1 of n" with the name "Pick 1 of n same-route states in
-  // <viewport size>" (asked for in the story report); this story may not edit the component.
 });
 
 assertion("viewport-compare.phone.no-match-fits", ["phone"], async (page) => {
