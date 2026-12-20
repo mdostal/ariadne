@@ -37,11 +37,16 @@ import { CoverageLabel, StaleBadge } from "../../../components/Badges";
 import { NoValue, ScorePill, ScoreScale } from "../../../components/ScoreScale";
 import "./overview.css";
 import { BackLink } from "@/app/components/BackLink";
+import { SnapshotTabs } from "@/app/components/SnapshotTabs";
 import { MeasureButton } from "@/app/components/MeasureButton";
 import { activeMeasureJobFor } from "@/lib/measure";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "App overview · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return { title: isSnapshotId(id) ? `App overview · ${id} · Ariadne` : "Not found · Ariadne" };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 type Coverage = keyof CoverageCounts;
@@ -96,7 +101,6 @@ function queryOf(v: View, over: Partial<View> = {}): string {
 }
 
 const overviewPath = (id: string): string => `/snapshots/${encodeURIComponent(id)}/overview`;
-const statesPath = (id: string): string => `/snapshots/${encodeURIComponent(id)}/states`;
 
 // ---------- reading ----------
 
@@ -490,30 +494,6 @@ function Crumbs({ set }: { here: React.ReactNode; set?: { href: string; label: s
   return set ? <BackLink href={set.href} label={set.label} /> : <BackLink href="/sets" label="Sets" />;
 }
 
-function SnapshotTabs({ id, view }: { id: string; view: View }) {
-  return (
-    <nav className="section-tabs" aria-label="Snapshot sections">
-      <ul>
-        <li>
-          <a className="tab" href={`${statesPath(id)}${queryOf(view, { perViewport: false })}`}>
-            States
-          </a>
-        </li>
-        <li>
-          <a className="tab" href={`${overviewPath(id)}${queryOf(view)}`} aria-current="page">
-            App overview
-          </a>
-        </li>
-        <li>
-          <a className="tab" href={`/graph/${encodeURIComponent(id)}`}>
-            Graph
-          </a>
-        </li>
-      </ul>
-    </nav>
-  );
-}
-
 function scoresLabel(s: ScoresRead): string {
   if (s.kind === "ok") {
     const base = s.curvesFailed ? "uncalibrated (curves unavailable)" : s.scored.curves ?? "uncalibrated";
@@ -604,7 +584,7 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
         </h1>
         {scored?.stale && <StaleBadge reason={scored.stale} remeasure />}
       </div>
-      <SnapshotTabs id={id} view={view} />
+      <SnapshotTabs id={id} here="overview" statesQuery={queryOf(view, { perViewport: false })} overviewQuery={queryOf(view)} />
       <p className="muted">
         {set ? `${set.target} · ${set.role}` : `${text(snap?.target) || target} · ${text(snap?.role)}`} · {viewportLabel} ·{" "}
         <span className="mono">{id}</span> · Scores: <span data-scores>{scoresLabel(scores)}</span>

@@ -89,9 +89,14 @@ import { previousMember } from "@/lib/previous-crawl";
 import { quintileBin } from "@/lib/scale";
 import { statesVerdict } from "@/lib/verdicts";
 import { SortFocus } from "./SortFocus";
+import { SnapshotTabs } from "@/app/components/SnapshotTabs";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "States · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string.
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return { title: isSnapshotId(id) ? `States · ${id} · Ariadne` : "Not found · Ariadne" };
+}
 
 type Coverage = "complete" | "partial" | "unexplored";
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -675,25 +680,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         {/* ui-measure-action: Measure / Re-measure and its inline JobProgress (view 5b). */}
         <MeasureButton id={id} kind="snapshot" measured={scores.kind !== "not-measured"} initialJob={activeMeasureJobFor(id)} />
       </div>
-      <nav className="section-tabs" aria-label="Snapshot sections">
-        <ul>
-          <li>
-            <a className="tab" href={pathOf(id)} aria-current="page">
-              States
-            </a>
-          </li>
-          <li>
-            <a className="tab" href={`/snapshots/${encodeURIComponent(id)}/overview${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`}>
-              App overview
-            </a>
-          </li>
-          <li>
-            <a className="tab" href={`/graph/${encodeURIComponent(id)}`}>
-              Graph
-            </a>
-          </li>
-        </ul>
-      </nav>
+      <SnapshotTabs id={id} here="states" overviewQuery={view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""} />
       <Verdict
         v={verdict}
         label="States verdict"
