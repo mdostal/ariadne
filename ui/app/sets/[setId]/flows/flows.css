@@ -149,6 +149,8 @@
   .flow-options { margin: 0; border: 1px solid var(--hair); background: var(--paper-raised); }
   .flow-options .view-options-body { padding: 0 0.6rem 0.6rem; }
   .flow-options .flow-member-tabs { margin: 0; }
+  /* The choices wrap beside the label, not under it, so the closed summary stays two lines (check 11). */
+  .flow-options .view-options-summary { flex: 1 1 12rem; min-width: 0; }
 
   .flow-steps tbody tr[data-step] { flex-flow: row wrap; column-gap: 0.6rem; }
   /* The facts table's row-header and column rules (padding, rules, right-aligned subtotals) outrank the

@@ -183,7 +183,7 @@ assertion("flow-detail.phone.crop-window", ["phone"], async (page) => {
       expect(Math.abs((W - (right / 100) * W - (left / 100) * W) - win.cw) * scale, "window width").toBeLessThanOrEqual(PX);
       expect(Math.abs((H - (bottom / 100) * H - (top / 100) * H) - win.ch) * scale, "window height").toBeLessThanOrEqual(PX);
       await expect(img).toHaveCSS("object-fit", "contain");
-      await expect(img).toHaveCSS("object-position", "0% 0%");
+      expect(await img.evaluate((e) => getComputedStyle(e).objectPosition)).toMatch(/^0(?:%|px) 0(?:%|px)$/);
       // The outline sits on the control: its offset and size are the box's, moved and scaled by the window.
       if (bx.length === 4) {
         const o = await box(t.locator(".ov-box").first());
@@ -419,7 +419,10 @@ assertion("flow-detail.phone.aria-labelled-values", ["phone"], async (page) => {
     const lines = snapshot.split("\n");
     // The step's number is announced with it.
     expect(lines.some((l) => new RegExp(`^\\s*- rowheader "Step ${n}"`).test(l)), `rowheader "Step ${n}" in:\n${snapshot}`).toBe(true);
-    const cells = lines.map((l) => l.match(/^\s*- (?:cell|gridcell) "(.*)":?$/)?.[1]?.replace(/\\"/g, '"')).filter((x): x is string => x !== undefined);
+    // A name holding ": " is written as a quoted YAML scalar ('cell "…"').
+    const cells = lines
+      .map((l) => l.match(/^\s*- '?(?:cell|gridcell) "(.*)"'?:?$/)?.[1]?.replace(/\\"/g, '"').replace(/''/g, "'"))
+      .filter((x): x is string => x !== undefined);
     expect(cells.length, `one entry per value cell in:\n${snapshot}`).toBe(names.length);
     cells.forEach((text, i) => {
       // Its column name first, exactly once, then the value's own text.
