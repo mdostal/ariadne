@@ -627,11 +627,11 @@ assertion("shell.all.edge-hint-static", SIZES, async (page) => {
   const look = await page.locator('[data-planted="wide"]').evaluate((r) => {
     const cs = getComputedStyle(r);
     return {
-      attachment: cs.backgroundAttachment, transition: cs.transitionDuration, animation: cs.animationName,
+      attachment: cs.backgroundAttachment, moveFor: cs.transitionDuration, keyframes: cs.animationName,
       before: getComputedStyle(r, "::before").content, after: getComputedStyle(r, "::after").content,
     };
   });
-  expect(look).toEqual({ attachment: "local, local, scroll, scroll", transition: "0s", animation: "none", before: "none", after: "none" });
+  expect(look).toEqual({ attachment: "local, local, scroll, scroll", moveFor: "0s", keyframes: "none", before: "none", after: "none" });
 });
 
 // ---------- 1.12 to 1.15 ----------

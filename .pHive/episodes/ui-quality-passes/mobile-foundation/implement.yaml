@@ -1,0 +1,128 @@
+step_id: implement
+status: partial
+timestamp: "2026-12-20T17:30:00Z"
+lane: uqf1 (branch uqf/lane1)
+commits:
+  - 0cc06ed The pointer rule, touch sizes and gaps, shared phone patterns, rules moved to the shell
+  - ae77b6c shell.spec.ts: the addendum's shell assertions; set Flows line and member-tab grid rules
+  - 718ed44 Topbar fits at 320 px and on a 768 px touch tablet; thresholds source mobile-addendum
+  - ca61775 Re-record the geometry known-failure files
+  - (this commit) shell.spec motion-guard key names; BDD spec; this record; story status
+artifacts:
+  - ui/app/globals.css
+  - ui/app/snapshots/[id]/states/states-table.css
+  - ui/app/sets/[setId]/flows/flows.css
+  - ui/app/components/ViewportSwitcher.css
+  - ui/app/components/LeafCells.tsx
+  - ui/e2e/mobile/shell.spec.ts
+  - scenarios/ui-quality/thresholds.yaml
+  - test/ui-quality-thresholds.test.ts
+  - ui/e2e/known-failures/geometry/ (14 deleted, 12 re-recorded)
+  - .pHive/epics/ui-quality-passes/specs/mobile-foundation.feature
+what_changed:
+  - "Pointer rule. Every 2.75rem target rule in globals.css and ViewportSwitcher.css now sits under
+    `(max-width: 720px), (pointer: coarse)`. The old 720 and 600 px blocks were split: layout stays
+    width-only, and target sizes move to the pointer rule. The pass-3 `(pointer: coarse)` target blocks take
+    the same rule."
+  - "Touch sizes and gaps (new section in globals.css): 8 px between primary tabs, section tabs, member tabs,
+    view-switch links, member links and list rows; a 44 px brand; the set's Flows line wraps with 8 px rows;
+    inline links in sentences and notices get 24 px lines (C9 inline-link); per-view form controls are
+    reached through `.shell .page :is(...)` (overview, metric tree, priorities, suggestions, enqueue,
+    features, flow items), with no !important."
+  - "Topbar: under 360 px the three tabs take their own row; on a coarse pointer at 761-1100 px the banner's
+    gap and padding shrink to 16 px so Go to stays on screen at 768 (before this fix the page scrolled
+    sideways by 23 px). This rule is spacing under a pointer condition. It is a consequence of the 8 px tab
+    gap, not a phone layout."
+  - "Shared phone patterns (one section, with a comment listing each class): .view-options,
+    .view-options-label, .view-options-summary, .view-options-body (the addendum chose the View options
+    disclosure; at 721 px and wider it lays out as if absent through ::details-content); .card-table,
+    .card-label, .card-head, .card-prominent, .card-rest, .card-more, .card-band; .sort-select; and the
+    static edge hint on .table-scroll (background layers, attachment local/scroll, no motion). LeafCells
+    gains an optional `label` prop (CardLabel) for the card stories."
+  - "The move: every states-table.css rule except the title column and the findings select, plus .th-note
+    and .flow-error from flows.css, moved to globals.css with the same declarations. Exceptions: .btn:disabled
+    is scoped to .column-picker (the App graph's Fit button never took it); the old 720 block was split by
+    the pointer rule. .th-note is var(--text-xs) = 0.75rem (C9 text_min_rem). No page.tsx changed."
+  - "thresholds.yaml: source mobile-addendum. Every value is the design discussion's, as addendum 2.1 gives
+    it. chrome_max_fraction_phone stays 0.40: the addendum only proposes 0.45, the story's C9 lists 0.40, and
+    src/quality/rules.ts CHROME_MAX_FRACTION = 0.4 is pinned to it by tests (src/ is outside this story).
+    test/ui-quality-thresholds.test.ts follows the source change. That test is not in files_to_modify;
+    addendum 2.3 names it as the test to update."
+tests:
+  - "geometry.spec.ts, all six size projects, build 718ed44 (same UI as ca61775), with the re-recorded
+    files: 226 passed, 0 failed. Checks 2 and 3 at phone and tablet: 60 passed."
+  - "geometry.spec.ts before the re-record (same build): 185 passed, 41 failed. 40 were 'holds, but the
+    file says it fails' (the files deleted below); 1 was progress check-11 (see left_for_later)."
+  - "shell.spec.ts (phone, tablet, half-window): run 1 on ae77b6c 71 passed / 4 failed (320 px tabs 2.25 px
+    apart x2, 23 px sideways scroll at 768 touch, a hidden .table-scroll counted as an unnamed region); run 2
+    on 718ed44 75 passed; run 3 after renaming two object keys for the motion guard 75 passed."
+  - "sweep.spec.ts, all six size projects: 198 passed, 22 skipped (viewer and guide views: the instance was
+    started without --with-viewer-guide). gesture-lazy.spec.ts: 43 passed, 12 skipped (check-5 sizes the
+    plan leaves out)."
+  - "a11y-tree and a11y-modes (desktop): 18 passed, 2 failed. The same 2 failures occur on the baseline build
+    59f9e99 (states-table and viewport-compare tree.landmarks: screenshot links not found), so they predate
+    this story."
+  - "Main browser suite, touched specs (states-table, flows, shell, a11y-floor, viewport-switcher, features):
+    77 passed."
+  - "Unit and guard tests (ui-fold-guard, ui-motion-guard, ui-network-surface-guard, ui-source-guards,
+    ui-states-columns, ui-graph-color-filter, ui-quality-thresholds, ui-quality-manifest,
+    ui-quality-scorecard): 155 passed. The motion guard first flagged shell.spec.ts's `transition:` and
+    `animation:` object keys; they were renamed. typecheck (root and ui): exit 0."
+  - "Desktop (1440x900 mouse), 15 route views, 53 static page states, baseline 59f9e99 against 718ed44,
+    full-page PNG SHA-256: 49 identical. 4 differ only in clock text: app-graph loaded and stale ('14 states
+    in 0.4 s' against 0.5 s), home loaded and progress loaded (the restamped job's start time). The first
+    pass differed everywhere because the Jobs count depends on whether the restamped job is past 120 s;
+    both instances were past it for the compared pass. The `.cell-note` rule moved with the rest; no
+    fixture page renders AppGraph's score-mark note, so it could not be compared."
+metric:
+  name: ui.min_standalone_control_px_at_768_touch
+  read: "Check 2 holds at tablet on 13 of 15 route views, so every standalone control there is at least 44 px
+    (baseline 24). The other two are view-story files: flow-detail's overview boxes (button.ov-box 46.3 x 6.6,
+    mobile-flow-detail) and app-graph's gaps only (rows 0 px apart, a label 6.4 px from the Explore summary,
+    mobile-app-graph). Second read: route views with a check-2 or check-3 file at phone or tablet went from 15
+    to 2, both naming their view story."
+known_failure_files:
+  deleted:
+    - geometry/app-overview.check-2.json
+    - geometry/features.check-2.json
+    - geometry/flows-table.check-2.json
+    - geometry/home.check-2.json
+    - geometry/job.check-2.json
+    - geometry/not-found.check-2.json
+    - geometry/priorities.check-2.json
+    - geometry/progress.check-2.json
+    - geometry/set.check-2.json
+    - geometry/state-detail.check-2.json
+    - geometry/states-table.check-2.json
+    - geometry/suggestions.check-2.json
+    - geometry/viewport-compare.check-2.json
+    - geometry/set.check-9.json (half-window: the set's Flows line now wraps, so the bottom bar covers no link)
+  added: []
+  re_recorded:
+    - "geometry/app-graph.check-2.json (mobile-app-graph) and geometry/flow-detail.check-2.json
+      (mobile-flow-detail): same sizes; the notes now name only the views' own controls."
+    - "check-11, recorded 2026-12-20, figures from this build: app-graph 1454-1874 px (mobile-app-graph),
+      flow-detail 1097-1180 (mobile-flow-detail), flows-table 578-654 (mobile-flows-table), state-detail
+      382-629 (mobile-state-detail), states-table 652-702 (mobile-states-table), viewport-compare 452
+      (mobile-viewport-compare), app-overview 667-734, features 483, set 575-620, suggestions 418 (these
+      four: intake). Limit 0.40 x 844 = 337.6 px."
+for_view_stories:
+  - "mobile-states-table, mobile-flows-table, mobile-viewport-compare (and mobile-app-graph): the context bar
+    is the View options disclosure. Adopt the markup with .view-options, .view-options-summary,
+    .view-options-label and .view-options-body; keep .scale-legend outside it."
+  - "mobile-states-table, mobile-flows-table, mobile-flow-detail: build cards from .card-table (tbody tr is the
+    card), .card-label (LeafValue/FamilyValue/ComplexityValue take `label`), .card-head, .card-prominent,
+    .card-rest with .card-more's details, .card-band, and .sort-select. Add no card rule of your own."
+left_for_later:
+  - "progress check-11 depends on the clock. The sandbox restamps the running job at start, and 120 s later
+    it reads 'not responding', so [data-section=\"running\"] (the view's primary) disappears and the check
+    falls back to #main. Run on a fresh instance: fails, 481.8 px (57%). Run on the same instance after 2
+    minutes: holds. Baseline 59f9e99 failed too (465.8 px, no file). No C8 file can be right both ways, so
+    none was added. Intake should pin the job's heartbeat or give progress a primary that does not depend
+    on the clock."
+  - "chrome_max_fraction_phone 0.45 (addendum 2.3) is not applied. Applying it means changing
+    src/quality/rules.ts, its pinned tests, thresholds.yaml and the check-11 files in one change."
+  - "AC13 is not fully run: the brief forbids the whole `npm test`, and the whole test:ui was not run (only
+    the touched specs). The two a11y-tree failures above are on the baseline as well."
+  - "Not touched because the CSS covers them: layout.tsx (there is no running badge since pass 3),
+    PrimaryNav, ColumnPicker, SetTabs, FeaturesMemberTabs, ScoreScale, score-scale.css."

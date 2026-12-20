@@ -1,7 +1,7 @@
 id: mobile-foundation
 epic: ui-quality-passes
 title: "Mobile foundation: the pointer rule, shared card, sort-select, context-bar and edge-hint patterns, and shared rules moved to the shell"
-status: pending
+status: partial
 complexity: high
 methodology: bdd
 step: 6
