@@ -46,12 +46,13 @@ const CONTROLS: Expected[] = [
   'combobox "Curves"',
   'button "Apply"',
   'button "Columns · Overview"',
+  // Pass 2 (explain terms where they appear): the Q1–Q5 legend has its "?". mobile-viewport-compare: the
+  // legend sits in the context bar, after the options and before the table (mobile addendum 8.1).
+  'summary "What is Q1 to Q5?"',
   'region "Same route at 3 viewports · Above the fold"',
   'link "desktop 1440×900 screenshot of “Plans B”"',
   'link "full page"',
   'button "tablet 768×1024 · 2 same-route states▾"',
-  // Pass 2 (explain terms where they appear): the Q1–Q5 legend under the columns has its "?".
-  'summary "What is Q1 to Q5?"',
 ];
 
 const kb = new KeyboardChecks("viewport-compare");

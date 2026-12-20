@@ -103,7 +103,8 @@
   .compare-table[data-n="2"] tr { grid-template-columns: 9rem repeat(2, minmax(0, 1fr)); }
   .compare-table[data-n="3"] tr { grid-template-columns: 9rem repeat(3, minmax(0, 1fr)); }
   .compare-table tr > :is(th, td) { min-width: 0; max-width: none; overflow-wrap: anywhere; }
-  .compare-table th[scope="row"] { position: static; max-width: none; }
+  /* z-index too: a grid item takes it even when static, and it would paint over the sticky header row. */
+  .compare-table th[scope="row"] { position: static; z-index: auto; max-width: none; }
   .compare-table .group-row > th, .compare-table td[colspan] { grid-column: 1 / -1; }
 
   /* A value wraps inside its column rather than run past it (the marks keep their fills and shapes). */
@@ -179,5 +180,5 @@
 }
 /* Between 421 and 720 px the top bar stays at the top of the window, so the header row sticks under it. */
 @media (min-width: 421px) and (max-width: 720px) {
-  .compare-table thead { top: calc(3rem + 1px); }
+  .compare-table thead { top: 3rem; }
 }
