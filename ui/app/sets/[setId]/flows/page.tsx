@@ -1025,7 +1025,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
             Sort
           </button>
         </form>
-        <ExportBar tableId="flows-table" name={[set.target, set.role, "flows"]} what="flows table" />
+        <ExportBar tableId="flows-table" name={[set.target, set.role, "flows"]} what="flows table" pages={pages} page={page} />
         <div className="table-scroll states-scroll" role="region" aria-labelledby="flows-caption" tabIndex={0}>
           <table className="facts states-table flows-table card-table" id="flows-table" data-phone-member={memberIndex}>
             <caption id="flows-caption">
