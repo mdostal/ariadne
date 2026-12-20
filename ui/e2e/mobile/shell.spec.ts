@@ -719,6 +719,35 @@ assertion("shell.phone.reflow-no-sideways", ["phone"], async (page) => {
   }
 });
 
+// Opening View options never widens the page (integration-fixes-3; visual-qa-mobile VQM-01, 04, 05, 06:
+// the App graph became 1267 px wide at 390 and 320, the States table, Flows table and Viewport compare
+// 374 px at 320). The four views with a View options disclosure, opened where it is one (720 px and
+// under; at 768 its controls sit inline). The layout viewport is document.documentElement.clientWidth:
+// under touch emulation window.innerWidth grows with the page, so it cannot show the overflow.
+assertion("shell.all.view-options-open-no-sideways", ["phone", "tablet"], async (page, size) => {
+  const views: [string, () => Promise<void>][] = [
+    ["app-graph", () => open(page, pathOf("app-graph"))],
+    ["states-table ?view=all", () => openStatesAll(page)],
+    ["flows-table ?view=all", () => open(page, `${pathOf("flows-table")}?view=all`)],
+    ["viewport-compare", () => open(page, pathOf("viewport-compare"))],
+  ];
+  for (const width of size === "phone" ? [320, 390] : [768]) {
+    if (size === "phone") await page.setViewportSize({ width, height: 844 });
+    for (const [name, go] of views) {
+      await go();
+      const where = `${name} at ${width}`;
+      const details = page.locator(".view-options").first();
+      if (width <= 720) {
+        if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) await details.locator("> summary").click();
+        expect(await details.evaluate((d) => (d as HTMLDetailsElement).open), `${where}: View options is open`).toBe(true);
+      }
+      const w = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+      expect(w.client, `${where}: the layout viewport`).toBe(width);
+      expect(w.scroll, `${where}: the page's width with View options open`).toBeLessThanOrEqual(w.client);
+    }
+  }
+});
+
 assertion("shell.phone.reflow-shell", ["phone"], async (page) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await open(page, pathOf("set"));
