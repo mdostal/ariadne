@@ -264,13 +264,6 @@ assertion("polish.hover-portunus", HOVER, async (page, size) => {
   expect(await style(link, "color"), "a hovered link changes colour").toBe(brass);
   expect(await style(link, "transition-duration")).toBe("0s");
 
-  // The back link (pass 3's breadcrumb): underlined on hover.
-  const back = page.locator("main .back").first();
-  await rest(page);
-  expect(await style(back, "text-decoration-line")).not.toContain("underline");
-  await back.hover();
-  expect(await style(back, "text-decoration-line"), "a hovered back link is underlined").toContain("underline");
-
   // A tab that is not current: the active colour (motion.css fades it in over 120 ms).
   const tab = page.locator(".section-tabs .tab:not([aria-current])").first();
   const active = await tokenColour(page, "--tab-active");
@@ -278,6 +271,17 @@ assertion("polish.hover-portunus", HOVER, async (page, size) => {
   expect(await style(tab, "color")).not.toBe(active);
   await tab.hover();
   await expect.poll(() => style(tab, "color"), { message: "a hovered tab takes the active colour" }).toBe(active);
+
+  // The back link (pass 3's breadcrumb): underlined on hover. Read on the States table, a page without set
+  // tabs: in the phone layout (720 px and under, half-window included) a set page folds its back link
+  // under the set tabs until it has focus (addendum 1.5, integration-fixes-2), so there it cannot be hovered.
+  await open(page, pathOf("states-table"));
+  const back = page.locator("main .back").first();
+  await rest(page);
+  await expect(back).toBeVisible();
+  expect(await style(back, "text-decoration-line")).not.toContain("underline");
+  await back.hover({ timeout: 10_000 });
+  expect(await style(back, "text-decoration-line"), "a hovered back link is underlined").toContain("underline");
 });
 
 assertion("polish.no-stuck-hover", TOUCH, async (page, size) => {
@@ -308,8 +312,18 @@ const PRESSABLE: readonly Pressable[] = [
   { what: "a card's link", path: () => statesAll(), selector: "#states-table tbody .card-head a[href]" },
   { what: "a disclosure", path: () => pathOf("state-detail"), selector: "main .fold-panel > summary" },
   { what: "a solid button", path: () => pathOf("priorities"), selector: "main .btn-solid", solid: true },
-  // Zoom lives in the viewer at 720 px and under (mobile-state-detail), so the page's own toggle is wider only.
-  { what: "a toggle that is on", path: () => pathOf("state-detail"), selector: 'main .ov-view .btn[aria-pressed="true"]', solid: true, sizes: ["desktop", "tablet"] },
+  // Zoom lives in the viewer at 1100 px and under (mobile-state-detail; the tablet fold, integration-fixes-2),
+  // so the page's own zoom toggle is desktop only. At tablet the toggle that is on is the Columns picker's
+  // current preset on the States table (the viewer's toggle has its own entry below).
+  { what: "a toggle that is on", path: () => pathOf("state-detail"), selector: 'main .ov-view .btn[aria-pressed="true"]', solid: true, sizes: ["desktop"] },
+  {
+    what: "a toggle that is on", path: () => statesAll(), selector: '.column-picker-panel:not([hidden]) .btn[data-preset][aria-pressed="true"]', solid: true, sizes: ["tablet"],
+    prepare: async (page) => {
+      const columns = await firstVisible(page.locator('main button[aria-expanded][aria-controls]:has-text("Columns")'));
+      await columns.click();
+      await expect(columns).toHaveAttribute("aria-expanded", "true");
+    },
+  },
   { what: "the List / Map switch", path: () => pathOf("app-graph"), selector: ".graph-pane-switch .tab:not([aria-current])", sizes: ["phone", "half-window"] },
   {
     what: "the viewer's buttons", path: () => pathOf("state-detail"), selector: ".viewer-dialog[open] .btn:not([aria-pressed])", sizes: ["phone", "tablet", "half-window"],
