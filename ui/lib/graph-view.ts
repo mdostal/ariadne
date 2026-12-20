@@ -29,6 +29,15 @@ export const GRAPH_PANES: readonly GraphPane[] = ["list", "map"];
 /** The checked `pane` value: `map` when the URL says so, else `list` (absent or unknown). Never echoed. */
 export const asPane = (v: unknown): GraphPane => (v === "map" ? "map" : "list");
 
+/** How many rows the phone layout's list shows at first, and adds per "Show more" (addendum 3.1). */
+export const LIST_STEP = 50;
+/** The "Show more" button's words for `left` matches not shown yet, or null when every match shows. */
+export function showMoreLabel(left: number): string | null {
+  if (left <= 0) return null;
+  const f = (n: number) => n.toLocaleString("en-US");
+  return left > LIST_STEP ? `Show ${f(LIST_STEP)} more · ${f(left)} left` : `Show ${f(left)} more`;
+}
+
 /** An edge that is not drawn: blocked (risky, robots, excluded), budget:*, left-app, or to a state not in the graph. */
 export interface BlockedEdgeView {
   /** The RiskKind when the edge has one, else its note ('budget:max-states', 'left-app', ...), else 'blocked'. */

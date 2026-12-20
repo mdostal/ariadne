@@ -77,7 +77,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { Core, ElementDefinition, StylesheetJson } from "cytoscape";
-import type { Coverage, GraphNodeView, GraphPane, GraphViewModel } from "@/lib/graph-view";
+import { LIST_STEP, showMoreLabel, type Coverage, type GraphNodeView, type GraphPane, type GraphViewModel } from "@/lib/graph-view";
 import type { ColorGroup, GraphColoring, NodeMark } from "@/lib/graph-color";
 import { graphQuery, isFiltered, keptNodes, NO_MATCH_TEXT, type GraphFilters as Filters, type GraphView } from "@/lib/graph-filter";
 import { quintileBin, scoreStep, type Step } from "@/lib/scale";
@@ -328,8 +328,6 @@ const DEFAULT_VIEW: GraphView = { color: "", scope: "fold", curves: "current", c
 /** The phone layout and the target-size pointer rule (mobile addendum 1.1, 1.2), as media queries. */
 const PHONE_LAYOUT = "(max-width: 720px)";
 const COARSE = "(pointer: coarse)";
-/** How many rows the phone layout's list shows at first and adds per "Show more" (addendum 3.1). */
-export const LIST_STEP = 50;
 /** One zoom button press: this factor in or out, about the canvas's centre. */
 const ZOOM_STEP = 1.25;
 const EXPLORE_OFF = "Pan and zoom are off. Press Explore map to move the map.";
@@ -1142,7 +1140,7 @@ export function AppGraph({
           )}
           {narrow && more > 0 && (
             <button type="button" className="btn graph-more" onClick={showMore} data-show-more>
-              {more > LIST_STEP ? `Show ${fmt(LIST_STEP)} more · ${fmt(more)} left` : `Show ${fmt(more)} more`}
+              {showMoreLabel(more)}
             </button>
           )}
         </section>

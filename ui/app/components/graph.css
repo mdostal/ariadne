@@ -226,7 +226,13 @@
 .graph-inline-details .section-heading { margin: 0.2rem 0 0; }
 
 @media (max-width: 720px) {
-  .graph-view { gap: var(--space-2); }
+  /* 8 px between the snapshot tabs and View options, and between the regions below (the page's own gap
+     is 0.9rem); the List / Map switch sits on the pane it names, so the list starts on the first screen. */
+  .graph-view { gap: var(--space-2); margin-top: calc(var(--space-2) - 0.9rem); }
+  .graph-pane-switch { margin-bottom: calc(-1 * var(--space-2)); }
+  /* The label and the choices run on as one text, so the closed summary stays two lines and 44 px. */
+  .graph-controls .view-options > summary { display: block; }
+  .graph-controls .view-options-label { margin-right: var(--space-2); }
   /* The verdict moves into the List pane, so the list starts on the first screen (check 11). */
   .graph-verdict-wide { display: none; }
   .graph-verdict-narrow { display: block; margin-bottom: var(--space-2); }

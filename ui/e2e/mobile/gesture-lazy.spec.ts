@@ -85,6 +85,12 @@ const STARTS = [
   { id: "screenshot", label: "the screenshot", selector: ".shot-scroll" },
 ] as const;
 type StartId = (typeof STARTS)[number]["id"];
+/**
+ * Views whose phone layout shows the gesture's start element in a second pane, named by a URL parameter:
+ * App graph's List / Map switch (mobile-app-graph; mobile addendum 3.1) hides the canvas in the default
+ * List pane, so check 5 also visits each page state with `pane=map`. Wider, `pane` changes nothing.
+ */
+export const PANE_VISITS: Record<string, string[]> = { "app-graph": ["pane=map"] };
 /** The views the story names for the gesture (AC2): at least one static page state must show this start element. */
 const REQUIRED_START: Record<string, StartId[]> = { "app-graph": ["canvas", "routes"], "state-detail": ["screenshot"] };
 /** The images check 6 judges. */
@@ -401,7 +407,8 @@ for (const view of inputs.views) {
           const problems: string[] = [];
           const found = new Set<StartId>();
           const r = await known.run(run, async () => {
-            for (const ps of states) {
+            const visits = states.flatMap((ps) => [ps, ...(PANE_VISITS[view.id] ?? []).map((q) => ({ ...ps, name: `${ps.name} (${q})`, path: `${ps.path}${ps.path.includes("?") ? "&" : "?"}${q}` }))]);
+            for (const ps of visits) {
               await open(page, base, ps);
               if (counted) {
                 const owners = await scrollOwners(page);
