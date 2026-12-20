@@ -1,7 +1,7 @@
 id: drift-measure-action
 epic: ui-quality-passes
 title: "Show the Measure action, labelled \"Measure this snapshot\", in place of CLI text on State detail and App overview"
-status: pending
+status: done
 complexity: low
 methodology: bdd
 step: 6
