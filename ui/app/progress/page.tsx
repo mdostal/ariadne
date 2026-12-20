@@ -40,8 +40,8 @@ import { Sheet, SheetLink, type SheetEntry } from "@/app/components/Sheet";
 import "./progress.css";
 import { Verdict } from "@/app/components/Verdict";
 import { jobsVerdict } from "@/lib/verdicts";
-import { jobLabel } from "@/lib/job-view";
-import { KIND_LABEL } from "@/lib/job-messages";
+import { jobLabel, jobView } from "@/lib/job-view";
+import { ERROR_TEXT, KIND_LABEL, STATE_TEXT } from "@/lib/job-messages";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Jobs · Ariadne" };
@@ -123,6 +123,17 @@ function JobRow({ r, group, queueIndex }: { r: QueueRow; group: Group; queueInde
   );
 }
 
+/** A finished job's designed end text (rule (f)): cancelled, or a failure's title and message; else null. */
+function endMessage(j: QueueRow["job"]): string | null {
+  const v = jobView(j);
+  if (v === "cancelled") return STATE_TEXT.cancelled.message;
+  if (v === "failed") {
+    const t = ERROR_TEXT[j.error?.code ?? "internal"];
+    return `${t.title}. ${t.message}`;
+  }
+  return null;
+}
+
 /** A job's facts in its sheet (every job but the queue's running one, whose live card is its sheet). */
 function JobFacts({ r, group }: { r: QueueRow; group: Group }) {
   const j = r.job;
@@ -132,6 +143,13 @@ function JobFacts({ r, group }: { r: QueueRow; group: Group }) {
       <p className="badges">
         <JobBadge job={j} />
       </p>
+      {endMessage(j) && (
+        // A finished job keeps its designed end text (integration-fixes-2): after Cancel the page re-renders
+        // and the live card goes, but "You cancelled this job…" stays readable here, in the same sheet.
+        <p className="job-message" data-end-message>
+          {endMessage(j)}
+        </p>
+      )}
       {group === "needs-you" && (
         <p className="why">No heartbeat for over 2 minutes. Its process may have stopped; this page checks it every 10 s.</p>
       )}

@@ -292,12 +292,17 @@ test("AC6: Cancel on the running card spawns `jobs cancel` through /api/jobs/<id
   const cancel = card(page).getByRole("button", { name: "Cancel" });
   await cancel.focus();
   await page.keyboard.press("Enter");
-  await expect(card(page)).toContainText("You cancelled this job. Nothing partial was saved.");
+  // The confirmation shows in the job's docked sheet: first on the live card, then, once the page re-renders
+  // and the job moves to Recent, in the same sheet's facts (integration-fixes-2: it never vanishes unread).
+  const sheet = page.locator(`[data-sheet="job"][data-sheet-key="${running!.id}"]`);
+  await expect(sheet).toContainText("You cancelled this job. Nothing partial was saved.");
   expect(stubCalls().slice(before)).toEqual([{ argv: ["jobs", "cancel", "--json", "--", running!.id], caller: "ui" }]);
   // The list re-renders: nothing runs now, and the job is in Recent with its badge. (Pass 3: Jobs is one
   // list of rows; earlier specs' stalled job files stay in "Needs you", so the idle line may not show.)
   await expect(page.locator('li.job-row[data-group="running"]')).toHaveCount(0, { timeout: 10_000 });
   await expect(page.locator(`[data-section="recent"] li[data-job-id="${running!.id}"] .badge`)).toHaveText("Cancelled");
+  await expect(card(page)).toHaveCount(0);
+  await expect(sheet.locator("[data-end-message]")).toHaveText("You cancelled this job. Nothing partial was saved.");
   await expectAxeClean(page, "cancelled");
 });
 
