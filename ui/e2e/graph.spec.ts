@@ -904,19 +904,45 @@ test.describe("[t-047] the layout position cache", () => {
     expect(errors).toEqual([]);
   });
 
+  // The fixture spreads its 4,001 inferred edges over 70 states, one edge per ordered pair at most, so
+  // drawing them costs what a crawl of that density costs (integration-fixes-3). It used to put them all
+  // between the 5 states of the fixture crawl: 160 or 161 parallel edges on each of 25 ordered pairs, 800
+  // of them loops. The same edge count spread out draws in a few seconds, so the cost was the parallel
+  // bezier bundles, not the count: the toggle held the page for 20 s or more and the test timed out at
+  // 30 s in every full run. Measured on the production build, desktop:
+  //   5 states (the old fixture)       toggle: frames of 30.5 to 49.6 s, one task of 33.5 s (load 52);
+  //                                    one task of 20.8 s in a full run (load 9 to 16)
+  //   70 states (this fixture)         layout ready 6.2 to 6.9 s, toggle 3.1 to 3.5 s (load 47)
+  //   400 states (~10 edges a state, flayr's density)  layout 8.3 to 8.7 s, toggle 2.3 s (load 46 to 48)
+  // On origin/dev the cap counted every drawn edge, so a graph like this was "too large" and not drawn.
+  // Timeout 90 s: the two waits, about 10 s at load 47, with room for three times the load.
   test("the 4,000-edge cap counts the edges the layout uses: 4,001 inferred edges are drawn, left out of the layout (t-047, B8)", async ({ page }) => {
+    test.setTimeout(90_000);
     const id = "graphwide-fixture-signed-out-desktop-20261220T000000Z";
     const dir = path.join(E2E_RUNS, id);
     const g = structuredClone(base);
     g.snapshot.id = id;
     g.snapshot.crawlSet = null;
+    const N = 70;
+    const root = g.states[0];
+    g.states = [
+      root,
+      ...Array.from({ length: N - 1 }, (_, i) => ({
+        ...structuredClone(base.states[1 + (i % (base.states.length - 1))]), id: `b${(i + 1).toString(16).padStart(15, "0")}`, route: `/wide/${i + 1}`,
+        parent: root.id, depth: 1, screenshot: null,
+      })),
+    ];
     const ids = g.states.map((st) => st.id);
+    // One performed edge from the start state to each other state, then the inferred ones.
+    g.edges = ids.slice(1).map((to) => ({ from: root.id, to, action: { type: "click" as const, controlKey: null, value: null }, label: "go", activated: true, risk: null, targetUrl: null, note: null }));
     const extra = 4001;
     for (let k = 0; k < extra; k++) {
-      const from = ids[k % ids.length];
-      const to = ids[(k + 1 + Math.floor(k / ids.length)) % ids.length];
+      const from = ids[k % N];
+      const to = ids[(k + 1 + Math.floor(k / N)) % N];
       g.edges.push({ from, to, action: { type: "click", controlKey: null, value: null }, label: `link ${k}`, activated: false, risk: null, targetUrl: null, note: "inferred-from-href" });
     }
+    // No ordered pair carries two inferred edges.
+    expect(new Set(g.edges.filter((e) => e.note === "inferred-from-href").map((e) => `${e.from}>${e.to}`)).size).toBe(extra);
     const drawn = drawnEdges(g);
     const inferred = drawn.filter((e) => e.note === "inferred-from-href").length;
     expect(drawn.length).toBeGreaterThan(4000);
