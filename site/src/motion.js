@@ -4,10 +4,23 @@
 // rise into place once, and a case's before/after screens sit in a depth carousel. Every effect has a
 // still end state and none runs under prefers-reduced-motion or <html data-motion="reduce">. Without
 // this script the page shows the same end state.
-import { themeWipe, textDecode, odometer, checkmark, drawCheck, carouselDepth, whenVisible, reducedMotion } from './motion-kit.js';
+//
+// Pointing and pressing (picked with the 30-persona motion panel, 2026-12-19): links that are cards get
+// the thread edge, text links in prose draw the thread under themselves, and pictures rise with a
+// "View larger" label. A page load that takes a moment shows a thin thread line along the top. Hover
+// effects only run where a real pointer can hover.
+//
+// The owner's picks (2026-12-19), where the owner and the panel disagreed: solid buttons bounce (a 2 px
+// hop on a spring, a squash when pressed), outline buttons fill with a colour sweep and a light press,
+// a picture opens in the viewer on a soft spring, and a card's title becomes the next page's heading
+// (titleMorph, loaded render-blocking from templates.mjs). The panel scored the bounce 3.1 of 10 and
+// the spring zoom 3.6; the owner gave both 5 of 5.
+import { themeWipe, textDecode, odometer, checkmark, drawCheck, carouselDepth, whenVisible, reducedMotion, imageViewer, navProgress } from './motion-kit.js';
 
 // site.js owns the theme button; it calls this to make the change.
-window.ariadneThemeWipe = (apply, event) => themeWipe(apply, { from: event });
+// 320 ms on the site's ease-out curve: the panel found the kit's 560 ms in-out wipe slow (28 of 29),
+// and 420 ms still the slowest motion on the site (13 of 30).
+window.ariadneThemeWipe = (apply, event) => themeWipe(apply, { from: event, duration: 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 
 const still = reducedMotion();
 
@@ -51,3 +64,33 @@ document.querySelectorAll('[data-pairs]').forEach((track) => {
   box?.querySelector('[data-pairs-prev]')?.addEventListener('click', () => ctl.prev());
   box?.querySelector('[data-pairs-next]')?.addEventListener('click', () => ctl.next());
 });
+
+// What is interactive says so when you point at it. One map, so the site has one vocabulary.
+const AFFORD = {
+  'mk-thread-edge': '.case-card > a, .doc-cards a, .case-pager a',
+  'mk-bounce': '.btn-solid',
+  'mk-sweep': '.btn-line',
+  'mk-press': '.theme-btn',
+  'mk-link-thread': '.prose a:not(:has(img)), .lead a, .case .changed a, .case .caveat a, .site-foot a',
+};
+for (const [cls, sel] of Object.entries(AFFORD)) {
+  // A card is a card: it never also gets the text-link underline (doc cards sit inside .prose).
+  document.querySelectorAll(sel).forEach((el) => cls === 'mk-link-thread' && el.classList.contains('mk-thread-edge') ? null : el.classList.add(cls));
+}
+const IMG_LINK = /\.(png|jpe?g|webp|gif|avif|svg)$/i;
+document.querySelectorAll('a[href]').forEach((a) => {
+  if (a.querySelector('img') && IMG_LINK.test(a.getAttribute('href'))) {
+    a.classList.add('mk-door');
+    a.dataset.mkLabel = 'View larger';
+    // A before/after half is captioned just "Before" or "After"; its alt text says what the screen is.
+    const fc = a.closest('figure')?.querySelector('figcaption')?.textContent.trim() ?? '';
+    const alt = a.querySelector('img').alt;
+    if (fc.length < 16 && alt) a.dataset.mkCaption = alt;
+  }
+});
+
+// Pictures open in a viewer on the page, landing on a soft spring; ctrl/cmd-click and "Open original"
+// still open the file.
+imageViewer(document, { open: 'spring' });
+// A thin thread line while the next page loads, only when it takes a moment.
+navProgress();

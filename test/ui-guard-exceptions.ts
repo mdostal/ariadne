@@ -80,7 +80,20 @@ export const COLOUR_LITERAL_LINE_EXCEPTIONS: readonly LineException[] = [
   { file: 'app/components/ScreenshotOverlay.css', line: 165, text: 'color: #ffffff;', reason: 'White text on the ink-filled fold tag; the overlay draws over the screenshot, not the theme.' },
 ];
 
-const SWEEP_REASON = 'The progress bar is the one thing that animates (locked decision of ui-quality-passes).';
+const SWEEP_REASON = 'The progress bar is the one looping animation (decision of ui-quality-passes; the motion budget of 2026-12-19 keeps it).';
+
+/**
+ * The motion file: since 2026-12-19 (owner's call, with the 30-persona motion panel) the review UI may
+ * move, but only in this one stylesheet, and only within the budget test/ui-motion-guard.test.ts holds it
+ * to (transitions of transform, opacity, colours and shadows; at most 320 ms; travel at most 4 px and
+ * scale within 0.95-1.05; hover effects behind (hover: hover); nothing travels under reduced motion).
+ * It replaces "nothing animates beyond the progress bar". It is the one file-wide entry: the guard
+ * checks its contents itself, line by line, rather than excusing them.
+ */
+export const MOTION_FILE: FileException = {
+  file: 'app/motion.css',
+  reason: 'Every transition of the review UI, held to the motion budget by test/ui-motion-guard.test.ts.',
+};
 
 /** Motion: the progress bar's sweep in globals.css, its keyframes and its reduced-motion override. */
 export const MOTION_EXCEPTIONS: readonly LineException[] = [
@@ -125,3 +138,40 @@ export function matchedLines(text: string, re: RegExp): number[] {
   for (const m of text.matchAll(g)) out.push(text.slice(0, m.index).split('\n').length - 1);
   return out;
 }
+
+/**
+ * Motion the owner picked past the budget (motionBudget in test/ui-motion-guard.test.ts). Each one names
+ * the rules it covers (a pattern over the rule's selector) and the findings it allows there; anything
+ * else in the same rule, and the same finding anywhere else, is still caught. The panel's view stays
+ * beside the pick: people choose, the panel advises.
+ */
+export interface MotionPreference {
+  id: string;
+  selector: RegExp;
+  allows: RegExp;
+  pickedBy: string;
+  decided: string;
+  panel: string;
+  reason: string;
+}
+
+export const MOTION_PREFERENCES: readonly MotionPreference[] = [
+  {
+    id: 'bounce',
+    selector: /^\.btn-solid:hover(?::active)?:not\(\[aria-disabled="true"\]\)$|^\.btn-solid:active:not\(\[aria-disabled="true"\]\)$/,
+    allows: /380ms is over 320 ms|scale\(0\.96, 0\.94\) is outside 0\.95-1\.05/,
+    pickedBy: 'owner',
+    decided: '2026-12-19',
+    panel: 'b4 Bounce: 3.13 of 10, 30 of 30 said too much, 0 picks; the panel picked the thread underline (b5).',
+    reason: 'The owner rated the bounce 5 of 5 and picked it for solid buttons: a 2 px hop on a 380 ms spring and a 0.96 x 0.94 squash.',
+  },
+  {
+    id: 'scroll-peek',
+    selector: /^\.thumb(?::hover)? \.thumb-frame img$/,
+    allows: /transition of "object-position"|2\.2s is over 320 ms|500ms is over 320 ms/,
+    pickedBy: 'owner',
+    decided: '2026-12-19',
+    panel: 's2 Scroll peek: 3.47 of 10, 30 of 30 said too slow, 15 said too much; the panel picked lift and label (s3) alone.',
+    reason: 'The owner kept lift and label and added the scroll peek for long screenshots, so it is clear there is more below the fold.',
+  },
+];

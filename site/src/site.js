@@ -3,7 +3,10 @@
 (function () {
   const KEY = 'ariadne-theme';
   const root = document.documentElement;
-  const order = ['auto', 'light', 'dark'];
+  // The first click always changes what you see: from auto it goes to the theme opposite the system's.
+  const sysDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+  const order = () => (sysDark() ? ['auto', 'light', 'dark'] : ['auto', 'dark', 'light']);
+  const shown = (mode) => (mode === 'auto' ? (sysDark() ? 'dark' : 'light') : mode);
   const current = () => root.getAttribute('data-theme') || 'auto';
   function label(btn, mode) {
     const l = btn.querySelector('.lbl');
@@ -13,13 +16,15 @@
   document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
     label(btn, current());
     btn.addEventListener('click', (event) => {
-      const next = order[(order.indexOf(current()) + 1) % order.length];
+      const o = order();
+      const next = o[(o.indexOf(current()) + 1) % o.length];
       const apply = () => {
         if (next === 'auto') root.removeAttribute('data-theme');
         else root.setAttribute('data-theme', next);
       };
       // motion.js spreads the new theme from the button; without it the theme just changes.
-      if (window.ariadneThemeWipe) window.ariadneThemeWipe(apply, event);
+      // A step that changes only the setting (light to auto on a light system) changes at once.
+      if (window.ariadneThemeWipe && shown(next) !== shown(current())) window.ariadneThemeWipe(apply, event);
       else apply();
       try {
         if (next === 'auto') localStorage.removeItem(KEY);

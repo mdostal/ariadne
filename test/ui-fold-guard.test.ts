@@ -1,4 +1,4 @@
-// Pass 1 of the own-UI redesign: the one exception to "nothing animates beyond the progress bar" (the
+// Pass 1 of the own-UI redesign: the one exception (besides the progress bar) to the motion rules: "nothing animates beyond the progress bar" until 2026-12-19, the motion budget of ui/app/motion.css since (the
 // motion guard, test/ui-motion-guard.test.ts) is the logo fold, allowed by the owner's pass-1 brief to play
 // once on the empty, first-run home and never under reduced motion. The fold is a requestAnimationFrame loop
 // that sets SVG attributes, which the motion guard's CSS and Web Animations patterns do not see, so this

@@ -1,5 +1,8 @@
-// hive-wiring-and-guards: "nothing animates beyond the progress bar" (a locked decision of the plan
-// ui-quality-passes) as a source guard. The guard walks every script, stylesheet and markup file under
+// hive-wiring-and-guards, then the motion budget (2026-12-19): motion in the review UI lives in one file,
+// ui/app/motion.css, and stays within a budget; nothing else animates beyond the progress bar. Until
+// 2026-12-19 the rule was "nothing animates beyond the progress bar" (a locked decision of the plan
+// ui-quality-passes); the owner replaced it with this budget after the 30-persona motion panel. The
+// first half below is that guard as it was, minus the motion file; the second half is the budget. The guard walks every script, stylesheet and markup file under
 // ui/ (outside build output and test reports) and fails on the story's five patterns: a CSS transition,
 // an animation other than the progress bar's `.job-bar .sweep` (ui/app/globals.css),
 // `scroll-behavior: smooth`, `behavior: "smooth"` and `.animate(`. After review it also fails on the
@@ -15,7 +18,7 @@ import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { excusedLines, matchedLines, MOTION_EXCEPTIONS } from './ui-guard-exceptions.ts';
+import { excusedLines, matchedLines, MOTION_EXCEPTIONS, MOTION_FILE, MOTION_PREFERENCES, type MotionPreference } from './ui-guard-exceptions.ts';
 
 const UI = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'ui');
 const SKIP_DIRS = new Set(['node_modules', '.next', 'test-results', 'playwright-report']);
@@ -97,6 +100,7 @@ function motionScan(uiRoot: string): MotionScan {
   for (const f of files(uiRoot)) {
     s.walked++;
     const rel = toPosix(relative(uiRoot, f));
+    if (rel === MOTION_FILE.file) continue; // checked by the budget below, not excused
     const text = readFileSync(f, 'utf8');
     const lines = text.split('\n');
     const hits = MOTION_RULES.map((r) => [...new Set(r.res.flatMap((re) => matchedLines(text, re)))]);
@@ -126,7 +130,7 @@ function cleanCopy(): string {
   return copy;
 }
 
-test('hive-wiring-and-guards: nothing under ui/ animates beyond the progress bar', (t) => {
+test('motion budget: nothing under ui/ animates outside app/motion.css beyond the progress bar', (t) => {
   const g = motionScan(UI);
   assert.ok(g.walked > 0, 'the walk sees ui/');
   for (const part of ['app/globals.css', 'proxy.ts', 'playwright.config.ts']) {
@@ -211,4 +215,154 @@ test('hive-wiring-and-guards: React transitions, reduced-motion queries and disa
   );
   writeFileSync(join(copy, 'app', 'lookalikes.css'), '@media (prefers-reduced-motion: reduce) { .z { color: var(--ink); } }\n.transition-free:hover { color: var(--ink); }\n');
   assert.deepEqual(scan(copy), []);
+});
+
+// ---------- the motion budget of app/motion.css ----------
+
+/** Properties a transition in the motion file may move. */
+const BUDGET_PROPS = new Set(['transform', 'opacity', 'color', 'background-color', 'border-color', 'box-shadow', 'outline-color', 'background-size', 'none']);
+const MAX_MS = 320;
+const MAX_TRAVEL_PX = 4;
+
+interface CssRule { prelude: string; body: string; context: string[]; line: number }
+
+/** The style rules of a stylesheet with the at-rules around each (a small parser: comments out, braces counted). */
+function cssRules(css: string): CssRule[] {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+  const out: CssRule[] = [];
+  const stack: { prelude: string; start: number }[] = [];
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '{') {
+      stack.push({ prelude: text.slice(from, i).trim(), start: i + 1 });
+      from = i + 1;
+    } else if (c === '}') {
+      const open = stack.pop();
+      if (!open) continue;
+      if (!open.prelude.startsWith('@')) {
+        out.push({ prelude: open.prelude, body: text.slice(open.start, i), context: stack.map((s) => s.prelude), line: text.slice(0, open.start).split('\n').length });
+      }
+      from = i + 1;
+    }
+  }
+  return out;
+}
+
+const decls = (body: string) => body.split(';').map((d) => d.trim()).filter(Boolean).map((d) => {
+  const k = d.indexOf(':');
+  return { prop: d.slice(0, k).trim().toLowerCase(), value: d.slice(k + 1).trim() };
+});
+const toMs = (v: string) => (v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000);
+
+/**
+ * Every way the motion file breaks the budget, as "<line>: <what>". Empty when it keeps it. A finding in
+ * a rule that a preference names, of a kind it allows, is the owner's pick, not a break.
+ */
+export function motionBudget(css: string, prefs: readonly MotionPreference[] = MOTION_PREFERENCES): string[] {
+  const bad: string[] = [];
+  let rule: CssRule | null = null;
+  const push = (msg: string) => {
+    const what = msg.replace(/^\d+: /, '');
+    if (rule && prefs.some((p) => p.selector.test(rule!.prelude) && p.allows.test(what))) return;
+    bad.push(msg);
+  };
+  if (/@(?:-[a-z]+-)?keyframes\b|(?<![\w-])animation(?:-[a-z-]+)?\s*:/i.test(css)) bad.push('0: animations and keyframes are not in the budget (transitions only)');
+  if (/view-transition|scroll-behavior\s*:\s*smooth/i.test(css)) bad.push('0: view transitions and smooth scrolling are not in the budget');
+  const rules = cssRules(css);
+  let reducedOff = false;
+  for (const r of rules) {
+    rule = r;
+    const inHover = r.context.some((c) => /^@media[^{]*\(\s*hover\s*:\s*hover\s*\)/i.test(c));
+    const inReduce = r.context.some((c) => /prefers-reduced-motion\s*:\s*reduce/i.test(c));
+    for (const { prop, value } of decls(r.body)) {
+      if (prop === 'transition' || prop === 'transition-property' || prop === 'transition-duration') {
+        if (inReduce && /^none$/i.test(value)) reducedOff = true;
+        for (const part of value.split(/,(?![^(]*\))/)) {
+          const words = part.trim().split(/\s+/);
+          if (prop !== 'transition-duration') {
+            const name = words.find((w) => /^[a-z-]+$/i.test(w) && !/^(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)$/i.test(w));
+            if (name && !BUDGET_PROPS.has(name.toLowerCase())) push(`${r.line}: transition of "${name}" (only ${[...BUDGET_PROPS].filter((p) => p !== 'none').join(', ')})`);
+          }
+          for (const d of part.match(/(?<![\w.(-])\d*\.?\d+m?s\b/g) ?? []) if (toMs(d) > MAX_MS) push(`${r.line}: ${d} is over ${MAX_MS} ms`);
+        }
+      }
+      if (prop === 'transform' && !/^none$/i.test(value)) {
+        for (const m of value.matchAll(/translate[XY]?\(([^)]*)\)/gi)) for (const n of m[1].split(',')) {
+          const px = parseFloat(n);
+          if (!/px\s*$/.test(n.trim()) && px !== 0) push(`${r.line}: ${m[0]} travels in a unit other than px`);
+          else if (Math.abs(px) > MAX_TRAVEL_PX) push(`${r.line}: ${m[0]} travels over ${MAX_TRAVEL_PX} px`);
+        }
+        for (const m of value.matchAll(/scale\(([^)]*)\)/gi)) for (const n of m[1].split(',')) {
+          const k = parseFloat(n);
+          if (k < 0.95 || k > 1.05) push(`${r.line}: ${m[0]} is outside 0.95-1.05`);
+        }
+        for (const m of value.matchAll(/scale([XY])\(([^)]*)\)/gi)) {
+          const k = parseFloat(m[2]);
+          if (k !== 0 && k !== 1) push(`${r.line}: ${m[0]} (a line draws from scale${m[1]}(0) to scale${m[1]}(1); nothing else scales on one axis)`);
+        }
+        if (/\brotate|skew|perspective|matrix/i.test(value)) push(`${r.line}: ${value} (no rotation, skew or 3D)`);
+        if (/:hover/.test(r.prelude) && !inHover && !inReduce) push(`${r.line}: a hover that moves (${r.prelude}) outside @media (hover: hover)`);
+      }
+    }
+  }
+  if (!reducedOff) bad.push('0: no @media (prefers-reduced-motion: reduce) block that sets transition: none');
+  return bad;
+}
+
+test('motion budget: app/motion.css exists, is loaded by the layout, and keeps the budget', () => {
+  const css = readFileSync(join(UI, MOTION_FILE.file), 'utf8');
+  assert.deepEqual(motionBudget(css), []);
+  assert.match(readFileSync(join(UI, 'app', 'layout.tsx'), 'utf8'), /import "\.\/motion\.css";/);
+  assert.ok(MOTION_FILE.reason.length > 20);
+});
+
+test('motion budget: the owner\'s picks are allowed by name, each one used, and nothing else rides on them', () => {
+  const css = readFileSync(join(UI, MOTION_FILE.file), 'utf8');
+  // Without the preferences the picks are breaks of the budget: every preference allows something real.
+  const raw = motionBudget(css, []);
+  for (const p of MOTION_PREFERENCES) {
+    assert.ok(raw.some((f) => p.allows.test(f)), `${p.id} allows a finding the file has`);
+    assert.ok(p.reason.length > 20 && p.panel.length > 20 && /^\d{4}-\d{2}-\d{2}$/.test(p.decided) && p.pickedBy, `${p.id} says who, when, why and what the panel thought`);
+  }
+  assert.deepEqual(motionBudget(css), []);
+  // The same finding on another selector, and another finding on a named selector, are still caught.
+  const plants: [string, RegExp][] = [
+    ['\n@media (hover: hover) { .tab:hover { transition: transform 380ms ease-out; } }\n', /380ms is over 320 ms/],
+    ['\n.row img { transition: object-position 2.2s ease-in-out; }\n', /transition of "object-position"/],
+    ['\n@media (hover: hover) { .btn-solid:hover:not([aria-disabled="true"]) { transform: translateY(-8px); } }\n', /travels over 4 px/],
+    ['\n@media (hover: hover) { .btn-solid:hover:not([aria-disabled="true"]) { transform: rotate(2deg); } }\n', /no rotation/],
+  ];
+  for (const [add, want] of plants) {
+    const found = motionBudget(css + add);
+    assert.ok(found.some((f) => want.test(f)), `${add.trim()} -> ${found.join(' | ') || 'nothing'}`);
+  }
+});
+
+test('motion budget: each way to break it, planted in a copy of the motion file, is caught', () => {
+  const base = readFileSync(join(UI, MOTION_FILE.file), 'utf8');
+  const plants: [string, RegExp][] = [
+    ['\n.x { transition: width 200ms ease-out; }\n', /transition of "width"/],
+    ['\n.x { transition: opacity 600ms ease-out; }\n', /600ms is over 320 ms/],
+    ['\n.x { transition: transform 0.5s; }\n', /0\.5s is over 320 ms/],
+    ['\n@media (hover: hover) { .x:hover { transform: translateY(-12px); } }\n', /travels over 4 px/],
+    ['\n@media (hover: hover) { .x:hover { transform: scale(1.2); } }\n', /outside 0\.95-1\.05/],
+    ['\n@media (hover: hover) { .x:hover { transform: rotate(3deg); } }\n', /no rotation/],
+    ['\n.x:hover { transform: translateY(-2px); }\n', /outside @media \(hover: hover\)/],
+    ['\n@keyframes bob { to { opacity: 0.5; } }\n', /animations and keyframes/],
+    ['\n.x { animation: bob 1s; }\n', /animations and keyframes/],
+    ['\n.x { view-transition-name: hero; }\n', /view transitions/],
+  ];
+  for (const [add, want] of plants) {
+    const found = motionBudget(base + add);
+    assert.ok(found.some((f) => want.test(f)), `${add.trim()} -> ${found.join(' | ') || 'nothing'}`);
+  }
+  // Without its reduced-motion block the file breaks the budget.
+  const noReduce = base.replace(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}\n?/, '');
+  assert.notEqual(noReduce, base);
+  assert.ok(motionBudget(noReduce).some((f) => /prefers-reduced-motion/.test(f)));
+  // Motion written anywhere else under ui/ is still caught by the guard above.
+  const copy = cleanCopy();
+  writeFileSync(join(copy, 'app', 'planted-elsewhere.css'), '.y { transition: opacity 100ms; }\n');
+  assert.deepEqual(scan(copy), ['transition: app/planted-elsewhere.css']);
 });

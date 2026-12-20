@@ -12,6 +12,7 @@ decisions:
 - "SimMan runs from a pinned SHA of one integration branch in firefly-events/simman; no merge gates this epic."
 - "Sandbox serves fixtures only; no flayr data goes to a hosted model."
 - "The 'nothing animates beyond the progress bar' rule stands."
+- "2026-12-19 (owner): superseded. Motion in the review UI lives in ui/app/motion.css and stays within the motion budget test/ui-motion-guard.test.ts enforces (transitions of transform, opacity, colours and shadows; at most 320 ms; travel at most 4 px; scale 0.95-1.05; hover behind (hover: hover); nothing travels under reduced motion). The progress-bar sweep and the logo fold keep their exceptions."
 escalations:
 - trigger: security:plan-audit
   placement: pre-exec

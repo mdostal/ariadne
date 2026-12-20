@@ -29,6 +29,51 @@ the CLI or the snapshot format; the change is listed here.
   microphone, granted without a prompt, so camera and microphone flows work in a headless crawl and
   their result goals can be measured. Part of `configHash` only when true.
 
+### Motion (pass 1 of 3, picked with a 30-persona motion panel)
+
+- Review UI: motion is no longer banned outright; it lives in one file, `ui/app/motion.css`, held to a
+  budget by `test/ui-motion-guard.test.ts` (transitions of transform, opacity, colours and shadows only;
+  at most 320 ms; at most 4 px of travel; scale within 0.95-1.05; hover effects behind
+  `(hover: hover)`; nothing travels under reduced motion). The guard proves it catches each breach.
+- Review UI: a list row that is a link draws the thread down its leading edge on hover, a screenshot
+  thumbnail rises 3 px and says "Open state", buttons give a little while pressed, and tabs and links
+  change colour over 120 ms.
+- Site: a picture opens in a viewer on the page, grown from its thumbnail, instead of loading the raw
+  image and leaving the story (arrow keys, swipe, Esc; ctrl/cmd-click and "Open original" still open
+  the file). Pictures rise with a "View larger" label; case and doc cards draw the thread down their
+  edge; prose links draw a thread underline; buttons give when pressed; a page load that takes more than
+  120 ms shows a thin thread line along the top.
+- Pass 2, from the panel's notes on pass 1:
+  - the case and doc card lift now moves instead of snapping (a site rule overrode the kit's transition),
+    and doc cards no longer also draw the link underline;
+  - the theme wipe is 420 ms on the shared ease-out curve (was 560 ms; 28 of 29 found it slow);
+  - the viewer's flight from a far or small thumbnail is capped (a quarter of the window's short side,
+    0.6 scale) and fades in, its arrows are stronger, and "View larger" is always shown on touch screens;
+  - review UI: the row hover thread is half strength so it never reads as the current-row marker,
+    "Open state" is always shown on touch screens, a tab that is not current shows a faint thread
+    underline on hover, and the button hover tint is stronger.
+- Pass 3, from the panel's notes on pass 2:
+  - the viewer's flight from a far thumbnail is capped nearer 125 px and the picture is opaque a quarter
+    of the way in (a 225 px flight still ghosted over the page);
+  - links and cards draw their thread in the same 220 ms; the "View larger" label is a little larger;
+    a pressed solid button darkens instead of lightening;
+  - review UI: the hover thread on rows and tabs is a solid 2 px line, thinner than the 3 px current
+    marker (half-strength rose fell short of 3:1), and the "Open state" label is a smaller chip.
+- After pass 3 (panel mean 6.58, 7.44, 7.55 over the three passes): the theme wipe is 320 ms and the
+  first click from "auto" goes to the theme opposite the system's, so it always changes what you see
+  (a step that changes only the setting changes at once, with no wipe); the review UI row thread draws
+  in 140 ms.
+- The owner's picks (pass 4). The owner judged the five option sets and agreed with the panel on cards
+  (thread edge) and thumbnails (lift and label), and chose against it on the rest:
+  - site: solid buttons bounce (a 2 px hop on a spring, a squash when pressed; panel 3.1 of 10), outline
+    buttons fill with a colour sweep and a light press, a picture opens in the viewer on a soft spring
+    (panel 3.6 of 10), and a doc or case card's title becomes the page heading (cross-document View
+    Transitions), with the thread line still showing during a slow load;
+  - review UI: the same bounce and fill sweep on buttons, and a thumbnail of a long page pans to its
+    bottom while the pointer rests on it (panel 3.5 of 10);
+  - the motion guard allows each pick by name (`MOTION_PREFERENCES`), with who picked it, when, and
+    what the panel thought; the same finding anywhere else is still a break of the budget.
+
 ### Site
 
 - A case studies page (`/cases/`), linked from the header, the footer and the home page. A case is
