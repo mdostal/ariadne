@@ -1,0 +1,40 @@
+step_id: implement
+status: done
+timestamp: "2026-12-20T23:59:00Z"
+lane: uqf1 (branch uqf/lane1), from 823ce42 (every wave merged)
+spec: the orchestrator's items (no story yaml) - the two polish.spec.ts failures since 12282b9, then the final deterministic gate
+commits:
+  - 2666247 polish.spec.ts tablet toggle is the Columns preset; back link hovered on the States table
+what_changed:
+  - "polish.pressed-state 'a toggle that is on' at tablet: the page's zoom toggle is hidden at 721-1100px
+    (ScreenshotOverlay.css, integration-fixes-2), so at tablet the test opens Columns on the States table and
+    presses the current preset (aria-pressed=true; same solid ink-fill / paper-text assertion). Desktop keeps
+    the zoom toggle; the viewer's toggle keeps its own entry at phone, tablet and half-window."
+  - "polish.hover-portunus at half-window: hover on the set page's back link retried for 5 minutes because
+    `.title-row` intercepted the pointer. At 720px and under a set page folds its back link under the set
+    tabs until focused (addendum 1.5, layout by width only, so half-window too): by design, not a product bug.
+    The back link is now hovered on the States table (snapshot tabs, no fold) at both hover sizes, with a 10 s
+    hover timeout so a regression fails fast."
+tests:
+  - "polish.spec.ts --grep 'hover-portunus|toggle that is on', look instance of 823ce42: 7/7."
+  - "Guards test/ui-*guard*.test.ts 18/18; ui tsc --noEmit clean."
+  - "Whole sandbox config, look instance of 2666247 (port 3322), six size projects: 973 tests, 937 passed,
+    0 failed, 36 skipped (22 viewer/guide not served, 13 gesture-lazy check-5 at tablet nothing to measure,
+    1 states-table pager-touch listed skip); 4 C8 geometry check-11 phone files failed as expected. 884 s, load 20-37."
+  - "Viewer/guide sweep, look instance --with-viewer-guide (port 3324): 22 tests, 20 passed, 2 failed, twice:
+    guide-card check-7 at phone and desktop (axe on the fixture host app: html-has-lang, target-size on its
+    nav links, #menu-btn and buttons; nothing inside the guide card). No C8 file; left for intake."
+  - "Perf project, fixture perf instance: 4 passed, 1 failed (states-budget refuses the fixture instance: 21 sets, needs synthetic-5000)."
+  - "Perf project, synthetic-5000 perf instance: states-budget passed (html_bytes 1,976,277 <= 2,009,632; dom_nodes
+    12,462 <= 12,882), read-cache-budget passed; screenshot-budget x2 refuse a synthetic set (fixture only, by
+    design); graph-budget skipped (no seed index)."
+  - "Main suite e2e/keyboard/ (slot 2): 36/36, both keyboard C8 files fail as recorded."
+known_failures:
+  deleted: []
+  added: []
+  remaining: "geometry app-overview/features/set/suggestions check-11 (phone), keyboard app-overview/set
+    focus-after-action (desktop-suite); all fix_story intake; each still fails as recorded."
+left_for_later:
+  - "guide-card check-7 (sweep axe at phone and desktop) fails on the fixture host app's own markup, not on the
+    guide card. Never ran before (earlier gates ran without --with-viewer-guide). Scope the check to the card,
+    fix the fixture host, or record a C8 file: owner call."
