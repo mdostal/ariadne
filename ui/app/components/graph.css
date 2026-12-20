@@ -236,6 +236,10 @@
   /* The verdict moves into the List pane, so the list starts on the first screen (check 11). */
   .graph-verdict-wide { display: none; }
   .graph-verdict-narrow { display: block; margin-bottom: var(--space-2); }
+  /* The partial-crawl line is the page-state notice of rule (g): it stays on a phone, where the verdict's
+     other facts are cut (globals.css hides .verdict-facts at 720 px and under). */
+  .graph-verdict-narrow .verdict-facts:has([data-partial]) { display: flex; }
+  .graph-verdict-narrow .verdict-facts:has([data-partial]) > li:not(:has([data-partial])) { display: none; }
   .graph-controls { padding: 0; }
   .graph-controls .view-options-body { padding: var(--space-2) 0.6rem 0.6rem; }
   .graph-pane-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); border-bottom: 1px solid var(--steel); }
@@ -250,9 +254,10 @@
 /* Inside View options on a phone, Explore's controls show at once: one disclosure, not two. */
 @media (max-width: 720px) {
   @supports selector(::details-content) {
-    .view-options .graph-explore { border-top: 0; padding-top: 0; }
+    .view-options .graph-explore { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; border-top: 0; padding-top: 0; }
     .view-options .graph-explore > summary { display: none; }
     .view-options .graph-explore::details-content { content-visibility: visible; display: contents; }
+    .view-options .graph-explore-body, .view-options .graph-explore:not([open]) > .graph-explore-body { display: contents; }
   }
 }
 

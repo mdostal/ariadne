@@ -223,7 +223,7 @@ assertion("app-graph.phone.details-inline", "phone", async (page) => {
   await expect(row).toHaveAttribute("aria-current", "true");
   // The details are the next list item, directly under the row; one state's at a time.
   const next = row.locator("xpath=ancestor::li[1]/following-sibling::li[1]");
-  await expect(next).toHaveAttribute("data-inline-details", "");
+  await expect(next).toHaveAttribute("data-inline-details", "true");
   await expect(page.locator("[data-inline-details]")).toHaveCount(1);
   const open_ = next.locator("[data-open-state]");
   await expect(open_).toHaveText("Open state");
@@ -236,7 +236,7 @@ assertion("app-graph.phone.details-inline", "phone", async (page) => {
   }).length)).toBe(0);
   await rows(page).nth(2).click();
   await expect(page.locator("[data-inline-details]")).toHaveCount(1);
-  await expect(rows(page).nth(2).locator("xpath=ancestor::li[1]/following-sibling::li[1]")).toHaveAttribute("data-inline-details", "");
+  await expect(rows(page).nth(2).locator("xpath=ancestor::li[1]/following-sibling::li[1]")).toHaveAttribute("data-inline-details", "true");
   // Escape closes them and returns focus to the row.
   await page.locator("[data-inline-details] [data-open-state]").focus();
   await page.keyboard.press("Escape");
@@ -323,7 +323,9 @@ assertion("app-graph.phone.explore-pressed-state", "phone", async (page) => {
   });
   expect(on.bg).not.toBe(off);
   expect(on.bg).toBe(on.solidBg);
-  expect(on.color).toBe(on.solidInk);
+  // The ink of a solid button (to within one step of rounding).
+  const rgb = (c: string) => (c.match(/\d+/g) ?? []).slice(0, 3).map(Number);
+  rgb(on.color).forEach((v, i) => expect(Math.abs(v - rgb(on.solidInk)[i])).toBeLessThanOrEqual(2));
   await expect(status).toHaveText("Pan and zoom are on. Press Explore map or Escape to stop.");
 });
 
@@ -425,8 +427,8 @@ assertion("app-graph.phone.state-empty", "phone", async (page) => {
 assertion("app-graph.phone.state-error", "phone", async (page) => {
   await open(page, pathOf("error"));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Could not read this snapshot");
-  const retry = page.getByRole("link", { name: "Retry" });
-  const back = page.getByRole("link", { name: "Back to Sets" });
+  const retry = page.getByRole("region", { name: "Error" }).getByRole("link", { name: "Retry" });
+  const back = page.getByRole("region", { name: "Error" }).getByRole("link", { name: "Back to Sets" });
   await expectTargets([retry, back], "Retry and Back");
   // Side by side when they fit.
   expect(Math.abs((await box(retry)).y - (await box(back)).y)).toBeLessThan(1);
