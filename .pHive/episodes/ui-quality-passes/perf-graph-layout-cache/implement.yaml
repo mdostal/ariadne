@@ -1,0 +1,35 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-20T10:40:00Z"
+story: perf-graph-layout-cache
+triage: t-047
+changed:
+  - "ui/lib/graph-layout.ts: browser position cache in IndexedDB (db ariadne-graph-layout, store positions): layoutCacheKey (SHA-256 of the layout structure + LAYOUT_VERSION, 'graph-<hex>'), readCachedPositions, writeCachedPositions (keeps 64 entries, drops the oldest). Every step fails soft (no IndexedDB, no crypto.subtle, blocked open, 2 s timeout, quota, malformed entry). An entry is used only with exactly one finite x,y per node; it is numbers handed to Cytoscape, never markup."
+  - "ui/app/components/AppGraph.tsx: reads the cache before the worker; layoutRuns counts real worker runs only; writes after a layout; new data-layout-cache (hit / miss / stored / off); status 'Laid out N states from the layout this browser saved earlier.' on a hit. Inferred edges left out of the ELK input, still drawn."
+  - "ui/e2e/graph.spec.ts: [t-047] block (second visit, changed hash, malformed/short/wrong-count/non-finite entries, no IndexedDB, 4,001 inferred edges under the cap) and a cached-visit CSP test. AC5's post-reload assertion is now data-layout-runs 0 (that reload is served from the cache), with a wait for data-layout-cache=stored before the reload."
+  - "ui/e2e/perf/graph-budget.spec.ts (new): asserts C11 graph-second-visit-layout-runs from budgets.json; reports CDP Task/Script/Layout ms, server pid CPU, runner process.cpuUsage(), wall ms and load."
+  - "test/ui-sandbox-config.test.ts (outside files_to_modify, needed): the --list test expected no perf project because e2e/perf/ was empty; it now expects perf and the graph budget spec."
+edge_cap_B8: >-
+  Inferred edges are left out of ELK's input and still drawn (hidden by default since pass 2). MAX_EDGES (4,000)
+  now counts performed edges; a new MAX_DRAWN_EDGES (16,000) bounds what Cytoscape holds. flayr desktop
+  (flayr-signed-out-desktop-20261124T035424Z): 1,603 drawn edges of which 1,322 inferred; ELK's merged input
+  falls from 1,004 to 182 edges. Measured in-process (elk.bundled, node 24, same elkGraph): 153 states all edges
+  3,673 / 3,125 ms wall vs performed only 255 / 209 ms (load 20.3); 6 copies (918 states) performed only 1,922 ms
+  (1,686 edges) vs all edges 68,519 ms (9,618 edges, load 20-31; past the 60 s timeout). New ceiling at flayr
+  density: performed edges reach 4,000 at about 2,170 states, so MAX_NODES (1,000) binds; drawn edges at 1,000
+  states are about 10,500, under 16,000. Before: the cap hit at about 380 states. Cytoscape draw time at 10,000
+  inferred edges was not measured in a browser.
+tests:
+  - "ui/e2e/graph.spec.ts (existing suite, slot 2): 39 passed, 0 failed (6.7 min)."
+  - "ui/e2e/perf/graph-budget.spec.ts, perf project, sandbox perf instance of build 011e07c (port 3344, fixture seed, stopped after): run 1 passed, run 2 passed."
+  - "guards: test/ui-fold-guard, ui-motion-guard, ui-network-surface-guard, ui-source-guards: 18 passed, 0 failed. test/ui-sandbox-config.test.ts 51/51. test/ui-graph-color-filter.test.ts 8/8."
+  - "typecheck: root and ui exit 0."
+  - "Not run (brief: hours on this host): the whole npm test and test:ui."
+timings_reported_not_asserted: >-
+  /graph/worstcase-signed-out-desktop-20261201T000000Z. Run 1 (load1 75.39): first visit layout_runs 1, wall
+  1,255 ms, CDP task 421 / script 82 / layout 89 ms, server CPU 320 ms; second visit layout_runs 0, wall 402 ms,
+  task 192 / script 34 / layout 3 ms, server CPU 140 ms. Run 2 (load1 78.16): first 1,258 ms wall, task 452 /
+  script 116 / layout 113, server 260; second 316 ms wall, task 176 / script 27 / layout 3, server 130.
+known_failures: "none deleted, none added"
+left_for_later:
+  - "The cache key is a hash of the component's own layout input, not the server's graph.json hash (design decision 2); a page prop would be needed for the server hash (ui/app/graph/[id]/page.tsx belongs to mobile-app-graph)."
