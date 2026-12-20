@@ -1,7 +1,7 @@
 id: mobile-flows-table
 epic: ui-quality-passes
 title: "Flows table in the phone layout: one member at a time, a card per flow, sort as a select"
-status: pending
+status: done
 complexity: medium
 methodology: bdd
 step: 6
