@@ -25,6 +25,7 @@
 // curves name, 'current' or 'none') and per ('viewport'); anything else is ignored, never echoed.
 // Feature names and route prefixes are crawled text: React text nodes only. No crawled URL is shown.
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import {
   familiesCounted, isSetId, isSnapshotId, LEAF_REGISTRY, leavesCounted, listCrawlSets, listCurves, loadFeatures, loadGraph, loadScores, loadSetScores,
@@ -44,9 +45,13 @@ import { activeMeasureJobFor } from "@/lib/measure";
 export const dynamic = "force-dynamic";
 // The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
 // 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }): Promise<Metadata> {
   const { id } = await params;
-  return { title: isSnapshotId(id) && readGraph(id) !== null ? `App overview · ${id} · Ariadne` : "Not found · Ariadne" };
+  if (!isSnapshotId(id)) return { title: "Not found · Ariadne" };
+  // The page's own reads, in its order: the scores (shared through React cache), the graph only without them.
+  const curves = pickCurves(first((await searchParams).curves), readCurves());
+  const found = scoresOf(id, curves as CurvesSelection).kind === "ok" || readGraph(id) !== null;
+  return { title: found ? `App overview · ${id} · Ariadne` : "Not found · Ariadne" };
 }
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -128,6 +133,11 @@ function readScores(id: string, curves: CurvesSelection): ScoresRead {
   if (curves === "none" || tried.kind === "ok" || tried.kind === "not-measured" || tried.kind === "unsupported") return tried;
   return attempt("none", true);
 }
+/** The scores of a snapshot, read once per request: the title and the page share them (React cache). */
+const scoresOf = cache(readScores);
+/** The curves a request asks for, when they exist; else the current ones. */
+const pickCurves = (raw: string | undefined, list: { names: { name: string }[] }): string =>
+  raw === "none" || raw === "current" || list.names.some((c) => c.name === raw) ? (raw as string) : "current";
 
 function readGraph(id: string): { kind: "ok"; graph: SnapshotGraph } | { kind: "unreadable" } | null {
   try {
@@ -511,10 +521,10 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
   // URL state, each value checked before use.
   const curvesList = readCurves();
   const rawCurves = first(sp.curves);
-  const curves = rawCurves === "none" || rawCurves === "current" || curvesList.names.some((c) => c.name === rawCurves) ? (rawCurves as string) : "current";
+  const curves = pickCurves(rawCurves, curvesList);
   const view: View = { curves, perViewport: first(sp.per) === "viewport" };
 
-  const scores = readScores(id, curves as CurvesSelection);
+  const scores = scoresOf(id, curves as CurvesSelection);
   let graph: SnapshotGraph | null = null;
   if (scores.kind !== "ok") {
     const g = readGraph(id);

@@ -1153,15 +1153,12 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
    verdigris border, a plain link the text-safe brass (--link-pantheon). List rows (.row) keep pass 3's
    paper fill above, so a hovered row never looks like the selected one (verdigris-soft and the thread). */
 @media (hover: hover) {
-  tbody tr:has(a[href]):hover, tbody tr:has(a[href]):hover > th[scope="row"] { background-color: var(--verdigris-soft); }
+  /* A table shown as cards (720 px and under) has a border of its own: it turns verdigris as well. */
+  tbody tr:not(.card-band):has(a[href]):hover { background-color: var(--verdigris-soft); border-color: var(--verdigris); }
+  tbody tr:not(.card-band):has(a[href]):hover > th[scope="row"] { background-color: var(--verdigris-soft); }
   .card:has(a[href]):hover { border-color: var(--verdigris); }
   a:not([class]):hover, .card-link:hover { color: var(--link-pantheon); }
   :is(.member-tabs, .overview-members, .features-members, .sibling-tabs) .tab:hover, .explain > summary:hover, .goto-open:hover { border-color: var(--verdigris); }
-}
-/* A table shown as cards (720 px and under) hovers as a card. */
-@media (hover: hover) and (max-width: 720px) {
-  .card-table tbody tr:not(.card-band):has(a[href]):hover { background-color: var(--paper-raised); border-color: var(--verdigris); }
-  .card-table tbody tr:not(.card-band):has(a[href]):hover > th[scope="row"] { background-color: transparent; }
 }
 /* Pressed (:active, mouse, touch or key), on every pointer: the addendum's fill and ink border, text
    unchanged; a solid button or a toggle that is on goes ink with paper text. `html` (and the doubled class)

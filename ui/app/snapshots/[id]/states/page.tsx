@@ -54,6 +54,7 @@
 //   resets `page`, as the header sort buttons do.
 // - A sort by Enter or click lands focus back on the control that sorted (SortFocus).
 import type { Metadata } from "next";
+import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import {
@@ -94,9 +95,13 @@ import { SnapshotTabs } from "@/app/components/SnapshotTabs";
 export const dynamic = "force-dynamic";
 // The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
 // 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }): Promise<Metadata> {
   const { id } = await params;
-  return { title: isSnapshotId(id) && readGraph(id) !== null ? `States · ${id} · Ariadne` : "Not found · Ariadne" };
+  if (!isSnapshotId(id)) return { title: "Not found · Ariadne" };
+  // The page's own reads, in its order: the scores (shared through React cache), the graph only without them.
+  const curves = curvesParam(first((await searchParams).curves), readCurves());
+  const found = scoresOf(id, curves as CurvesSelection).kind === "ok" || readGraph(id) !== null;
+  return { title: found ? `States · ${id} · Ariadne` : "Not found · Ariadne" };
 }
 
 type Coverage = "complete" | "partial" | "unexplored";
@@ -132,6 +137,8 @@ const BUSIEST = 5;
 const CARD_LEAVES = ["items.controls", "items.actions", "items.links"] as const;
 
 const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
+/** The scores of a snapshot, read once per request: the title and the page share them (React cache). */
+const scoresOf = cache(readScores);
 
 /** The query string of `v` (defaults left out), for links and the picker. */
 function queryOf(v: View, over: Partial<View> = {}): URLSearchParams {
@@ -403,7 +410,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
   };
 
   // Scores first; the graph only when there are no scores to list the states from.
-  const scores = readScores(id, curves as CurvesSelection);
+  const scores = scoresOf(id, curves as CurvesSelection);
   let graph: SnapshotGraph | null = null;
   if (scores.kind !== "ok") {
     const g = readGraph(id);
