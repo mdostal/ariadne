@@ -261,6 +261,10 @@
     .view-options .graph-explore::details-content { content-visibility: visible; display: contents; }
     .view-options .graph-explore-body, .view-options .graph-explore:not([open]) > .graph-explore-body { display: contents; }
   }
+  /* Every Explore group wraps inside the screen (VQM-01): a fieldset's own minimum is its content's
+     min-content, so the radio groups may narrow too; their choices wrap. */
+  .view-options .graph-explore, .view-options :is(.graph-color, .graph-filters, .graph-hops, .graph-field) { min-width: 0; max-width: 100%; }
+  .view-options .graph-hops { flex-wrap: wrap; }
 }
 
 /* Target sizes: 44 px controls, 8 px apart. */
