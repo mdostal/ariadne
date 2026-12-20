@@ -8,6 +8,6 @@
   ],
   "scheme": null,
   "fix_story": "mobile-states-table",
-  "recorded": "2026-12-16",
-  "note": "At phone the labelled header is 49px; with the back link, h1, the section tabs, member links, view switch and verdict before it, [data-busiest-list] (the Busiest cards, pass 3's first view) starts 654 to 701px down (77 to 83% of 844), over chrome_max_fraction_phone (40%)."
+  "recorded": "2026-12-20",
+  "note": "At phone, re-measured by mobile-foundation on its tip (target sizes under the pointer rule, 8 px between tabs and rows): the labelled header is 49px; with the back link, h1, the section tabs, member links, view switch and verdict before it, [data-busiest-list] (the Busiest cards, pass 3's first view) starts 652 to 702px down (77 to 83% of 844), over chrome_max_fraction_phone (40%). The shared View options and card classes in globals.css are for mobile-states-table's markup."
 }

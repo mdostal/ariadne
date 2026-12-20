@@ -8,6 +8,6 @@
   ],
   "scheme": null,
   "fix_story": "mobile-flow-detail",
-  "recorded": "2026-12-16",
-  "note": "At phone the labelled header is 49px; with the back link, h1, the section tabs and the member tabs before it, .flow-steps starts 1097 to 1180px down (130 to 140% of 844), over chrome_max_fraction_phone (40%)."
+  "recorded": "2026-12-20",
+  "note": "At phone, re-measured by mobile-foundation on its tip (target sizes under the pointer rule, 8 px between tabs and rows): the labelled header is 49px; with the back link, h1, the section tabs and the member tabs before it, .flow-steps starts 1097 to 1180px down (130 to 140% of 844), over chrome_max_fraction_phone (40%)."
 }

@@ -8,6 +8,6 @@
   ],
   "scheme": null,
   "fix_story": "mobile-flows-table",
-  "recorded": "2026-12-16",
-  "note": "At phone the labelled header is 49px; with the back link, h1, the section tabs, the view switch and the verdict before it, [data-ranked-flows] starts 580 to 656px down (69 to 78% of 844), over chrome_max_fraction_phone (40%)."
+  "recorded": "2026-12-20",
+  "note": "At phone, re-measured by mobile-foundation on its tip (target sizes under the pointer rule, 8 px between tabs and rows): the labelled header is 49px; with the back link, h1, the section tabs, the view switch and the verdict before it, [data-ranked-flows] starts 578 to 654px down (68 to 77% of 844), over chrome_max_fraction_phone (40%). The shared View options and card classes in globals.css are for mobile-flows-table's markup."
 }

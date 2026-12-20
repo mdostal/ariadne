@@ -8,6 +8,6 @@
   ],
   "scheme": null,
   "fix_story": "intake",
-  "recorded": "2026-12-16",
-  "note": "At phone the labelled header is 49px; with the back link, h1, the section tabs, the Flows link and the view options (member links, curves) before it, .overview-section starts 667 to 731px down (79 to 87% of 844), over chrome_max_fraction_phone (40%)."
+  "recorded": "2026-12-20",
+  "note": "At phone, re-measured by mobile-foundation on its tip (target sizes under the pointer rule, 8 px between tabs and rows): the labelled header is 49px; with the back link, h1, the section tabs, the Flows link and the view options (member links, curves) before it, .overview-section starts 667 to 734px down (79 to 87% of 844), over chrome_max_fraction_phone (40%). No mobile story owns App overview; intake decides."
 }
