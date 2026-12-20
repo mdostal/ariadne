@@ -1,0 +1,66 @@
+step_id: implement
+status: partial
+timestamp: "2026-12-20T23:00:00Z"
+lane: uqf5 (branch uqf/lane5)
+commits:
+  - 15eb4cc Phone and tablet layouts, show parameter and member chooser, View options disclosure, legend in the bar
+  - 003b160 Values wrap inside their column; the phone and tablet spec
+  - 57cb93c Checks follow the one-DOM table; tree snapshot and tab order; known-failure files deleted; header paints over rows
+  - (this commit) BDD spec, this record, story status
+what_changed:
+  - "page.tsx: `show` (addendum 8.1, the story's 'members parameter'): one to three distinct member indexes,
+    checked by parseShow against the member count; repeated values from the chooser keep the first three.
+    Invalid values fall back to the default (first three, origin in place of the third). The URL carries
+    the indexes rebuilt from numbers (pick links, the view form, the column picker), never the raw value.
+    The table renders every member with data-show and data-mi; a 'Showing 3 of n' details chooser (GET
+    form of checkboxes) above the table, only with more than three members. View options disclosure
+    markup (1.7) with a plain-text summary (scope · curves · preset); the legend moved into the bar after
+    it (listed desktop difference). Short header markup (name, size span), the size in the Screen caption on
+    phones, the h1 route on its own line on phones, data-page-state on the curves-failed notice."
+  - "compare.css: at 1100 px and under each row is a grid (9rem leaf column + up to three equal columns),
+    hidden members one rule per index (m0-m15), no sticky column, thumbs at most 11rem, values wrap, the
+    switcher's chooser and no-match fitted under .compare-table. At 720 px and under the leaf name spans
+    its row, values below in equal columns, the header row sticky to the top (under the 3rem top bar from
+    421 to 720 px), thumbs at most the column and 10rem tall. No transition or animation."
+  - "C1 entry: primary `.notice[data-page-state], .compare-legend, .compare-table`, exceptions none."
+  - "Outside files_to_modify, each needed for a check to measure the addendum's design (reported):
+    ui/e2e/mobile/gesture-lazy.spec.ts (check 6 measures rendered images only: a hidden member's lazy image
+    never loads); ui/e2e/keyboard/keyboard.ts (a control in a closed details counts when the body shows
+    inline, by checkVisibility; States table and Flows table hit the same once they adopt View options);
+    ui/e2e/keyboard/viewport-compare.spec.ts (the legend's '?' moves before the table in the tab order);
+    ui/e2e/a11y-tree/snapshots/viewport-compare.aria.yml (bar region and group; thumb link names end with
+    motion.css's 'Open state', now a pattern)."
+tests:
+  - "ui/e2e/mobile/viewport-compare.spec.ts (phone, tablet; five-member worst-case set and three-member cmp
+    set): build 15eb4cc 24 passed / 2 failed / 1 skipped (chips overflowed 110px columns; a test read Next's
+    URL payload); build 003b160 26 passed / 1 skipped; final build 57cb93c in the run below."
+  - "geometry + sweep + gesture-lazy --grep viewport-compare, all size projects: build 003b160 run 1 29 passed /
+    4 failed (check-6 at phone, tablet, half-window: hidden members' images; check-9 at half-window now
+    holds); run 2 after the fixes 33 passed / 1 skipped. gesture-lazy check-6, every view: 12 passed."
+  - "Final, build 57cb93c: viewport-compare.spec + geometry + sweep + gesture-lazy + tree, --grep
+    viewport-compare: 60 passed, 2 skipped (the listed fixme; one sweep skip)."
+  - "a11y-tree tree.spec.ts, every view (desktop): 19 passed, 1 failed: states-table, which fails without
+    this story's change (not this story's view)."
+  - "Existing suite: e2e/viewport-compare.spec.ts, e2e/viewport-switcher.spec.ts, keyboard/viewport-compare:
+    20 passed / 2 failed (keyboard tab-order and no-trap: the disclosure and the legend's move); after the
+    fixes every keyboard spec (e2e/keyboard/): 36 passed."
+  - "Guards: ui-motion-guard, ui-source-guards, ui-fold-guard, ui-network-surface-guard, ui-quality-manifest,
+    ui-sandbox-config, ui-quality-thresholds: 141 passed. npm run typecheck (root and ui): exit 0."
+  - "Not run: the full `npm test` and the full sandbox config run (brief: too long on this host)."
+known_failure_files:
+  deleted:
+    - ui/e2e/known-failures/geometry/viewport-compare.check-4.json (mobile-viewport-compare)
+    - ui/e2e/known-failures/geometry/viewport-compare.check-11.json (mobile-viewport-compare)
+    - ui/e2e/known-failures/geometry/viewport-compare.check-9.json (intake; holds at half-window now)
+  kept:
+    - "ui/e2e/known-failures/keyboard/viewport-compare.keyboard.focus-after-action.json: focus after a pick
+      needs ViewportSwitcher.tsx (an id or focus on the chooser button after the reload), outside this story."
+  added: []
+left_for_later:
+  - "Shell change asked for (ViewportSwitcher.tsx, mobile-foundation's): the chooser button's visible text
+    'Pick 1 of n' with the name 'Pick 1 of n same-route states in <viewport size>' (chooser-fits, first half;
+    a listed fixme in the spec), and focus back on the chooser button after a pick (the keyboard file above)."
+  - "AC7 says the legend is 'outside the context bar'; the addendum (8.1, 1.7) puts it inside the bar,
+    outside the View options disclosure. Built as the addendum says."
+  - "Members past index 15 are not hidden at 1100 px and under (one CSS rule per index, as the addendum
+    states); no seed set has more than six."

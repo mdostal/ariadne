@@ -249,8 +249,13 @@ async function gesture(page: Page, cdp: CDPSession, el: Locator, what: string): 
 interface ImageBox { src: string; loading: string | null; w: number; h: number; top: number }
 
 /** Every check-6 image of the page: its src, loading attribute, box and the distance of its top below the viewport (at scroll 0). */
+/**
+ * The check-6 images the page renders. An image under a display: none ancestor is never in view, so a lazy
+ * one is never fetched (Viewport compare renders every member and hides those past the three shown at
+ * 1100 px and under, mobile addendum 8.1); it is not measured.
+ */
 function images(page: Page): Promise<ImageBox[]> {
-  return page.evaluate((sel) => [...document.querySelectorAll<HTMLImageElement>(sel)].map((img) => {
+  return page.evaluate((sel) => [...document.querySelectorAll<HTMLImageElement>(sel)].filter((img) => img.getClientRects().length > 0).map((img) => {
     const r = img.getBoundingClientRect();
     return { src: img.src, loading: img.getAttribute("loading"), w: r.width, h: r.height, top: r.top + window.scrollY - window.innerHeight };
   }), CHECK6_IMAGES);
@@ -296,11 +301,11 @@ async function check6AttrRatio(page: Page, base: string, ps: PageState, gate: { 
   if (empty.length > 0) problems.push(`${ps.name}: ${empty.length} placeholder(s) are empty before the image arrives (${empty.slice(0, 3).map((b) => `${short(b.src)} ${Math.round(b.w)}x${Math.round(b.h)}`).join(", ")})`);
   // Each image brought into view (a lazy one is then fetched) and decoded; a broken one is replaced by a
   // "no screenshot" note (ScreenshotThumb, ScreenshotOverlay) and has no final box to compare.
-  const count = await page.locator(CHECK6_IMAGES).count();
+  const count = before.length;
   for (let i = 0; i < count; i++) {
     // complete: decoded, or broken; an image that is gone was replaced by its note.
     const done = () => page.evaluate(([sel, k]) => {
-      const img = document.querySelectorAll<HTMLImageElement>(sel)[k];
+      const img = [...document.querySelectorAll<HTMLImageElement>(sel)].filter((x) => x.getClientRects().length > 0)[k];
       if (!img) return true;
       img.scrollIntoView({ block: "nearest", behavior: "instant" });
       return img.complete;

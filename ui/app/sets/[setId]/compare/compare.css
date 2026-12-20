@@ -38,12 +38,147 @@
 
 /* .thumb, .thumb-frame, .thumb-spacer and .thumb-missing moved to globals.css (pass 2: the States cards use them too). */
 
-.compare-legend { display: flex; flex-direction: column; gap: 0.4rem; }
+.compare-legend { display: flex; flex-direction: column; gap: 0.4rem; margin-left: auto; max-width: 34rem; }
+.compare-legend .scale-legend { margin-left: 0; max-width: none; }
 .compare-note { margin: 0; padding-left: 0.6rem; border-left: 3px solid var(--brass); font-size: 0.85rem; color: var(--ink-soft); }
 
+/* Only the phone layout moves the size from the member header to the Screen row's caption. */
+.compare-caption-size { display: none; }
+
+/* The member chooser (mobile addendum 8.1): only at 1100 px and under, where at most three members show. */
+.member-chooser { border: 1px solid var(--hair); background: var(--paper-raised); }
+.member-chooser > summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.6rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  cursor: pointer;
+}
+.member-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: 0 0.6rem 0.6rem; }
+.member-field { display: flex; flex-direction: column; gap: var(--space-2); border: 0; margin: 0; padding: 0; }
+.member-field legend {
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.member-option { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; font-size: 0.9rem; }
+.member-option input { width: 1rem; height: 1rem; margin: 0; }
+.member-note { margin: 0; font-size: 0.85rem; color: var(--ink-soft); }
+@media (min-width: 1101px) {
+  .member-chooser { display: none; }
+}
+
+/* ------------------------------------------------------------------------------------------------------
+   Tablet and phone layouts (1100 px and under; mobile addendum 8): at most three members, the `show`
+   choice; no sideways region and no sticky column. The same table, each row a grid of equal member
+   columns. A member whose token is not in the table's data-show is hidden, one rule per index.
+   ------------------------------------------------------------------------------------------------------ */
+@media (max-width: 1100px) {
+  .compare-table:not([data-show~="m0"]) [data-mi="m0"],
+  .compare-table:not([data-show~="m1"]) [data-mi="m1"],
+  .compare-table:not([data-show~="m2"]) [data-mi="m2"],
+  .compare-table:not([data-show~="m3"]) [data-mi="m3"],
+  .compare-table:not([data-show~="m4"]) [data-mi="m4"],
+  .compare-table:not([data-show~="m5"]) [data-mi="m5"],
+  .compare-table:not([data-show~="m6"]) [data-mi="m6"],
+  .compare-table:not([data-show~="m7"]) [data-mi="m7"],
+  .compare-table:not([data-show~="m8"]) [data-mi="m8"],
+  .compare-table:not([data-show~="m9"]) [data-mi="m9"],
+  .compare-table:not([data-show~="m10"]) [data-mi="m10"],
+  .compare-table:not([data-show~="m11"]) [data-mi="m11"],
+  .compare-table:not([data-show~="m12"]) [data-mi="m12"],
+  .compare-table:not([data-show~="m13"]) [data-mi="m13"],
+  .compare-table:not([data-show~="m14"]) [data-mi="m14"],
+  .compare-table:not([data-show~="m15"]) [data-mi="m15"] { display: none; }
+
+  .compare-table, .compare-table thead, .compare-table tbody { display: block; width: 100%; }
+  .compare-table caption { display: block; text-align: left; }
+  .compare-table tr { display: grid; grid-template-columns: 9rem minmax(0, 1fr); }
+  .compare-table[data-n="2"] tr { grid-template-columns: 9rem repeat(2, minmax(0, 1fr)); }
+  .compare-table[data-n="3"] tr { grid-template-columns: 9rem repeat(3, minmax(0, 1fr)); }
+  .compare-table tr > :is(th, td) { min-width: 0; max-width: none; overflow-wrap: anywhere; }
+  /* z-index too: a grid item takes it even when static, and it would paint over the sticky header row. */
+  .compare-table th[scope="row"] { position: static; z-index: auto; max-width: none; }
+  .compare-table .group-row > th, .compare-table td[colspan] { grid-column: 1 / -1; }
+
+  /* A value wraps inside its column rather than run past it (the marks keep their fills and shapes). */
+  .compare-table td :is(.cell-line, .scale-chip, .scale-pill, .scale-none, .scale-plain) {
+    max-width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .compare-shot { width: auto; }
+  .compare-table .thumb, .compare-table .thumb-frame { max-width: 100%; }
+  .compare-table .thumb-spacer { max-width: min(11rem, 100%); }
+
+  /* The switcher's states fitted to their column (ViewportSwitcher.css is not edited): the chooser is a
+     full-width button whose text wraps, its options full-width links; "no match" wraps, never cut. */
+  .compare-table .switcher-button { width: 100%; justify-content: space-between; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .compare-table .switcher-options { padding: 0.25rem; }
+  .compare-table .switcher-options a { display: flex; width: 100%; }
+  .compare-table .switcher-text { display: flex; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; }
+}
+
+/* Phone layout (720 px and under, any pointer): the leaf name on its own full-width row, the members'
+   values below it in up to three equal columns; short member headers, sticky to the top; no sticky first
+   column; thumbnails a row of small images; the route on its own mono line under "Same route". */
 @media (max-width: 720px) {
-  .compare-table td { min-width: 11rem; }
-  .compare-shot { width: 13rem; }
-  .thumb-spacer { max-width: 13rem; }
-  .compare-table th[scope="row"] { max-width: 8rem; }
+  .compare-route-sep {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .compare-route {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-weight: normal;
+    line-height: 1.25;
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+  .compare-legend { margin-left: 0; max-width: none; }
+
+  /* The region no longer scrolls, so the header row sticks to the page. */
+  .compare-scroll { overflow: visible; }
+  .compare-table tr { grid-template-columns: minmax(0, 1fr); }
+  .compare-table[data-n="2"] tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compare-table[data-n="3"] tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .compare-table th[scope="row"] { grid-column: 1 / -1; border-bottom: 0; padding-bottom: 0.15rem; }
+  .compare-table .compare-corner {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .compare-table thead { position: sticky; top: 0; z-index: 1; background: var(--paper-raised); }
+  .compare-table th[scope="col"] { padding: 0.3rem 0.4rem; }
+  .compare-table tr > td { padding: 0.3rem 0.4rem; }
+  .compare-member { flex-basis: 100%; }
+  .compare-member-size { display: none; }
+  .compare-caption-size { display: inline; }
+  .compare-table .thumb-spacer { max-width: 100%; max-height: 10rem; }
+}
+/* Between 421 and 720 px the top bar stays at the top of the window, so the header row sticks under it. */
+@media (min-width: 421px) and (max-width: 720px) {
+  .compare-table thead { top: 3rem; }
 }

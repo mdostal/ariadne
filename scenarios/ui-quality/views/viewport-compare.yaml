@@ -16,7 +16,10 @@
 #   empty state and no partial-coverage notice: coverage is a label per column.
 # Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
 # 7567073, so neither is a page state here.
-# Checks: all eleven. Check 4: the row header is sticky (compare.css). Check 6: column thumbnails.
+# Checks: all eleven. Check 4: at 1100 px and under no column is sticky (mobile-viewport-compare; the
+# header row is sticky to the top in the phone layout, which is not a column). Check 6: column thumbnails.
+# Primary and exceptions are the mobile addendum's (2.2, 2.3, 8.1): the legend sits in the context bar
+# above the table, and a rule (g) page-state notice counts; no exceptions.
 # Tests: keyboard is gated by ui/e2e/keyboard/viewport-compare.spec.ts.
 schema: 1
 id: viewport-compare
@@ -25,7 +28,7 @@ source: ui/app/sets/[setId]/compare/page.tsx
 route: /sets/{setId}/compare?snapshot={snapshotId}&state={stateId}
 seed: worst-case
 page_states: { loaded: viewport-compare.loaded, stale: viewport-compare.stale, not-measured: viewport-compare.not-measured }
-primary: ".compare-table"
+primary: ".notice[data-page-state], .compare-legend, .compare-table"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
