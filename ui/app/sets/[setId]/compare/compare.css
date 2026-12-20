@@ -106,6 +106,14 @@
   .compare-table th[scope="row"] { position: static; max-width: none; }
   .compare-table .group-row > th, .compare-table td[colspan] { grid-column: 1 / -1; }
 
+  /* A value wraps inside its column rather than run past it (the marks keep their fills and shapes). */
+  .compare-table td :is(.cell-line, .scale-chip, .scale-pill, .scale-none, .scale-plain) {
+    max-width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .compare-shot { width: auto; }
   .compare-table .thumb, .compare-table .thumb-frame { max-width: 100%; }
   .compare-table .thumb-spacer { max-width: min(11rem, 100%); }
