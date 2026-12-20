@@ -713,7 +713,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
           {viewSwitch}
         </div>
       )}
-      {view.all && <div className="view-bar">{viewSwitch}</div>}
+      {view.all && <div className="view-bar" id="states-view-bar">{viewSwitch}</div>}
       {!view.all && (
         <>
           {scores.kind === "not-measured" && (
@@ -900,8 +900,9 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       {!checked && <p className="notice">{findings.status === "missing" ? NOT_CHECKED : findings.message}</p>}
       {(judgement.status === "refused" || judgement.status === "pending") && <p className="notice">{judgementNotice(judgement)}</p>}
 
-      {/* The sort buttons in the headers submit this form (form="sort-form"), keeping the other parameters. */}
-      <form id="sort-form" method="get" action={pathOf(id)}>
+      {/* The sort buttons in the headers submit this form (form="sort-form"), keeping the other parameters.
+          Hidden: it holds only hidden inputs, and a box here would add a gap to the page's column. */}
+      <form id="sort-form" method="get" action={pathOf(id)} hidden>
         <Hidden v={view} omit={["sort", "page"]} />
       </form>
       {listed.length > 0 && (

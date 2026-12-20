@@ -33,6 +33,11 @@
 @media (max-width: 720px) {
   /* View options full width, the legend (or the view switch) under it. */
   :is(#states-options, #states-first-options) > .view-options { flex-basis: 100%; }
+  /* The first card on the first screen (5.1, states-table.phone.first-data-on-first-screen): the page's
+     column gap alone between the verdict, the view switch, View options and the export bar. */
+  .view-verdict:has(+ :is(#states-first-options, #states-view-bar)) { margin-bottom: 0; }
+  :is(#states-first-options, #states-view-bar) { margin-top: 0; }
+  #states-options ~ .export-bar { margin-block: 0; }
 
   /* Card order (5.1): route, title, coverage, then the prominent value, "n more values", the rest when
      open (in column order), and "Compare viewports" last. */
