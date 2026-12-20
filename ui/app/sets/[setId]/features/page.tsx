@@ -167,11 +167,25 @@ export default async function FeaturesPage({ params, searchParams }: { params: P
       <SetTabs setId={set.id} target={set.target} here="features" />
 
       <div className="features-head features-section">
-        <FeaturesMemberTabs
-          base={featuresBase}
-          current={member?.name ?? null}
-          members={set.viewports.map((v) => ({ name: v.name, label: memberLabel(v), crawled: v.snapshotId !== null }))}
-        />
+        {/* integration-fixes-6 (mobile addendum 1.6 and 1.7): the member tabs sit in View options, closed on a
+            phone, whose summary starts with the set's name (the back link folds under the set tabs there);
+            at 721 px and wider they lay out inline, as before. */}
+        <details className="view-options">
+          <summary>
+            <span className="view-options-label">View options</span>{" "}
+            <span className="view-options-summary">
+              {setLabel}
+              {member ? ` · ${memberLabel(member)}` : ""}
+            </span>
+          </summary>
+          <div className="view-options-body">
+            <FeaturesMemberTabs
+              base={featuresBase}
+              current={member?.name ?? null}
+              members={set.viewports.map((v) => ({ name: v.name, label: memberLabel(v), crawled: v.snapshotId !== null }))}
+            />
+          </div>
+        </details>
         {unassigned !== null && (
           <span className="muted unassigned" data-unassigned>
             unassigned states: {unassigned}

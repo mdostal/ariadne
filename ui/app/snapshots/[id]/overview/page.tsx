@@ -39,6 +39,7 @@ import { NoValue, ScorePill, ScoreScale } from "../../../components/ScoreScale";
 import "./overview.css";
 import { BackLink } from "@/app/components/BackLink";
 import { SnapshotTabs } from "@/app/components/SnapshotTabs";
+import { ReturnFocus } from "@/app/components/ReturnFocus";
 import { MeasureButton } from "@/app/components/MeasureButton";
 import { activeMeasureJobFor } from "@/lib/measure";
 
@@ -589,6 +590,8 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
   return (
     <>
       <Crumbs here={`${viewportLabel} · App overview`} set={setCrumb} />
+      {/* After Apply (Curves, Per viewport) reloads the page, focus goes back to that Apply. */}
+      <ReturnFocus />
       <div className="title-row">
         <h1 id="page-title">
           App overview · {target} {member?.name ?? viewportLabel}
@@ -596,20 +599,31 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
         {scored?.stale && <StaleBadge reason={scored.stale} remeasure />}
       </div>
       <SnapshotTabs id={id} here="overview" statesQuery={queryOf(view, { perViewport: false })} overviewQuery={queryOf(view)} />
-      <p className="muted">
-        {set ? `${set.target} · ${set.role}` : `${text(snap?.target) || target} · ${text(snap?.role)}`} · {viewportLabel} ·{" "}
-        <span className="mono">{id}</span> · Scores: <span data-scores>{scoresLabel(scores)}</span>
-        {set && (
-          <>
-            {" "}
-            · <a href={`/sets/${encodeURIComponent(set.id)}/flows${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`} data-flows-link>
-              Flows of this crawl set
-            </a>
-          </>
-        )}
-      </p>
 
-      <section className="overview-bar panel" aria-label="View options">
+      {/* integration-fixes-6 (mobile addendum 1.6 and 1.7): the identity line, the member tabs and the Curves
+          form sit in View options, closed on a phone; at 721 px and wider they lay out inline in the bar, as
+          before, with the identity line as its first row. The legend stays outside, always shown. */}
+      <section className="overview-bar context-bar panel" aria-label="View options">
+        <details className="view-options">
+          <summary>
+            <span className="view-options-label">View options</span>{" "}
+            <span className="view-options-summary">
+              {viewportLabel} · {selectedCurves === "none" ? "none (uncalibrated)" : selectedCurves}
+            </span>
+          </summary>
+          <div className="view-options-body">
+        <p className="muted overview-identity" data-identity>
+          {set ? `${set.target} · ${set.role}` : `${text(snap?.target) || target} · ${text(snap?.role)}`} · {viewportLabel} ·{" "}
+          <span className="mono">{id}</span> · Scores: <span data-scores>{scoresLabel(scores)}</span>
+          {set && (
+            <>
+              {" "}
+              · <a href={`/sets/${encodeURIComponent(set.id)}/flows${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`} data-flows-link>
+                Flows of this crawl set
+              </a>
+            </>
+          )}
+        </p>
         {set && (
           <nav className="overview-members" aria-label="Members">
             <ul>
@@ -634,7 +648,7 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
             </ul>
           </nav>
         )}
-        <form method="get" action={overviewPath(id)} className="overview-form">
+        <form method="get" action={overviewPath(id)} className="overview-form" data-return-focus="curves">
           {view.perViewport && <input type="hidden" name="per" value="viewport" />}
           <label className="overview-field">
             <span className="overview-field-label">Curves</span>
@@ -651,10 +665,12 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
             Apply
           </button>
         </form>
+          </div>
+        </details>
         {scored && (
           <ScoreScale
             relativeOver={null}
-            noRelative="No relative colour: app figures are one value per snapshot, shown as plain numbers."
+            noRelative="No relative colour: one value per snapshot."
             curves={scored.curves}
           />
         )}
@@ -723,7 +739,7 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
               Completeness by feature
             </h2>
             {own.length > 0 && set && (
-              <form method="get" action={overviewPath(id)} className="overview-form">
+              <form method="get" action={overviewPath(id)} className="overview-form" data-return-focus="per-viewport">
                 {view.curves !== "current" && <input type="hidden" name="curves" value={view.curves} />}
                 <label className="overview-field">
                   <input type="checkbox" name="per" value="viewport" defaultChecked={view.perViewport} data-per-viewport />
