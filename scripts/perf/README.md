@@ -22,7 +22,9 @@ Each script differs from the audit's text only on these lines: 0 changed lines i
 `bench-list.ts` and `bench-checkpoint.ts`; 4 in `axe-cost.mjs` and `run-fixtures.mts`; 6 in
 `bench-betweenness.ts` (three imports); 20 in `make-synth-set.mjs` (the option, its usage lines and the
 per-member K). One quirk is kept as written: `states-client.mjs` spreads the page figures after
-`load: i + 1`, so its `load` field is the page's loadEventEnd in ms, not the load number.
+`load: i + 1`, so its `load` field is the page's loadEventEnd in ms, not the load number. Since then
+`reencode.mjs` has gained one option, `--out <dir>` (story perf-lossy-webp-check), which writes the
+re-encoded images.
 
 Nothing here asserts a timing. Timings are printed with the 1-minute load average beside them and are
 re-measured, never compared with the audit's (planner decision 13). Budgets, the A/B harness and the
@@ -43,7 +45,7 @@ baseline document belong to `perf-baseline-budgets` (contract C11).
 | `run-fixtures.mts` | fixture apps for B17, B20, B21, B22 | `<out.json>` | `<out.json>`; serves until SIGTERM |
 | `cpu-tree.sh` | B20 (its crawl's graph.json stats give B17, B21) | `<out> <cmd...>` | `<out>` |
 | `axe-cost.mjs` | B22 | `<url>...` | stdout only |
-| `reencode.mjs` | B19 | `<image>...` | stdout only (reads images only) |
+| `reencode.mjs` | B19 | `[--out <dir>] <image>...` | stdout; with `--out`, the re-encoded images in `<dir>` (never in place) |
 
 Rows no script produces: B4 (checkpointSec / elapsedSec, read from graph.json stats), **B9 (a build
 figure: chunk sizes from `ui/.next/static`, gzip -9)**, B16 (wall time of `ariadne measure`), B17 and B21
