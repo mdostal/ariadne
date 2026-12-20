@@ -68,7 +68,8 @@
   gap: 0.8rem;
   align-items: start;
 }
-@media (max-width: 1100px) {
+/* Tablet layout rules (addendum 3.2): the list and the map in two columns, the details below. */
+@media (min-width: 721px) and (max-width: 1100px) {
   .graph-columns { grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr); }
   .graph-details { grid-column: 1 / -1; }
 }
@@ -167,6 +168,7 @@
 .hotspots { display: flex; flex-wrap: wrap; gap: 0.5rem; flex-basis: 100%; }
 .hotspot[aria-pressed="true"] { border-color: var(--thread); color: var(--tab-active); box-shadow: inset 0 -3px 0 var(--thread); }
 .graph-check-row { display: inline-flex; align-items: center; gap: 0.4rem; }
+.graph-explore { flex-basis: 100%; border-top: 1px solid var(--hair); padding-top: 0.6rem; }
 .graph-explore > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; min-height: 2.25rem; cursor: pointer; font-weight: var(--font-weight-semibold); }
 .graph-explore > summary .muted { font-weight: var(--font-weight-regular); }
 .graph-explore-body { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; padding-top: 0.6rem; }
@@ -188,9 +190,69 @@
 .rg-count { font-family: var(--font-mono); font-size: 12px; fill: var(--steel-text); paint-order: stroke; stroke: var(--paper-raised); stroke-width: 3; }
 .route-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; overflow-wrap: anywhere; }
 
-/* ---------- pass 3: the canvas first in one column at ≤ 900 px (720 split pane, 200 % zoom) ---------- */
-@media (max-width: 900px) {
-  .graph-columns { grid-template-columns: minmax(0, 1fr); }
-  .graph-canvas-wrap { order: -1; }
-  .graph-canvas { height: min(60vh, 32rem); min-height: 18rem; }
+/* ======================================================================================================
+   mobile-app-graph (mobile addendum 3.1, 3.2 and 9). Three conditions, written one way:
+   phone layout (max-width: 720px), any pointer; tablet layout rules (min-width: 721px) and
+   (max-width: 1100px), the second breakpoint above; target sizes (max-width: 720px), (pointer: coarse).
+   The View options disclosure is the shared .view-options of globals.css; nothing here animates.
+   ====================================================================================================== */
+
+/* The controls bar: View options holds the identity line, the hotspots, the inferred toggle and Explore. */
+.graph-identity { margin: 0; flex-basis: 100%; overflow-wrap: anywhere; }
+.graph-controls .view-options-body { align-items: flex-start; }
+
+/* The map pane: its toolbar above the canvas, its status lines under it. */
+.graph-canvas-wrap { display: flex; flex-direction: column; gap: 0.5rem; }
+.graph-map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* The phone layout's switch and the List pane's verdict and "Show more" (hidden from 721 px). */
+.graph-pane-switch, .graph-verdict-narrow { display: none; }
+.graph-pane-switch .tab { justify-content: center; gap: var(--space-1); }
+.graph-more { align-self: flex-start; }
+.graph-no-match { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.graph-no-match .empty { margin: 0; }
+
+/* A selected row's details, inline under it in the phone layout's List pane. */
+.graph-inline-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--verdigris-soft);
+  border: 1px solid var(--hair);
+  border-left: 3px solid var(--brass);
+}
+.graph-inline-details p { margin: 0; }
+.graph-inline-details .section-heading { margin: 0.2rem 0 0; }
+
+@media (max-width: 720px) {
+  .graph-view { gap: var(--space-2); }
+  /* The verdict moves into the List pane, so the list starts on the first screen (check 11). */
+  .graph-verdict-wide { display: none; }
+  .graph-verdict-narrow { display: block; margin-bottom: var(--space-2); }
+  .graph-controls { padding: 0; }
+  .graph-controls .view-options-body { padding: var(--space-2) 0.6rem 0.6rem; }
+  .graph-pane-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); border-bottom: 1px solid var(--steel); }
+  /* One pane at a time. */
+  .graph-view[data-pane="list"] :is(.graph-canvas-wrap, .route-graph, [data-skip-graph]) { display: none; }
+  .graph-view[data-pane="map"] .graph-list { display: none; }
+  /* The list has no inner scroll: the page is the only scroll owner (addendum 1.9). */
+  .graph-items { max-height: none; overflow: visible; }
+  /* The map takes at most map_max_fraction_phone (0.60) of the screen height. */
+  .graph-canvas { height: 60vh; height: 60svh; min-height: 0; }
+}
+/* Inside View options on a phone, Explore's controls show at once: one disclosure, not two. */
+@media (max-width: 720px) {
+  @supports selector(::details-content) {
+    .view-options .graph-explore { border-top: 0; padding-top: 0; }
+    .view-options .graph-explore > summary { display: none; }
+    .view-options .graph-explore::details-content { content-visibility: visible; display: contents; }
+  }
+}
+
+/* Target sizes: 44 px controls, 8 px apart. */
+@media (max-width: 720px), (pointer: coarse) {
+  .graph-check, .graph-radio, .graph-field, .graph-field select, .graph-explore > summary { min-height: 2.75rem; }
+  .graph-items > li { padding-block: var(--space-1); }
+  .graph-items > li:first-child { padding-top: var(--space-2); }
 }

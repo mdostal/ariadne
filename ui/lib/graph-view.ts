@@ -19,6 +19,16 @@ import { stateCoverage } from "../../src/measure/coverage.ts";
 
 export type Coverage = "complete" | "partial" | "unexplored";
 
+/**
+ * The phone layout's pane (mobile addendum 3.1, `app-graph.phone.pane-param`): the URL parameter `pane`,
+ * `list` (the default) or `map`. It changes the phone layout only (720 px and narrower); wider, the list
+ * and the map both show.
+ */
+export type GraphPane = "list" | "map";
+export const GRAPH_PANES: readonly GraphPane[] = ["list", "map"];
+/** The checked `pane` value: `map` when the URL says so, else `list` (absent or unknown). Never echoed. */
+export const asPane = (v: unknown): GraphPane => (v === "map" ? "map" : "list");
+
 /** An edge that is not drawn: blocked (risky, robots, excluded), budget:*, left-app, or to a state not in the graph. */
 export interface BlockedEdgeView {
   /** The RiskKind when the edge has one, else its note ('budget:max-states', 'left-app', ...), else 'blocked'. */
