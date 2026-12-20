@@ -186,8 +186,8 @@ test(...kb.check("set", "keyboard.focus-visible", "every control Tab reaches on 
 test(...kb.check("set", "keyboard.no-trap", "Tab past the last control and Shift+Tab before the first leave set B's page content and come back", (page) =>
   checkNoTrap(page, setPage())));
 
-// Not a C8 run (review finding 3): set keyboard.focus-after-action expects Cancel to fail today, so
-// Measure set keeping focus is asserted here on its own; a failure here fails the run, file or no file.
+// Not a C8 run (review finding 3): set keyboard.focus-after-action is Cancel's (it holds since
+// integration-fixes-6), so Measure set keeping focus is asserted here on its own; a failure here fails the run.
 test("set Measure set (plain assertion): after Measure set by Enter, focus stays on the Measure set button once the job is shown", async ({ page }) => {
   test.setTimeout(90_000);
   plan({ stepMs: 60_000, outcome: "internal" });
