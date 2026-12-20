@@ -218,15 +218,14 @@
 
 /* ---------- phone, tablet and the full-screen viewer (mobile-state-detail; mobile addendum 4) ----------
    Phone layout: (max-width: 720px), any pointer. Tablet layout: (min-width: 721px) and (max-width: 1100px).
+   The preview (cut at the fold, "Open full screen" under it, zoom in the viewer) shows in both: at the
+   tablet too the page is the only vertical scroll owner, so a drag on the screenshot moves the page
+   (integration-fixes-2: addendum 2.2 and the story's AC1 win over 4.2's 80vh region).
    Nothing here moves: the viewer opens and closes at once, and no scroll is smooth. */
 
 .state-title-sep { white-space: pre; }
 .shot-crop { position: relative; }
 .shot-crop-size, .ov-fold-edge, .ov-open { display: none; }
-
-@media (min-width: 721px) and (max-width: 1100px) {
-  .ov-open-toolbar { display: inline-flex; align-items: center; }
-}
 
 @media (max-width: 720px) {
   /* The h1: the title first, in the display face at 1rem, then the route on its own line in mono. */
@@ -235,9 +234,14 @@
   .state-title-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .state-title-route { font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.25; letter-spacing: 0; overflow-wrap: anywhere; }
 
-  /* One scroll owner: the screenshot region and the items list stop scrolling on their own. */
-  .shot-col .shot-scroll { max-height: none; overflow: visible; padding-top: 0; }
   .items-scroll { max-height: none; overflow: visible; }
+}
+
+@media (max-width: 1100px) {
+  /* One scroll owner: the screenshot region and the items list stop scrolling on their own (at the
+     tablet the items table may still scroll sideways). */
+  .shot-col .shot-scroll { max-height: none; overflow: visible; padding-top: 0; }
+  .items-scroll { max-height: none; }
 
   /* The preview: fit width, cut at the fold. The SVG holds the cut's height; the frame lies over it. */
   .shot-col .shot-frame { width: 100%; }
@@ -265,7 +269,9 @@
   /* Zoom lives in the viewer; "Open full screen" follows the preview. */
   .shot-col .ov-toolbar .ov-view { display: none; }
   .ov-open-preview { display: inline-flex; align-items: center; align-self: flex-start; }
+}
 
+@media (max-width: 720px) {
   /* Items: two-line rows (ref, kind and where; then the item and its link target). The header row stays
      in the tree, out of sight, so every value keeps its column name. */
   .items-table, .items-table tbody { display: block; width: 100%; }
