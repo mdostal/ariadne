@@ -2,8 +2,8 @@
 // `flows-table.*` names of its assertion index) at `phone` and `tablet`, against a sandbox look instance
 // seeded with the worst-case set (five members). Run it through playwright.sandbox.config.ts (see its
 // header). One test per name and size, titled "<name> at <size>" and tagged @<size>, so each is listed only
-// in its own project. Every number is read from C9 (scenarios/ui-quality/thresholds.yaml) or C15
-// (scenarios/ui-quality/sizes.yaml) through inputs.ts; page paths come from the seed index.
+// in its own project. Every number is read from C9 (scenarios/ui-quality/thresholds.yaml) or the C15 sizes
+// through inputs.ts; page paths come from the seed index.
 //
 // The route opens on the ranked first view (pass 2); the addendum's layouts are the full table's, so each
 // test opens `?view=all` (the "Full table" link). The ranked view is measured by the geometry, sweep and
@@ -315,7 +315,7 @@ assertion("flows-table.phone.aria-labelled-values", ["phone"], async (page) => {
   const member = await page.locator("details.view-options nav[aria-label='Members'] a.tab").first().getAttribute("data-member");
   // The card's aria snapshot: one line per value cell, in the card's order (the header row is out of the tree).
   const snapshot = await row.ariaSnapshot();
-  const announced = snapshot.split("\n").map((l) => l.match(/^\s*- (?:cell|gridcell|generic|paragraph|text)\b:? ?"?(.*?)"?:?$/)?.[1]).filter((x): x is string => !!x && !/^text: /.test(x));
+  const announced = snapshot.split("\n").map((l) => l.match(/^\s*- (?:cell|gridcell) "(.*)":?$/)?.[1]).filter((x): x is string => x !== undefined);
   const cells = (await cardCells(row)).filter((c) => c.col !== "name");
   expect(cells.length).toBeGreaterThan(3);
   expect(announced.length, `one entry per value cell in:\n${snapshot}`).toBe(cells.length);
