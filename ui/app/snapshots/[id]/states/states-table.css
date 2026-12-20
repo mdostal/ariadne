@@ -27,6 +27,11 @@
    their data-col, not by a class. The cells that are not values (STATE_CELL_COLS in page.tsx) are
    listed in each selector. */
 
+/* The header row of column groups is a table row. The inbox's `.group-head` (globals.css, display: flex)
+   shares its class name and made it a flex row at every width, so the group cells no longer spanned their
+   columns and the Route column took the extra width (597px at 768 on the fixture). */
+#states-table thead tr.group-head { display: table-row; }
+
 /* The identity line is the first row of View options at every width (1.7). */
 #states-identity { flex-basis: 100%; margin: 0; }
 
@@ -38,6 +43,10 @@
   .view-verdict:has(+ :is(#states-first-options, #states-view-bar)) { margin-bottom: 0; }
   :is(#states-first-options, #states-view-bar) { margin-top: 0; }
   #states-options ~ .export-bar { margin-block: 0; }
+
+  /* No sticky column (5.1): the route is the card's first line, full width. The shared card rule loses
+     to the table's own sticky rule on specificity, so it is restated for this table. */
+  #states-table tbody th[scope="row"] { position: static; max-width: none; }
 
   /* Card order (5.1): route, title, coverage, then the prominent value, "n more values", the rest when
      open (in column order), and "Compare viewports" last. */
