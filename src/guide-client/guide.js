@@ -116,9 +116,11 @@
       if (target) {
         var r = target.getBoundingClientRect();
         ring.style.display = 'block';
-        ring.style.left = (r.left + window.scrollX - 6) + 'px';
+        // Kept inside the page's width, so a control at an edge does not make the page scroll sideways.
+        var x0 = Math.max(0, r.left - 6), x1 = Math.min(document.documentElement.clientWidth, r.right + 6);
+        ring.style.left = (x0 + window.scrollX) + 'px';
         ring.style.top = (r.top + window.scrollY - 6) + 'px';
-        ring.style.width = (r.width + 12) + 'px';
+        ring.style.width = Math.max(0, x1 - x0) + 'px';
         ring.style.height = (r.height + 12) + 'px';
         var below = r.bottom + 12 + card.offsetHeight < window.innerHeight;
         card.style.left = Math.max(8, Math.min(r.left + window.scrollX, window.scrollX + window.innerWidth - card.offsetWidth - 8)) + 'px';
@@ -143,12 +145,14 @@
         target = el;
         ring = document.createElement('div');
         ring.setAttribute('data-ariadne-guide', 'ring');
+        // No transition when the person asks for reduced motion (read when the ring is made).
+        var still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         ring.style.cssText = 'position:absolute;z-index:2147483646;pointer-events:none;border-radius:8px;' +
-          'outline:3px solid #2563eb;outline-offset:0;box-shadow:0 0 0 4px rgba(37,99,235,.25);transition:all .15s';
+          'outline:3px solid #2563eb;outline-offset:0;box-shadow:0 0 0 4px rgba(37,99,235,.25)' + (still ? '' : ';transition:all .15s');
         card = document.createElement('div');
         card.setAttribute('data-ariadne-guide', 'card');
         card.setAttribute('role', 'status');
-        card.style.cssText = 'position:absolute;z-index:2147483647;max-width:320px;padding:10px 12px;border-radius:8px;' +
+        card.style.cssText = 'position:absolute;z-index:2147483647;max-width:min(320px, calc(100vw - 40px));padding:10px 12px;border-radius:8px;' +
           'background:#111827;color:#f9fafb;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)';
         var t = document.createElement('div');
         t.style.cssText = 'font-weight:600;margin-bottom:4px';
@@ -158,7 +162,22 @@
         var b = document.createElement('button');
         b.type = 'button';
         b.textContent = text.stop;
-        b.style.cssText = 'margin-top:8px;font:inherit;background:none;color:#93c5fd;border:0;padding:0;cursor:pointer';
+        // A 44x44 hit area with the same link-like text, and a focus ring of its own, set on the element
+        // (no stylesheet is injected), so a host page that removes outlines cannot hide it.
+        b.style.cssText = 'margin-top:8px;font:inherit;background:none;color:#93c5fd;border:0;padding:0;cursor:pointer;' +
+          'min-width:44px;min-height:44px;outline:none';
+        b.addEventListener('focus', function () {
+          var kb = true;
+          try { kb = b.matches(':focus-visible'); } catch (e) { /* older browsers: always show it */ }
+          if (kb) {
+            b.style.setProperty('outline', '2px solid #93c5fd', 'important');
+            b.style.setProperty('outline-offset', '2px', 'important');
+          }
+        });
+        b.addEventListener('blur', function () {
+          b.style.setProperty('outline', 'none');
+          b.style.removeProperty('outline-offset');
+        });
         b.addEventListener('click', function (e) { e.stopPropagation(); onClose(); });
         card.appendChild(t);
         card.appendChild(d);
