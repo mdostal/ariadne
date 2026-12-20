@@ -41,7 +41,7 @@ import "./progress.css";
 import { Verdict } from "@/app/components/Verdict";
 import { jobsVerdict } from "@/lib/verdicts";
 import { jobLabel, jobView } from "@/lib/job-view";
-import { ERROR_TEXT, KIND_LABEL, STATE_TEXT } from "@/lib/job-messages";
+import { errorText, KIND_LABEL, STATE_TEXT } from "@/lib/job-messages";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Jobs · Ariadne" };
@@ -128,7 +128,7 @@ function endMessage(j: QueueRow["job"]): string | null {
   const v = jobView(j);
   if (v === "cancelled") return STATE_TEXT.cancelled.message;
   if (v === "failed") {
-    const t = ERROR_TEXT[j.error?.code ?? "internal"];
+    const t = errorText(j.error?.code);
     return `${t.title}. ${t.message}`;
   }
   return null;

@@ -8,17 +8,19 @@
 //     skeleton and no route has a loading.tsx. A view added to the list gets its 404 checks here.
 //
 // The error panel needs a page that throws while it renders. Every page catches its own designed read
-// errors, so the fixture is a job status file written by a newer Ariadne: a failed job whose error code
-// this UI has no text for. The job page has no designed notice for it and throws; the inbox, the only
-// list that shows a failed job with no queue file, falls back to the internal text. The file is removed
-// after the test.
+// errors, so the fixture is a snapshot folder that no page expects: its scores.json and nothing else
+// (no graph.json, no checkpoint.json). The States table reads the scores, which are valid, so it never
+// reaches its own not-found path; its quality read then refuses the folder (no readable snapshot) and
+// the page throws. No list shows the folder (a run with no graph is skipped), so no other page or test
+// meets it. The folder is removed after the tests. (Until integration-fixes-3 the fixture was a failed
+// job whose error code this UI had no text for; the job page now shows a generic designed text for it,
+// jobs.spec.ts.) If the States table ever gets a designed notice for this folder, pick another fixture.
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { JobErrorCode } from "../../src/jobs.ts";
 import type { RunsSummary } from "./fixtures/make-runs";
-import { E2E_HOME, E2E_RUNS, RUNS_SUMMARY } from "./env";
-import { axe, jobStatus, newJobId, writeJob } from "./helpers";
+import { E2E_RUNS, RUNS_SUMMARY } from "./env";
+import { axe } from "./helpers";
 
 const APP = path.resolve(__dirname, "..", "app");
 const SCHEMES = ["light", "dark"] as const;
@@ -29,9 +31,10 @@ function startOf(snapshot: string): string {
   return (g.states.find((s) => s.parent === null) ?? g.states[0]).id;
 }
 
+/** The message of the error the page throws (src/read/findings.ts loadRunQualityIn). */
+const THROWN = "No readable snapshot for quality results";
 /** Words that would mean the error object reached the page. */
-const SECRET = "SECRET-ERROR-TEXT /pantheon/secret/path.json";
-const LEAKS = [/SECRET-ERROR-TEXT/, /digest/i, /TypeError|ReferenceError|Error:/, /Cannot read propert/i, /\bat \S+ \(/, /\/(pantheon|home|tmp|var|root)\//, /\.(json|tsx?|js)\b/];
+const LEAKS = [/No readable snapshot/i, /quality results/i, /digest/i, /TypeError|ReferenceError|Error:/, /Cannot read propert/i, /\bat \S+ \(/, /\/(pantheon|home|tmp|var|root)\//, /\.(json|tsx?|js)\b/];
 
 /** Collects CSP violations and page errors other than the thrown render error itself. */
 function watchCsp(page: Page): string[] {
@@ -50,47 +53,42 @@ function walk(dir: string): string[] {
 }
 
 test.describe("the route-level error panel", () => {
-  let jobId = "";
+  const SNAPSHOT = "route-error-fixture";
+  const PAGE = `/snapshots/${SNAPSHOT}/states`;
   test.beforeAll(() => {
-    jobId = newJobId();
-    writeJob(
-      jobStatus(jobId, {
-        kind: "measure",
-        member: null,
-        state: "failed",
-        startedAt: "2000-01-01T00:00:01Z",
-        finishedAt: "2000-01-01T00:00:02Z",
-        exitCode: 1,
-        error: { code: "from-a-newer-ariadne" as JobErrorCode, message: SECRET },
-      }),
+    const dir = path.join(E2E_RUNS, SNAPSHOT);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "scores.json"),
+      JSON.stringify({ scoresVersion: 1, snapshotId: SNAPSHOT, viewportClass: "desktop", states: {}, flows: {}, app: { leaves: {} } }),
     );
   });
   test.afterAll(() => {
-    fs.rmSync(path.join(E2E_HOME, "jobs", `${jobId}.json`), { force: true });
+    fs.rmSync(path.join(E2E_RUNS, SNAPSHOT), { recursive: true, force: true });
   });
 
   test("a page that throws shows 'Could not read <artifact>', a designed cause and Retry, and nothing from the error", async ({ page }) => {
     const violations = watchCsp(page);
-    await page.goto(`/jobs/${jobId}`);
+    await page.goto(PAGE);
     const panel = page.locator("[data-route-error]");
     await expect(panel).toBeVisible();
-    await expect(page.locator("h1#page-title")).toHaveText("Could not read this job");
-    await expect(page.locator("main#main")).toHaveAccessibleName("Could not read this job");
-    await expect(page).toHaveTitle("Could not read this job · Ariadne");
+    await expect(page.locator("h1#page-title")).toHaveText("Could not read this snapshot's states");
+    await expect(page.locator("main#main")).toHaveAccessibleName("Could not read this snapshot's states");
+    await expect(page).toHaveTitle("Could not read this snapshot's states · Ariadne");
     await expect(panel.locator(".job-message")).toHaveText(
-      "Its status file is damaged or was written by another version of Ariadne, so the job could not be shown. Nothing was changed.",
+      "One of the snapshot's files is damaged or was written by another version of Ariadne, so its states could not be listed. Nothing was changed.",
     );
     const retry = panel.getByRole("link", { name: "Retry" });
-    await expect(retry).toHaveAttribute("href", `/jobs/${jobId}`);
+    await expect(retry).toHaveAttribute("href", PAGE);
     await expect(panel.getByRole("link", { name: "Back to inbox" })).toHaveAttribute("href", "/");
 
     const text = await page.locator("main#main").innerText();
     for (const re of LEAKS) expect(text, `the panel shows ${re}`).not.toMatch(re);
     const html = await page.locator("main#main").innerHTML();
-    expect(html).not.toContain("SECRET-ERROR-TEXT");
+    expect(html).not.toContain(THROWN);
 
     // Retry requests the same URL again (a full request, not a client-side reset).
-    const again = page.waitForRequest((r) => r.isNavigationRequest() && new URL(r.url()).pathname === `/jobs/${jobId}`);
+    const again = page.waitForRequest((r) => r.isNavigationRequest() && new URL(r.url()).pathname === PAGE);
     await retry.click();
     await again;
     await expect(page.locator("[data-route-error]")).toBeVisible();
@@ -98,7 +96,7 @@ test.describe("the route-level error panel", () => {
   });
 
   test("the panel is axe-clean in light and in dark", async ({ page }) => {
-    await page.goto(`/jobs/${jobId}`);
+    await page.goto(PAGE);
     await expect(page.locator("[data-route-error]")).toBeVisible();
     for (const colorScheme of SCHEMES) {
       await page.emulateMedia({ colorScheme });

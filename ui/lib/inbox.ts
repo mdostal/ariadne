@@ -14,7 +14,7 @@ import type { IconName } from "@/app/components/Icon";
 import { EXPLAIN, type Explainer } from "./explain";
 import { formatTime, plural } from "./format";
 import { notResponding } from "./job-health";
-import { ERROR_TEXT, KIND_LABEL } from "./job-messages";
+import { errorText, KIND_LABEL } from "./job-messages";
 import { toPublicJob, type PublicJob } from "./public-job";
 import { canResume } from "./queue";
 import {
@@ -249,9 +249,8 @@ function jobItems(jobs: JobStatus[], queued: Map<string, QueueJob>, sets: Map<st
   for (const job of finished) {
     if (job.state !== "failed") continue;
     const { title, setId } = jobTitle(job, queued, sets);
-    const code = job.error?.code ?? "internal";
     out.push({
-      key: `job:${job.id}`, group: "jobs", kind: "failed", badge: { icon: "alert-triangle", word: (ERROR_TEXT[code] ?? ERROR_TEXT.internal).title }, title, href: `/jobs/${encodeURIComponent(job.id)}`,
+      key: `job:${job.id}`, group: "jobs", kind: "failed", badge: { icon: "alert-triangle", word: errorText(job.error?.code).title }, title, href: `/jobs/${encodeURIComponent(job.id)}`,
       at: job.finishedAt ?? job.queuedAt, why: job.finishedAt ? `Finished ${formatTime(job.finishedAt)}` : "Failed",
       action: { kind: "link", label: "Open job", href: `/jobs/${encodeURIComponent(job.id)}` }, setId, job: toPublicJob(job),
     });

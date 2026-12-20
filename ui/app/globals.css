@@ -1584,6 +1584,12 @@ img, svg, video, canvas { max-width: 100%; }
 .view-options-body { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-2); }
 /* Member tabs in the phone layout: a two-column grid of equal tabs; a label may wrap inside its 44 px tab. */
 @media (max-width: 720px) {
+  /* Opened, View options never widens the page (integration-fixes-3; VQM-01, 04 to 06: 1267 px on the App
+     graph at 390, 374 px on the tables and Viewport compare at 320). The disclosure is a flex item of its
+     bar, whose automatic minimum is its content's widest unbroken run, so it and each part of its body
+     shrink to the bar, and a select or button inside narrows with them. */
+  .view-options { min-width: 0; max-width: 100%; }
+  .view-options-body > *, .view-options-body :is(select, .btn, label) { min-width: 0; max-width: 100%; }
   .view-options-body .member-tabs ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
   .view-options-body .member-tabs .tab { width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
