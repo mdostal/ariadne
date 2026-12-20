@@ -310,22 +310,21 @@ assertion("app-graph.phone.explore-pressed-state", "phone", async (page) => {
   await expect(btn).toHaveAttribute("aria-pressed", "true");
   await expect(btn).toHaveText("Explore map");
   await expect(btn.locator("svg")).toHaveCount(1);
-  // The toggled-on look of 1.11: solid, with the solid button's ink.
-  const on = await btn.evaluate((e) => {
+  // The toggled-on look of 1.11: solid, with the solid button's ink (polled: motion.css fades a button's
+  // colours within its budget).
+  const look = () => btn.evaluate((e) => {
     const s = getComputedStyle(e);
     const solid = document.createElement("button");
     solid.className = "btn btn-solid";
     e.parentElement!.appendChild(solid);
     const t = getComputedStyle(solid);
-    const r = { bg: s.backgroundColor, color: s.color, solidBg: t.backgroundColor, solidInk: t.color };
+    const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number).join(",");
+    const r = { bg: rgb(s.backgroundColor), color: rgb(s.color), solidBg: rgb(t.backgroundColor), solidInk: rgb(t.color) };
     solid.remove();
-    return r;
+    return r.bg === r.solidBg && r.color === r.solidInk;
   });
-  expect(on.bg).not.toBe(off);
-  expect(on.bg).toBe(on.solidBg);
-  // The ink of a solid button (to within one step of rounding).
-  const rgb = (c: string) => (c.match(/\d+/g) ?? []).slice(0, 3).map(Number);
-  rgb(on.color).forEach((v, i) => expect(Math.abs(v - rgb(on.solidInk)[i])).toBeLessThanOrEqual(2));
+  await expect.poll(look, { timeout: 5_000 }).toBe(true);
+  expect(await btn.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(off);
   await expect(status).toHaveText("Pan and zoom are on. Press Explore map or Escape to stop.");
 });
 

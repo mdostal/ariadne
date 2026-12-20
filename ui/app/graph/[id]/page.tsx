@@ -241,7 +241,7 @@ export default async function GraphPage({ params, searchParams }: { params: Prom
   return (
     <>
       <Crumbs here={`${viewportLabel} · Graph`} set={setCrumb} />
-      <div className="title-row">
+      <div className="title-row graph-title-row">
         <h1 id="page-title">App graph</h1>
         <span className="mono" data-graph-summary>
           {count(n, "state")}, {count(model.edges.length, "edge")}
