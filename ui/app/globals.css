@@ -1499,29 +1499,29 @@ img, svg, video, canvas { max-width: 100%; }
    ====================================================================================================== */
 
 /* View options */
-/* The summary: the marker, then "View options" and the current choices as ONE run of text (the label and the
-   choices are display: contents, so their text is a single anonymous flex item that wraps as a sentence;
-   before, each was its own flex item and the label took a line of its own: three lines, 58 px, at 390).
-   At 390 a run takes two lines in the 44 px minimum, centred. Nothing is cut off (geometry check 10). */
+/* The summary: the marker, then "View options" and the current choices as ONE run of text that wraps as a
+   sentence. It is a block (not a flex row, whose items each took a line: three lines, 58 px, at 390),
+   centred in its 44 px by align-content. At 390 the run takes two lines in the 44 px minimum. Nothing is
+   cut off (geometry check 10). */
 .view-options > summary {
-  display: flex;
-  align-items: center;
-  gap: 0 var(--space-2);
+  display: block;
+  align-content: center;
   min-height: 2.75rem;
+  box-sizing: border-box;
   padding: 0.25rem 0.6rem;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: 1.4;
   cursor: pointer;
 }
-.view-options-label, .view-options-summary { display: contents; }
 .view-options-label { font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--ink); }
 /* A space between the label and the choices where the markup has none (adjacent spaces collapse). */
-.view-options-label::after { content: " "; }
+.view-options-label::after { content: " "; letter-spacing: 0; }
 .view-options-summary { color: var(--steel-text); overflow-wrap: anywhere; }
-/* The disclosure marker of View options and "n more values": a flex <summary> draws no ::marker, so a static
-   triangle stands in (closed ▸, open ▾). It is decoration (empty alt text) and never moves. */
-:is(.view-options > summary, .card-more summary)::before { content: "▸" / ""; flex: none; color: var(--steel-text); }
+/* The disclosure marker of View options and "n more values": these summaries draw no ::marker (a block and
+   a flex row), so a static triangle stands in (closed ▸, open ▾). Decoration (empty alt text); it never
+   moves. */
+:is(.view-options > summary, .card-more summary)::before { content: "▸" / ""; flex: none; margin-right: var(--space-2); color: var(--steel-text); }
 :is(.view-options[open] > summary, .card-more details[open] > summary)::before { content: "▾" / ""; }
 .view-options-body { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-2); }
 /* Member tabs in the phone layout: a two-column grid of equal tabs; a label may wrap inside its 44 px tab. */
@@ -1581,7 +1581,7 @@ img, svg, video, canvas { max-width: 100%; }
   .card-table tbody tr > .card-rest { display: none; }
   .card-table tbody tr:has(> .card-more details[open]) > .card-rest { display: block; }
   .card-table tbody tr > .card-more { display: block; }
-  .card-more summary { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; cursor: pointer; color: var(--link); }
+  .card-more summary { display: flex; align-items: center; min-height: 2.75rem; cursor: pointer; color: var(--link); }
   .card-table tbody tr.card-band { padding: var(--space-2) 0.8rem; background: var(--verdigris-soft); border-color: var(--verdigris-soft); }
   .sort-select { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
   .sort-select label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
