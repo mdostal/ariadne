@@ -41,7 +41,7 @@ import { REGISTRY } from '../measure/leaves/registry.ts';
 import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, overlayFlowsIn, type FlowQuantiles, type LeafQuantiles, type LoadedScores } from './scores.ts';
 import { loadRunQualityIn } from './findings.ts';
 import type { RunQuality } from '../quality/viewer-types.ts';
-import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
+import { readScreenshotIn, screenshotPathsIn, type ScreenshotFile } from './screenshot.ts';
 import { loadSetScoresIn } from './set-scores.ts';
 import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun, sameRouteIn } from './sets.ts';
 import { isFileIn, isScreenshotPath, isSetId, isSnapshotId, isStateId, NotFoundError, resolveIn } from './validate.ts';
@@ -330,10 +330,11 @@ export function createReadApi(
    */
   function screenshotPath(snapshotId: string, stateId: string): string {
     if (!isStateId(stateId)) throw new NotFoundError(`No state ${shown(stateId)}`);
-    const state = loadGraph(snapshotId).states.find((s) => s.id === stateId);
-    if (!state) throw new NotFoundError(`No state ${shown(stateId)} in snapshot ${shown(snapshotId)}`);
+    // One graph parse per snapshot while its graph file is unchanged (t-038; src/read/screenshot.ts).
+    const paths = screenshotPathsIn(root, snapshotId);
+    if (!paths.has(stateId)) throw new NotFoundError(`No state ${shown(stateId)} in snapshot ${shown(snapshotId)}`);
     const refused = (): NotFoundError => new NotFoundError(`No screenshot for state ${stateId} in snapshot ${snapshotId}`);
-    const stored = state.screenshot?.path;
+    const stored = paths.get(stateId);
     if (!isScreenshotPath(stored)) throw refused();
     try {
       if (isFileIn(root, snapshotId, stored)) return resolveIn(root, snapshotId, stored);

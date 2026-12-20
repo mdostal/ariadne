@@ -1,0 +1,32 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-20T10:40:00Z"
+commits:
+  - "da0b3f5 [perf-read-caches] t-048: stamp files with fstat before hashing; keep run summaries across listings"
+changed:
+  - "src/read/scores.ts: openFileIn() opens through openIn() and stamps the descriptor (fstat bigint: dev, ino, size, mtimeNs, ctimeNs); a settled unchanged stamp reuses the recorded sha256 (recordedHashes, LRU 1024). Racy rule: a stamp is trusted only when the older of mtime/ctime is >= 1 s before the read began. hashCounter (bytes, files) exported for tests. loadScoresIn, memberQuantiles and staleness use it; stalenessOf compares the recorded graph hash and hands staleness() an empty graph so graph.json is never hashed twice. graphTargets now also caches a null target."
+  - "src/read/sets.ts: listings open graph.json, scores.json and checkpoint.json once per run (one descriptor each, head and body of a v2 checkpoint from the same descriptor), key the run's kept summary (runSummaries, LRU 512) by the three stamps, and judge staleness again on every call from the kept staleness fields (overlay changes still show). A file-system error is never kept. summarizeRun keeps its signature."
+  - "tests: 8 new cases in test/read.test.ts, 4 in test/read-sets.test.ts; one assertion in read-sets changed (a v2 checkpoint is now opened once, not twice)."
+  - "ui/e2e/perf/read-cache-budget.spec.ts (new), .pHive/epics/ui-quality-passes/specs/perf-read-caches.feature (new)."
+tests:
+  - "node:test read.test.ts, read-sets.test.ts, read-quantiles, read-flows, read-screenshot, read-set-scores, read-same-route, read-queue, read-jobs, read-findings, ui-read-bridge, tree, ui-graph-color-filter, flows-cli, config (configHash pin), measure, measure-set, curves: 289/289 pass; after the last test edits read.test.ts + read-screenshot + read-sets + guards + read-bridge 109/109 (then 53/53 after the story-2 fix)."
+  - "test/ui-*guard*.test.ts: pass (41 with read-sets)."
+  - "typecheck (root and ui): exit 0."
+  - "browser suite (test:e2e) viewport-compare, state-detail, headers, states-table, sets-list, crawl-sets, read-bridge: 88/88 pass (build a2ed94f)."
+  - "perf budget spec, perf instance local-real synthetic-5000 (build a2ed94f, port 3373): 1/1 pass, warm bytes hashed 0 (<= 0); fixture perf instance: 1/1 pass, 0."
+report:
+  states_table_read_synthetic_5000:
+    warm_bytes_hashed: {baseline: 571236325, now: 0}
+    loadScores_warm_cpu_ms: {baseline: 863.04, now: 1.04, load1: 84.43}
+    leafQuantiles_warm_cpu_ms: {baseline: 640.14, now: 0.77, load1: 84.43}
+    loadScores_cold_cpu_ms: {baseline: 4169.73, now: 7324.93, load1: 84.43, note: "cold read hashes scores.json + graph.json once (309,271,935 B), as before; host load 84 vs 9 at baseline"}
+    server_warm_states_page_cpu_ms: {now: 1470, wall_ms: 552, note: "/proc/<pid>/stat of the instance's UI server around one warm GET; no baseline row (baseline had no per-request server CPU)"}
+  home_listing_synthetic_5000_listRuns:
+    cpu_ms: {baseline: 9557.06, cold_now: 12036.09, warm_now: [15.95, 8.43], load1: 90.93}
+    bytes_hashed: {cold: 845116559, warm: 0}
+  states_table_read_1x: {warm_bytes_hashed: {baseline: 838070, now: 0}, loadScores_warm_cpu_ms: 1.19, leafQuantiles_warm_cpu_ms: 0.56, load1: 79.58}
+known_failures: "none deleted or added"
+left_for_later:
+  - "The header comment of src/read/index.ts (line 23, 'Every call reads the files again') and ui/lib/read.ts (line 10, 'Each call reads the files again') are now out of date; neither file is this story's to edit."
+  - "Full `npm test` and `npm run test:ui` were not run (brief: targeted files and guards only); every read-related test file and the touched browser specs were run."
+  - "sameRoute (src/read/sets.ts readRouteMember) still hashes each member graph.json per call; not on the states-table or home path, so outside this story."

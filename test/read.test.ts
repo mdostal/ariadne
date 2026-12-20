@@ -4,8 +4,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs, {
-  closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync,
-  writeFileSync,
+  closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync,
+  utimesSync, writeFileSync,
 } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -27,6 +27,8 @@ import {
 } from '../src/read/validate.ts';
 import { priorityId, UnsupportedOverlayError, type Overlay } from '../src/crawl/overlay.ts';
 import { suggestionId } from '../src/measure/suggest.ts';
+import { measureRun } from '../src/measure/index.ts';
+import { hashCounter, openFileIn, recordedHashes } from '../src/read/scores.ts';
 import { sampleGraph } from './helpers.ts';
 import { bareSpecifiers, importsOf, walkImports } from './import-walk.ts';
 import { HOST_ROOT, underRoot } from './helpers/host-root.ts';
@@ -1337,4 +1339,181 @@ test('loadSuggestions (flows-accept-cli): ordered by score, then the earliest fi
   assert.deepEqual(list.map((x) => x.name), ['/top', '/late', '/b', '/a', byId.get(tie[0]), byId.get(tie[1])],
     'score first; then the earliest firstSeenAt of any member (/late at mobile); then id for an equal firstSeenAt');
   assert.deepEqual(list.find((x) => x.name === '/late')!.viewports, ['desktop', 'mobile']);
+});
+
+// ---------- t-048 (perf-read-caches): a file's stamp before its hash ----------
+// Spec: .pHive/epics/ui-quality-passes/specs/perf-read-caches.feature
+
+const T048_SET = 'tc-signed-out-set-20261220T000000Z';
+const T048_ID = 'tc-signed-out-desktop-20261220T000000Z';
+/** A whole second an hour back: utimes keeps it exactly, so a test can put a modification time back. */
+const HOUR_AGO = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000);
+
+/** Puts files' modification time an hour back, so their stamps are settled (src/read/scores.ts SETTLED_NS). */
+const settle = (...paths: string[]): void => {
+  for (const p of paths) utimesSync(p, HOUR_AGO, HOUR_AGO);
+};
+
+/** A measured crawl set of one desktop member under a fresh runs root, its files settled. */
+function measuredSet(prefix: string): { root: string; dir: string; a: AvailableReadApi; scoresFile: string; graphFile: string } {
+  const root = join(tmp(prefix), 'runs');
+  const dir = finished(root, graph(T048_ID, { target: 'tc', crawlSet: T048_SET, viewport: { name: 'desktop', width: 1440, height: 900, class: 'desktop' } }));
+  measureRun(dir);
+  mkdirSync(join(root, 'sets', T048_SET), { recursive: true });
+  writeFileSync(join(root, 'sets', T048_SET, 'set.json'), JSON.stringify({
+    setVersion: 1, id: T048_SET, target: 'tc', role: 'signed-out', mode: 'bounded', configPath: 'c.json', configHash: 'x',
+    createdAt: '2026-12-20T00:00:00Z', status: 'complete', breakpoints: null,
+    viewports: [{ name: 'desktop', class: 'desktop', width: 1440, height: 900, source: 'preset' }],
+    members: [{ viewportName: 'desktop', snapshotId: T048_ID, runDir: null, status: 'complete' }],
+  }));
+  const scoresFile = join(dir, 'scores.json');
+  const graphFile = join(dir, 'graph.json');
+  settle(scoresFile, graphFile);
+  return { root, dir, a: api(root), scoresFile, graphFile };
+}
+
+/** The reads one states-table request makes: loadScores, then leafQuantiles for the member's class. */
+const statesRequest = (a: AvailableReadApi) => ({
+  scores: a.loadScores(T048_ID, { curves: 'none' }),
+  quantiles: a.leafQuantiles(T048_SET, { viewportClass: 'desktop', scope: 'page' }),
+});
+
+/** Bytes hashed by the read library while `fn` runs (src/read/scores.ts hashCounter). */
+function hashedBy<T>(fn: () => T): { result: T; bytes: number } {
+  const before = hashCounter.bytes;
+  const result = fn();
+  return { result, bytes: hashCounter.bytes - before };
+}
+
+/** `text` with scores.json's measuredAt replaced by another time of the same length. */
+function sameSizeEdit(text: string, at: string): string {
+  const next = text.replace(/"measuredAt": "[^"]+"/, `"measuredAt": "${at}"`);
+  assert.notEqual(next, text);
+  assert.equal(Buffer.byteLength(next), Buffer.byteLength(text), 'the rewrite keeps the size');
+  return next;
+}
+
+test('t-048: a warm states-table read (loadScores, then leafQuantiles) with unchanged files hashes 0 bytes', () => {
+  const { a, scoresFile, graphFile } = measuredSet('t048-warm');
+  const cold = hashedBy(() => statesRequest(a));
+  assert.ok(cold.bytes >= statSync(scoresFile).size + statSync(graphFile).size, 'the cold read hashes scores.json and graph.json');
+  const warm = hashedBy(() => statesRequest(a));
+  assert.equal(warm.bytes, 0, 'the warm read hashes nothing');
+  assert.equal(warm.result.scores.raw, cold.result.scores.raw, 'and serves the same cached content');
+  assert.equal(warm.result.quantiles, cold.result.quantiles);
+  assert.equal(warm.result.scores.stale, null);
+  // Each read on its own.
+  assert.equal(hashedBy(() => a.loadScores(T048_ID, { curves: 'none' })).bytes, 0, 'loadScores');
+  assert.equal(hashedBy(() => a.leafQuantiles(T048_SET, { viewportClass: 'desktop', scope: 'page' })).bytes, 0, 'leafQuantiles');
+  // A curves switch scores the same parsed content again: still nothing hashed.
+  assert.equal(hashedBy(() => a.loadScores(T048_ID)).bytes, 0, 'another curves selection');
+  assert.ok(recordedHashes.size <= recordedHashes.max, 'the recorded hashes are bounded');
+});
+
+test('t-048: the stamp is read with fstat on the descriptor openIn() returned, never by path', () => {
+  const text = readFileSync(join(REPO, 'src', 'read', 'scores.ts'), 'utf8');
+  assert.match(text, /fstatSync\(fd, \{ bigint: true \}\)/);
+  for (const file of ['scores.ts', 'sets.ts']) {
+    const t = readFileSync(join(REPO, 'src', 'read', file), 'utf8');
+    assert.doesNotMatch(t, /\b(statSync|lstatSync)\(/, `${file} stats no path`);
+  }
+});
+
+test('t-048: scores.json rewritten at the same size in place (same inode, modification time put back) is hashed again and served', () => {
+  const { a, scoresFile } = measuredSet('t048-inplace');
+  statesRequest(a);
+  const before = statSync(scoresFile, { bigint: true });
+  writeFileSync(scoresFile, sameSizeEdit(readFileSync(scoresFile, 'utf8'), '1999-01-01T00:00:00.000Z'));
+  settle(scoresFile);
+  const after = statSync(scoresFile, { bigint: true });
+  assert.deepEqual([after.ino, after.size, after.mtimeNs], [before.ino, before.size, before.mtimeNs], 'same inode, size and modification time');
+  const read = hashedBy(() => statesRequest(a));
+  assert.ok(read.bytes > 0, 'the changed file is hashed again');
+  assert.equal(read.result.scores.raw.measuredAt, '1999-01-01T00:00:00.000Z', 'and its new content is served');
+  assert.equal(hashedBy(() => statesRequest(a)).bytes, 0, 'then the new stamp stands');
+});
+
+test('t-048: scores.json replaced at the same size by an atomic rename is hashed again and served', () => {
+  const { a, dir, scoresFile } = measuredSet('t048-rename');
+  statesRequest(a);
+  const before = statSync(scoresFile, { bigint: true });
+  const next = join(dir, 'scores.json.tmp');
+  writeFileSync(next, sameSizeEdit(readFileSync(scoresFile, 'utf8'), '1998-01-01T00:00:00.000Z'));
+  settle(next);
+  renameSync(next, scoresFile);
+  const after = statSync(scoresFile, { bigint: true });
+  assert.notEqual(after.ino, before.ino, 'a new inode');
+  assert.deepEqual([after.size, after.mtimeNs], [before.size, before.mtimeNs]);
+  const read = hashedBy(() => statesRequest(a));
+  assert.ok(read.bytes > 0);
+  assert.equal(read.result.scores.raw.measuredAt, '1998-01-01T00:00:00.000Z');
+});
+
+test('t-048: a file changed less than a second before it was read is hashed again on its next read (same-tick rewrite)', () => {
+  const { a, scoresFile } = measuredSet('t048-racy');
+  // Fresh bytes: changed just now, so the stamp recorded by this read is not trusted.
+  writeFileSync(scoresFile, readFileSync(scoresFile));
+  statesRequest(a);
+  const st = statSync(scoresFile);
+  writeFileSync(scoresFile, sameSizeEdit(readFileSync(scoresFile, 'utf8'), '1997-01-01T00:00:00.000Z'));
+  utimesSync(scoresFile, st.atime, st.mtime);
+  const read = hashedBy(() => a.loadScores(T048_ID, { curves: 'none' }));
+  assert.ok(read.bytes > 0, 'an unsettled stamp is never trusted');
+  assert.equal(read.result.raw.measuredAt, '1997-01-01T00:00:00.000Z');
+  // The rule itself, whatever this file system's timestamps do: a stamp recorded less than a second
+  // after the file's last change is hashed again; a settled one is not.
+  const hashOnce = (): number => hashedBy(() => {
+    const f = openFileIn(resolveIn(dirname(scoresFile)), 'scores.json');
+    try {
+      return f!.hash();
+    } finally {
+      f!.close();
+    }
+  }).bytes;
+  writeFileSync(scoresFile, readFileSync(scoresFile));
+  assert.ok(hashOnce() > 0);
+  assert.ok(hashOnce() > 0, 'unsettled: hashed again');
+  settle(scoresFile);
+  assert.ok(hashOnce() > 0, 'a new stamp');
+  assert.equal(hashOnce(), 0, 'settled: the recorded hash stands');
+});
+
+test('t-048: staleness (C2) follows graph.json: a changed graph reads as graph-changed in loadScores and in the listing, the old bytes as current again', () => {
+  const { a, dir, graphFile } = measuredSet('t048-stale');
+  const listed = (): SnapshotSummary => a.listSnapshots().find((x) => x.id === T048_ID)!;
+  assert.equal(a.loadScores(T048_ID, { curves: 'none' }).stale, null);
+  assert.equal(listed().scores.stale, null);
+  const original = readFileSync(graphFile);
+  const g = JSON.parse(original.toString('utf8')) as Graph;
+  g.states[0].title = 'Changed';
+  writeGraphJson(g, join(dir, 'graph.next.json'));
+  settle(join(dir, 'graph.next.json'));
+  renameSync(join(dir, 'graph.next.json'), graphFile);
+  assert.equal(a.loadScores(T048_ID, { curves: 'none' }).stale, 'graph-changed');
+  assert.equal(listed().scores.stale, 'graph-changed');
+  assert.equal(a.loadScores(T048_ID, { curves: 'none' }).stale, 'graph-changed', 'and again on a warm read');
+  writeFileSync(graphFile, original);
+  settle(graphFile);
+  assert.equal(a.loadScores(T048_ID, { curves: 'none' }).stale, null, 'the measured bytes are current again');
+  assert.equal(listed().scores.stale, null);
+});
+
+test('[SEC MOD-4] t-048: a scores.json or graph.json swapped for a symlink after a warm read is refused, as before', () => {
+  const { a, root, scoresFile, graphFile } = measuredSet('t048-link');
+  statesRequest(a);
+  statesRequest(a);
+  const outside = join(root, '..', 'outside');
+  mkdirSync(outside);
+  renameSync(scoresFile, join(outside, 'scores.json'));
+  symlinkSync(join(outside, 'scores.json'), scoresFile);
+  assert.throws(() => a.loadScores(T048_ID, { curves: 'none' }), isNotFound);
+  assert.deepEqual(a.leafQuantiles(T048_SET, { viewportClass: 'desktop', scope: 'page' }), {}, 'the member is left out');
+  assert.equal(a.listSnapshots().find((x) => x.id === T048_ID)?.scores.present, false);
+  rmSync(scoresFile);
+  renameSync(join(outside, 'scores.json'), scoresFile);
+  assert.equal(a.loadScores(T048_ID, { curves: 'none' }).stale, null);
+  renameSync(graphFile, join(outside, 'graph.json'));
+  symlinkSync(join(outside, 'graph.json'), graphFile);
+  assert.throws(() => a.loadScores(T048_ID, { curves: 'none' }), isNotFound);
+  assert.equal(a.listSnapshots().some((x) => x.id === T048_ID), false, 'a symlinked graph.json is not listed');
 });

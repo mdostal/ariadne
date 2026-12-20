@@ -10,6 +10,11 @@
 // The alt text names the viewport and the state title (built by the page from text nodes; React sets
 // it as an attribute, never as markup). A broken or missing image (before or after hydration) shows
 // "No screenshot for this state." instead, like ScreenshotOverlay.
+//
+// The image loads lazily (perf-screenshot-route, check 6): the spacer reserves the box before any byte
+// arrives, so nothing moves when the image lands. A lazy image that has not started loading is not
+// complete, so the hydration check below never takes it for a broken one; its error, if any, comes
+// later through onError.
 import { useEffect, useRef, useState } from "react";
 
 export function ScreenshotThumb({ src, href, alt, foldWidth, foldHeight }: {
@@ -44,7 +49,7 @@ export function ScreenshotThumb({ src, href, alt, foldWidth, foldHeight }: {
     <a className="thumb" href={href} data-ready={ready ? "" : undefined}>
       <span className="thumb-frame">
         <svg className="thumb-spacer" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" focusable="false" />
-        <img ref={image} src={src} alt={alt} onError={() => setBroken(true)} data-thumb />
+        <img ref={image} src={src} alt={alt} loading="lazy" onError={() => setBroken(true)} data-thumb />
       </span>
     </a>
   );

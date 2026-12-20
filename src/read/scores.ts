@@ -17,6 +17,7 @@
 // read through openIn(), so a symlinked scores.json, graph.json or curves file is refused
 // (NotFoundError).
 import { createHash } from 'node:crypto';
+import { closeSync, fstatSync, readFileSync, readSync } from 'node:fs';
 import { curvesStoreAt } from '../measure/curves-store.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import { graphHash, MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, staleness } from '../measure/scores.ts';
@@ -30,7 +31,7 @@ import { scoreSnapshot, type ScoredSnapshot } from '../measure/tree.ts';
 import { overlayFlows, readOverlayIn } from '../crawl/overlay-format.ts';
 import { withAcceptedFlows, type FlowDecl } from '../measure/config.ts';
 import { PathEscapeError } from '../paths.ts';
-import { isCurvesName, isFileIn, isSnapshotId, NoScoresError, NotFoundError, readBytesIn, readTextIn, resolveIn } from './validate.ts';
+import { isCurvesName, isFileIn, isSnapshotId, NoScoresError, NotFoundError, openIn, readBytesIn, readTextIn, resolveIn } from './validate.ts';
 
 /** scores.json has a scoresVersion this code does not read: a re-measure rewrites it. */
 export class UnsupportedScoresError extends Error {}
@@ -90,21 +91,42 @@ export function overlayFlowsIn(home: string): OverlayFlowsOf {
   };
 }
 
+/** The fields of a scores.json the C2 staleness rule reads (stalenessOf, currentConfigHash). */
+export type StalenessFields = Pick<ScoresFile, 'graphHash' | 'measureConfigHash' | 'measureVersion' | 'registryVersion' | 'measureConfig'>;
+
 /**
- * Why `scores` no longer matches the graph whose bytes are `graphBytes` (null: there is no
- * graph.json, which reads as 'graph-changed'), or null when it does. The current measure config is
- * the one in force for the snapshot's target, read from graph.json: scores.json's own
- * measureConfig.target is the file's claim, not the snapshot's. A graph.json with no target reads
- * as 'graph-changed'. `overlayOf` gives the target overlay's accepted flows (currentConfigHash);
- * without it the overlay is not consulted.
+ * A graph.json as the staleness rule sees it: the sha256 of its bytes, and its snapshot.target (null
+ * when it has none), asked for only when the hashes match.
  */
-function stalenessOf(scores: ScoresFile, graphBytes: Uint8Array | null, overlayOf?: OverlayFlowsOf): StaleReason | null {
-  if (graphBytes === null) return 'graph-changed';
-  const hash = graphHash(graphBytes);
-  if (hash !== scores.graphHash) return 'graph-changed';
-  const target = graphTargetOf(hash, graphBytes);
+export interface GraphFacts {
+  hash: string;
+  target(): string | null;
+}
+
+/** staleness() hashes the graph bytes it is given; stalenessOf has compared the hashes already, so it hands over these. */
+const NO_BYTES = new Uint8Array(0);
+const NO_BYTES_HASH = graphHash(NO_BYTES);
+
+/**
+ * Why `scores` no longer matches the graph `graph` (null: there is no graph.json, which reads as
+ * 'graph-changed'), or null when it does. The current measure config is the one in force for the
+ * snapshot's target, read from graph.json: scores.json's own measureConfig.target is the file's claim,
+ * not the snapshot's. A graph.json with no target reads as 'graph-changed'. `overlayOf` gives the
+ * target overlay's accepted flows (currentConfigHash); without it the overlay is not consulted.
+ * The graph's hash is compared here, so no graph byte is hashed again (t-048); staleness() still
+ * applies the other rules in their order.
+ */
+function stalenessOf(scores: StalenessFields, graph: GraphFacts | null, overlayOf?: OverlayFlowsOf): StaleReason | null {
+  if (graph === null || graph.hash !== scores.graphHash) return 'graph-changed';
+  const target = graph.target();
   if (target === null) return 'graph-changed';
-  return staleness(scores, graphBytes, currentConfigHash(scores, target, overlayOf), MEASURE_VERSION, REGISTRY.registryVersion);
+  const rest = { graphHash: NO_BYTES_HASH, measureConfigHash: scores.measureConfigHash, measureVersion: scores.measureVersion, registryVersion: scores.registryVersion };
+  return staleness(rest, NO_BYTES, currentConfigHash(scores, target, overlayOf), MEASURE_VERSION, REGISTRY.registryVersion);
+}
+
+/** GraphFacts of graph.json bytes already read (sha256 `hash`). */
+function graphFactsOfBytes(bytes: Uint8Array, hash: string = sha256(bytes)): GraphFacts {
+  return { hash, target: () => graphTargetOf(hash, () => ({ bytes, hash })) };
 }
 
 /**
@@ -122,7 +144,7 @@ function stalenessOf(scores: ScoresFile, graphBytes: Uint8Array | null, overlayO
  *   ones: an accept or rename since the measure shows, a reject or a changed accepted flow does not
  *   (`measure --show` re-resolves the whole config and reports those).
  */
-function currentConfigHash(scores: ScoresFile, target: string, overlayOf?: OverlayFlowsOf): string {
+function currentConfigHash(scores: Pick<ScoresFile, 'measureConfig'>, target: string, overlayOf?: OverlayFlowsOf): string {
   const mc: Partial<ScoresFile['measureConfig']> | null | undefined = scores.measureConfig;
   const accepted = overlayOf?.(target) ?? null;
   if (typeof mc === 'object' && mc !== null && typeof mc.sourcePath === 'string' && mc.target === target) {
@@ -133,31 +155,33 @@ function currentConfigHash(scores: ScoresFile, target: string, overlayOf?: Overl
   return measureConfigHash({ ...resolvedMeasureConfig(target), flows: accepted === null ? embedded : withAcceptedFlows([], accepted) });
 }
 
-/** snapshot.target of the graph.json whose bytes are `bytes` (sha256 `hash`), or null when it has none. Cached by hash: graph.json is parsed once per content. */
-function graphTargetOf(hash: string, bytes: Uint8Array): string | null {
+/**
+ * snapshot.target of the graph.json whose sha256 is `hash`, or null when it has none. Cached by hash:
+ * graph.json is parsed once per content. `read` gives the bytes and their hash; when they no longer
+ * hash to `hash` (the file changed during the call) the answer is null, which reads as 'graph-changed'.
+ */
+function graphTargetOf(hash: string, read: () => { bytes: Uint8Array; hash: string }): string | null {
   const known = graphTargets.get(hash);
   if (known !== undefined) return known;
+  const now = read();
+  if (now.hash !== hash) return null;
   let target: unknown;
   try {
-    target = (JSON.parse(new TextDecoder().decode(bytes)) as { snapshot?: { target?: unknown } } | null)?.snapshot?.target;
+    target = (JSON.parse(new TextDecoder().decode(now.bytes)) as { snapshot?: { target?: unknown } } | null)?.snapshot?.target;
   } catch {
     return null;
   }
-  if (typeof target !== 'string') return null;
-  graphTargets.set(hash, target);
-  return target;
+  const found = typeof target === 'string' ? target : null;
+  graphTargets.set(hash, found);
+  return found;
 }
 
 /**
- * SnapshotSummary.scores.stale (ui-crawl-sets-list): why the scores.json bytes `scoresBytes` no
- * longer match the graph.json bytes `graphBytes` (null: the snapshot has no graph.json yet, which
- * reads as 'graph-changed'), by the C2 rule stalenessOf applies (loadScores uses the same function, with
- * the target read from graph.json). Null when they match, and also when
- * the bytes are not a scores.json this code reads (corrupt, or another scoresVersion): nothing can be
- * said about such a file here, and loadScores reports it when the scores are opened.
- * @internal src/read/sets.ts only (takes bytes already read).
+ * The fields of the scores.json bytes `scoresBytes` that staleness reads, or null when the bytes are
+ * not a scores.json this code reads (corrupt, or another scoresVersion) or lack one of those fields:
+ * nothing can be said about such a file here, and loadScores reports it when the scores are opened.
  */
-export function scoresBytesStaleness(scoresBytes: Uint8Array, graphBytes: Uint8Array | null, overlayOf?: OverlayFlowsOf): StaleReason | null {
+function stalenessFieldsOfBytes(scoresBytes: Uint8Array): StalenessFields | null {
   let scores: ScoresFile;
   try {
     scores = parseScores(new TextDecoder().decode(scoresBytes));
@@ -165,12 +189,46 @@ export function scoresBytesStaleness(scoresBytes: Uint8Array, graphBytes: Uint8A
     return null;
   }
   // The fields stalenessOf compares. The target comes from graph.json (graphTargetOf), never from
-  // scores.measureConfig.target, so this list and loadScores agree.
+  // scores.measureConfig.target, so the list and loadScores agree.
   if (typeof scores.graphHash !== 'string' || typeof scores.measureConfigHash !== 'string' || typeof scores.measureVersion !== 'string'
     || typeof scores.registryVersion !== 'number') {
     return null;
   }
-  return stalenessOf(scores, graphBytes, overlayOf);
+  const { graphHash: g, measureConfigHash, measureVersion, registryVersion, measureConfig } = scores;
+  return { graphHash: g, measureConfigHash, measureVersion, registryVersion, measureConfig };
+}
+
+/**
+ * SnapshotSummary.scores.stale (ui-crawl-sets-list): why the scores.json bytes `scoresBytes` no
+ * longer match the graph.json bytes `graphBytes` (null: the snapshot has no graph.json yet, which
+ * reads as 'graph-changed'), by the C2 rule stalenessOf applies (loadScores uses the same function, with
+ * the target read from graph.json). Null when they match, and also when the bytes are not a
+ * scores.json this code reads (corrupt, or another scoresVersion). @internal src/read only (takes bytes already read).
+ */
+export function scoresBytesStaleness(scoresBytes: Uint8Array, graphBytes: Uint8Array | null, overlayOf?: OverlayFlowsOf): StaleReason | null {
+  const fields = stalenessFieldsOfBytes(scoresBytes);
+  return fields === null ? null : stalenessOf(fields, graphBytes === null ? null : graphFactsOfBytes(graphBytes), overlayOf);
+}
+
+/**
+ * The listing's form of scoresBytesStaleness (t-048): the staleness fields of the scores.json in
+ * `scores` (its own and the graph's are read only when the fields of that content are not cached),
+ * so a listing can keep them per run and judge staleness again on every call, overlay included,
+ * without reading a file. null: not a scores.json this code reads. @internal src/read/sets.ts only.
+ */
+export function stalenessFieldsOf(scores: OpenedFile): StalenessFields | null {
+  const hash = scores.hash();
+  const known = stalenessFieldsCache.get(hash);
+  if (known !== undefined) return known;
+  const now = scores.read();
+  const fields = stalenessFieldsOfBytes(now.bytes);
+  stalenessFieldsCache.set(now.hash, fields);
+  return fields;
+}
+
+/** stalenessOf for the fields stalenessFieldsOf kept (C2: the one rule). @internal src/read/sets.ts only. */
+export function fieldsStaleness(fields: StalenessFields, graph: GraphFacts | null, overlayOf?: OverlayFlowsOf): StaleReason | null {
+  return stalenessOf(fields, graph, overlayOf);
 }
 
 /**
@@ -184,7 +242,7 @@ export function scoresStalenessAtPath(runDir: string, scores: ScoresFile | null 
   if (scores === null) throw new NotFoundError(`No scores.json in ${runDir}`);
   const graphBytes = inRunDir(runDir, 'graph.json', readBytesIn);
   if (graphBytes === null) throw new NotFoundError(`No graph.json in ${runDir}`);
-  return stalenessOf(scores, graphBytes, overlayOf);
+  return stalenessOf(scores, graphFactsOfBytes(graphBytes), overlayOf);
 }
 
 export interface RankedState {
@@ -269,8 +327,11 @@ export class LruCache<K, V> {
   }
 }
 
-/** snapshot.target by graph.json sha256, for staleness (graphTargetOf). */
-const graphTargets = new LruCache<string, string>(64);
+/** snapshot.target by graph.json sha256, for staleness (graphTargetOf); null for a graph with none. */
+const graphTargets = new LruCache<string, string | null>(64);
+
+/** The staleness fields of a scores.json by the sha256 of its bytes (stalenessFieldsOf); null for one this code cannot read. */
+const stalenessFieldsCache = new LruCache<string, StalenessFields | null>(256);
 
 /** How many scored snapshots loadScores keeps (outline Part 3b: a flayr-sized table re-reads the same members). */
 export const SCORED_CACHE_MAX = 32;
@@ -291,7 +352,149 @@ function deepFreeze<T>(v: T): T {
   return v;
 }
 
-const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
+// ---------- t-048: a file's stamp before its hash ----------
+//
+// The caches above and below are keyed by the sha256 of a file's bytes. Finding that key used to read
+// and hash the whole file on every request. Now each file is opened through openIn() as before, its
+// stamp (device, inode, size, modification and change time in ns) is read with fstat on that
+// descriptor, and when the stamp is the one recorded for that path the recorded sha256 is used: no
+// byte is read or hashed. The sha256 stays every cache's key; the stamp only says whether the hash
+// recorded for a path still holds.
+//
+// A rewrite in the same clock tick as the last change can keep the size and both times. Any later
+// rewrite sets both times to its own tick, so a stamp whose modification or change time is older than
+// the read by more than a tick always changes. A stamp is therefore trusted only when the older of
+// the two times is at least SETTLED_NS before the read began (the racy-git rule): a file changed less
+// than a second before it was read is hashed again on its next read, and from then on its stamp stands.
+
+/**
+ * Bytes and files hashed by the read library's cache keys (scores.ts, sets.ts) since the process
+ * started. A warm request with unchanged files adds 0 to both. @internal Exported for tests and the
+ * perf budget spec (ui/e2e/perf/read-cache-budget.spec.ts); never re-exported from src/read/index.ts.
+ */
+export const hashCounter = { bytes: 0, files: 0 };
+
+/** sha256 of `data`, counted in hashCounter. */
+export function sha256(data: Uint8Array): string {
+  hashCounter.bytes += data.byteLength;
+  hashCounter.files += 1;
+  return createHash('sha256').update(data).digest('hex');
+}
+
+/** How long after its last change a file must have been read for its stamp to be trusted: 1 s, well above the timestamp granularity of any Linux file system. */
+export const SETTLED_NS = 1_000_000_000n;
+
+/** A file's stamp, from fstat on its open descriptor, and the older of its modification and change times. */
+export interface FileStamp {
+  key: string;
+  oldestNs: bigint;
+}
+
+/** The stamp of the open descriptor `fd` (never of a path: the file stamped is the file read). */
+export function stampOf(fd: number): FileStamp {
+  const st = fstatSync(fd, { bigint: true });
+  return { key: `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`, oldestNs: st.mtimeNs < st.ctimeNs ? st.mtimeNs : st.ctimeNs };
+}
+
+/** The wall clock in ns, on the same clock as file times. */
+export const nowNs = (): bigint => BigInt(Date.now()) * 1_000_000n;
+
+/** Whether a reading begun at `readAtNs` of a file stamped `s` may stand for that file while its stamp is unchanged. */
+export function settled(s: FileStamp, readAtNs: bigint): boolean {
+  return readAtNs - s.oldestNs >= SETTLED_NS;
+}
+
+/** The sha256 last recorded for a path, with the stamp it was recorded under and whether that stamp may be trusted. */
+interface RecordedHash {
+  stamp: string;
+  hash: string;
+  trusted: boolean;
+}
+
+/** How many paths' hashes are recorded (a flayr-sized home view lists a few hundred files). */
+export const RECORDED_HASHES_MAX = 1024;
+
+/** Recorded sha256 by path (`root` and parts). Bounded; an entry is used only while its stamp holds. @internal Exported for tests. */
+export const recordedHashes = new LruCache<string, RecordedHash>(RECORDED_HASHES_MAX);
+
+/**
+ * A regular file opened through openIn(), stamped on its descriptor. The caller closes it.
+ * @internal src/read only.
+ */
+export interface OpenedFile {
+  readonly stamp: FileStamp;
+  /** When the open began, on the clock of nowNs (for settled()). */
+  readonly openedAtNs: bigint;
+  /**
+   * The sha256 of the file: the one recorded for this path when the stamp is unchanged and trusted,
+   * so nothing is read; else read()'s hash.
+   */
+  hash(): string;
+  /** The whole file, read once from the descriptor, and its sha256 (hashed once, then recorded for the path). */
+  read(): { bytes: Buffer; hash: string };
+  /** The whole file, read once from the descriptor, without hashing it. */
+  bytes(): Buffer;
+  /** At most the first `max` bytes, read at offset 0 (for a look at a large file's leading key). */
+  prefix(max: number): Buffer;
+  close(): void;
+}
+
+/**
+ * Opens the regular file at `parts` under `root` through openIn() (confined, no symlink, the
+ * descriptor checked) and stamps it; null when there is no such file. Throws as openIn does
+ * (PathEscapeError for a path outside `root` or through a symlink). @internal src/read only.
+ */
+export function openFileIn(root: string, ...parts: string[]): OpenedFile | null {
+  const openedAtNs = nowNs();
+  const fd = openIn(root, ...parts);
+  if (fd === null) return null;
+  let stamp: FileStamp;
+  try {
+    stamp = stampOf(fd);
+  } catch (e) {
+    closeSync(fd);
+    throw e;
+  }
+  const where = JSON.stringify([root, ...parts]);
+  let bytes: Buffer | undefined;
+  let hashed: string | undefined;
+  let open = true;
+  const readBytes = (): Buffer => (bytes ??= readFileSync(fd));
+  const read = (): { bytes: Buffer; hash: string } => {
+    const b = readBytes();
+    if (hashed === undefined) {
+      hashed = sha256(b);
+      recordedHashes.set(where, { stamp: stamp.key, hash: hashed, trusted: settled(stamp, openedAtNs) });
+    }
+    return { bytes: b, hash: hashed };
+  };
+  return {
+    stamp,
+    openedAtNs,
+    hash: () => {
+      if (hashed !== undefined) return hashed;
+      const r = recordedHashes.get(where);
+      return r !== undefined && r.trusted && r.stamp === stamp.key ? r.hash : read().hash;
+    },
+    read,
+    bytes: readBytes,
+    prefix: (max) => {
+      if (bytes !== undefined) return bytes.subarray(0, max);
+      const buf = Buffer.alloc(max);
+      let n = 0;
+      while (n < max) {
+        const got = readSync(fd, buf, n, max - n, n);
+        if (got === 0) break;
+        n += got;
+      }
+      return buf.subarray(0, n);
+    },
+    close: () => {
+      if (open) closeSync(fd);
+      open = false;
+    },
+  };
+}
 
 /**
  * Parsed scores.json files by sha256 of their bytes, deep-frozen. loadScores (under each curves
@@ -301,14 +504,20 @@ const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).d
  */
 export const parsedCache = new LruCache<string, ScoresFile>(SCORED_CACHE_MAX);
 
-/** The ScoresFile in `bytes` (sha256 `hash`), parsed once per content; throws as parseScores does. */
-function parsedScores(bytes: Uint8Array, hash: string = sha256(bytes)): ScoresFile {
+/**
+ * The ScoresFile in the opened scores.json `f`, parsed once per content, and the sha256 it is cached
+ * under; throws as parseScores does. Its bytes are read only when that content is not parsed yet.
+ */
+function parsedScores(f: OpenedFile): { scores: ScoresFile; hash: string } {
+  const known = parsedCache.get(f.hash());
+  if (known !== undefined) return { scores: known, hash: f.hash() };
+  const { bytes, hash } = f.read();
   let scores = parsedCache.get(hash);
   if (scores === undefined) {
     scores = deepFreeze(parseScores(new TextDecoder().decode(bytes)));
     parsedCache.set(hash, scores);
   }
-  return scores;
+  return { scores, hash };
 }
 
 /** The curves store as the read library sees it: names validated, and every refusal a NotFoundError. */
@@ -361,23 +570,40 @@ export function loadScoresIn(runsRoot: string, curves: CurvesReader, id: string,
   if (typeof sel !== 'string' || !(sel === 'current' || sel === 'none' || isCurvesName(sel))) {
     throw new NotFoundError(`No curves named ${shown(sel)}`);
   }
-  const bytes = confined(notFound, () => readBytesIn(runsRoot, id, 'scores.json'));
-  if (bytes === null) {
+  const f = confined(notFound, () => openFileIn(runsRoot, id, 'scores.json'));
+  if (f === null) {
     // "Not measured" only for a snapshot that exists (a graph.json or checkpoint.json of its own) and
     // has no scores.json file. An unknown id or any refused path stays a plain NotFoundError.
     const exists = confined(notFound, () => isFileIn(runsRoot, id, 'graph.json') || isFileIn(runsRoot, id, 'checkpoint.json'));
     throw exists ? new NoScoresError(notFound) : new NotFoundError(notFound);
   }
-  const file = curves.resolve(sel);
-  const hash = sha256(bytes);
-  const key = `${hash}|${file ? `${file.name}|${file.contentHash}` : 'none'}`;
-  let scored = scoredCache.get(key);
-  if (scored === undefined) {
-    scored = deepFreeze(scoreSnapshot(parsedScores(bytes, hash), file, sel));
-    scoredCache.set(key, scored);
+  let scored: ScoredSnapshot;
+  try {
+    const file = curves.resolve(sel);
+    const keyOf = (hash: string): string => `${hash}|${file ? `${file.name}|${file.contentHash}` : 'none'}`;
+    const hit = scoredCache.get(keyOf(f.hash()));
+    if (hit !== undefined) {
+      scored = hit;
+    } else {
+      const { scores, hash } = parsedScores(f);
+      scored = scoredCache.get(keyOf(hash)) ?? deepFreeze(scoreSnapshot(scores, file, sel));
+      scoredCache.set(keyOf(hash), scored);
+    }
+  } finally {
+    f.close();
   }
-  const graphBytes = confined(notFound, () => readBytesIn(runsRoot, id, 'graph.json'));
-  return { ...scored, selection: sel, stale: stalenessOf(scored.raw, graphBytes, overlayOf) };
+  const graph = confined(notFound, () => openFileIn(runsRoot, id, 'graph.json'));
+  try {
+    return { ...scored, selection: sel, stale: stalenessOf(scored.raw, graph === null ? null : graphFactsOf(graph), overlayOf) };
+  } finally {
+    graph?.close();
+  }
+}
+
+/** GraphFacts of an opened graph.json: its hash by stamp, its bytes read only when its target is not known for that hash. */
+function graphFactsOf(f: OpenedFile): GraphFacts {
+  const hash = f.hash();
+  return { hash, target: () => graphTargetOf(hash, f.read) };
 }
 
 // ---------- ui-states-table: within-set quantiles ("relative" colour) ----------
@@ -520,35 +746,46 @@ function memberQuantiles(
   compute: (files: { snapshotId: string; scores: ScoresFile }[]) => LeafQuantiles,
 ): LeafQuantiles {
   const o = { viewportClass, scope: kind };
-  const members: { snapshotId: string; hash: string; bytes: Uint8Array }[] = [];
-  for (const id of memberIds) {
-    if (!isSnapshotId(id)) continue;
-    let bytes: Uint8Array | null;
-    try {
-      bytes = readBytesIn(runsRoot, id, 'scores.json');
-    } catch (e) {
-      if (e instanceof PathEscapeError) continue;
-      throw e;
+  const opened: { snapshotId: string; file: OpenedFile }[] = [];
+  try {
+    for (const id of memberIds) {
+      if (!isSnapshotId(id)) continue;
+      let file: OpenedFile | null;
+      try {
+        file = openFileIn(runsRoot, id, 'scores.json');
+      } catch (e) {
+        if (e instanceof PathEscapeError) continue;
+        throw e;
+      }
+      if (file !== null) opened.push({ snapshotId: id, file });
     }
-    if (bytes !== null) members.push({ snapshotId: id, hash: sha256(bytes), bytes });
-  }
-  const key = `${setId}|${o.viewportClass}|${o.scope}|${members.map((m) => `${m.snapshotId}=${m.hash}`).join(',')}`;
-  const cached = quantilesCache.get(key);
-  if (cached !== undefined) return cached;
-  const files: { snapshotId: string; scores: ScoresFile }[] = [];
-  for (const m of members) {
-    let scores: ScoresFile;
-    try {
-      scores = parsedScores(m.bytes, m.hash);
-    } catch {
-      continue; // corrupt, or another scoresVersion: loadScores reports it for that member
+    const keyOf = (hashes: string[]): string => `${setId}|${o.viewportClass}|${o.scope}|${opened.map((m, i) => `${m.snapshotId}=${hashes[i]}`).join(',')}`;
+    const cached = quantilesCache.get(keyOf(opened.map((m) => m.file.hash())));
+    if (cached !== undefined) return cached;
+    const files: { snapshotId: string; scores: ScoresFile }[] = [];
+    const hashes: string[] = [];
+    for (const m of opened) {
+      // Read here, outside the try: a file-system error is thrown, not read as "no member".
+      if (parsedCache.get(m.file.hash()) === undefined) m.file.read();
+      let parsed: { scores: ScoresFile; hash: string };
+      try {
+        parsed = parsedScores(m.file);
+      } catch {
+        hashes.push(m.file.hash());
+        continue; // corrupt, or another scoresVersion: loadScores reports it for that member
+      }
+      hashes.push(parsed.hash);
+      const { scores } = parsed;
+      if (scores.viewportClass !== o.viewportClass || (scores.crawlSet !== null && scores.crawlSet !== setId)) continue;
+      files.push({ snapshotId: m.snapshotId, scores });
     }
-    if (scores.viewportClass !== o.viewportClass || (scores.crawlSet !== null && scores.crawlSet !== setId)) continue;
-    files.push({ snapshotId: m.snapshotId, scores });
+    // Keyed by the hashes of the bytes actually parsed, so the entry matches its content.
+    const result = deepFreeze(compute(files));
+    quantilesCache.set(keyOf(hashes), result);
+    return result;
+  } finally {
+    for (const m of opened) m.file.close();
   }
-  const result = deepFreeze(compute(files));
-  quantilesCache.set(key, result);
-  return result;
 }
 
 // ---------- ui-flows: the seconds label ----------
