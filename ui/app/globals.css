@@ -1216,6 +1216,14 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
 .section-tabs ul { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; overscroll-behavior-x: contain; }
 .section-tabs li { flex: none; }
 
+/* ---------- integration-fixes-2 (one block; mobile addendum 1.6) ----------
+   Phone layout: set and snapshot tabs wrap (shell.phone.tabs-wrap): every tab shows whole, none is cut
+   at the edge of a sideways row (check 10), and none hides behind a menu. Wider, graft 1's row stays. */
+@media (max-width: 720px) {
+  .section-tabs ul { flex-wrap: wrap; overflow-x: visible; }
+}
+/* ---------- end integration-fixes-2 ---------- */
+
 /* ---------- A's reflow rules: every block picks its layout from its own width ---------- */
 .page > * { min-width: 0; }
 /* Containers are blocks whose width never comes from their content; a sheet is never inside one (layout

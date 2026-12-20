@@ -341,11 +341,16 @@ assertion("shell.phone.breadcrumb-single", ["phone"], async (page) => {
 // ---------- 1.6: tabs ----------
 
 assertion("shell.phone.tabs-wrap", ["phone"], async (page) => {
-  // Pass 3 (graft 1) keeps set tabs on one row that scrolls inside itself; none hides behind a "more" menu.
+  // The set tabs wrap (integration-fixes-2; pass 3's sideways row cut the last tab off at 390): every tab
+  // shows whole inside the window, the row does not scroll sideways, and none hides behind a "more" menu.
   await open(page, pathOf("set"));
   const tabs = page.locator(".section-tabs .tab");
   expect(await tabs.count()).toBeGreaterThanOrEqual(5);
   for (const t of await tabs.all()) expect(await t.evaluate((e) => getComputedStyle(e).display)).not.toBe("none");
+  const row = await page.locator(".section-tabs ul").evaluate((u) => ({ wrap: getComputedStyle(u).flexWrap, sideways: u.scrollWidth - u.clientWidth }));
+  expect(row).toEqual({ wrap: "wrap", sideways: 0 });
+  const vw = await page.evaluate(() => document.documentElement.clientWidth);
+  for (const b of await boxes(page, ".section-tabs .tab")) expect(b.right, "a tab cut at the window's edge").toBeLessThanOrEqual(vw + 1);
   expect(await page.locator(".section-tabs :is(details, select, [aria-haspopup])").count()).toBe(0);
   expect(await noSideways(page)).toBeLessThanOrEqual(1);
 });
