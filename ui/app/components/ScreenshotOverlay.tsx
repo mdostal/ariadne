@@ -594,7 +594,7 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
         {after}
       </aside>
       {/* The full-screen viewer: a modal dialog; its content exists only while it is open. */}
-      <dialog ref={viewer} className="viewer-dialog" aria-labelledby={ids.viewerHeading} onClose={onViewerClosed} onKeyDown={trapTab} data-viewer>
+      <dialog ref={viewer} className="viewer-dialog" aria-labelledby={viewerOpen ? ids.viewerHeading : undefined} onClose={onViewerClosed} onKeyDown={trapTab} data-viewer>
         {viewerOpen && drawable && (
           <div className="viewer-body">
             <div className="viewer-head">
