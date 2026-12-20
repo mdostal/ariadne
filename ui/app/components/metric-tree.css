@@ -71,6 +71,35 @@
 .mt-failed-text { font-size: 0.8rem; color: var(--ink-soft); }
 .mt-excluded { margin: 0.3rem 0 0; font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-soft); overflow-wrap: anywhere; }
 
-@media (max-width: 720px) {
+/* Target sizes: at 720 px and under, or with a coarse pointer. */
+@media (max-width: 720px), (pointer: coarse) {
   .mt-toggle, .mt-radio, .mt-field { min-height: 2.75rem; }
+  .mt-toggle { min-width: 2.75rem; }
+}
+
+/* Phone layout (mobile-state-detail; mobile addendum 4.1): each leaf is a two-line row from the same table,
+   so the desktop tree and its assertions keep one DOM. Line 1: the name, the raw value, the scope tag (and
+   coverage); line 2: the anchor, then the score or its label. The header row stays in the accessibility
+   tree, out of sight, so every value keeps its column name. */
+@media (max-width: 720px) {
+  .mt-table, .mt-table tbody { display: block; width: 100%; }
+  .mt-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .mt-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    align-items: start;
+    row-gap: 0.2rem;
+    padding: 0.35rem 0.4rem;
+    border-bottom: 1px solid var(--hair);
+  }
+  .mt-table tbody tr > :is(th, td) { display: block; padding: 0; border: 0; min-width: 0; }
+  .mt-table tbody tr > th { grid-row: 1; grid-column: 1; }
+  .mt-table tbody tr > :is(td[data-col="raw"], td[data-col="scope"], td[data-col="coverage"]) { grid-row: 1; padding-left: 0.4rem; }
+  .mt-table tbody tr > td[data-col="raw"] { grid-column: 2; }
+  .mt-table tbody tr > td[data-col="scope"] { grid-column: 3; }
+  .mt-table tbody tr > td[data-col="coverage"] { grid-column: 4; }
+  .mt-table tbody tr > td[data-col="anchor"] { grid-row: 2; grid-column: 1 / 2; }
+  .mt-table tbody tr > td[data-col="score"] { grid-row: 2; grid-column: 2 / -1; padding-left: 0.4rem; justify-self: end; }
+  .mt-leaf-name { min-width: 0; }
+  .mt-raw { white-space: normal; overflow-wrap: anywhere; }
 }
