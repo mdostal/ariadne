@@ -1,0 +1,36 @@
+step_id: implement
+story: mobile-states-table
+lane: uqf2
+status: partial
+timestamp: "2026-12-20T13:30:00Z"
+changed:
+  - "ui/app/snapshots/[id]/states/page.tsx: one table serves table and cards. Shared classes card-table, card-head (route cell), card-prominent (one value), card-more ('n more values' details, n = values it shows), card-band (route group rows). Prominent value: the sorted-by value column, else the first chosen leaf, else Complexity. A not-measured row gets one 'Not measured yet' / 'Re-measure needed' / 'Scores could not be read' cell, shown on cards only. Sort select ('Sort by', class sort-select) in a GET form that keeps the other parameters and drops page; it lists route, title and every value column in both directions. View options details (shared markup) holds identity line, member tabs, view form and Columns; the legend stays outside it. Verdict moved above the view bar. Header comment describes the phone layout."
+  - "ui/app/snapshots/[id]/states/SortFocus.tsx (new, client): after a sort (header button or select) focus returns to the control that sorted. Fixes keyboard.focus-after-action."
+  - "ui/app/snapshots/[id]/states/states-table.css: page layout only, under the three conditions. Phone: no sticky route cell, card order (prominent, more, other values hidden until opened, Compare viewports last with 8px above), value labels drawn from data-col. Tablet: route column 16rem (sticky fraction 0.21 of 0.34). Target sizes: rows and Compare link 44px. Also fixes a pre-existing bug at every width: the inbox rule .group-head {display:flex} in globals.css made the column-group header row a flex box (Route column was 597px wide)."
+  - "Card value labels are not .card-label spans: a page <style nonce> holds one ::before rule per shown column (data-col to its name, unit and relative/score tag). Spans in every cell broke both C11 budgets (about 14 more nodes and 0.5 KB per row). Hidden values use data-col selectors, not .card-rest, for the same reason."
+  - "ui/app/components/ExportBar.tsx (not in files_to_modify): Download CSV skips cells marked .card-more or [data-csv-skip], so the CSV columns stay aligned. The Flows lane may need the same line."
+  - "ui/e2e/mobile/states-table.spec.ts (new): every states-table.phone.* and states-table.tablet.* named assertion of the addendum, thresholds from C9, plus checks 2, 3, 9 and 10 on the table view at phone and tablet."
+  - "ui/e2e/states-table.spec.ts: phone layout block: pager by touch (44x44, 8px apart, tap keeps sort, cols, scope) and the sort select on page 2 (writes sort, opens page one, order of all states, focus on the select)."
+  - "scenarios/ui-quality/views/states-table.yaml: primary is the addendum's list plus [data-verdict] and [data-busiest-list] (the addendum predates the pass-2 verdict view, which is the default URL); exceptions none."
+  - "Outside files_to_modify, needed by the new markup: ui/e2e/mobile/shell.spec.ts (opens View options before measuring member tabs; sort select in the 720 target check), ui/e2e/a11y-tree/snapshots/states-table.aria.yml (verdict after the tabs, member tabs inside the View options group, and the pre-existing 'Open state' thumbnail names), ui/e2e/keyboard/keyboard.ts (a control in a closed details counts when the details still draws it, as View options does at 721 and wider), ui/e2e/quality-findings.spec.ts (opens View options at 390 before checking the findings select)."
+  - ".pHive/epics/ui-quality-passes/specs/mobile-states-table.feature (new)."
+tests:
+  - "Sandbox look instance, build 5e9aa83 on the worst-case seed (port 3362), tests from tip 03b5b1f (later commits change tests only): e2e/mobile/states-table.spec.ts + e2e/mobile/shell.spec.ts, phone/tablet/half projects: 102 passed, 1 skipped (states-table.phone.pager-touch, listed skip: the seed has no member over one page; asserted in the existing suite)."
+  - "Sandbox: geometry, sweep, gesture-lazy, a11y-tree, a11y-modes --grep states-table: 30 passed, 1 skipped, 0 failed."
+  - "Perf project, perf instance of 5e9aa83 on synthetic-5000: states-budget.spec.ts passed. html_bytes 1,975,788 <= 2,009,632 (1.081 of one page); dom_nodes 12,461 <= 12,882 (1.064). The first run (before 5e9aa83) failed at 2,033,788 bytes: undefined className props in the RSC payload; fixed."
+  - "Existing suite run 1 (states-table, keyboard/states-table, keyboard/measure, measure, a11y-floor, quality-findings, scores-curves, flows, viewport-compare): 92 passed, 5 failed (keyboard tab-order and no-trap on two pages: the harness skipped controls in the closed View options that Tab reaches; quality-findings at 390: the findings select is in the closed View options). Harness and test fixed; run 2 of the three files: 21 passed, 0 failed."
+  - "Guards + test/ui-quality-manifest + test/ui-sandbox-config: 126 passed, 0 failed. Typecheck root and ui: exit 0."
+known_failures:
+  deleted: ["ui/e2e/known-failures/geometry/states-table.check-11.json", "ui/e2e/known-failures/keyboard/states-table.keyboard.focus-after-action.json"]
+  added: []
+  left: ["ui/e2e/known-failures/geometry/states-table.check-9.json (fix_story intake: the fixed bottom bar at half-window; not this story's)"]
+acceptance_not_met:
+  - "AC2/AC12 shared classes: labels via ::before rules and hidden values via data-col selectors instead of .card-label spans and .card-rest, to keep the C11 budgets. states-table.css therefore holds card order and label-look rules for this page."
+  - "AC12: files edited outside files_to_modify (listed above: SortFocus.tsx, ExportBar.tsx, shell.spec.ts, states-table.aria.yml, keyboard.ts, quality-findings.spec.ts). Whole `npm test` not run (lane brief: touched files and guards only)."
+  - "AC13: whole `npm run test:ui` and the whole sandbox config were not run (lane brief); the touched specs and this view's checks were."
+  - "AC7 in the sandbox spec is a listed skip (no paged member in the worst-case seed); it holds in the existing suite at 390x844 with touch."
+shell_requests:
+  - "globals.css .view-options > summary: at 390 the summary wraps to three lines (58px): flex-wrap puts .view-options-summary on its own line. Summaries of .view-options and .card-more show no disclosure marker."
+  - "keyboard.ts: other views that adopt View options need the closed-details change made here."
+later:
+  - "The Flows table renders cells with class states-table; if it adopts cards it needs its own label rules or the ExportBar skip."
