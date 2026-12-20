@@ -8,10 +8,12 @@
 //
 // One named test per view and assertion ("<view> modes.<assertion> at desktop"):
 //   Forced colours (page.emulateMedia({ forcedColors: "active" }); Chromium's emulation only):
-//     modes.forced-colors-focus    one control of each focusable type on the page (link, button, text or
-//                                  search field, select, checkbox, radio, disclosure, a scroll region with
-//                                  tabindex 0, any other tabindex 0 element) is focused from the keyboard
-//                                  and shows an outline: a style other than none, at least 2 px wide.
+//     modes.forced-colors-focus    with every fold of the main region open (the "?" explainers excepted),
+//                                  one enabled, rendered control of each focusable type on the page (link,
+//                                  button, text or search field, select, checkbox, radio, disclosure, a
+//                                  scroll region with tabindex 0, any other tabindex 0 element) is focused
+//                                  from the keyboard (Shift+Tab off it, Tab back) and shows an outline: a
+//                                  style other than none, at least 2 px wide.
 //     modes.forced-colors-marks    every relative chip and score pill keeps its text, readable on its
 //                                  background (4.5:1), a border or outline for its shape, and its
 //                                  "relative" or "score" label.
@@ -105,7 +107,8 @@ function candidates(page: Page): Promise<Candidate[]> {
     const all = [...document.querySelectorAll<HTMLElement>(sel)];
     const shown = (e: HTMLElement) => {
       const r = e.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden" && !e.closest("[inert]");
+      // checkVisibility: the content of a closed <details> keeps a box in Chromium but is not rendered.
+      return r.width > 0 && r.height > 0 && e.checkVisibility({ visibilityProperty: true }) && !e.closest("[inert]");
     };
     const typeOf = (e: HTMLElement): string | null => {
       const tag = e.tagName.toLowerCase();
@@ -129,7 +132,8 @@ function candidates(page: Page): Promise<Candidate[]> {
     const out: { index: number; type: string; desc: string }[] = [];
     const seen = new Set<string>();
     all.forEach((e, index) => {
-      if (e.id === "main" || e.tabIndex < 0 || (e as HTMLButtonElement).disabled || !shown(e)) return;
+      // :disabled, not .disabled: a disabled fieldset disables its fields without setting their property.
+      if (e.id === "main" || e.tabIndex < 0 || e.matches(":disabled") || !shown(e)) return;
       // A radio group is entered at its checked radio.
       if (e instanceof HTMLInputElement && e.type === "radio" && !e.checked && e.name && document.querySelector(`input[type="radio"][name="${CSS.escape(e.name)}"]:checked`)) return;
       const type = typeOf(e);
@@ -160,15 +164,41 @@ async function focusByKeyboard(page: Page, c: Candidate): Promise<boolean> {
 
 async function focusCheck(page: Page, ps: PageState, notes: string[]): Promise<string[]> {
   const problems: string[] = [];
+  // The controls inside a closed fold are on the view too (the metric tree's scope radios, curves select
+  // and toggles): every fold of the main region is opened first. The "?" explainers hold no control and
+  // their popovers would stand over the controls below them, so they stay closed.
+  const opened = await page.evaluate(() => {
+    const closed = [...document.querySelectorAll<HTMLDetailsElement>("main details:not([open]):not([data-explain])")];
+    for (const d of closed) d.open = true;
+    return closed.length;
+  });
+  if (opened > 0) await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
   const list = await candidates(page);
-  for (const c of list) {
-    if (!(await focusByKeyboard(page, c))) notes.push(`${ps.name}: ${c.type} ${c.desc} was not reached by Shift+Tab, Tab; focused in keyboard modality instead`);
-    const m = await probe(page, c).evaluate((e) => {
-      const cs = getComputedStyle(e);
-      return { active: e === document.activeElement, visible: e.matches(":focus-visible"), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) || 0 };
-    });
-    const where = `${ps.name}: ${c.type} ${c.desc}`;
-    if (!m.active) problems.push(`${where} does not take focus`);
+  for (const first of list) {
+    // A fold's content can render again once its data arrives, replacing the element just found: one
+    // more try on a fresh list, after a moment, before a control counts as not taking focus.
+    let c: Candidate | undefined = first;
+    let m: { active: boolean; visible: boolean; style: string; width: number; instead: string } | null = null;
+    for (let attempt = 0; attempt < 2 && c; attempt++) {
+      if (attempt > 0) {
+        await page.waitForTimeout(500);
+        c = (await candidates(page)).find((x) => x.type === first.type);
+        if (!c) break;
+      }
+      if (!(await focusByKeyboard(page, c))) notes.push(`${ps.name}: ${c.type} ${c.desc} was not reached by Shift+Tab, Tab; focused in keyboard modality instead`);
+      m = await probe(page, c).evaluate((e) => {
+        const cs = getComputedStyle(e);
+        const a = document.activeElement;
+        return {
+          active: e === a, visible: e.matches(":focus-visible"), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) || 0,
+          instead: a ? a.outerHTML.slice(0, 80) : "nothing",
+        };
+      });
+      if (m.active) break;
+    }
+    const where = `${ps.name}: ${first.type} ${(c ?? first).desc}`;
+    if (!c || !m) problems.push(`${where} is gone from the page`);
+    else if (!m.active) problems.push(`${where} does not take focus (${m.instead} has it)`);
     else if (!m.visible) problems.push(`${where} does not match :focus-visible when focused from the keyboard`);
     else if (m.style === "none" || m.width < 2) problems.push(`${where} shows outline ${m.style} ${m.width}px (a style other than none and 2px or more required)`);
   }
@@ -215,7 +245,7 @@ function paintCheck(page: Page, ps: PageState, kind: "marks" | "badges"): Promis
     };
     const shown = (e: Element) => {
       const r = e.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden";
+      return r.width > 0 && r.height > 0 && e.checkVisibility({ visibilityProperty: true });
     };
     const visibleText = (e: Element) => {
       const c = e.cloneNode(true) as Element;
@@ -285,7 +315,7 @@ function statesCheck(page: Page, ps: PageState): Promise<{ problems: string[]; c
     const problems: string[] = [];
     const els = [...document.querySelectorAll<HTMLElement>('[aria-current]:not([aria-current="false"]), [aria-pressed="true"]')].filter((e) => {
       const r = e.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden";
+      return r.width > 0 && r.height > 0 && e.checkVisibility({ visibilityProperty: true });
     });
     for (const e of els) {
       const cs = getComputedStyle(e);
