@@ -1,7 +1,7 @@
 id: perf-screenshot-route
 epic: ui-quality-passes
 title: "t-038: one graph parse per snapshot behind the screenshot route, and lazy thumbnails that reserve their size"
-status: pending
+status: done
 complexity: medium
 methodology: bdd
 step: 6
