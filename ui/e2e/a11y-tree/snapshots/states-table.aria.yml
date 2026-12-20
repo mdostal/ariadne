@@ -10,7 +10,10 @@
 # listed, and no link, button or form field without a name. The loopback tag (it prints the instance's
 # port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs Inbox, Sets and
 # Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. A Back link replaces
-# the Breadcrumb navigation, so none is listed.
+# the Breadcrumb navigation, so none is listed. mobile-states-table: the verdict comes right after the
+# snapshot tabs; the identity line and the member tabs sit in View options, a <details> that lays out
+# inline at this width (its summary hidden), so they are in its unnamed group (mobile addendum 1.7). A
+# busiest card's thumbnail link reads its alt text, then "Open state".
 - link "Skip to content":
   - /url: "#main"
 - banner:
@@ -36,34 +39,35 @@
         - link "App overview"
       - listitem:
         - link "Graph"
-  - navigation "Members":
-    - list:
-      - listitem:
-        - link "desktop 1440×900"
-      - listitem:
-        - link "half-window 720×900"
-      - listitem:
-        - link "tablet 768×1024"
-      - listitem:
-        - link "mobile 390×844"
-      - listitem:
-        - link "narrow 320×640"
+  - region "States verdict"
+  - group:
+    - navigation "Members":
+      - list:
+        - listitem:
+          - link "desktop 1440×900"
+        - listitem:
+          - link "half-window 720×900"
+        - listitem:
+          - link "tablet 768×1024"
+        - listitem:
+          - link "mobile 390×844"
+        - listitem:
+          - link "narrow 320×640"
   - navigation "States view":
     - link "Busiest 5"
     - link "All 14 states"
-  - region "States verdict"
   - region "Busiest 5 by controls above the fold What is Q1 to Q5?":
     - list:
       - listitem:
-        - link "desktop 1440×900 screenshot of “Help centre”"
+        - link "desktop 1440×900 screenshot of “Help centre” Open state"
       - listitem:
-        - link "desktop 1440×900 screenshot of “Scheduled reports”"
+        - link "desktop 1440×900 screenshot of “Scheduled reports” Open state"
       - listitem:
-        - link "desktop 1440×900 screenshot of “Archive”"
+        - link "desktop 1440×900 screenshot of “Archive” Open state"
       - listitem:
-        - link "desktop 1440×900 screenshot of “Reports”"
+        - link "desktop 1440×900 screenshot of “Reports” Open state"
       - listitem:
-        - link "desktop 1440×900 screenshot of “Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script>”"
+        - link "desktop 1440×900 screenshot of “Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script>” Open state"
   - paragraph:
     - link "All 14 states"
   - button "Copy link"
