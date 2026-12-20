@@ -1,7 +1,7 @@
 id: mobile-viewport-compare
 epic: ui-quality-passes
 title: "Viewport compare in the phone layout: keep the comparison, leaf name on its own row, up to three equal columns"
-status: pending
+status: partial
 complexity: medium
 methodology: bdd
 step: 6
