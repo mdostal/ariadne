@@ -308,17 +308,18 @@ const PRESSABLE: readonly Pressable[] = [
   { what: "a card's link", path: () => statesAll(), selector: "#states-table tbody .card-head a[href]" },
   { what: "a disclosure", path: () => pathOf("state-detail"), selector: "main .fold-panel > summary" },
   { what: "a solid button", path: () => pathOf("priorities"), selector: "main .btn-solid", solid: true },
-  { what: "a toggle that is on", path: () => pathOf("state-detail"), selector: 'main .ov-view .btn[aria-pressed="true"]', solid: true },
+  // Zoom lives in the viewer at 720 px and under (mobile-state-detail), so the page's own toggle is wider only.
+  { what: "a toggle that is on", path: () => pathOf("state-detail"), selector: 'main .ov-view .btn[aria-pressed="true"]', solid: true, sizes: ["desktop", "tablet"] },
   { what: "the List / Map switch", path: () => pathOf("app-graph"), selector: ".graph-pane-switch .tab:not([aria-current])", sizes: ["phone", "half-window"] },
   {
-    what: "the viewer's buttons", path: () => pathOf("state-detail"), selector: ".viewer-dialog[open] .btn:not([aria-pressed])", sizes: ["phone", "tablet"],
+    what: "the viewer's buttons", path: () => pathOf("state-detail"), selector: ".viewer-dialog[open] .btn:not([aria-pressed])", sizes: ["phone", "tablet", "half-window"],
     prepare: async (page) => {
       await (await firstVisible(page.locator("[data-open-viewer]"))).click();
       await expect(page.locator(".viewer-dialog[open]")).toBeVisible();
     },
   },
   {
-    what: "the viewer's toggle that is on", path: () => pathOf("state-detail"), selector: '.viewer-dialog[open] .btn[aria-pressed="true"]', sizes: ["phone", "tablet"], solid: true,
+    what: "the viewer's toggle that is on", path: () => pathOf("state-detail"), selector: '.viewer-dialog[open] .btn[aria-pressed="true"]', sizes: ["phone", "tablet", "half-window"], solid: true,
     prepare: async (page) => {
       await (await firstVisible(page.locator("[data-open-viewer]"))).click();
       await expect(page.locator(".viewer-dialog[open]")).toBeVisible();
@@ -342,7 +343,7 @@ for (const p of PRESSABLE) {
     await whilePressed(page, target, async () => {
       if (p.solid) {
         await expect.poll(() => style(target, "background-color"), { message: `${p.what}: pressed, the ink fill` }).toBe(ink);
-        expect(await style(target, "color"), `${p.what}: pressed, paper text`).toBe(paperRaised);
+        await expect.poll(() => style(target, "color"), { message: `${p.what}: pressed, paper text` }).toBe(paperRaised);
       } else {
         await expect.poll(() => style(target, "background-color"), { message: `${p.what}: pressed, the soft verdigris fill` }).toBe(soft);
         expect(await style(target, "border-top-color"), `${p.what}: pressed, the ink border`).toBe(ink);
@@ -390,10 +391,10 @@ function stickyBottom(page: Page): Promise<number> {
     for (const e of document.querySelectorAll("body *")) {
       const cs = getComputedStyle(e);
       if (cs.position !== "sticky" && cs.position !== "fixed") continue;
-      if (cs.top === "auto") continue;
       const r = e.getBoundingClientRect();
-      // Stuck to the top now: its top is at its `top` offset and it spans most of the width.
-      if (r.height > 0 && r.top <= parseFloat(cs.top) + 1 && r.top >= -1 && r.width > window.innerWidth / 2) bottom = Math.max(bottom, r.bottom);
+      // Stuck to the top now: its top is at its `top` offset, in the top third of the window (not a bar fixed
+      // to the bottom, whose resolved `top` is a used length too), and it spans most of the width.
+      if (r.height > 0 && r.top <= parseFloat(cs.top) + 1 && r.top >= -1 && r.top < window.innerHeight / 3 && r.width > window.innerWidth / 2) bottom = Math.max(bottom, r.bottom);
     }
     return bottom;
   });

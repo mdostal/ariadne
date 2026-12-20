@@ -26,6 +26,7 @@
 // Flow names, state titles, routes and control names are rendered as React text nodes or attribute
 // values; a navigate step's URL goes through CrawledLink (SEC MOD-1).
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import {
   flowTimingLabel, isFlowId, isSetId, isSnapshotId, isStateId, loadGraph, loadSetViewports,
@@ -51,14 +52,22 @@ import { BackLink } from "@/app/components/BackLink";
 export const dynamic = "force-dynamic";
 // The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
 // 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
-export async function generateMetadata({ params }: { params: Promise<{ setId: string; flowId: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: {
+  params: Promise<{ setId: string; flowId: string }>; searchParams: Promise<SearchParams>;
+}): Promise<Metadata> {
   const { setId, flowId: rawFlowId } = await params;
   const flowId = decodeFlowParam(rawFlowId);
-  return { title: isFlowId(flowId) && readSet(setId) ? `Flow ${flowId} · ${setId} · Ariadne` : "Not found · Ariadne" };
+  const set = isFlowId(flowId) ? readSet(setId) : null;
+  const id = flowId as string;
+  const curves = curvesParam(first((await searchParams).curves), readCurves());
+  const found = set?.viewports.some((v) => v.snapshotId && isSnapshotId(v.snapshotId) && recordOf(scoresOf(v.snapshotId, curves as CurvesSelection), id));
+  return { title: found ? `Flow ${id} · ${setId} · Ariadne` : "Not found · Ariadne" };
 }
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
+/** A member's scores, read once per request: the title and the page share them (React cache). */
+const scoresOf = cache(readScores);
 
 interface Member {
   name: string;
@@ -174,7 +183,7 @@ export default async function FlowDetail({ params, searchParams }: {
 
   const members: Member[] = set.viewports.map((v) => {
     const snapshotId = v.snapshotId && isSnapshotId(v.snapshotId) ? v.snapshotId : null;
-    const scores = snapshotId ? readScores(snapshotId, curves as CurvesSelection) : null;
+    const scores = snapshotId ? scoresOf(snapshotId, curves as CurvesSelection) : null;
     return { name: v.name, size: `${v.width}×${v.height}`, snapshotId, scores, record: recordOf(scores, flowId) };
   });
   if (!members.some((m) => m.record)) notFound();
