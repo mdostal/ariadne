@@ -31,14 +31,14 @@
 
 @media (max-width: 720px) {
   .features-table .sort-btn, .flow-item a.flow-id { min-height: 2.75rem; }
-  .features-head .unassigned { margin-left: 0; }
+  .features-head .unassigned { margin-left: 0; align-self: flex-start; }
   /* integration-fixes-6: less chrome above the table (check 11, chrome_max_fraction_phone 0.40 kept). The
      member tabs are in View options (a two-column grid when open, 1.6); 8 px between regions; the head and
-     the first section lose their 1rem top margin. .features-table 485 -> 329.9 px at 390x844. */
+     the first section lose their 1rem top margin. .features-table 485 -> 328.3 px at 390x844. */
   .page:has(> .features-head) { gap: var(--space-2); }
   .page:has(> .features-head) > .features-section { margin-top: 0; }
   .features-head { gap: var(--space-2); }
-  .features-head > .view-options { flex-basis: 100%; }
+  .features-head > .view-options { align-self: stretch; }
   .view-options-body .features-members ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
   .view-options-body .features-members .tab { width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
