@@ -474,18 +474,18 @@ assertion("polish.placeholders-static", SIZES, async (page, size) => {
   for (const p of [pathOf("states-table"), pathOf("viewport-compare"), pathOf("state-detail"), pathOf("flow-detail")]) {
     await open(page, p);
     const found = await page.locator("img[data-thumb], img[data-shot], [data-skeleton], .skeleton").evaluateAll((els) => {
-      const out: { what: string; animation: string; property: string; duration: string }[] = [];
+      const out: { what: string; anim: string; property: string; duration: string }[] = [];
       for (const img of els) {
         // The image and the frame its loading fill is painted on (and a skeleton itself).
         for (const e of img.tagName === "IMG" ? [img, img.parentElement!] : [img]) {
           const cs = getComputedStyle(e);
-          out.push({ what: `${e.tagName.toLowerCase()}.${[...e.classList].join(".")}`, animation: cs.animationName, property: cs.transitionProperty, duration: cs.transitionDuration });
+          out.push({ what: `${e.tagName.toLowerCase()}.${[...e.classList].join(".")}`, anim: cs.animationName, property: cs.transitionProperty, duration: cs.transitionDuration });
         }
       }
       return out;
     });
     for (const f of found) {
-      expect(f.animation, `${p}: ${f.what} has no animation`).toBe("none");
+      expect(f.anim, `${p}: ${f.what} has no animation`).toBe("none");
       const durations = f.duration.split(",").map((d) => parseFloat(d));
       const moving = f.property.split(",").map((s) => s.trim()).filter((_, i) => (durations[i % durations.length] ?? 0) > 0);
       if (hover) {
