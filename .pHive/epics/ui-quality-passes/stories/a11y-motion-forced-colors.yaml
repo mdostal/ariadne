@@ -1,7 +1,7 @@
 id: a11y-motion-forced-colors
 epic: ui-quality-passes
 title: "Forced-colors and reduced-motion rules with named assertions on all 15 route views"
-status: pending
+status: done
 complexity: medium
 methodology: bdd
 step: 6

@@ -1,0 +1,71 @@
+step_id: implement
+status: done
+timestamp: "2026-12-20T18:00:00Z"
+lane: uqf6 (branch uqf/lane6)
+commits:
+  - e9fb61e Forced-colours block, focus rule for every control type, modes.spec.ts
+  - a230d01 modes.spec.ts: open folds, skip disabled fields, retry a re-rendered control; BDD spec
+  - (this commit) this record; story status
+artifacts:
+  - ui/app/globals.css
+  - ui/app/motion.css (outside files_to_modify; see deviations)
+  - ui/e2e/a11y-modes/modes.spec.ts
+  - .pHive/epics/ui-quality-passes/specs/a11y-motion-forced-colors.feature
+what_changed:
+  - "Focus rule (globals.css): names textarea and [contenteditable] too, so every focusable control type has
+    the 2 px brass ring. Research found no control under ui/app without it; main:focus stays the one skip target."
+  - "One @media (forced-colors: active) block at the end of globals.css, system colour keywords only: focus
+    keeps a 2 px Highlight outline; chips, pills, badges, counts, lead icons and finding tags get a 1 px
+    CanvasText outline inside the box (no layout change); badge icons and finding-tag text take CanvasText
+    (an svg in a badge keeps its own colour under forced colours, and Chromium's -webkit-text-fill-color
+    keeps the light tag ink, which axe read as 1.18:1); the current tab, primary tab and view switch get a
+    3 px underline; the current row, Go to option, graph item and items-table row get a 2 px Highlight
+    outline; pressed buttons (globals, overlay zoom, graph hotspots) take Highlight / HighlightText; the
+    progress bar's track, fill and sweep, the inbox thread and the logo ink map to Canvas, CanvasText and
+    GrayText (SVG paint is not forced)."
+  - "Reduced motion: the globals.css rule at the sweep is unchanged (the motion guard's exception text). It
+    stops the sweep: computed animation name none, getAnimations() empty, role=progressbar and aria-valuetext
+    kept; without the emulation the same element runs job-sweep. JobProgress.tsx is not changed: the static
+    sweep sits at the track's start with the count text beside it."
+  - "modes.spec.ts: 8 named tests per route view of the manifest (120 tests, desktop project): forced-colors
+    focus, marks, badges, states, axe; reduced-motion still, bar, axe. Views come from C1 (kind route, tests
+    lists modes, else the file fails to load); every static page state is visited; a page state that does
+    not open fails the test."
+deviations:
+  - "ui/app/motion.css: the owner-approved motion (wave 1) did not all stop under reduced motion. The
+    reduced-motion block's selectors were outranked by `.btn:not(.btn-solid)::before` (the fill sweep, a
+    240 ms transform transition) and `.btn-solid:hover:not([aria-disabled=true])` (the hop's 200 ms
+    box-shadow). The spec caught it on 13 views against the wave-1 build. The fix repeats those selectors
+    (and the :active and thumbnail-pan ones) in the reduced-motion block with transition: none. No motion
+    added; the motion budget test passes. globals.css could not hold it: the motion guard bans any
+    transition outside motion.css."
+  - "modes.forced-colors-states is an assertion beyond the story's list (current and pressed states keep a
+    non-fill mark), added to test the block's current-tab, current-row and pressed-button rules."
+tests:
+  - "modes.spec.ts, sandbox config, desktop project, look instance of build a230d01 (seed 88105fd5), 3
+    workers: run 1 120 passed (3.5 min, load 53.8 -> 64.3); run 2 120 passed (3.4 min, load 64.3 -> 62.6).
+    Against the wave-1 build 2d954e4 before the change: 43 failed, 77 passed."
+  - "Metric ui.route_views_with_modes_assertions: 15 of 15 (every view's 8 tests held)."
+  - "Coverage (run 1): control types focused from the keyboard: link, button, search field, text field,
+    select, checkbox, radio, summary disclosure, button disclosure (aria-expanded), scroll region; all reached
+    by Shift+Tab, Tab. 114 chips (viewport-compare; no page state of the seed shows a score pill), 68 badges,
+    238 current or pressed controls checked. Indeterminate bar: job.not-responding (/jobs/20261201T001400Z-stal,
+    clock: static, a running job with no total and an old heartbeat; the job page shows the bar whatever the
+    heartbeat) and progress.loaded."
+  - "Guards and unit tests: test/ui-motion-guard, ui-source-guards, ui-fold-guard, ui-network-surface-guard,
+    ui-sandbox-config: 69 of 69 pass. ui-graph-color-filter, ui-states-columns, chart-site-quality: 53 of 53."
+  - "npm run typecheck (root) and npm --prefix ui run typecheck: exit 0."
+  - "Existing suite, the related files (progress, a11y-floor, inbox, quality-findings, shell): run 1 35 passed,
+    1 failed (progress AC5, axe color-contrast on .row-sub in dark), 9 did not run; run 2 (progress,
+    a11y-floor) 11 passed, 1 failed (progress 'not responding', same rule and node), 5 did not run. Not this
+    story's change (it touches normal mode only by the focus rule's two new selectors): motion.css (wave 1)
+    gives .row a 120 ms background-color transition and .btn colour transitions, and expectAxeClean in
+    progress.spec.ts runs axe right after emulateMedia switches the scheme, so axe reads a row mid-transition.
+    Confirmed on the instance: after a switch to dark, document.getAnimations() lists background-color on
+    .row and colours on .btn. For intake: wait for the transitions in that helper, or pass reducedMotion."
+known_failure_files: none added, none deleted (C8 has no family for this spec; none was needed)
+not_run: "the whole npm test and npm run test:ui, and the sandbox config's other projects (brief: run the
+  files the story touches)."
+notes:
+  - "Forced colours are Chromium's emulation only (light system palette); a dark high-contrast theme is
+    not tested."
