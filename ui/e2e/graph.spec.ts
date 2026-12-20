@@ -374,7 +374,8 @@ test.describe("focus and neighbourhood", () => {
     await expect(page.locator('[data-graph-details] [data-fact="coverage"]')).toHaveText("unexplored");
     await item(page, partial.id).click();
     await expect(page.locator('[data-graph-details] [data-fact="coverage"]')).toHaveText("partial");
-    await expect(page.locator("[data-partial]")).toContainText("Partial crawl.");
+    // The verdict above the graph (from 721 px; the phone layout draws its copy in the List pane).
+    await expect(page.locator(".graph-verdict-wide [data-partial]")).toContainText("Partial crawl.");
   });
 
   test("the neighbourhood counts inferred edges while they are hidden", async ({ page }) => {

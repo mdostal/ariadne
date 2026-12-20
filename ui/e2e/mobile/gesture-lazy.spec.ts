@@ -76,8 +76,8 @@ const threshold = (name: string) => thresholdValue(inputs.thresholds, name);
 const PROJECT_SIZES = ["phone", "tablet", "tablet-landscape", "half-window", "reflow", "desktop"];
 
 /**
- * Where a gesture starts. The canvas is the map of app-graph; at 600 px and narrower its first view is the
- * routes drawing (RouteGraph, the canvas one Nodes switch away); the screenshot region is drawn by ScreenshotOverlay.
+ * Where a gesture starts. The canvas is the map of app-graph (in the phone layout, its Map pane: PANE_VISITS);
+ * the routes drawing (RouteGraph) shows when Nodes is Routes; the screenshot region is drawn by ScreenshotOverlay.
  */
 const STARTS = [
   { id: "canvas", label: "the graph canvas", selector: "[data-graph-canvas]" },
