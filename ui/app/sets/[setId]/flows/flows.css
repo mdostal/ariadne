@@ -2,15 +2,15 @@
    fills live in components/score-scale.css, the overlay outlines in components/ScreenshotOverlay.css;
    every colour here is a globals.css token (the overlay ink and halo, --ov-ink and --ov-halo, are brand
    tokens that sit on screenshot pixels and so do not follow the theme). The flow badges take the one
-   calm badge style of globals.css (pass 1: one accent for status pills; the icon carries the meaning). */
+   calm badge style of globals.css (pass 1: one accent for status pills; the icon carries the meaning).
+   mobile-foundation (2026-12-20) moved the rules both views use (.th-note, .flow-error) to globals.css;
+   every rule left here serves the Flows table section or the Flow detail section below, not both. */
 
 /* ---------- the Flows table ---------- */
 .flows-table th.flow-name { min-width: 12rem; white-space: normal; overflow-wrap: anywhere; }
 .flow-id { display: block; font-size: 0.75rem; color: var(--steel-text); overflow-wrap: anywhere; }
 .flows-table .member-start { border-left: 2px solid var(--hair); }
-.th-note { display: block; font-family: var(--font-mono); font-size: var(--text-xs); font-weight: normal; text-transform: none; letter-spacing: 0; color: var(--steel-text); }
 .flows-table .th-line .th-note { flex-basis: 100%; }
-.flow-error { overflow-wrap: anywhere; white-space: normal; }
 .flows-table td[data-status="not-found"] { white-space: normal; max-width: 24rem; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
 .flows-error { border-left: 3px solid var(--warn-text); }

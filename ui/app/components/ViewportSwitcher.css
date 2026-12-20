@@ -46,6 +46,8 @@
 .switcher-options[hidden] { display: none; }
 .switcher-options a { display: inline-flex; align-items: center; min-height: 1.5rem; overflow-wrap: anywhere; }
 
-@media (max-width: 720px) {
+/* Target sizes at 720 px and under or with a coarse pointer (mobile addendum 1.2): 44 px, 8 px apart. */
+@media (max-width: 720px), (pointer: coarse) {
   .switcher-link, .switcher-options a, .switcher-current { min-height: 2.75rem; }
+  .switcher-entries, .switcher-entry, .switcher-options { gap: var(--space-2); }
 }
