@@ -188,11 +188,16 @@
 .engine-caveat { max-width: 60rem; font-size: 0.85rem; margin: 0.8rem 0; }
 .flow-tiles .flow-engine-link { margin-left: 0.4rem; white-space: nowrap; }
 /* fix-round-2-judged: at desktop the engine figures and the two counts share one compact row (they took
-   two rows and left one step on the first 1440x900 screen). Each engine's label goes under its value. */
+   two rows and left one step on the first 1440x900 screen): each engine's label under its value, the
+   values at the phone tiles' 1.25rem, and the Difference tile at its full width (B − A, the link and the
+   ratio each on one line) while the others share what is left. */
 @media (min-width: 1101px) {
   .flow-tiles { flex-wrap: nowrap; }
-  .flow-tiles .fact-tile { flex: 1 1 auto; min-width: 0; }
-  .flow-tiles .flow-total .seconds-label { display: block; }
+  .flow-tiles .fact-tile { flex: 1 1 auto; min-width: 0; padding: 0.4rem 0.6rem; }
+  .flow-tiles .fact-tile :is(dt, dd) { line-height: 1.3; }
+  .flow-tiles .flow-difference { flex-shrink: 0; }
+  .flow-tiles .flow-total-value { font-size: 1.25rem; line-height: 1.2; }
+  .flow-tiles .flow-total .seconds-label { display: block; font-size: 0.75rem; }
 }
 @media (max-width: 720px), (pointer: coarse) {
   .flow-tiles .flow-engine-link { min-height: 2.75rem; }

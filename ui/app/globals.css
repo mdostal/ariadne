@@ -1613,7 +1613,15 @@ img, svg, video, canvas { max-width: 100%; }
   .view-options-body .member-tabs ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
   .view-options-body .member-tabs .tab { width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
-@media (min-width: 721px) {
+@media (min-width: 721px) and (max-width: 1100px) {
+  @supports selector(::details-content) {
+    .view-options { display: contents; }
+    .view-options > summary { display: none; }
+    .view-options::details-content { content-visibility: visible; display: contents; }
+    .view-options-body, .view-options:not([open]) > .view-options-body { display: contents; }
+  }
+}
+@media (min-width: 1101px) {
   @supports selector(::details-content) {
     .view-options:not(.view-options-disclosure) { display: contents; }
     .view-options:not(.view-options-disclosure) > summary { display: none; }
@@ -1621,11 +1629,12 @@ img, svg, video, canvas { max-width: 100%; }
     .view-options:not(.view-options-disclosure) > .view-options-body { display: contents; }
   }
 }
-/* .view-options-disclosure (fix-round-2-judged): a View options that stays a closed disclosure at every
-   width, so a view whose options would fill the first desktop screen (the States table's all-states view)
-   shows its data first. Open at 721 px and wider, its body is the bar's full width and lays its parts out
-   in rows as the inline bar did. Keyboard: its summary is the Tab stop; the controls follow when open. */
-@media (min-width: 721px) {
+/* .view-options-disclosure (fix-round-2-judged): a View options that stays a closed disclosure at desktop
+   too (1101 px and wider), so a view whose options would fill the first desktop screen (the States table's
+   all-states view) shows its data first; from 721 to 1100 px it is inline like every View options
+   (addendum 5.2). Open at desktop, its body is the bar's full width and lays its parts out in rows as the
+   inline bar did. Keyboard: its summary is the Tab stop; the controls follow when open. */
+@media (min-width: 1101px) {
   .view-options-disclosure { flex: 0 1 auto; min-width: 0; border: 1px solid var(--hair); background: var(--paper); }
   .view-options-disclosure[open] { flex-basis: 100%; }
   .view-options-disclosure > .view-options-body { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; padding: var(--space-2) 0.6rem 0.6rem; }

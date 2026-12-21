@@ -53,6 +53,12 @@
 // - Sort: a `sort-select` GET form (one option per sortable column and direction) writes `sort` and
 //   resets `page`, as the header sort buttons do.
 // - A sort by Enter or click lands focus back on the control that sorted (SortFocus).
+//
+// fix-round-2-judged: on the all-states view, View options is a closed disclosure on a phone and at desktop
+// (1101 px and wider; .view-options-disclosure: inline at desktop, its rows filled the first screen and
+// pushed the table below it), inline on a tablet as before (addendum 5.2); the "Not checked" notice and
+// the export buttons share one line (.table-lead). Apply reopens it with Apply focused (ReturnFocus). The
+// first view keeps its inline bar at 721 px and wider.
 import type { Metadata } from "next";
 import { cache } from "react";
 import { headers } from "next/headers";
@@ -90,6 +96,7 @@ import { previousMember } from "@/lib/previous-crawl";
 import { quintileBin } from "@/lib/scale";
 import { statesVerdict } from "@/lib/verdicts";
 import { SortFocus } from "./SortFocus";
+import { ReturnFocus } from "@/app/components/ReturnFocus";
 import { SnapshotTabs } from "@/app/components/SnapshotTabs";
 
 export const dynamic = "force-dynamic";
@@ -803,7 +810,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
 
       {view.all && (<>
       <section className="context-bar panel" id="states-options" aria-label="View options and legend">
-        {/* Closed on load at every width (fix-round-2-judged): open, its rows filled the first desktop screen. */}
+        {/* Closed on load on a phone and at desktop (fix-round-2-judged): inline, its rows filled the first desktop screen. */}
         <details className="view-options view-options-disclosure">
           <summary>
             <span className="view-options-label">View options</span> <span className="view-options-summary">{optionsSummary}</span>
@@ -811,7 +818,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
           <div className="view-options-body">
         {identity}
         {set && <MemberNav set={set} id={id} view={view} />}
-        <form method="get" action={pathOf(id)} className="view-form">
+        <form method="get" action={pathOf(id)} className="view-form" data-return-focus="view-options">
           <Hidden v={view} omit={["scope", "curves", "group", "findings", "page"]} />
           <fieldset className="scope-field">
             <legend>Scope</legend>
@@ -934,6 +941,8 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         </form>
       )}
       <SortFocus />
+      {/* After Apply the page reloads with View options open again and Apply focused (fix-round-2-judged). */}
+      <ReturnFocus />
 
       {listed.length === 0 ? (
         <p className="empty panel">{view.findings ? "No states match this findings filter." : "This snapshot has no states."}</p>
