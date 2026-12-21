@@ -803,7 +803,8 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
 
       {view.all && (<>
       <section className="context-bar panel" id="states-options" aria-label="View options and legend">
-        <details className="view-options">
+        {/* Closed on load at every width (fix-round-2-judged): open, its rows filled the first desktop screen. */}
+        <details className="view-options view-options-disclosure">
           <summary>
             <span className="view-options-label">View options</span> <span className="view-options-summary">{optionsSummary}</span>
           </summary>
@@ -896,8 +897,16 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         </p>
       )}
 
-      {!checked && <p className="notice">{findings.status === "missing" ? NOT_CHECKED : findings.message}</p>}
       {(judgement.status === "refused" || judgement.status === "pending") && <p className="notice">{judgementNotice(judgement)}</p>}
+      {/* The "Not checked" notice and the export buttons share one line above the table (fix-round-2-judged). */}
+      {(!checked || listed.length > 0) && (
+        <div className="table-lead" data-table-lead>
+          {!checked && <p className="notice">{findings.status === "missing" ? NOT_CHECKED : findings.message}</p>}
+          {listed.length > 0 && (
+            <ExportBar tableId="states-table" name={[set ? `${set.target}-${set.role}` : "", viewportLabel, "states"]} what="states table" pages={slice.pages} page={slice.page} />
+          )}
+        </div>
+      )}
 
       {/* The sort buttons in the headers submit this form (form="sort-form"), keeping the other parameters.
           Hidden: it holds only hidden inputs, and a box here would add a gap to the page's column. */}
@@ -932,7 +941,6 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         <>
         {/* The card labels: one rule per shown value column (cardLabelCss), under 721 px only. */}
         {labelCss && <style nonce={nonce}>{labelCss}</style>}
-        <ExportBar tableId="states-table" name={[set ? `${set.target}-${set.role}` : "", viewportLabel, "states"]} what="states table" pages={slice.pages} page={slice.page} />
         <div className="table-scroll states-scroll" role="region" aria-labelledby="states-caption" tabIndex={0}>
           <table className="facts states-table card-table" id="states-table">
             <caption id="states-caption">

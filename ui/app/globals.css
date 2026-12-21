@@ -937,6 +937,15 @@ details:not([open]) > :not(summary) { display: none; }
 .verdict-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--steel-text); font-size: var(--text-sm); }
 .verdict-facts li { display: inline-flex; align-items: center; gap: var(--space-1); }
 .verdict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+/* A route list in a verdict (fix-round-2-judged): one line from 721 px, cut with an ellipsis (the whole
+   words in its title); the facts line's "…: all n" disclosure lists every route. */
+@media (min-width: 721px) {
+  .verdict-list { display: inline-block; max-width: min(100%, 40rem); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
+}
+.verdict-routes > summary { cursor: pointer; text-decoration: underline; text-underline-offset: 0.2em; }
+.verdict-routes[open] { flex-basis: 100%; }
+.verdict-routes .route-list { margin-top: var(--space-1); color: var(--ink); }
+.verdict-facts .verdict-routes-item:has(.verdict-routes[open]) { flex-basis: 100%; }
 
 .view-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin: var(--space-4) 0 0; }
 .view-switch { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--steel); background: var(--paper-raised); }
@@ -1606,11 +1615,20 @@ img, svg, video, canvas { max-width: 100%; }
 }
 @media (min-width: 721px) {
   @supports selector(::details-content) {
-    .view-options { display: contents; }
-    .view-options > summary { display: none; }
-    .view-options::details-content { content-visibility: visible; display: contents; }
-    .view-options-body, .view-options:not([open]) > .view-options-body { display: contents; }
+    .view-options:not(.view-options-disclosure) { display: contents; }
+    .view-options:not(.view-options-disclosure) > summary { display: none; }
+    .view-options:not(.view-options-disclosure)::details-content { content-visibility: visible; display: contents; }
+    .view-options:not(.view-options-disclosure) > .view-options-body { display: contents; }
   }
+}
+/* .view-options-disclosure (fix-round-2-judged): a View options that stays a closed disclosure at every
+   width, so a view whose options would fill the first desktop screen (the States table's all-states view)
+   shows its data first. Open at 721 px and wider, its body is the bar's full width and lays its parts out
+   in rows as the inline bar did. Keyboard: its summary is the Tab stop; the controls follow when open. */
+@media (min-width: 721px) {
+  .view-options-disclosure { flex: 0 1 auto; min-width: 0; border: 1px solid var(--hair); background: var(--paper); }
+  .view-options-disclosure[open] { flex-basis: 100%; }
+  .view-options-disclosure > .view-options-body { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; padding: var(--space-2) 0.6rem 0.6rem; }
 }
 
 /* Table to card */

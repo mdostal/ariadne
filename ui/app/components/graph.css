@@ -201,6 +201,18 @@
 .graph-identity { margin: 0; flex-basis: 100%; overflow-wrap: anywhere; }
 .graph-controls .view-options-body { align-items: flex-start; }
 
+/* fix-round-2-judged: the graph starts on the first desktop screen. From 721 px the verdict's facts line
+   and Copy link share one row under the sentence, and the controls bar packs its parts into rows (the
+   identity line with the hotspots, then the inferred toggle with a closed Explore) instead of one part
+   per row. An open Explore still takes its own full row. */
+@media (min-width: 721px) {
+  .graph-verdict-wide .view-verdict { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-4); margin-block: 0; padding-block: var(--space-3); }
+  .graph-verdict-wide .verdict-sentence { grid-column: 1 / -1; }
+  .graph-controls :is(.graph-identity, .hotspots) { flex-basis: auto; }
+  .graph-controls .graph-explore:not([open]) { flex-basis: auto; border-top: 0; padding-top: 0; }
+  .graph-controls { row-gap: var(--space-2); padding-block: var(--space-3); }
+}
+
 /* The map pane: its toolbar above the canvas, its status lines under it. */
 .graph-canvas-wrap { display: flex; flex-direction: column; gap: 0.5rem; }
 .graph-map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
