@@ -937,9 +937,10 @@ details:not([open]) > :not(summary) { display: none; }
 .verdict-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--steel-text); font-size: var(--text-sm); }
 .verdict-facts li { display: inline-flex; align-items: center; gap: var(--space-1); }
 .verdict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-/* A route list in a verdict (fix-round-2-judged): one line from 721 px, cut with an ellipsis (the whole
-   words in its title); the facts line's "…: all n" disclosure lists every route. */
-@media (min-width: 721px) {
+/* A route list in a verdict (fix-round-2-judged): one line at desktop (1101 px and wider), cut with an
+   ellipsis (the whole words in its title); the facts line's "…: all n" disclosure lists every route.
+   Narrower, the words wrap as before (a title is no way to read cut text with a touch pointer, check 10). */
+@media (min-width: 1101px) {
   .verdict-list { display: inline-block; max-width: min(100%, 40rem); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
 }
 .verdict-routes > summary { cursor: pointer; text-decoration: underline; text-underline-offset: 0.2em; }
@@ -1613,7 +1614,7 @@ img, svg, video, canvas { max-width: 100%; }
   .view-options-body .member-tabs ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
   .view-options-body .member-tabs .tab { width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
-@media (min-width: 721px) and (max-width: 1100px) {
+@media (min-width: 721px) {
   @supports selector(::details-content) {
     .view-options { display: contents; }
     .view-options > summary { display: none; }
@@ -1621,23 +1622,20 @@ img, svg, video, canvas { max-width: 100%; }
     .view-options-body, .view-options:not([open]) > .view-options-body { display: contents; }
   }
 }
-@media (min-width: 1101px) {
-  @supports selector(::details-content) {
-    .view-options:not(.view-options-disclosure) { display: contents; }
-    .view-options:not(.view-options-disclosure) > summary { display: none; }
-    .view-options:not(.view-options-disclosure)::details-content { content-visibility: visible; display: contents; }
-    .view-options:not(.view-options-disclosure) > .view-options-body { display: contents; }
-  }
-}
-/* .view-options-disclosure (fix-round-2-judged): a View options that stays a closed disclosure at desktop
-   too (1101 px and wider), so a view whose options would fill the first desktop screen (the States table's
+/* .view-options-disclosure (fix-round-2-judged): a View options that is a disclosure again at desktop
+   (1101 px and wider), so a view whose options would fill the first desktop screen (the States table's
    all-states view) shows its data first; from 721 to 1100 px it is inline like every View options
-   (addendum 5.2). Open at desktop, its body is the bar's full width and lays its parts out in rows as the
-   inline bar did. Keyboard: its summary is the Tab stop; the controls follow when open. */
+   (addendum 5.2). The inline rules above stay one block at 721 px (shell.all.tablet-layout-condition);
+   these undo them for this class without display: none or content-visibility: its summary shows, and a
+   closed body takes no room and is hidden (visibility, so nothing in it takes focus or is read). Open, the
+   body is the bar's full width and lays its parts out in rows as the inline bar did. Keyboard: the
+   summary is the Tab stop; the controls follow when it is open. */
 @media (min-width: 1101px) {
-  .view-options-disclosure { flex: 0 1 auto; min-width: 0; border: 1px solid var(--hair); background: var(--paper); }
-  .view-options-disclosure[open] { flex-basis: 100%; }
-  .view-options-disclosure > .view-options-body { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; padding: var(--space-2) 0.6rem 0.6rem; }
+  .view-options.view-options-disclosure { display: block; flex: 0 1 auto; min-width: 0; border: 1px solid var(--hair); background: var(--paper); }
+  .view-options.view-options-disclosure[open] { flex-basis: 100%; }
+  .view-options.view-options-disclosure > summary { display: block; }
+  .view-options.view-options-disclosure > .view-options-body { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; padding: var(--space-2) 0.6rem 0.6rem; }
+  .view-options.view-options-disclosure:not([open]) > .view-options-body { visibility: hidden; height: 0; overflow: hidden; padding: 0; }
 }
 
 /* Table to card */

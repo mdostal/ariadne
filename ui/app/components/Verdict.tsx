@@ -4,7 +4,7 @@
 // parts, never by parsing text. Crawled text (routes, titles, flow names) is a React text node only.
 //
 // A route-list part (fix-round-2-judged; part.list) keeps its words in the sentence, capped to one line
-// from 721 px (globals.css .verdict-list: an ellipsis, the whole words in its title). When the cap may hide
+// at desktop, 1101 px and wider (globals.css .verdict-list: an ellipsis, the whole words in its title). When the cap may hide
 // something (more than three routes, or long words), the facts line adds a disclosure that lists every route,
 // so nothing is lost.
 import type { ReactNode } from "react";

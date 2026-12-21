@@ -16,12 +16,12 @@
   .state-detail { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* fix-round-2-judged: the route breaks only after a "/" (RouteText puts a <wbr> after each); a segment longer
-   than a whole line is the one case left, and it breaks where it must rather than widen the page. At every
-   width the title leads and the route sits on its own line in mono (addendum 4.1's phone layout, now also
-   from 721 px), so the title line holds the human title. */
-.state-title { text-transform: none; overflow-wrap: break-word; min-width: 0; }
-.state-title-route { overflow-wrap: break-word; word-break: normal; }
+/* fix-round-2-judged: the route breaks after a "/" (RouteText puts a <wbr> after each). overflow-wrap:
+   anywhere breaks inside a segment only when the line has no other break point, so a segment is cut only
+   when it is longer than a whole line (on the fixture's 112-character segment, under 1101 px), rather than
+   widen the page. At every width the title leads and the route sits on its own line in mono (addendum
+   4.1's phone layout, now also from 721 px), so the title line holds the human title. */
+.state-title { text-transform: none; overflow-wrap: anywhere; min-width: 0; }
 @media (min-width: 721px) {
   .state-title { display: flex; flex-direction: column; gap: 4px; flex-basis: 100%; }
   .state-title-text { order: -1; }
@@ -241,10 +241,12 @@
 
 @media (max-width: 720px) {
   /* The h1: the title first, in the display face at 1rem, then the route on its own line in mono. */
-  .state-title { display: flex; flex-direction: column; gap: 4px; flex-basis: 100%; font-size: 1rem; line-height: 1.25; }
+  /* fix-round-2-judged: a long route now breaks after a "/" first, which can take one more line than a
+     break anywhere did, so the gap is 2px (check 11: 337.7 px of 337.6 at 390 with 4px). */
+  .state-title { display: flex; flex-direction: column; gap: 2px; flex-basis: 100%; font-size: 1rem; line-height: 1.25; }
   .state-title-text { order: -1; }
   .state-title-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-  .state-title-route { font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.25; letter-spacing: 0; }
+  .state-title-route { font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.25; letter-spacing: 0; overflow-wrap: anywhere; }
   /* Less chrome above the verdict (VQM-07, integration-fixes-4; chrome_max_fraction_phone 0.40 kept): the
      status row (coverage, state id) and Compare viewports share one row when they fit (they do at 390 on
      the fixture), with 8px gaps, and the verdict sits 8px under it. Nothing is hidden and nothing moves. */

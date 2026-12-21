@@ -418,15 +418,17 @@ assertion("polish.scroll-room", SIZES, async (page, size) => {
   // An in-page jump to an id low on the States page, then a keyboard move back up to a link above the window.
   await open(page, statesAll());
   const id = await page.evaluate(() => {
-    // The lowest target on the page that the page can still scroll to the top of the window.
+    // The lowest target on the page that the page can still scroll to the top of the window. From the
+    // window's middle down (it was its lowest quarter): fix-round-2-judged moved the table, the page's
+    // last ids, up into the first desktop screen.
     const room = document.documentElement.scrollHeight - window.innerHeight;
     const ids = [...document.querySelectorAll("main [id]")].filter((e) => {
       const top = e.getBoundingClientRect().top + window.scrollY;
-      return e.getBoundingClientRect().height > 0 && top > window.innerHeight * 0.75 && top < room;
+      return e.getBoundingClientRect().height > 0 && top > window.innerHeight * 0.5 && top < room;
     });
     return ids.at(-1)?.id ?? null;
   });
-  expect(id, "the States page has a jump target below the first screen").toBeTruthy();
+  expect(id, "the States page has a jump target in the lower half of the first screen or below").toBeTruthy();
   await page.evaluate((i) => { location.hash = `#${i}`; }, id!);
   await page.waitForTimeout(100);
   const targetTop = await page.locator(`[id="${id}"]`).evaluate((e) => e.getBoundingClientRect().top);

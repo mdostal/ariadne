@@ -41,7 +41,9 @@ export function ReturnFocus() {
       const button = form?.querySelector<HTMLElement>("button[type=submit]") ?? null;
       if (button) {
         const closed = button.closest("details");
-        if (closed && !closed.open && button.getClientRects().length === 0) closed.open = true;
+        // Hidden in a closed View options: on a phone (content-visibility) or, for .view-options-disclosure,
+        // at desktop (visibility; fix-round-2-judged). Inline at 721 px and wider, it is visible and left as is.
+        if (closed && !closed.open && !button.checkVisibility({ visibilityProperty: true })) closed.open = true;
         button.focus();
       }
     }
