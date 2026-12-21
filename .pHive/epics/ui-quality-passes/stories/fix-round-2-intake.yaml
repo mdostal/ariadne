@@ -1,7 +1,13 @@
 id: fix-round-2-intake
 epic: ui-quality-passes
 title: Round-2 intake that takes only failed checks and open confirmed blocker and major findings, closes round-1 findings on evidence and fills at most six placeholders
-status: pending
+status: skipped
+skipped:
+  date: "2026-12-20"
+  reason: >-
+    Owner decision 2026-12-20: no second fix round. The fix-r2-01 to fix-r2-06 placeholders were never written and
+    count as closed. Open blocker and major findings of the collapsed grade (docs/ui-quality/grade-before-after.md)
+    are listed there with a suggested fix each, for triage.
 complexity: low
 methodology: bdd
 step: 8

@@ -1,7 +1,20 @@
 id: final-grade-scorecard
 epic: ui-quality-passes
 title: Final capture, one judging session of the final build at the baseline's image keys (decision 32), the before-and-after scorecard, the design of record and the closing of findings
-status: pending
+status: partial
+partial:
+  date: "2026-12-20"
+  reason: >-
+    Collapsed run (owner decision 2026-12-20; docs/ui-quality/grade-before-after.md). Final build bbe6377 built and
+    captured (436 of 436 images), triage list docs/ui-quality/scorecard-final.triage.json (the baseline's keys and
+    criteria plus home/loaded/phone). Session final-grade-scorecard-20261221T010817Z-65fb0632 judged the
+    calibration set (recal: 0 status changes, inside tolerance, usable_if holds) and 18 desktop images, then
+    stopped (exit 4, child-timeout) when the host was paused 19:45-20:03; scorecard.ts refuses it, so no
+    scorecard-final file exists. The 18 desktop pairs and the open blocker and major findings are in
+    grade-before-after.md as a provisional result. Not done: the phone grade, the scorecard files, the design of
+    record images, findings.json closure, the README section and the SimMan PR state checks. Ledger: USD 23.10
+    settled (estimated) against USD 4.02 measured; the lane cap of USD 20 on the ledger is used up.
+  resume_when: "the owner or orchestrator approves the spend of a re-run of both sessions (about USD 10.8 measured)"
 complexity: medium
 methodology: bdd
 step: 9
