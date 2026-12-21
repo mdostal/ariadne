@@ -152,13 +152,34 @@ export async function exceptEquivalents(page: Page, violations: { id: string; no
   return { violations: kept.length > 0 ? [...rest, { id: ts.id, nodes: kept }] : rest, excepted };
 }
 
-/** Check 7 on one page state: the violations per scheme, after the view's declared equivalents. */
-async function check7(page: Page, base: string, ps: PageState, out: Record<Scheme, string[]>, equivalents: readonly Equivalent[], notes: string[]): Promise<void> {
+/**
+ * What check 7 scans on a guide view (integration-fixes-6): the guide card and whatever else the guide client
+ * puts on the host page, read from the client's own list of its UI (OWN_UI in src/guide-client/guide.js), so
+ * the two cannot drift apart. The host page around the card is the fixture app, not Ariadne: its nav links,
+ * menu button and missing html lang are not what the guide-card check is about. Route views scan the whole page.
+ */
+export function guideScope(source = fs.readFileSync(path.resolve(__dirname, "..", "..", "..", "src", "guide-client", "guide.js"), "utf8")): string[] {
+  const m = /var OWN_UI = \[(.*)\];/.exec(source);
+  const list = m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : [];
+  if (list.length === 0) throw new Error("src/guide-client/guide.js names no OWN_UI list: the guide card's scan scope is unknown");
+  return list;
+}
+
+/** Check 7 on one page state: the violations per scheme, after the view's declared equivalents. `scope` limits the scan (guideScope). */
+async function check7(page: Page, base: string, ps: PageState, out: Record<Scheme, string[]>, equivalents: readonly Equivalent[], notes: string[], scope?: readonly string[]): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
   await open(page, base, ps);
+  if (scope) {
+    // axe refuses an include context that matches nothing; say what is missing instead.
+    const found = await page.evaluate((sels) => sels.some((sel) => document.querySelector(sel) !== null), [...scope]);
+    if (!found) {
+      for (const scheme of SCHEMES) out[scheme].push(`${ps.name}: nothing on the page matches ${scope.join(", ")}, so there is nothing to scan`);
+      return;
+    }
+  }
   for (const scheme of SCHEMES) {
     await page.emulateMedia({ colorScheme: scheme });
-    const { violations, excepted } = await exceptEquivalents(page, await axe(page, AXE_TAGS_WCAG22), equivalents);
+    const { violations, excepted } = await exceptEquivalents(page, await axe(page, AXE_TAGS_WCAG22, scope), equivalents);
     if (excepted.length > 0) notes.push(`${ps.name} (${scheme}): ${excepted.length} target-size node(s) excepted through a declared equivalent`);
     for (const v of violations) out[scheme].push(`${ps.name}: ${v.id} at ${v.nodes.slice(0, 3).join(", ")}${v.nodes.length > 3 ? ` (+${v.nodes.length - 3})` : ""}`);
   }
@@ -255,7 +276,9 @@ for (const view of inputs.views) {
           const found: Record<Scheme, string[]> = { light: [], dark: [] };
           const equivalents = view.exceptions.filter((e) => e.rule === "equivalent").map((e) => ({ selector: e.selector, mirror: e.mirror }));
           const notes: string[] = [];
-          for (const ps of states) await check7(page, base, ps, found, equivalents, notes);
+          const scope = view.kind === "guide" ? guideScope() : undefined;
+          if (scope) testInfo.annotations.push({ type: "scope", description: `axe scans ${scope.join(", ")} only (the guide's own UI; the host page is the fixture app)` });
+          for (const ps of states) await check7(page, base, ps, found, equivalents, notes, scope);
           for (const note of notes) testInfo.annotations.push({ type: "equivalent", description: note });
           const errors: string[] = [];
           for (const scheme of SCHEMES) {
@@ -438,5 +461,28 @@ test.describe("C8 rule and null thresholds (unit)", { tag: "@desktop" }, () => {
       expect.stringMatching(/set\.check-8\.json: fix_story "some-other-story" is not a Step 6 story or intake/),
       expect.stringMatching(/features\.check-1\.json: only check 7 depends on the colour scheme/),
     ]));
+  });
+
+  test("guide-card check 7 scans the guide's own UI: a violation in the card is caught, the host page's are not", async ({ page }) => {
+    const scope = guideScope();
+    expect(scope).toEqual(['[data-ariadne-guide]', ".driver-popover", ".driver-overlay"]);
+    expect(() => guideScope("var nothing = [];")).toThrow(/names no OWN_UI list/);
+    // A host page with the faults the fixture app has (no html lang, small nav links, an unnamed menu
+    // button), and a guide card with a planted fault of its own: a button with no name.
+    const host = (card: string) => `<!doctype html><html><head><title>host</title></head><body>
+      <nav><a href="#a" style="font-size:8px">a</a><a href="#b" style="font-size:8px">b</a><button id="menu-btn" style="width:8px;height:8px"></button></nav>
+      <main><h1>Host</h1></main>${card}</body></html>`;
+    const card = (button: string) => `<div data-ariadne-guide="ring"></div><div data-ariadne-guide="card" role="dialog" aria-label="Guide">
+      <div>Step 1 of 2</div><div>Open the menu</div>${button}</div>`;
+    await page.setContent(host(card('<button type="button"></button>')));
+    const whole = (await axe(page, AXE_TAGS_WCAG22)).map((v) => v.id);
+    expect(whole, "control: the whole page shows the host's faults").toEqual(expect.arrayContaining(["html-has-lang", "button-name"]));
+    const scoped = await axe(page, AXE_TAGS_WCAG22, scope);
+    expect(scoped.map((v) => v.id), "scoped: the card's own fault").toEqual(["button-name"]);
+    expect(scoped[0].nodes, "scoped: one node").toHaveLength(1);
+    const inCard = await page.evaluate((sel) => document.querySelector(sel)?.closest('[data-ariadne-guide="card"]') != null, scoped[0].nodes[0]);
+    expect(inCard, `scoped: the flagged node ${scoped[0].nodes[0]} is the card's button, not #menu-btn`).toBe(true);
+    await page.setContent(host(card('<button type="button">Next</button>')));
+    expect(await axe(page, AXE_TAGS_WCAG22, scope), "scoped, the card fixed: nothing left, the host's faults are out of scope").toEqual([]);
   });
 });

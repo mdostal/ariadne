@@ -1274,6 +1274,17 @@ html { scroll-padding-top: 4.5rem; }
 }
 /* ---------- end integration-fixes-2 ---------- */
 
+/* ---------- integration-fixes-6: the crawl set page (one block) ----------
+   Phone layout: less chrome above the set verdict, which check 11 counts as primary (set.yaml; 0.40 kept).
+   8 px between regions and in the title row, and no extra margin around the meta line and the verdict.
+   Nothing is hidden: the back link already folds under the set tabs (above). Verdict 396.8 -> 332.8 px. */
+@media (max-width: 720px) {
+  .page:has(> .members-panel) { gap: var(--space-2); }
+  .page:has(> .members-panel) > .title-row { gap: var(--space-2); }
+  .page:has(> .members-panel) > :is(.meta-line, .view-verdict) { margin: 0; }
+}
+/* ---------- end integration-fixes-6 ---------- */
+
 /* ---------- A's reflow rules: every block picks its layout from its own width ---------- */
 .page > * { min-width: 0; }
 /* Containers are blocks whose width never comes from their content; a sheet is never inside one (layout

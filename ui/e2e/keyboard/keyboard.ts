@@ -52,7 +52,8 @@ export const KEYBOARD_RUNS = {
   // view and test id, so two specs must not assert different actions under one run: the Re-measure
   // write keeps focus today while the sort loses it. measure.spec.ts asserts the write in a plain test.
   // Likewise set keyboard.focus-after-action is Cancel -> Run again only; Measure set keeping focus is a
-  // plain test in measure.spec.ts, so the expected Cancel failure cannot hide a regression there.
+  // plain test in measure.spec.ts, so a Cancel failure cannot hide a regression there (Cancel keeps focus
+  // since integration-fixes-6; its C8 file is deleted).
   measure: { "states-table": ["keyboard.tab-order", "keyboard.focus-visible", "keyboard.no-trap"], set: KEYBOARD_CHECKS },
 } as const satisfies Record<string, Partial<Record<(typeof C1_VIEWS)[number], readonly KeyboardCheck[]>>>;
 export type KeyboardSpec = keyof typeof KEYBOARD_RUNS;

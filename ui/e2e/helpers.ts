@@ -119,14 +119,18 @@ export const AXE_TAGS_WCAG22 = [...AXE_TAGS, "wcag22aa"] as const;
 
 /**
  * An axe scan; returns the violations (id and target) for a readable assertion. `tags` defaults to the
- * existing suite's list, AXE_TAGS; the sandbox sweep passes AXE_TAGS_WCAG22.
+ * existing suite's list, AXE_TAGS; the sandbox sweep passes AXE_TAGS_WCAG22. `include`, when given, scopes
+ * the scan to the elements those selectors match (axe's include context; page-level rules such as
+ * html-has-lang then do not run): the sweep scans only the guide card over a host page that is not ours.
  */
-export async function axe(page: Page, tags: readonly string[] = AXE_TAGS): Promise<{ id: string; nodes: string[] }[]> {
+export async function axe(page: Page, tags: readonly string[] = AXE_TAGS, include?: readonly string[]): Promise<{ id: string; nodes: string[] }[]> {
   // Next streams <title> in its own Suspense boundary, so under load it can land after the body is
   // visible; scanning first fails document-title on a race, not on the page. Wait for it briefly, and
   // let axe report a page that really has no title.
   await page.waitForFunction(() => document.title.trim() !== "", null, { timeout: 10_000 }).catch(() => {});
-  const result = await new AxeBuilder({ page }).withTags([...tags]).analyze();
+  let builder = new AxeBuilder({ page }).withTags([...tags]);
+  for (const sel of include ?? []) builder = builder.include(sel);
+  const result = await builder.analyze();
   axeTotal += result.violations.length;
   return result.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(" ")) }));
 }
