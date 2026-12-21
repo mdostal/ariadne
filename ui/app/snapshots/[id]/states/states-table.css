@@ -82,6 +82,12 @@
   #states-table th[scope="row"] { box-sizing: border-box; width: 16rem; min-width: 10rem; max-width: 16rem; }
 }
 
+/* Desktop: the Route column keeps at least 10rem too. The route cell wraps anywhere (globals.css), so
+   without a floor the table squeezes it to a few characters ("/repor ts") while Title has room. */
+@media (min-width: 1101px) {
+  #states-table th[scope="row"] { min-width: 10rem; }
+}
+
 /* Target sizes: rows 44px tall and "Compare viewports" a 44px link. */
 @media (max-width: 720px), (pointer: coarse) {
   #states-table tbody tr { height: 2.75rem; }
