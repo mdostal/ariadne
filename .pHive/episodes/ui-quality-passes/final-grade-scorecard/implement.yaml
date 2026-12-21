@@ -1,0 +1,30 @@
+step_id: implement
+status: partial
+timestamp: "2026-12-20T20:40:00-06:00"
+lane: uqf2 (branch uqf/lane2, from bbe6377)
+spec: "Collapsed run of baseline-first-grade, regrade-round-1 and final-grade-scorecard (owner decision 2026-12-20): one judged before-and-after comparison"
+what_ran:
+  - "Builds: scripts/ui-sandbox.sh build at bbe6377 (34 s) and at 8402e78 (30 s). 8402e78 is a commit with exactly the tree of 4a8ab68 (parent 4a8ab68, branch uqf/baseline-4a8ab68-tree), made because the capture root is named after the build SHA and captures/4a8ab68 already holds the 2026-12-03 capture. seed at each made derived/88105fd5.../<sha>."
+  - "SimMan pin worktree /pantheon/code/worktrees/simman/pin-b260b74 had no node_modules/.uiq-package-lock.sha256: npm ci --ignore-scripts (PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1) and the marker written, as simman-smoke.ts step 1 does."
+  - "Look instances with viewer and guide on 3310 (bbe6377) and 3312 (8402e78); capture.ts on both in parallel: after 436/436, before 434/436 (home/loaded/phone failed: the unfixed home is taller than the 12 stitched stops). Both instances stopped and their folders deleted."
+  - "Triage: ariadne check --triage --capture-index (before with the C8 files of 4a8ab68; after with an empty C8 folder and --earlier the before list): 22+21 and 22+22 images, the same keys and criteria."
+  - "Judge: judge-session.ts walk mode with --triage and --set, key by --key-ref (the shared Gemini entry), stories baseline-first-grade and final-grade-scorecard, run in parallel. Projections 5.63 and 5.70 (stop line 6.50), reservations 8.19 and 8.27."
+results:
+  - "Both sessions judged the 55 calibration images and 18 desktop images, then stopped with exit 4 (child-timeout, judge-18 over 600 s) when the host was paused 19:45:06-20:03:31 (podman pause/unpause in the journal)."
+  - "calibration-table.ts --recal on both: 0 status changes, inside tolerance 3, usable_if holds; no injection pair differed."
+  - "scorecard.ts refuses sessions with exit other than 0: no scorecard files. Provisional 18-pair desktop comparison and the after findings in docs/ui-quality/grade-before-after.md."
+spend:
+  measured_usd: 8.080115
+  ledger_usd_this_lane: 46.2
+  ledger_total_after: 60.684418
+  note: "walk mode settles a session with one unmeasured invocation as wholly estimated (calls x max_cost_per_call_usd = 385 x 0.06 = 23.10 each); tile mode splits it (settleSplit). The lane cap (USD 20, on the ledger) is used up, so no re-run was started."
+committed:
+  - docs/ui-quality/grade-before-after.md
+  - docs/ui-quality/scorecard-baseline.triage.json
+  - docs/ui-quality/scorecard-final.triage.json
+  - docs/ui-quality/spend-ledger.jsonl (ledger.ts copy; 6 added lines, none changed)
+  - "story statuses: baseline-first-grade and final-grade-scorecard partial; regrade-round-1, fix-round-1-intake, fix-round-2-intake skipped"
+left_for_later:
+  - "Re-run both sessions (about USD 10.8 measured), then recal and scorecard.ts --kind final and --kind baseline."
+  - "Walk mode should settle like tile mode (settleSplit) so a host pause does not hold USD 38 of the ceiling."
+  - "Keep branch uqf/baseline-4a8ab68-tree: the before capture root and build are named after its commit."
