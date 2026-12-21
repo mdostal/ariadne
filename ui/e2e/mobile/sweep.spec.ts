@@ -159,7 +159,7 @@ export async function exceptEquivalents(page: Page, violations: { id: string; no
  * menu button and missing html lang are not what the guide-card check is about. Route views scan the whole page.
  */
 export function guideScope(source = fs.readFileSync(path.resolve(__dirname, "..", "..", "..", "src", "guide-client", "guide.js"), "utf8")): string[] {
-  const m = /var OWN_UI = \[([^\]]*)\];/.exec(source);
+  const m = /var OWN_UI = \[(.*)\];/.exec(source);
   const list = m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : [];
   if (list.length === 0) throw new Error("src/guide-client/guide.js names no OWN_UI list: the guide card's scan scope is unknown");
   return list;
@@ -479,7 +479,9 @@ test.describe("C8 rule and null thresholds (unit)", { tag: "@desktop" }, () => {
     expect(whole, "control: the whole page shows the host's faults").toEqual(expect.arrayContaining(["html-has-lang", "button-name"]));
     const scoped = await axe(page, AXE_TAGS_WCAG22, scope);
     expect(scoped.map((v) => v.id), "scoped: the card's own fault").toEqual(["button-name"]);
-    expect(scoped[0].nodes, "scoped: only the card's button, not #menu-btn").toEqual(['[data-ariadne-guide="card"] > button']);
+    expect(scoped[0].nodes, "scoped: one node").toHaveLength(1);
+    const inCard = await page.evaluate((sel) => document.querySelector(sel)?.closest('[data-ariadne-guide="card"]') != null, scoped[0].nodes[0]);
+    expect(inCard, `scoped: the flagged node ${scoped[0].nodes[0]} is the card's button, not #menu-btn`).toBe(true);
     await page.setContent(host(card('<button type="button">Next</button>')));
     expect(await axe(page, AXE_TAGS_WCAG22, scope), "scoped, the card fixed: nothing left, the host's faults are out of scope").toEqual([]);
   });
