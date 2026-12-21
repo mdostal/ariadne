@@ -1627,7 +1627,7 @@ img, svg, video, canvas { max-width: 100%; }
    all-states view) shows its data first; from 721 to 1100 px it is inline like every View options
    (addendum 5.2). The inline rules above stay one block at 721 px (shell.all.tablet-layout-condition);
    these undo them for this class without display: none or content-visibility: its summary shows, and a
-   closed body takes no room and is hidden (visibility, so nothing in it takes focus or is read). Open, the
+   closed body takes no room (no width either, so the legend keeps its place beside the summary) and is hidden (visibility, so nothing in it takes focus or is read). Open, the
    body is the bar's full width and lays its parts out in rows as the inline bar did. Keyboard: the
    summary is the Tab stop; the controls follow when it is open. */
 @media (min-width: 1101px) {
@@ -1635,7 +1635,7 @@ img, svg, video, canvas { max-width: 100%; }
   .view-options.view-options-disclosure[open] { flex-basis: 100%; }
   .view-options.view-options-disclosure > summary { display: block; }
   .view-options.view-options-disclosure > .view-options-body { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; padding: var(--space-2) 0.6rem 0.6rem; }
-  .view-options.view-options-disclosure:not([open]) > .view-options-body { visibility: hidden; height: 0; overflow: hidden; padding: 0; }
+  .view-options.view-options-disclosure:not([open]) > .view-options-body { visibility: hidden; width: 0; height: 0; overflow: hidden; padding: 0; }
 }
 
 /* Table to card */
