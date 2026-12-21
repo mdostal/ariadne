@@ -48,6 +48,12 @@
 .tile-families { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.2rem; font-family: var(--font-mono); font-size: 0.8rem; }
 .tile-families li { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
 
+/* fix-round-2-judged: at desktop the tiles share one row (they wrapped to two, 3 + 1, and left only the
+   Completeness table's header on the first screen at 1440x900). */
+@media (min-width: 1101px) {
+  .overview-tile { flex: 1 1 12rem; max-width: none; }
+}
+
 .coverage-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; font-family: var(--font-mono); font-size: 0.85rem; }
 .coverage-line .overview-field-label { margin-right: 0.2rem; }
 .coverage-line-item { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }

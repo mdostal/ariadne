@@ -108,9 +108,62 @@
     };
   }
 
+  // The host page's controls the card should not cover (fix-round-2-judged: on the fixture host it covered
+  // the Email field and "Get started" under "Open menu").
+  var CONTROLS = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[tabindex]:not([tabindex="-1"])';
+
+  /** The viewport boxes of the visible host controls other than `target` (and its own parts), inside the viewport. */
+  function controlBoxes(target) {
+    var out = [];
+    var list = document.querySelectorAll(CONTROLS);
+    for (var i = 0; i < list.length && out.length < 400; i++) {
+      var el = list[i];
+      if (el === target || target.contains(el) || el.contains(target) || el.closest(OWN_UI.join(','))) continue;
+      var b = el.getBoundingClientRect();
+      if (b.width <= 0 || b.height <= 0 || b.bottom < 0 || b.top > window.innerHeight || b.right < 0 || b.left > window.innerWidth) continue;
+      out.push(b);
+    }
+    return out;
+  }
+
+  /**
+   * Where the card goes, in viewport coordinates: below the target, else beside it (right, then left),
+   * else above it, each moved past the host controls it would cover while it stays in the viewport; with
+   * no free spot, below (or above when below does not fit), as before. A free spot keeps 8 px from the edges.
+   */
+  function cardSpot(r, w, h, boxes) {
+    var vw = window.innerWidth, vh = window.innerHeight, gap = 12;
+    var clampX = function (x) { return Math.max(8, Math.min(x, vw - w - 8)); };
+    var hit = function (x, y) {
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i];
+        if (x < b.right + 4 && x + w > b.left - 4 && y < b.bottom + 4 && y + h > b.top - 4) return b;
+      }
+      return null;
+    };
+    // Slides a spot along one axis past what it covers; null when it leaves the viewport first.
+    var slide = function (x, y, dx, dy) {
+      for (var k = 0; k < 40; k++) {
+        if (x < 8 || y < 8 || x + w > vw - 8 || y + h > vh - 8) return null;
+        var b = hit(x, y);
+        if (!b) return { x: x, y: y };
+        if (dy > 0) y = b.bottom + 8;
+        else if (dy < 0) y = b.top - h - 8;
+        else if (dx > 0) x = b.right + 8;
+        else x = b.left - w - 8;
+      }
+      return null;
+    };
+    return slide(clampX(r.left), r.bottom + gap, 0, 1) ||
+      slide(r.right + gap, Math.max(8, r.top), 0, 1) ||
+      slide(r.left - w - gap, Math.max(8, r.top), 0, 1) ||
+      slide(clampX(r.left), r.top - h - gap, 0, -1) ||
+      { x: clampX(r.left), y: r.bottom + gap + h < vh ? r.bottom + gap : r.top - h - gap };
+  }
+
   /** Built-in: a ring around the element (clicks pass through) and a small card. */
   function builtinHighlighter(onClose, text) {
-    var ring = null, card = null, target = null, raf = 0;
+    var ring = null, card = null, target = null, raf = 0, lastKey = '', spot = null, frames = 0;
     function place() {
       if (!ring) return;
       if (target) {
@@ -122,9 +175,17 @@
         ring.style.top = (r.top + window.scrollY - 6) + 'px';
         ring.style.width = Math.max(0, x1 - x0) + 'px';
         ring.style.height = (r.height + 12) + 'px';
-        var below = r.bottom + 12 + card.offsetHeight < window.innerHeight;
-        card.style.left = Math.max(8, Math.min(r.left + window.scrollX, window.scrollX + window.innerWidth - card.offsetWidth - 8)) + 'px';
-        card.style.top = (below ? r.bottom + window.scrollY + 12 : r.top + window.scrollY - card.offsetHeight - 12) + 'px';
+        // The spot is worked out again when the target, the viewport or the card changes, and twice a
+        // second for host controls that come and go; not on every frame.
+        var w = card.offsetWidth, h = card.offsetHeight;
+        var key = [r.left, r.top, r.width, r.height, window.innerWidth, window.innerHeight, w, h].join();
+        if (key !== lastKey || !spot || ++frames >= 30) {
+          spot = cardSpot(r, w, h, controlBoxes(target));
+          lastKey = key;
+          frames = 0;
+        }
+        card.style.left = (spot.x + window.scrollX) + 'px';
+        card.style.top = (spot.y + window.scrollY) + 'px';
       } else {
         ring.style.display = 'none';
         card.style.left = (window.scrollX + (window.innerWidth - card.offsetWidth) / 2) + 'px';
@@ -136,7 +197,8 @@
       cancelAnimationFrame(raf);
       if (ring) ring.remove();
       if (card) card.remove();
-      ring = card = target = null;
+      ring = card = target = spot = null;
+      lastKey = '';
     }
     return {
       name: 'builtin',

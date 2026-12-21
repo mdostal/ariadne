@@ -59,6 +59,7 @@ import { ViewportSwitcher, ViewportSwitcherError } from "../../../../components/
 import "../../../../components/ScreenshotOverlay.css";
 import { BackLink } from "@/app/components/BackLink";
 import { Verdict } from "@/app/components/Verdict";
+import { RouteText } from "@/app/components/RouteText";
 import { CopyButton, CopyLink } from "@/app/components/ExportBar";
 import { MeasureButton } from "@/app/components/MeasureButton";
 import { activeMeasureJobFor } from "@/lib/measure";
@@ -434,7 +435,7 @@ export default async function StateDetail({ params, searchParams }: {
         {/* One text in every layout ("route · “title”"); the phone layout shows the title first and the
             route on its own line (mobile addendum 4.1, ScreenshotOverlay.css), without moving the DOM. */}
         <h1 id="page-title" className="state-title" data-state-title>
-          <span className="state-title-route">{route || "(no route)"}</span>
+          <span className="state-title-route">{route ? <RouteText route={route} /> : "(no route)"}</span>
           <span className="state-title-sep"> · </span>
           <span className="state-title-text">“{title}”</span>
         </h1>

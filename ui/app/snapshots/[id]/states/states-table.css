@@ -27,6 +27,12 @@
    their data-col, not by a class. The cells that are not values (STATE_CELL_COLS in page.tsx) are
    listed in each selector. */
 
+/* fix-round-2-judged: the "Not checked" notice and the export buttons on one line above the table; the
+   notice takes the room left of the buttons and both wrap onto two lines only when the width runs out. */
+.table-lead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.table-lead > .notice { flex: 1 1 20rem; }
+.table-lead > .export-bar { margin: 0; }
+
 /* The identity line is the first row of View options at every width (1.7). */
 #states-identity { flex-basis: 100%; margin: 0; }
 
@@ -37,7 +43,7 @@
      column gap alone between the verdict, the view switch, View options and the export bar. */
   .view-verdict:has(+ :is(#states-first-options, #states-view-bar)) { margin-bottom: 0; }
   :is(#states-first-options, #states-view-bar) { margin-top: 0; }
-  #states-options ~ .export-bar { margin-block: 0; }
+  #states-options ~ .table-lead .export-bar { margin-block: 0; }
 
   /* Card order (5.1): route, title, coverage, then the prominent value, "n more values", the rest when
      open (in column order), and "Compare viewports" last. */

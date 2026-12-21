@@ -222,6 +222,8 @@ export async function documentControls(page: Page): Promise<Control[]> {
       }
       // Inside a closed <details> a control is not a Tab stop, unless the page shows the closed body
       // inline: the View options disclosure at 721 px and wider (mobile addendum 1.7, ::details-content).
+      // A .view-options-disclosure (the States table's all-states view, fix-round-2-judged) stays closed at
+      // 1101 px and wider too: its summary is the stop and its controls are not, until it is opened.
       // checkVisibility is false under a closed body that is hidden (content-visibility: hidden).
       return h.checkVisibility({ visibilityProperty: true });
     };

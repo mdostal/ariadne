@@ -1,0 +1,79 @@
+step_id: implement
+status: done
+timestamp: "2026-12-21T06:00:00Z"
+lane: uqf1 (branch uqf/lane1), from d714a61 (every fix and the provisional grade merged)
+spec: the orchestrator's items (no story yaml), from the desktop findings in docs/ui-quality/grade-before-after.md,
+  each read against the after image of /pantheon/scratch/ariadne/ui-quality/captures/bbe6377a…/ first
+commits:
+  - e97da7f first pass on all six items
+  - 29a01ea States table disclosure at desktop only (tablet inline per 5.2), Apply reopens it; compact flow tiles; specs, verdict test
+  - effbdde quality-findings opens View options; measure keyboard list names its summary
+  - 65644ce the 721px View options block kept whole; route keeps anywhere with slash breaks; verdict cap at desktop only; ReturnFocus; polish scroll-room
+  - dc80e28 a closed desktop View options body has no width (legend beside the summary)
+what_changed:
+  - "1 BLOCKER States table, all-states view (desktop): View options is a closed disclosure at 1101 px and wider
+    too (globals.css .view-options-disclosure, undone without display:none or content-visibility, so the
+    shell guards on the one 721px inline block hold); tablet keeps it inline (addendum 5.2). Apply reopens it
+    with Apply focused (ReturnFocus, now opening any closed View options whose button is not visible). The
+    'Not checked' notice and Download CSV / Copy link share one line (.table-lead). Nothing is dropped: the
+    summary names every choice; the legend stays outside. 1440x900: table header 846 -> 641 px, first row
+    965 -> 760 (two rows whole on the first screen, none before)."
+  - "2 MAJOR App graph loaded/partial: a verdict route list is its own part (lib/verdicts.ts Part.list; the
+    sentence is unchanged) and is cut to one line at 1101 px and wider (ellipsis, title); the facts line adds
+    a 'Dead-end routes: all n' / 'Routes not fully explored: all n' disclosure listing every route when the
+    cap may hide some. The verdict's facts and Copy link share a row; the controls bar packs the identity line
+    with the hotspots and the inferred toggle with a closed Explore (two rows, were four). Graph toolbar at
+    1440x900: 684 -> 485 px (loaded), 630 -> 485 (partial)."
+  - "3 MAJOR App overview: the four Structure tiles share one row at 1101 px and wider (were 3 + 1). Completeness
+    header 855 -> 711 px; three rows whole on the first screen (none before)."
+  - "4 MAJOR State detail: RouteText puts a <wbr> after every '/', so overflow-wrap: anywhere breaks a route
+    between segments first; from 721 px the title leads and the route sits on its own mono line (4.1's phone
+    layout, all widths). At 1440 the fixture's route is one unbroken line. Phone: title-route gap 4 -> 2 px to
+    keep check 11 (337.7 of 337.6 px with 4 px)."
+  - "5 (plausible) Flow detail: at 1101 px and wider the three engine tiles and the two counts share one row
+    (labels under the values, values at 1.25rem, Difference unshrunk). Steps header 579 -> 498 px; step 1
+    whole and step 2 begins on the first screen."
+  - "6 guide-card: src/guide-client/guide.js place() picks a spot below the target, else right, left, above,
+    each moved past the host controls it would cover inside the viewport (else the old spot); worked out when
+    the target, viewport or card changes and twice a second, not every frame. Fixture host at 1440 and 390:
+    the card sits under 'Tall page' and covers no control (before: Email, Get started, Tall page)."
+  - "Skipped (design call, as asked): features 'lead each row with the ratio'."
+screenshots: "/pantheon/scratch/ariadne/lanes/uqf1/shots/: before-1440x900-<view>.png (look instance of bbe6377,
+  port 3332; the UI tree equals d714a61), after-1440x900-<view>.png (look instance of dc80e28), views states-table,
+  app-graph-loaded, app-graph-partial, app-overview, state-detail, flow-detail; after-1440x900-states-table-options-open.png;
+  guide card: before-1440x900-guide-card-capture-bbe6377.png (the judged capture), after-1440x900-guide-card.png,
+  after-390x844-guide-card.png."
+tests:
+  - "Main suite, touched views (states-table, quality-findings, scores-curves, graph, app-overview, state-detail,
+    flows, engine-ab, keyboard/*): run 1 192/194 (keyboard/measure tab list, quality-findings needed View
+    options opened: fixed); run 3 on 65644ce 190 passed, 1 failed (the new first-screen test: the closed body
+    still had width; fixed in dc80e28), 3 did not run; run 4 on dc80e28 states-table + quality-findings +
+    keyboard states-table/measure 53/53."
+  - "Guide unit tests (guide-client, guide-client-quality, guide, guide-server): 47/47."
+  - "Guards ui-fold, ui-motion, ui-network-surface, ui-source + ui-quality-manifest + ui-sandbox-config: 126/126.
+    test/ui-verdicts.test.ts 15/15 (one new). Typecheck ui clean."
+  - "Sandbox config, look instance of e97da7f/effbdde (first run, 979 tests with perf): 932 passed, 36 skipped,
+    11 failed: state-detail check-11 at phone (337.7 px of 337.6), shell.all.tablet-layout-condition x3 (the
+    721px View options block had been split), state-detail.phone.h1-compact (wrap became break-word),
+    app-graph check-10 at tablet (the ellipsis cap with a touch pointer), polish.scroll-room (no id left
+    below the first desktop screen on the States table), 4 perf tests (a look instance; perf needs mode perf).
+    All fixed in 65644ce/dc80e28."
+  - "Sandbox config on dc80e28, look instance (port 3333), six size projects: 938 passed, 36 skipped, 0 failed
+    (12.8 min, load about 11-15). The 36 skips as before (viewer/guide not served on this instance, gesture-lazy
+    check-5 at tablet, pager-touch)."
+  - "Viewer/guide views, look instance --with-viewer-guide of dc80e28 (port 3335), --grep
+    viewer-graph|viewer-table|guide-card, every size project: 23/23."
+  - "Perf project on dc80e28: fixture perf instance 4 passed, states-budget refused it (needs synthetic-5000,
+    as before); synthetic-5000 perf instance (port 3336): states-budget 1/1, html_bytes 1,976,618 <= 2,009,632,
+    dom_nodes 12,463 <= 12,882."
+  - "Instances 3332, 3333, 3335, 3336 stopped and their folders deleted; build folders kept (e97da7f, effbdde,
+    65644ce, dc80e28)."
+known_failures:
+  deleted: []
+  added: []
+left_for_later:
+  - "State detail at tablet and phone: the fixture's 112-character route segment is longer than a whole line, so
+    it still breaks inside the segment there (no other way short of a sideways scroll); at 1101 px and wider it
+    fits one line."
+  - "Flow detail: a step row is about 200 px tall, so one step stays whole on the first desktop screen."
+  - "Features (lead each row with the ratio): a design call, not taken."
