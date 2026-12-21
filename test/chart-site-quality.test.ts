@@ -481,13 +481,14 @@ checkTest('viewer-graph: under reduced motion, selecting a node and fitting a fl
 });
 
 test('reduced-motion check: a viewer that animates through cy.animation(...).play() instead is still caught', { timeout: 90_000 }, async () => {
-  // A scratch copy of the site with both cy.animate calls (viewer.js:315 and :445) swapped for
-  // cy.animation({..., duration: 250}).play(); the viewer still animates, so the check must fail.
+  // A scratch copy of the site with both cy.animate calls (select and showFlow in viewer.js) swapped for
+  // cy.animation({..., duration: 250}).play(), with no reduced-motion check; the viewer still animates, so
+  // the check must fail.
   const copy = join(root, 'site-animation-swap');
   cpSync(site, copy, { recursive: true });
   const js = readFileSync(join(copy, 'viewer.js'), 'utf8');
   let swaps = 0;
-  const swapped = js.replace(/cy\.animate\((\{[\s\S]*?\}), \{ duration: 250 \}\)/g, (_all, props: string) => {
+  const swapped = js.replace(/cy\.animate\((\{[\s\S]*?\}), \{ duration: animMs\(250\) \}\)/g, (_all, props: string) => {
     swaps++;
     return `cy.animation(Object.assign(${props}, { duration: 250 })).play()`;
   });
@@ -499,6 +500,197 @@ test('reduced-motion check: a viewer that animates through cy.animation(...).pla
     assert.deepEqual(m.anims, [{ via: 'cy.animation', duration: 250 }, { via: 'cy.animation', duration: 250 }]);
     assert.equal(m.sawMotion, true, 'the canvas sampler saw the motion on its own');
     assert.throws(() => assertNoMotion(m), (e: unknown) => e instanceof assert.AssertionError);
+  });
+});
+
+checkTest('viewer-graph: without reduced motion, selecting a node and fitting a flow still animate for 250 ms', [], async () => {
+  await withViewer('desktop-suite', 'light', {}, async (page) => {
+    assert.equal(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), false);
+    const m = await measureMotion(page);
+    assert.deepEqual(m.anims, [{ via: 'cy.animate', duration: 250 }, { via: 'cy.animate', duration: 250 }]);
+  });
+});
+
+// ---------- story viewer-fixes: the digest-score ramp and its label, tokens, corners, the Dark toggle ----------
+
+/** The mobile addendum's neutral ramp for the digest score (.pHive/design/ariadne-ui-g1/mobile-addendum.md, section 10). */
+const DIGEST_RAMP = {
+  light: ['#a7a7a7', '#919191', '#6f6f6f', '#505050', '#343434'],
+  dark: ['#505050', '#686868', '#898989', '#a8a8a8', '#c7c7c7'],
+} as const;
+const DIGEST_LABEL = 'digest score (uncalibrated)';
+/** The blue ramp the viewer used before viewer-fixes. */
+const OLD_BLUE = ['#86b6ef', '#5598e7', '#2a78d6', '#1c5cab', '#0d366b', '#184f95', '#256abf', '#3987e5', '#6da7ec', '#b7d3f6'];
+const REPO = join(import.meta.dirname, '..');
+const VIEWER_FILES = ['shared.js', 'viewer.js', 'viewer.css', 'index.html'].map((f) => join(REPO, 'src/viewer', f));
+
+/** ui/app/globals.css token values: the light block (`:root,`) and the dark block (prefers-color-scheme: dark). */
+function pantheonTokens(): Record<'light' | 'dark', Record<string, string>> {
+  const css = readFileSync(join(REPO, 'ui/app/globals.css'), 'utf8');
+  const darkAt = css.indexOf('@media (prefers-color-scheme: dark)');
+  const lightAt = css.indexOf('\n:root,');
+  assert.ok(darkAt > 0 && lightAt > 0 && lightAt < darkAt, 'found the light and dark token blocks');
+  const read = (block: string) => Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1]!, m[2]!.toLowerCase()]));
+  return { light: read(css.slice(lightAt, darkAt)), dark: read(css.slice(darkAt, css.indexOf('\n}\n', css.indexOf('\n  }', darkAt)))) };
+}
+
+const hexRgb = (h: string) => `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})`;
+/** Cytoscape writes rgb() without spaces; the DOM with them. */
+const rgb = (c: string) => c.replace(/\s+/g, '').replace(/,/g, ', ');
+
+test('viewer.all.digest-ramp-values: PALETTE.bins is the addendum ramp in both themes, in neither rule (a) palette; no old blue value is left in src/viewer', () => {
+  const S = (globalThis as any).AriadneShared;
+  assert.ok(S, 'shared.js is loaded (through src/chart-site.ts)');
+  assert.deepEqual(S.PALETTE.light.bins, [...DIGEST_RAMP.light]);
+  assert.deepEqual(S.PALETTE.dark.bins, [...DIGEST_RAMP.dark]);
+  assert.deepEqual(S.binColors(CHART_DEFAULTS.scoreBins, 'light'), [...DIGEST_RAMP.light], 'five bins spread over the five steps');
+  assert.deepEqual(S.binColors(CHART_DEFAULTS.scoreBins, 'dark'), [...DIGEST_RAMP.dark]);
+  const tok = pantheonTokens();
+  const ruleA = new Set<string>();
+  for (const th of ['light', 'dark'] as const) {
+    for (const [k, v] of Object.entries(tok[th])) if (/^--(relative-q|score-)\d$/.test(k)) ruleA.add(v);
+  }
+  assert.equal(ruleA.size, 20, 'read both rule (a) palettes in both themes');
+  for (const c of [...DIGEST_RAMP.light, ...DIGEST_RAMP.dark]) assert.ok(!ruleA.has(c), `${c} is a rule (a) palette value`);
+  for (const f of VIEWER_FILES) {
+    const text = readFileSync(f, 'utf8').toLowerCase();
+    for (const c of OLD_BLUE) assert.ok(!text.includes(c), `${relative(REPO, f)} still has ${c}`);
+  }
+});
+
+test('viewer tokens: the custom properties and PALETTE take Pantheon token values in both themes; corners are square', () => {
+  const tok = pantheonTokens();
+  const css = readFileSync(join(REPO, 'src/viewer/viewer.css'), 'utf8');
+  const block = (sel: RegExp) => {
+    const m = css.match(sel);
+    assert.ok(m, `found ${sel}`);
+    return Object.fromEntries([...m[1]!.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((x) => [x[1]!, x[2]!.trim().toLowerCase()]));
+  };
+  const props = { light: block(/^\.viz-root \{([^}]*)\}/m), dark: block(/^:root\[data-theme="dark"\] \.viz-root \{([^}]*)\}/m) };
+  const ROLE: Record<string, string> = {
+    '--surface-1': '--paper', '--surface-2': '--paper-raised', '--border': '--hair', '--text-primary': '--ink',
+    '--text-secondary': '--steel-text', '--accent': '--brass', '--link': '--brass-text', '--error': '--crit-text',
+  };
+  const S = (globalThis as any).AriadneShared;
+  const PAL: Record<string, string> = {
+    surface: '--paper', text: '--ink', muted: '--steel-text', edge: '--steel', section: '--paper-raised', sectionStroke: '--hair', accent: '--brass',
+  };
+  for (const th of ['light', 'dark'] as const) {
+    assert.deepEqual(Object.keys(props[th]).sort(), Object.keys(ROLE).sort(), `${th}: the eight custom properties`);
+    for (const [p, t] of Object.entries(ROLE)) assert.equal(props[th][p], tok[th][t], `${th} ${p} = ${t}`);
+    for (const [k, t] of Object.entries(PAL)) assert.equal(S.PALETTE[th][k], tok[th][t], `${th} PALETTE.${k} = ${t}`);
+  }
+  // Every border-radius is 0, but the legend's round swatches (data marks that mirror the round nodes).
+  const radii = [...css.matchAll(/([^{}]+)\{[^}]*?border-radius:\s*([^;]+);/g)].map((m) => ({ sel: m[1]!.trim().split('\n').pop()!.trim(), v: m[2]!.trim() }));
+  assert.ok(radii.length >= 8, `read the radii: ${JSON.stringify(radii)}`);
+  assert.deepEqual(radii.filter((r) => r.v !== '0' && r.sel !== '.legend .sw'), [], 'radii that are not 0');
+});
+
+for (const scheme of SCHEMES) {
+  test(`viewer.all.digest-ramp-label, ${scheme}: graph fills, legend, exported SVG and PNG use the neutral ramp and the label`, { timeout: 90_000 }, async () => {
+    await withViewer('desktop-suite', scheme, {}, async (page) => {
+      const ramp = DIGEST_RAMP[scheme];
+      const bins = CHART_DEFAULTS.scoreBins;
+      const binOf = (score: number) => { let i = 0; while (i < bins.length && score >= bins[i]!) i++; return i; };
+      // The graph: every screen node is filled with the step of its score's bin.
+      const fills = await page.evaluate(() => (window as any).ariadneViewer.cy.nodes('[kind="screen"]').map((n: any) => ({ score: n.data('score'), fill: n.style('background-color') })));
+      assert.ok(fills.length >= 4, 'read the node fills');
+      for (const f of fills) assert.equal(rgb(f.fill), hexRgb(ramp[binOf(f.score)]!), `fill of a node scored ${f.score}`);
+      // The legend: the label, then one swatch per bin in ramp order.
+      const legend = await page.evaluate(() => {
+        const lg = document.getElementById('legend')!;
+        return { label: lg.querySelector('.muted')!.textContent, sw: [...lg.querySelectorAll('.sw:not(.ring):not(.dash):not(.acc)')].map((s) => getComputedStyle(s).backgroundColor) };
+      });
+      assert.equal(legend.label, DIGEST_LABEL);
+      assert.deepEqual(legend.sw, ramp.map(hexRgb));
+      // A score computed at build time keeps its suffix after the label.
+      await page.evaluate(() => { (window as any).ariadneViewer.state.snap.scoreSource = 'computed'; });
+      await page.click('#theme');
+      await page.click('#theme');
+      assert.equal(await page.locator('#legend .muted').first().textContent(), DIGEST_LABEL + ' (computed at build, no contrast audit)');
+      await page.evaluate(() => { (window as any).ariadneViewer.state.snap.scoreSource = 'measures.json'; });
+      // The exported SVG (what the SVG button downloads): the label and the ramp, in this theme.
+      const svg: string = await page.evaluate(() => (window as any).ariadneViewer.currentSvg());
+      assert.ok(svg.includes(`>${DIGEST_LABEL}</text>`), 'the exported SVG legend names the digest score');
+      assert.doesNotMatch(svg, />Score<\/text>/);
+      const svgFills = new Set([...svg.matchAll(/<circle [^>]*r="5" fill="(#[0-9a-f]{6})"/g)].map((m) => m[1]));
+      assert.deepEqual([...svgFills], [...ramp], 'the exported SVG legend swatches');
+      for (const m of svg.matchAll(/<title>[^<]*\(score (\d+)\)<\/title><circle [^>]*fill="(#[0-9a-f]{6})"/g)) assert.equal(m[2], ramp[binOf(Number(m[1]))], `exported node scored ${m[1]}`);
+      // The exported PNG (cy.png as exportPng calls it): the pixel at a node's centre is its step.
+      const px = await page.evaluate(async () => {
+        const v = (window as any).ariadneViewer;
+        const cy = v.cy;
+        cy.$(':selected').unselect();
+        const scale = 2;
+        const bg = getComputedStyle(document.getElementById('app')!).getPropertyValue('--surface-1');
+        const blob: Blob = cy.png({ output: 'blob', full: true, scale, bg, maxWidth: 8000, maxHeight: 8000 });
+        const img = await createImageBitmap(blob);
+        const c = new OffscreenCanvas(img.width, img.height);
+        const g = c.getContext('2d')!;
+        g.drawImage(img, 0, 0);
+        const bb = cy.elements().boundingBox();
+        return cy.nodes('[kind="screen"]').filter((n: any) => !n.hasClass('gone')).map((n: any) => {
+          const p = n.position();
+          const d = g.getImageData(Math.round((p.x - bb.x1) * scale), Math.round((p.y - bb.y1) * scale), 1, 1).data;
+          return { score: n.data('score'), rgb: `rgb(${d[0]}, ${d[1]}, ${d[2]})` };
+        });
+      });
+      assert.ok(px.length >= 4, 'sampled the PNG');
+      for (const p of px) assert.equal(p.rgb, hexRgb(ramp[binOf(p.score)]!), `PNG pixel of a node scored ${p.score}`);
+    });
+  });
+}
+
+test('viewer.all.digest-ramp-label: the static SVG at svg/<snapshotId>.svg uses the light ramp and the label', () => {
+  for (const id of ['demo-desktop', 'demo-phone']) {
+    const svg = readFileSync(join(site, `svg/${id}.svg`), 'utf8');
+    assert.ok(svg.includes(`>${DIGEST_LABEL}</text>`), `${id}: the legend names the digest score`);
+    assert.doesNotMatch(svg, />Score<\/text>/);
+    const fills = [...svg.matchAll(/<circle [^>]*fill="(#[0-9a-f]{6})"/g)].map((m) => m[1]!);
+    assert.ok(fills.length >= 5, `${id}: read the fills`);
+    for (const f of fills) assert.ok((DIGEST_RAMP.light as readonly string[]).includes(f), `${id}: fill ${f} is a light ramp step`);
+    // The legend row fits inside the picture.
+    const width = Number(svg.match(/^<svg [^>]*width="(\d+)"/)![1]);
+    const xs = [...svg.matchAll(/<text x="([\d.]+)" y="58"[^>]*>([^<]*)<\/text>/g)].map((m) => Number(m[1]) + m[2]!.length * 6);
+    assert.ok(Math.max(...xs) <= width, `${id}: legend ends at ${Math.max(...xs)} of ${width}`);
+  }
+});
+
+for (const scheme of SCHEMES) {
+  test(`Dark toggle, ${scheme}: starts from the OS, switches the theme and its label, and sets the export theme`, { timeout: 90_000 }, async () => {
+    // withViewer asserts the start: data-theme is the OS colour scheme.
+    await withViewer('desktop-suite', scheme, {}, async (page) => {
+      const other = scheme === 'dark' ? 'light' : 'dark';
+      const label = (th: string) => (th === 'dark' ? 'Light' : 'Dark');
+      const surface = (th: 'light' | 'dark') => (globalThis as any).AriadneShared.PALETTE[th].surface;
+      const read = () => page.evaluate(() => ({
+        theme: document.documentElement.getAttribute('data-theme'),
+        text: document.getElementById('theme')!.textContent,
+        name: document.getElementById('theme')!.getAttribute('aria-label'),
+        svg: (window as any).ariadneViewer.currentSvg() as string,
+      }));
+      let r = await read();
+      assert.equal(r.text, label(scheme));
+      assert.equal(r.name, null, 'the visible text names the button');
+      assert.match(r.svg, new RegExp(`<rect width="100%" height="100%" fill="${surface(scheme)}"/>`));
+      await page.click('#theme');
+      r = await read();
+      assert.equal(r.theme, other);
+      assert.equal(r.text, label(other));
+      assert.match(r.svg, new RegExp(`<rect width="100%" height="100%" fill="${surface(other)}"/>`));
+      await page.click('#theme');
+      assert.equal((await read()).theme, scheme);
+    });
+  });
+}
+
+test('viewer targets: with a fine pointer above 720px the control sizes and field text are unchanged', { timeout: 90_000 }, async () => {
+  await withViewer('desktop-suite', 'light', {}, async (page) => {
+    const sizes = await page.evaluate(() => ['#role', '#search', '#fit', '#theme', '#q-controls'].map((q) => {
+      const s = getComputedStyle(document.querySelector(q)!);
+      return [q, s.minHeight, s.fontSize];
+    }));
+    assert.deepEqual(sizes, [['#role', '32px', '12px'], ['#search', '32px', '14px'], ['#fit', '32px', '14px'], ['#theme', '32px', '14px'], ['#q-controls', '24px', '13px']]);
   });
 });
 

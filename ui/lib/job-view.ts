@@ -1,6 +1,6 @@
 // Which designed state (G1 brief, rule (f)) a job is in, and its badge label. Plain functions, so
 // server pages (titles) and client components (JobProgress) share them.
-import { ERROR_TEXT, STATE_TEXT } from "./job-messages";
+import { errorText, STATE_TEXT } from "./job-messages";
 import type { PublicJob } from "./public-job";
 
 export type JobView = "queued" | "running" | "cancel-requested" | "cancelled" | "done" | "failed";
@@ -24,6 +24,6 @@ export function jobLabel(job: PublicJob): string {
     case "done":
       return STATE_TEXT.done.label;
     case "failed":
-      return ERROR_TEXT[job.error?.code ?? "internal"].title;
+      return errorText(job.error?.code).title;
   }
 }

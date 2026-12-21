@@ -66,10 +66,9 @@ test(...kb.check("app-overview", "keyboard.focus-visible", "every control Tab re
 test(...kb.check("app-overview", "keyboard.no-trap", "Tab past the last control and Shift+Tab before the first leave the content and come back", (page) =>
   checkNoTrap(page, PAGE_URL)));
 
-// Focus after action covers ONE action here, the per-viewport form's Apply (review finding 6). Not tested
-// on this view: the Curves form's Apply (a GET page change) and the member links (desktop, mobile).
-// Deleting app-overview.keyboard.focus-after-action.json once that Apply keeps focus does not make this
-// view's focus-after-action clean.
+// Focus after action covers ONE action here, the per-viewport form's Apply (review finding 6). The Curves
+// form's Apply is a plain test below (integration-fixes-6: both Apply buttons keep focus through ReturnFocus);
+// the member links (desktop, mobile) are not tested.
 test(...kb.check("app-overview", "keyboard.focus-after-action", "after the per-viewport change by Space and Enter on its Apply, focus is on that Apply button", async (page) => {
   await openPage(page, PAGE_URL);
   await tabTo(page, { selector: "input[data-per-viewport]" });
@@ -81,5 +80,19 @@ test(...kb.check("app-overview", "keyboard.focus-after-action", "after the per-v
   const p = await focusLandsOn(page, apply, "after the per-viewport change");
   fail("focus after a page change on the App overview", p ? [p] : []);
 }));
+
+test("app-overview Curves Apply (plain assertion): after a curves change by the keyboard and Enter on its Apply, focus is on that Apply button", async ({ page }) => {
+  await openPage(page, PAGE_URL);
+  const select = { selector: "select[data-curves-select]" };
+  await tabTo(page, select);
+  const before = await page.locator(select.selector).inputValue();
+  await page.keyboard.press("Home");
+  expect(await page.locator(select.selector).inputValue(), "Home picks the first listed curves, not none").not.toBe(before);
+  const apply = { selector: "form.overview-form:has(select[data-curves-select]) button[type=submit]" };
+  await tabTo(page, apply, 3);
+  await Promise.all([page.waitForURL((u) => u.searchParams.get("curves") !== before), page.keyboard.press("Enter")]);
+  await page.waitForLoadState("networkidle");
+  expect(await focusLandsOn(page, apply, "after the curves change")).toBeNull();
+});
 
 kb.verifyFiles();

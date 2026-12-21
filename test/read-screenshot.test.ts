@@ -5,12 +5,12 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import fs, { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Graph, Screenshot, State } from '../src/model.ts';
 import { createReadApi, NotFoundError, type AvailableReadApi } from '../src/read/index.ts';
-import { MAX_SCREENSHOT_BYTES, readScreenshotIn } from '../src/read/screenshot.ts';
+import { MAX_SCREENSHOT_BYTES, readScreenshotIn, SCREENSHOT_LOOKUP_MAX, screenshotGraphParses, screenshotLookups } from '../src/read/screenshot.ts';
 import { writeGraphJson } from '../src/store.ts';
 import { sampleGraph } from './helpers.ts';
 
@@ -43,6 +43,21 @@ function finished(root: string, id: string, states: State[]): string {
 }
 const api = (root: string): AvailableReadApi => createReadApi({ runsRoot: root, home: join(root, '..', 'home') });
 const isNotFound = (e: unknown): boolean => e instanceof NotFoundError && e.code === 'not-found';
+
+/** A whole second an hour back (utimes keeps it exactly). */
+const HOUR_AGO = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000);
+/** Puts every file's modification time under `dir` an hour back, so the read library trusts the files' stamps. */
+function settleAll(dir: string): void {
+  for (const e of readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (e.isFile()) utimesSync(join(e.parentPath, e.name), HOUR_AGO, HOUR_AGO);
+  }
+}
+/** Graph parses by the screenshot lookup while `fn` runs. */
+function parsesDuring(fn: () => void): number {
+  const before = screenshotGraphParses.count;
+  fn();
+  return screenshotGraphParses.count - before;
+}
 
 test('loadScreenshot returns the bytes and media type of a stored WebP or PNG screenshot', () => {
   const root = join(tmp('ok'), 'runs');
@@ -81,16 +96,25 @@ test('loadScreenshot refuses every id or file screenshotPath refuses, a symlink,
   writeFileSync(join(dir, 'screens', `${hex(7)}.png`), WEBP);
   writeFileSync(join(dir, 'screens', `${hex(8)}.webp`), '<script>alert(1)</script>');
   writeFileSync(join(dir, 'screens', `${hex(9)}.webp`), '');
-  cases.forEach(([why], i) => {
-    assert.throws(() => api(root).loadScreenshot('snap-a', hex(i + 1)), isNotFound, why);
-  });
+  // perf-screenshot-route: each case is refused on a cold lookup, and again on a warm one (graph.json
+  // settled, so the second pass reads the kept lookup and parses nothing).
+  settleAll(root);
+  for (const pass of ['cold', 'warm']) {
+    const parses = screenshotGraphParses.count;
+    cases.forEach(([why], i) => {
+      assert.throws(() => api(root).loadScreenshot('snap-a', hex(i + 1)), isNotFound, `${why} (${pass})`);
+    });
+    if (pass === 'warm') assert.equal(screenshotGraphParses.count, parses, 'the warm pass parses nothing');
+  }
   // Bad ids.
   const ids: [unknown, unknown][] = [
     ['..', hex(100)], ['../runs/snap-a', hex(100)], [join(root, 'snap-a'), hex(100)], ['nope', hex(100)],
     ['snap-a', '..'], ['snap-a', 'a/../b'], ['snap-a', '000000000000006A'], ['snap-a', '123'], ['snap-a', hex(999)],
     ['snap-a', undefined], [undefined, hex(100)],
   ];
-  for (const [s, st] of ids) assert.throws(() => api(root).loadScreenshot(s as string, st as string), isNotFound, `${String(s)} / ${String(st)}`);
+  for (const pass of ['cold', 'warm']) {
+    for (const [s, st] of ids) assert.throws(() => api(root).loadScreenshot(s as string, st as string), isNotFound, `${String(s)} / ${String(st)} (${pass})`);
+  }
   // The control on the same snapshot.
   assert.ok(api(root).loadScreenshot('snap-a', hex(100)).bytes.equals(WEBP));
 });
@@ -141,4 +165,105 @@ test('a FIFO in place of the screenshot is refused without blocking', () => {
   const made = spawnSync('mkfifo', [join(dir, 'screens', `${hex(1)}.webp`)]);
   if (made.status !== 0) return; // no mkfifo on this platform
   assert.throws(() => api(root).loadScreenshot('snap-a', hex(1)), isNotFound);
+});
+
+// ---------- perf-screenshot-route (t-038): one graph parse per snapshot ----------
+// Spec: .pHive/epics/ui-quality-passes/specs/perf-screenshot-route.feature
+
+test('t-038: two states of one snapshot parse graph.json once; a rewritten graph.json is parsed again and its new stored path served', () => {
+  const root = join(tmp('parse'), 'runs');
+  const dir = finished(root, 'snap-a', [state(hex(1), shot(hex(1))), state(hex(2), shot(hex(2))), state(hex(3), shot(hex(3), `screens/${hex(3)}.png`, 'png'))]);
+  writeFileSync(join(dir, 'screens', `${hex(1)}.webp`), WEBP);
+  writeFileSync(join(dir, 'screens', `${hex(2)}.webp`), WEBP);
+  writeFileSync(join(dir, 'screens', `${hex(3)}.png`), PNG);
+  writeFileSync(join(dir, 'screens', 'other.png'), PNG);
+  settleAll(root);
+  const a = api(root);
+  assert.equal(parsesDuring(() => a.loadScreenshot('snap-a', hex(1))), 1, 'the first thumbnail parses the graph');
+  assert.equal(parsesDuring(() => {
+    assert.ok(a.loadScreenshot('snap-a', hex(2)).bytes.equals(WEBP));
+    assert.equal(a.loadScreenshot('snap-a', hex(3)).contentType, 'image/png');
+    assert.ok(createReadApi({ runsRoot: root, home: join(root, '..', 'home') }).loadScreenshot('snap-a', hex(1)).bytes.equals(WEBP), 'another reader of the same root');
+  }), 0, 'the other states of the snapshot parse nothing');
+  // graph.json replaced by an atomic rename: state 1 now points at another file.
+  const g = JSON.parse(fs.readFileSync(join(dir, 'graph.json'), 'utf8')) as Graph;
+  g.states[0].screenshot = shot(hex(1), 'screens/other.png', 'png');
+  writeGraphJson(g, join(dir, 'graph.next.json'));
+  settleAll(root);
+  renameSync(join(dir, 'graph.next.json'), join(dir, 'graph.json'));
+  assert.equal(parsesDuring(() => assert.equal(a.loadScreenshot('snap-a', hex(1)).contentType, 'image/png')), 1, 'parsed again, new path served');
+  assert.equal(parsesDuring(() => a.loadScreenshot('snap-a', hex(1))), 0);
+  // Rewritten in place: state 1 has no screenshot any more.
+  g.states[0].screenshot = null;
+  writeGraphJson(g, join(dir, 'graph.json'));
+  assert.throws(() => a.loadScreenshot('snap-a', hex(1)), isNotFound, 'a state with no screenshot');
+  // And a state removed from the graph is not found.
+  g.states = g.states.slice(1);
+  writeGraphJson(g, join(dir, 'graph.json'));
+  assert.throws(() => a.loadScreenshot('snap-a', hex(1)), isNotFound, 'a state no longer in the graph');
+  assert.ok(a.loadScreenshot('snap-a', hex(2)).bytes.equals(WEBP));
+  assert.ok(screenshotLookups.size <= SCREENSHOT_LOOKUP_MAX, 'the lookup is bounded');
+});
+
+test('t-038: a graph.json changed less than a second before it was read is parsed again on the next request', () => {
+  const root = join(tmp('racy'), 'runs');
+  const dir = finished(root, 'snap-a', [state(hex(1), shot(hex(1)))]);
+  writeFileSync(join(dir, 'screens', `${hex(1)}.webp`), WEBP);
+  const a = api(root);
+  assert.equal(parsesDuring(() => a.loadScreenshot('snap-a', hex(1))), 1);
+  assert.equal(parsesDuring(() => a.loadScreenshot('snap-a', hex(1))), 1, 'unsettled: never trusted');
+  settleAll(root);
+  assert.equal(parsesDuring(() => a.loadScreenshot('snap-a', hex(1))), 1, 'a new stamp');
+  assert.equal(parsesDuring(() => a.loadScreenshot('snap-a', hex(1))), 0, 'settled: the kept lookup stands');
+});
+
+test('t-038: a running snapshot (checkpoint.json only) is looked up from its checkpoint, and a new checkpoint is parsed again', () => {
+  const root = join(tmp('cp'), 'runs');
+  const g = sampleGraph();
+  const graph: Graph = { ...g, snapshot: { ...g.snapshot, id: 'snap-r' }, states: [state(hex(1), shot(hex(1)))] };
+  mkdirSync(join(root, 'snap-r', 'screens'), { recursive: true });
+  writeFileSync(join(root, 'snap-r', 'screens', `${hex(1)}.webp`), WEBP);
+  writeFileSync(join(root, 'snap-r', 'screens', `${hex(2)}.webp`), WEBP);
+  const cp = join(root, 'snap-r', 'checkpoint.json');
+  writeFileSync(cp, JSON.stringify({ graph, queue: [], sigParts: {} }));
+  settleAll(root);
+  const a = api(root);
+  assert.equal(parsesDuring(() => a.loadScreenshot('snap-r', hex(1))), 1);
+  assert.throws(() => a.loadScreenshot('snap-r', hex(2)), isNotFound, 'not in the checkpoint yet');
+  graph.states = [...graph.states, state(hex(2), shot(hex(2)))];
+  writeFileSync(`${cp}.next`, JSON.stringify({ graph, queue: [], sigParts: {} }));
+  settleAll(root);
+  renameSync(`${cp}.next`, cp);
+  assert.equal(parsesDuring(() => assert.ok(a.loadScreenshot('snap-r', hex(2)).bytes.equals(WEBP))), 1, 'the crawl moved on');
+  // graph.json written when the crawl stops wins over the checkpoint.
+  const done: Graph = { ...graph, states: [state(hex(1), null), state(hex(2), shot(hex(2)))] };
+  writeGraphJson(done, join(root, 'snap-r', 'graph.json'));
+  assert.throws(() => a.loadScreenshot('snap-r', hex(1)), isNotFound, 'graph.json has no screenshot for state 1');
+});
+
+test('[SEC MOD-4] t-038: on a warm lookup a graph.json or screenshot swapped for a symlink is refused, and a symlinked snapshot directory too', () => {
+  const base = tmp('warm-link');
+  const root = join(base, 'runs');
+  const dir = finished(root, 'snap-a', [state(hex(1), shot(hex(1))), state(hex(2), shot(hex(2)))]);
+  writeFileSync(join(dir, 'screens', `${hex(1)}.webp`), WEBP);
+  writeFileSync(join(dir, 'screens', `${hex(2)}.webp`), WEBP);
+  settleAll(root);
+  const a = api(root);
+  a.loadScreenshot('snap-a', hex(1));
+  assert.equal(parsesDuring(() => a.loadScreenshot('snap-a', hex(2))), 0, 'warm');
+  // The screenshot itself swapped for a symlink: the stored path is still checked and opened per request.
+  const secret = join(base, 'secret.webp');
+  writeFileSync(secret, WEBP);
+  rmSync(join(dir, 'screens', `${hex(2)}.webp`));
+  symlinkSync(secret, join(dir, 'screens', `${hex(2)}.webp`));
+  assert.throws(() => a.loadScreenshot('snap-a', hex(2)), isNotFound);
+  assert.equal(readScreenshotIn(root, join(dir, 'screens', `${hex(2)}.webp`)), null);
+  // graph.json swapped for a symlink to a copy outside the runs root.
+  fs.copyFileSync(join(dir, 'graph.json'), join(base, 'graph.json'));
+  rmSync(join(dir, 'graph.json'));
+  symlinkSync(join(base, 'graph.json'), join(dir, 'graph.json'));
+  assert.throws(() => a.loadScreenshot('snap-a', hex(1)), isNotFound, 'a symlinked graph.json');
+  // A snapshot directory that is a symlink to the real one.
+  symlinkSync(dir, join(root, 'snap-alias'));
+  assert.throws(() => a.loadScreenshot('snap-alias', hex(1)), isNotFound, 'an alias directory');
 });

@@ -46,6 +46,50 @@ export function flowUnit(leafId: string, unit: string | undefined): string {
 export const flowColumnLabel = (leafId: string): string =>
   leafId === "path.seconds" ? "A seconds" : leafId === ENGINE_B_COLUMN ? "B seconds" : leafId.slice(leafId.indexOf(".") + 1);
 
+// ---------- mobile-flows-table: cards, the member choice and the sort select (mobile addendum 6.1) ----------
+
+/**
+ * The member the phone layout shows: the `member` parameter when it names one of the set's members, else
+ * the first in set order (index 0). Read at every member count; at 721 px and wider it changes nothing
+ * at five members or fewer.
+ */
+export function phoneMember(raw: string | undefined, members: number): number {
+  if (typeof raw !== "string" || !/^\d{1,6}$/.test(raw) || members < 1) return 0;
+  const n = Number(raw);
+  return n < members ? n : 0;
+}
+
+/**
+ * A value's label on a card (.card-label): the column's name as its header writes it, then the unit when
+ * it adds anything ("typing · chars"), then the column's relative/score tag. Seconds carry no unit here:
+ * the value itself reads "relative/predicted". "B seconds" is always marked "relative" (it is not a leaf).
+ */
+export function flowCardLabel(leafId: string, unit: string | undefined, tag: "score" | "relative" | null): string {
+  if (leafId === ENGINE_B_COLUMN) return "B seconds · relative";
+  const name = flowColumnLabel(leafId);
+  const parts = [name];
+  if (leafId !== "path.seconds" && unit && unit !== name) parts.push(unit);
+  if (tag) parts.push(tag);
+  return parts.join(" · ");
+}
+/** The status cell's label on a card; it names the member the card shows. */
+export const statusCardLabel = (member: string): string => `Status · ${member}`;
+/** The Scores cells' labels on a card. */
+export const SCORE_CARD_LABELS = { family: "Scores · Path cost", complexity: "Scores · Complexity" } as const;
+
+/** The sort select's entry for no sort: the rows in the order they were measured. */
+export const SORT_NONE_LABEL = "As measured";
+/** The words of one sort select entry, from the column's name and the direction. */
+export function sortOptionLabel(col: "name" | "kind" | "status" | "value", name: string, dir: "asc" | "desc"): string {
+  if (col === "name") return `${name} · ${dir === "asc" ? "A to Z" : "Z to A"}`;
+  if (col === "kind") return `${name} · ${dir === "asc" ? "declared first" : "auto first"}`;
+  if (col === "status") return `${name} · ${dir === "asc" ? "resolved first" : "not found first"}`;
+  return `${name} · ${dir === "asc" ? "low to high" : "high to low"}`;
+}
+
+/** The View options summary (mobile addendum 1.7): target · role · member · curves · column preset, one run. */
+export const viewOptionsSummary = (parts: readonly string[]): string => parts.filter((p) => p !== "").join(" · ");
+
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** The words for a step's action: 'click button "Invite"', 'type textbox "Email" (22 keys)', ... The control name is crawled text. */

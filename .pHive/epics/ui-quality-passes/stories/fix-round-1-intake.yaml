@@ -1,7 +1,14 @@
 id: fix-round-1-intake
 epic: ui-quality-passes
 title: Round-1 intake that turns known-failure files and confirmed findings into fix stories, creates the findings file and fills at most eight placeholders
-status: pending
+status: skipped
+skipped:
+  date: "2026-12-20"
+  reason: >-
+    Owner decision 2026-12-20: the product-half stories and the integration-fixes items landed by hand from the
+    known-failure files and the visual-qa reports (.pHive/audits/visual-qa-mobile/), not through an intake. No
+    findings.json and no fix-r1 placeholder was written; every C8 file was cleared by those stories. The one
+    judged comparison is the collapsed run in docs/ui-quality/grade-before-after.md.
 complexity: medium
 methodology: bdd
 step: 6

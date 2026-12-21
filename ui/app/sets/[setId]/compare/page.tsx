@@ -4,6 +4,15 @@
 //   ?snapshot=<snapshotId>&state=<stateId>   the state this view starts from (its member is "from here")
 //   &scope=page  &curves=<name>  &cols=...   shared with the States table and State detail
 //   &pick.<snapshotId>=<stateId>             a several-matches column's chosen state (shareable)
+//   &show=<i>,<j>,<k>                        the members shown at 1100 px and under (mobile addendum 8.1):
+//                                            one to three distinct member indexes, 0-based, in set order
+//
+// Phone and tablet layouts (mobile addendum 8): at 1100 px and under at most three members show and the
+// table has no sideways region. The table still renders every member (one DOM): it carries
+// data-show="m0 m1 m2" and each member's cells data-mi="m<i>", and compare.css hides a member whose token
+// is absent. Above 1100 px every member shows and `show` changes nothing. With more than three members a
+// "Showing 3 of n" chooser (a GET form of checkboxes) writes `show`; the default is the first three in
+// set order, with the origin member in place of the third when it is not among them.
 //
 // "Same route" is route + sorted dialogs + sorted selected tabs (src/measure/same-route.ts), answered
 // by the read library's sameRoute through loadSwitcher (ui/lib/same-route.ts), the ViewportSwitcher's
@@ -19,7 +28,8 @@
 // Every id and parameter is checked before use and never echoed: the set, snapshot and state ids by
 // their validators and then by sameRoute (an unknown set, a snapshot outside the set, or a state not
 // in it is the 404 page); scope and curves against fixed lists; cols by parseCols; a pick only when it
-// is one of that column's same-route states. Crawled text (routes, titles, dialog and tab names) is
+// is one of that column's same-route states; show by parseShow, as indexes below the member count (the
+// URL then carries the indexes rebuilt from numbers, never the raw value). Crawled text (routes, titles, dialog and tab names) is
 // rendered as React text nodes; no crawled URL is shown.
 //
 // Per request: set.json (loadSetViewports, inside loadSwitcher), each member's graph.json bytes once
@@ -28,12 +38,13 @@
 // (scored result cached by scores.json hash and curves) and leafQuantiles once per viewport class
 // (cached by the class members' scores.json hashes).
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import {
   isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, leafQuantiles, loadGraph, stateCoverage,
   type CurvesSelection, type LeafDef, type LeafQuantiles, type ScoredSubject, type StaleReason, type ViewportClass,
 } from "@/lib/read";
-import { familiesOf, parseCols, presetsFor, serializeCols, type ColumnFamily, type Selection } from "@/lib/columns";
+import { familiesOf, parseCols, presetOf, presetsFor, serializeCols, type ColumnFamily, type Selection } from "@/lib/columns";
 import { compareHref, compareParams, comparePath } from "@/lib/compare-url";
 import { text } from "@/lib/format";
 import { leafCell, leavesOf, type LeafCell } from "@/lib/leaf-cells";
@@ -53,9 +64,18 @@ import "./compare.css";
 import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Viewport compare · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ setId: string }>; searchParams: Promise<SearchParams> }): Promise<Metadata> {
+  const { setId } = await params;
+  const sp = await searchParams;
+  const ok = isSetId(setId) && isSnapshotId(first(sp.snapshot)) && isStateId(first(sp.state)) && switcherOf(setId, first(sp.snapshot) as string, first(sp.state) as string).kind !== "none";
+  return { title: ok ? `Viewport compare · ${setId} · Ariadne` : "Not found · Ariadne" };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
+/** The switcher's data, read once per request: the title and the page share it (React cache). */
+const switcherOf = cache(loadSwitcher);
 type Coverage = "complete" | "partial" | "unexplored";
 
 const FAMILIES: ColumnFamily[] = familiesOf(LEAF_REGISTRY.leaves);
@@ -129,6 +149,34 @@ function shownState(snapshotId: string, stateId: string, scope: Scope, curves: s
 }
 
 const sizeOf = (e: SwitcherEntry): string => `${e.viewportName} ${e.width}×${e.height}`;
+const dimsOf = (e: SwitcherEntry): string => `${e.width}×${e.height}`;
+
+/** How many members show at once at 1100 px and under (mobile addendum 8.1). */
+const SHOW_MAX = 3;
+const SHOW_INDEX = /^(0|[1-9][0-9]{0,2})$/;
+
+/**
+ * The `show` parameter, checked: one to three distinct member indexes below `members`, returned in set
+ * order. One value is a comma list of one to three (`show=0,2,3`); repeated values come from the member
+ * chooser's checkboxes, where more than three ticked keep the first three in set order (`trimmed`).
+ * Anything else (empty, malformed, out of range, repeated index, a longer list) is null: the default.
+ */
+function parseShow(raw: string | string[] | undefined, members: number): { indexes: number[]; trimmed: number } | null {
+  const repeated = Array.isArray(raw);
+  const parts = repeated ? raw : typeof raw === "string" ? raw.split(",") : [];
+  if (parts.length === 0 || (!repeated && parts.length > SHOW_MAX)) return null;
+  const indexes = parts.map((p) => (SHOW_INDEX.test(p) ? Number(p) : -1));
+  if (indexes.some((i) => i < 0 || i >= members) || new Set(indexes).size !== indexes.length) return null;
+  indexes.sort((a, b) => a - b);
+  return { indexes: indexes.slice(0, SHOW_MAX), trimmed: indexes.length > SHOW_MAX ? indexes.length : 0 };
+}
+
+/** The default shown members: the first three in set order, the origin in place of the third when it is not among them. */
+function defaultShow(members: number, origin: number): number[] {
+  const first = Array.from({ length: Math.min(members, SHOW_MAX) }, (_, i) => i);
+  if (origin >= 0 && !first.includes(origin)) first[first.length - 1] = origin;
+  return first.sort((a, b) => a - b);
+}
 
 // ---------- the page ----------
 
@@ -138,9 +186,9 @@ function Crumbs({ set }: { set: { id: string; target: string; role: string } | n
 }
 
 /** A cell of a column that shows no state: a dash, no value (brief: "dashes for values"). */
-function DashTd({ member }: { member: string }) {
+function DashTd({ member, mi }: { member: string; mi: string }) {
   return (
-    <td data-member={member} data-empty>
+    <td data-member={member} data-mi={mi} data-empty>
       <span aria-hidden="true">—</span>
       <span className="sr-only">no value</span>
     </td>
@@ -165,7 +213,7 @@ export default async function ViewportCompare({ params, searchParams }: {
   const colsParam = serializeCols(cols) === DEFAULT_COLS ? null : serializeCols(cols);
 
   // Same route, through the switcher's data: an unknown set, a snapshot outside it or a state not in it is a 404.
-  const switcher = loadSwitcher(setId, snapshot, state);
+  const switcher = switcherOf(setId, snapshot, state);
   if (switcher.kind === "none") notFound();
   const here = comparePath(setId);
   const selfHref = compareHref(setId, { snapshot, state, scope, curves, cols: colsParam });
@@ -198,6 +246,17 @@ export default async function ViewportCompare({ params, searchParams }: {
     if (hit) picks[e.snapshotId] = hit.id;
   }
   const view = { snapshot, state, scope, curves, cols: colsParam, picks };
+
+  // Shown members at 1100 px and under (mobile addendum 8.1): every member when there are three or fewer.
+  const members = switcher.entries.length;
+  const many = members > SHOW_MAX;
+  const showDefault = defaultShow(members, switcher.entries.findIndex((e) => entryKind(e, snapshot) === "current"));
+  const showRead = many ? parseShow(sp.show, members) : null;
+  const shown = showRead?.indexes ?? showDefault;
+  /** The canonical `show` value, rebuilt from numbers; null when it is the default (left out of every URL). */
+  const showParam = many && shown.join(",") !== showDefault.join(",") ? shown.join(",") : null;
+  const withShow = (href: string): string => (showParam ? `${href}&show=${encodeURIComponent(showParam)}` : href);
+  const miOf = (i: number): string => `m${i}`;
   const stateQuery = viewQuery(scope, curves);
 
   const columns: Column[] = switcher.entries.map((entry) => {
@@ -211,7 +270,7 @@ export default async function ViewportCompare({ params, searchParams }: {
       const pick = picks[snap] ?? null;
       const options = entry.matches.map((m) => ({
         ...m,
-        href: compareHref(setId, { ...view, picks: { ...picks, [snap]: m.id } }),
+        href: withShow(compareHref(setId, { ...view, picks: { ...picks, [snap]: m.id } })),
         picked: m.id === pick,
       }));
       const picked = entry.matches.find((m) => m.id === pick);
@@ -254,8 +313,15 @@ export default async function ViewportCompare({ params, searchParams }: {
   const rowTag = (leafId: string): "score" | "relative" | null =>
     columns.some((c) => c.shown?.leaves.get(leafId)?.calibration === "calibrated") ? "score" : anyQuantiles ? "relative" : null;
 
-  const keep = Object.fromEntries([...compareParams(view).entries()].filter(([k]) => k !== "cols"));
+  const keep: Record<string, string> = Object.fromEntries([...compareParams(view).entries()].filter(([k]) => k !== "cols"));
+  if (showParam) keep.show = showParam;
   const route = origin?.route ?? "";
+  const presetId = presetOf(cols, PRESETS);
+  const curvesLabel = curvesShown === "none"
+    ? "none (uncalibrated)"
+    : curvesList.names.find((c) => c.name === curvesShown)?.current ? `${curvesShown} (current)` : curvesShown;
+  /** The closed View options summary: scope · curves · column preset (mobile addendum 1.7), plain text. */
+  const optionsSummary = [SCOPE_LABEL[scope], curvesLabel, PRESETS.find((p) => p.id === presetId)?.label ?? "Custom"].join(" · ");
   const thumbOf = (c: Column) => {
     const s = c.shown;
     if (!s || !c.entry.snapshotId) return null;
@@ -270,8 +336,9 @@ export default async function ViewportCompare({ params, searchParams }: {
           foldHeight={c.entry.height}
         />
         <p className="compare-caption">
-          <span className="compare-title">“{s.title || "(no title)"}”</span> · <span className="mono">{s.stateId.slice(0, 8)}</span> ·{" "}
-          <a href={href}>full page</a>
+          <span className="compare-title">“{s.title || "(no title)"}”</span> · <span className="mono">{s.stateId.slice(0, 8)}</span>
+          {/* The phone layout's short headers drop the size; it shows here instead (mobile addendum 8.1). */}
+          <span className="compare-caption-size"> · {dimsOf(c.entry)}</span> · <a href={href}>full page</a>
         </p>
       </>
     );
@@ -282,50 +349,79 @@ export default async function ViewportCompare({ params, searchParams }: {
       <Crumbs set={switcher.set} here="Viewport compare" />
       <section className="compare-head" aria-label="Title and context" data-info-group="title">
         <h1 id="page-title" data-compare-title>
-          Same route · <span className="compare-route">{route || "(no route)"}</span>
+          Same route<span className="compare-route-sep"> · </span>
+          <span className="compare-route">{route || "(no route)"}</span>
         </h1>
         <p className="switcher-help">{HELPER_TEXT}</p>
-        <div className="context-bar panel">
-          <form method="get" action={here} className="view-form" aria-label="View options">
-            <input type="hidden" name="snapshot" value={snapshot} />
-            <input type="hidden" name="state" value={state} />
-            {colsParam && <input type="hidden" name="cols" value={colsParam} />}
-            {Object.keys(picks)
-              .sort()
-              .map((k) => (
-                <input key={k} type="hidden" name={`pick.${k}`} value={picks[k]} />
-              ))}
-            <fieldset className="scope-field">
-              <legend>Scope</legend>
-              {(["fold", "page"] as const).map((s) => (
-                <label key={s} className="radio">
-                  <input type="radio" name="scope" value={s} defaultChecked={scope === s} />
-                  {SCOPE_LABEL[s]}
+        <section className="context-bar panel" aria-label="View options and legend">
+          <details className="view-options">
+            <summary>
+              <span className="view-options-label">View options</span> <span className="view-options-summary">{optionsSummary}</span>
+            </summary>
+            <div className="view-options-body">
+              <form method="get" action={here} className="view-form" aria-label="View options">
+                <input type="hidden" name="snapshot" value={snapshot} />
+                <input type="hidden" name="state" value={state} />
+                {colsParam && <input type="hidden" name="cols" value={colsParam} />}
+                {Object.keys(picks)
+                  .sort()
+                  .map((k) => (
+                    <input key={k} type="hidden" name={`pick.${k}`} value={picks[k]} />
+                  ))}
+                {showParam && <input type="hidden" name="show" value={showParam} />}
+                <fieldset className="scope-field">
+                  <legend>Scope</legend>
+                  {(["fold", "page"] as const).map((s) => (
+                    <label key={s} className="radio">
+                      <input type="radio" name="scope" value={s} defaultChecked={scope === s} />
+                      {SCOPE_LABEL[s]}
+                    </label>
+                  ))}
+                </fieldset>
+                <label className="field">
+                  <span className="field-label">Curves</span>
+                  <select name="curves" defaultValue={curvesShown} data-curves-select>
+                    {curvesList.names.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.current ? `${c.name} (current)` : c.name}
+                      </option>
+                    ))}
+                    <option value="none">none (uncalibrated)</option>
+                  </select>
                 </label>
-              ))}
-            </fieldset>
-            <label className="field">
-              <span className="field-label">Curves</span>
-              <select name="curves" defaultValue={curvesShown} data-curves-select>
-                {curvesList.names.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.current ? `${c.name} (current)` : c.name}
-                  </option>
-                ))}
-                <option value="none">none (uncalibrated)</option>
-              </select>
-            </label>
-            <button type="submit" className="btn">
-              Apply
-            </button>
-          </form>
-          {/* Keyed by the selection, so a new choice remounts the picker closed with a fresh draft. */}
-          <ColumnPicker key={serializeCols(cols)} families={FAMILIES} presets={PRESETS} selection={cols} action={here} keep={keep} />
-        </div>
+                <button type="submit" className="btn">
+                  Apply
+                </button>
+              </form>
+              {/* Keyed by the selection, so a new choice remounts the picker closed with a fresh draft. */}
+              <ColumnPicker key={serializeCols(cols)} families={FAMILIES} presets={PRESETS} selection={cols} action={here} keep={keep} />
+            </div>
+          </details>
+          {/* The legend sits in the bar, after View options and outside it, at every width (mobile addendum 8.1, brief rule (h)). */}
+          {measured && (
+            <section className="compare-legend" aria-label="Legend" data-info-group="legend">
+              <ScoreScale
+                relativeTitle={RELATIVE_EACH_VIEWPORT_TITLE}
+                relativeOver={
+                  anyQuantiles
+                    ? `each column against the other states of its own viewport class (${classes.join(", ")}) · ${SCOPE_LABEL[scope]}. Do not read across columns as a difference.`
+                    : null
+                }
+                noRelative={
+                  quantilesFailed
+                    ? "No relative colour: the scores of this crawl set's members could not be read, so there is no within-viewport quantile. Reload to try again."
+                    : "No relative colour: no shown member has scores to rank within its viewport class."
+                }
+                curves={legendCurves}
+              />
+              <p className="compare-note">No deltas and no cross-viewport colour scale: each viewport is ranked only against itself.</p>
+            </section>
+          )}
+        </section>
       </section>
 
       {curvesFailed && (
-        <p className="notice" role="note" data-curves-failed>
+        <p className="notice" role="note" data-curves-failed data-page-state="curves-failed">
           Could not read the selected scoring curves, so every value is shown uncalibrated.
         </p>
       )}
@@ -335,8 +431,38 @@ export default async function ViewportCompare({ params, searchParams }: {
         </p>
       )}
 
+      {many && (
+        <details className="member-chooser" data-member-chooser>
+          <summary>
+            Showing {shown.length} of {members} · Change members
+          </summary>
+          <form method="get" action={here} className="member-form" aria-label="Members to show">
+            {[...compareParams(view).entries()].map(([k, v]) => (
+              <input key={k} type="hidden" name={k} value={v} />
+            ))}
+            <fieldset className="member-field">
+              <legend>Members</legend>
+              {columns.map((c, i) => (
+                <label key={`${c.entry.viewportName}-${i}`} className="member-option">
+                  <input type="checkbox" name="show" value={String(i)} defaultChecked={shown.includes(i)} />
+                  {sizeOf(c.entry)}
+                </label>
+              ))}
+            </fieldset>
+            <p className="member-note" data-member-note>
+              {showRead && showRead.trimmed > 0
+                ? `${showRead.trimmed} were ticked: the first ${SHOW_MAX} in set order show. Pick up to ${SHOW_MAX}.`
+                : `Pick up to ${SHOW_MAX}; with more ticked, the first ${SHOW_MAX} in set order show.`}
+            </p>
+            <button type="submit" className="btn">
+              Show
+            </button>
+          </form>
+        </details>
+      )}
+
       <div className="table-scroll compare-scroll" role="region" aria-labelledby="compare-caption" tabIndex={0}>
-        <table className="facts compare-table">
+        <table className="facts compare-table" data-show={shown.map(miOf).join(" ")} data-n={shown.length}>
           <caption id="compare-caption">
             Same route at {columns.length} viewports · {SCOPE_LABEL[scope]}
           </caption>
@@ -346,9 +472,12 @@ export default async function ViewportCompare({ params, searchParams }: {
                 Leaf
               </th>
               {columns.map((c, i) => (
-                <th key={`${c.entry.viewportName}-${i}`} scope="col" data-member={c.entry.viewportName} data-info-group="member">
+                <th key={`${c.entry.viewportName}-${i}`} scope="col" data-member={c.entry.viewportName} data-mi={miOf(i)} data-info-group="member">
                   <span className="th-line">
-                    {sizeOf(c.entry)}
+                    <span className="compare-member">
+                      {c.entry.viewportName}
+                      <span className="compare-member-size"> {dimsOf(c.entry)}</span>
+                    </span>
                     {c.kind === "current" && (
                       <span className="tag" data-from-here>
                         from here
@@ -366,10 +495,16 @@ export default async function ViewportCompare({ params, searchParams }: {
             <tr className="compare-shots">
               <th scope="row">Screen</th>
               {columns.map((c, i) => (
-                <td key={`${c.entry.viewportName}-${i}`} data-member={c.entry.viewportName} data-column={c.kind} data-state-id={c.shown?.stateId}>
+                <td
+                  key={`${c.entry.viewportName}-${i}`}
+                  data-member={c.entry.viewportName}
+                  data-mi={miOf(i)}
+                  data-column={c.kind}
+                  data-state-id={c.shown?.stateId}
+                >
                   <div className="compare-shot">
                     {c.kind === "several" && (
-                      <SwitcherEntryView entry={{ ...c.entry, matches: c.options }} current={snapshot} query={stateQuery} />
+                      <SwitcherEntryView entry={{ ...c.entry, matches: c.options }} current={snapshot} query={stateQuery} pick />
                     )}
                     {c.kind !== "several" && c.kind !== "current" && c.kind !== "match" && (
                       <SwitcherEntryView entry={c.entry} current={snapshot} query={stateQuery} />
@@ -417,9 +552,9 @@ export default async function ViewportCompare({ params, searchParams }: {
                         </th>
                         {columns.map((c, i) => {
                           const cell = cellOf(c, leafId);
-                          if (!cell) return <DashTd key={i} member={c.entry.viewportName} />;
+                          if (!cell) return <DashTd key={i} member={c.entry.viewportName} mi={miOf(i)} />;
                           return (
-                            <td key={i} data-member={c.entry.viewportName} data-raw={cell.kind === "none" ? cell.words : cell.value}>
+                            <td key={i} data-member={c.entry.viewportName} data-mi={miOf(i)} data-raw={cell.kind === "none" ? cell.words : cell.value}>
                               <LeafValue cell={cell} unit={unitWord(leafId, DEFS.get(leafId)?.unit)} quantile={quantileOf(c, leafId, cell)} />
                             </td>
                           );
@@ -442,11 +577,11 @@ export default async function ViewportCompare({ params, searchParams }: {
                         <th scope="row">{f.label}</th>
                         {columns.map((c, i) =>
                           c.shown ? (
-                            <td key={i} data-member={c.entry.viewportName}>
+                            <td key={i} data-member={c.entry.viewportName} data-mi={miOf(i)}>
                               <FamilyValue fam={c.shown.subject?.families.find((x) => x.family === f.id)} />
                             </td>
                           ) : (
-                            <DashTd key={i} member={c.entry.viewportName} />
+                            <DashTd key={i} member={c.entry.viewportName} mi={miOf(i)} />
                           ),
                         )}
                       </tr>
@@ -456,11 +591,11 @@ export default async function ViewportCompare({ params, searchParams }: {
                       <th scope="row">Complexity</th>
                       {columns.map((c, i) =>
                         c.shown ? (
-                          <td key={i} data-member={c.entry.viewportName}>
+                          <td key={i} data-member={c.entry.viewportName} data-mi={miOf(i)}>
                             <ComplexityValue subject={c.shown.subject} />
                           </td>
                         ) : (
-                          <DashTd key={i} member={c.entry.viewportName} />
+                          <DashTd key={i} member={c.entry.viewportName} mi={miOf(i)} />
                         ),
                       )}
                     </tr>
@@ -471,26 +606,6 @@ export default async function ViewportCompare({ params, searchParams }: {
           )}
         </table>
       </div>
-
-      {measured && (
-        <section className="panel compare-legend" aria-label="Legend" data-info-group="legend">
-          <ScoreScale
-            relativeTitle={RELATIVE_EACH_VIEWPORT_TITLE}
-            relativeOver={
-              anyQuantiles
-                ? `each column against the other states of its own viewport class (${classes.join(", ")}) · ${SCOPE_LABEL[scope]}. Do not read across columns as a difference.`
-                : null
-            }
-            noRelative={
-              quantilesFailed
-                ? "No relative colour: the scores of this crawl set's members could not be read, so there is no within-viewport quantile. Reload to try again."
-                : "No relative colour: no shown member has scores to rank within its viewport class."
-            }
-            curves={legendCurves}
-          />
-          <p className="compare-note">No deltas and no cross-viewport colour scale: each viewport is ranked only against itself.</p>
-        </section>
-      )}
     </>
   );
 }

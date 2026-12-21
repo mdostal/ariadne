@@ -4,10 +4,25 @@
 // leaves), then the Scores group (the Path cost family and complexity, per member). With more than
 // five members, member tabs replace the side-by-side groups (rule (b): 7 groups at most).
 //
-// Context bar: curves, Columns (ColumnPicker, preset Flows), "Include auto flows (n)", "Group by
-// kind", then the legend ("relative within each viewport"). Every choice is a URL parameter (curves,
-// cols, sort, group, auto, member, page), each checked against a fixed list or the registry before use
-// and never echoed as markup.
+// Context bar: one <details class="view-options"> (mobile addendum 1.7) holding the identity line, the
+// member tabs, curves, "Include auto flows (n)", "Group by kind", Apply and Columns (ColumnPicker, preset
+// Flows), then the legend ("relative within each viewport") outside it. At 721 px and wider the
+// disclosure is not drawn and its controls sit inline (globals.css); at 720 px and under it is closed on
+// load and its summary reads the set, the shown member, the curves and the column preset. Every choice
+// is a URL parameter (curves, cols, sort, group, auto, member, page), each checked against a fixed list
+// or the registry before use and never echoed as markup.
+//
+// Phone layout (720 px and under; mobile-flows-table, mobile addendum 6.1). The same <table> is restyled
+// as one card per flow (the shared .card-table classes of globals.css), never rendered twice. One member
+// shows at a time: with five members or fewer the server still renders every member's cells, each
+// carrying data-mi="<i>", and the table carries data-phone-member="<i>" (the `member` parameter, now read
+// at every member count, else 0, the first member in set order); flows.css hides the other members' cells
+// at 720 px and under. The member tabs, inside View options, choose it; at 721 px and wider they are
+// hidden and `member` changes nothing below six members. Each value cell starts with its column name
+// (.card-label, shown on cards only). The headers' sort buttons are out of the phone layout, so a
+// .sort-select GET form (the name, the kind and the shown member's columns) writes `sort` and resets
+// `page`. After a sort the active sort control takes focus on load (autofocus), so a keyboard user stays
+// where they were.
 //
 // Reads only through @/lib/read: loadSetViewports (the members, from set.json), loadScores per shown
 // member (values, calibration, family and complexity scores, staleness, flowsError), flowQuantiles per
@@ -40,11 +55,12 @@ import {
   type StaleReason, type ViewportClass,
 } from "@/lib/read";
 import { plural, text } from "@/lib/format";
-import { familiesOf, flowPresetsFor, parseCols, serializeCols, withEngineBColumn, type ColumnFamily, type Selection } from "@/lib/columns";
+import { familiesOf, flowPresetsFor, parseCols, presetOf, serializeCols, withEngineBColumn, type ColumnFamily, type Selection } from "@/lib/columns";
 import { flowLeavesOf, leafCell } from "@/lib/leaf-cells";
 import {
-  ENGINE_B_COLUMN, ENGINE_B_MISSING_TEXT, engineTiming, flowColumnLabel, flowHref, flowsErrorClass, flowsPath, flowUnit, FLOWS_PAGE_SIZE, KIND_ORDER,
-  kindTag, MAX_SIDE_BY_SIDE, totalText, type KindTag,
+  ENGINE_B_COLUMN, ENGINE_B_MISSING_TEXT, engineTiming, flowCardLabel, flowColumnLabel, flowHref, flowsErrorClass, flowsPath, flowUnit,
+  FLOWS_PAGE_SIZE, KIND_ORDER, kindTag, MAX_SIDE_BY_SIDE, phoneMember, SCORE_CARD_LABELS, SORT_NONE_LABEL, sortOptionLabel, statusCardLabel,
+  totalText, viewOptionsSummary, type KindTag,
 } from "@/lib/flows-view";
 import { curvesParam, readCurves, readScores, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
 import { FlowKindTag, FlowStatusBadge, StaleBadge } from "../../../components/Badges";
@@ -63,7 +79,12 @@ import { flowsVerdict, listWords, type FlowVerdictRow } from "@/lib/verdicts";
 import { Sheet, SheetLink } from "@/app/components/Sheet";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Flows · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
+export async function generateMetadata({ params }: { params: Promise<{ setId: string }> }): Promise<Metadata> {
+  const { setId } = await params;
+  return { title: readSet(setId) !== null ? `Flows · ${setId} · Ariadne` : "Not found · Ariadne" };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -84,7 +105,10 @@ interface View {
   sort: { col: string; dir: "asc" | "desc" } | null;
   group: boolean;
   auto: boolean;
-  /** The member tab (index into the set's viewports), used only with more than MAX_SIDE_BY_SIDE members. */
+  /**
+   * The member tab (index into the set's viewports): the one member shown with more than MAX_SIDE_BY_SIDE
+   * members, and the one member the phone layout shows at five or fewer (mobile addendum 6.1).
+   */
   member: number;
   page: number;
   /** The full table (view=all), else the verdict and the ranked cards. */
@@ -249,13 +273,25 @@ function SortTh({ col, sort, children, extra, form, className }: {
   return (
     <th scope="col" aria-sort={active ? (sort?.dir === "asc" ? "ascending" : "descending") : "none"} data-sort-col={col} className={className}>
       <span className="th-line">
-        <button type="submit" form={form} name="sort" value={`${col}:${next}`} className="sort-btn">
+        <button type="submit" form={form} name="sort" value={`${col}:${next}`} className="sort-btn" autoFocus={active}>
           {children}
           <span className="sr-only">, sort {next === "asc" ? "ascending" : "descending"}</span>
         </button>
         {extra}
       </span>
     </th>
+  );
+}
+
+/**
+ * A value's card label: the shared .card-label (globals.css shows it on a card only), first in its cell.
+ * Kept out of the "Download CSV" export (data-csv-skip), whose columns already carry the header's name.
+ */
+function CardLabel({ children }: { children: string }) {
+  return (
+    <span className="card-label" data-csv-skip>
+      {children}
+    </span>
   );
 }
 
@@ -270,11 +306,12 @@ function memberGap(m: Member): string | null {
 }
 
 /** Engine B's seconds at `m` (view 10c): the stored total to 0.1, relative-coloured by its within-set rank, or "engine B not measured". */
-function EngineBCell({ rec, m, rowId, quantiles }: { rec: FlowRecord; m: Member; rowId: string; quantiles: FlowQuantiles | null }) {
+function EngineBCell({ rec, m, rowId, quantiles, label }: { rec: FlowRecord; m: Member; rowId: string; quantiles: FlowQuantiles | null; label: string }) {
   const t = engineTiming(rec, "B");
   if (!t) {
     return (
-      <td data-member={m.name} data-col={ENGINE_B_COLUMN} data-raw={ENGINE_B_MISSING_TEXT}>
+      <td data-member={m.name} data-mi={m.i} data-col={ENGINE_B_COLUMN} data-raw={ENGINE_B_MISSING_TEXT}>
+        <CardLabel>{label}</CardLabel>
         <NoValue>{ENGINE_B_MISSING_TEXT}</NoValue>
       </td>
     );
@@ -282,18 +319,28 @@ function EngineBCell({ rec, m, rowId, quantiles }: { rec: FlowRecord; m: Member;
   const q = quantiles?.[ENGINE_B_SECONDS_KEY]?.[`${m.snapshotId}:${rowId}`];
   const valueText = `${totalText(t.seconds)} ${flowUnit(ENGINE_B_COLUMN, undefined)}`;
   return (
-    <td data-member={m.name} data-col={ENGINE_B_COLUMN} data-raw={t.seconds}>
+    <td data-member={m.name} data-mi={m.i} data-col={ENGINE_B_COLUMN} data-raw={t.seconds}>
+      <CardLabel>{label}</CardLabel>
       <span className="cell-line">{typeof q === "number" ? <RelativeMark quantile={q}>{valueText}</RelativeMark> : <PlainValue>{valueText}</PlainValue>}</span>
     </td>
   );
 }
 
-function MemberCells({ row, m, leaves, quantiles }: { row: Row; m: Member; leaves: string[]; quantiles: FlowQuantiles | null }) {
+/**
+ * One member's cells of a row: status, then the chosen leaves. Each cell carries data-mi (the member's
+ * index; flows.css shows one member at a time on a card) and starts with its card label, the column's
+ * name (`labelOf`), which only a card shows.
+ */
+function MemberCells({ row, m, leaves, quantiles, labelOf }: {
+  row: Row; m: Member; leaves: string[]; quantiles: FlowQuantiles | null; labelOf: (leafId: string) => string;
+}) {
   const span = 1 + leaves.length;
   const gap = memberGap(m);
+  const status = <CardLabel>{statusCardLabel(m.name)}</CardLabel>;
   if (gap !== null) {
     return (
-      <td colSpan={span} data-member={m.name} data-col="status" className="member-start">
+      <td colSpan={span} data-member={m.name} data-mi={m.i} data-col="status" className="member-start">
+        {status}
         <NoValue>{gap}</NoValue>
       </td>
     );
@@ -301,7 +348,8 @@ function MemberCells({ row, m, leaves, quantiles }: { row: Row; m: Member; leave
   const rec = row.records.get(m.i);
   if (!rec) {
     return (
-      <td colSpan={span} data-member={m.name} data-col="status" className="member-start">
+      <td colSpan={span} data-member={m.name} data-mi={m.i} data-col="status" className="member-start">
+        {status}
         <NoValue>no record at this member</NoValue>
       </td>
     );
@@ -309,7 +357,8 @@ function MemberCells({ row, m, leaves, quantiles }: { row: Row; m: Member; leave
   if (rec.status !== "resolved") {
     const why = Object.values(rec.leaves ?? {}).find((v) => typeof v?.error === "string")?.error;
     return (
-      <td colSpan={span} data-member={m.name} data-col="status" data-status="not-found" className="member-start">
+      <td colSpan={span} data-member={m.name} data-mi={m.i} data-col="status" data-status="not-found" className="member-start">
+        {status}
         <span className="cell-line">
           <FlowStatusBadge status="not-found" />
           {typeof why === "string" && <span className="cell-note flow-error">{why.slice(0, 160)}</span>}
@@ -320,15 +369,19 @@ function MemberCells({ row, m, leaves, quantiles }: { row: Row; m: Member; leave
   const scoredLeaves = flowLeavesOf(row.subjects.get(m.i));
   return (
     <>
-      <td data-member={m.name} data-col="status" data-status="resolved" className="member-start">
+      <td data-member={m.name} data-mi={m.i} data-col="status" data-status="resolved" className="member-start">
+        {status}
         <FlowStatusBadge status="resolved" />
       </td>
       {leaves.map((leafId) => {
-        if (leafId === ENGINE_B_COLUMN) return <EngineBCell key={leafId} rec={rec} m={m} rowId={row.id} quantiles={quantiles} />;
+        if (leafId === ENGINE_B_COLUMN) {
+          return <EngineBCell key={leafId} rec={rec} m={m} rowId={row.id} quantiles={quantiles} label={labelOf(leafId)} />;
+        }
         const c = leafCell(scoredLeaves, DEFS.get(leafId), leafId, "page");
         const q = c.kind === "value" ? quantiles?.[`${leafId}@flow` as keyof FlowQuantiles]?.[`${m.snapshotId}:${row.id}`] : undefined;
         return (
-          <td key={leafId} data-member={m.name} data-col={leafId} data-raw={c.kind === "none" ? c.words : c.value}>
+          <td key={leafId} data-member={m.name} data-mi={m.i} data-col={leafId} data-raw={c.kind === "none" ? c.words : c.value}>
+            <CardLabel>{labelOf(leafId)}</CardLabel>
             <LeafValue
               cell={c}
               unit={flowUnit(leafId, DEFS.get(leafId)?.unit)}
@@ -352,14 +405,16 @@ function ScoreCells({ row, members, cols }: { row: Row; members: Member[]; cols:
         const cells = [];
         if (cols.families) {
           cells.push(
-            <td key={`f${m.i}`} data-member={m.name} data-col="family:path" className="member-start">
+            <td key={`f${m.i}`} data-member={m.name} data-mi={m.i} data-col="family:path" className="member-start">
+              <CardLabel>{SCORE_CARD_LABELS.family}</CardLabel>
               {gap !== null ? <NoValue>{gap}</NoValue> : <FamilyValue fam={pathFamily(subject)} />}
             </td>,
           );
         }
         if (cols.complexity) {
           cells.push(
-            <td key={`c${m.i}`} data-member={m.name} data-col="complexity" className={cols.families ? undefined : "member-start"}>
+            <td key={`c${m.i}`} data-member={m.name} data-mi={m.i} data-col="complexity" className={cols.families ? undefined : "member-start"}>
+              <CardLabel>{SCORE_CARD_LABELS.complexity}</CardLabel>
               {gap !== null ? <NoValue>{gap}</NoValue> : <ComplexityValue subject={subject ?? null} />}
             </td>,
           );
@@ -416,7 +471,9 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
   const curves = curvesParam(first(sp.curves), curvesList);
   const cols = parseCols(first(sp.cols), FAMILIES) ?? DEFAULT_SELECTION;
   const tabs = set.viewports.length > MAX_SIDE_BY_SIDE;
-  const memberIndex = tabs ? intParam(first(sp.member), set.viewports.length - 1, 0) : 0;
+  // Read at every member count: above five it picks the one member rendered; at five or fewer it picks the
+  // member the phone layout shows (mobile addendum 6.1), the first in set order when the URL names none.
+  const memberIndex = phoneMember(first(sp.member), set.viewports.length);
 
   // Members: every viewport side by side, or only the selected tab. Scores are read for shown members only.
   const all: Member[] = set.viewports.map((v, i) => ({
@@ -497,21 +554,76 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
   const keep = Object.fromEntries([...queryOf(view, { page: 1 }).entries()].filter(([k]) => k !== "cols"));
   const detailQuery = view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : "";
 
+  // ---- the phone layout's parts (mobile addendum 1.7 and 6.1) ----
+  const shown = all[memberIndex] ?? null;
+  /** The set's identity line: in the View options body on the full table, under the ranked rows on the first view. */
+  const identity = (
+    <p className="muted flows-identity" data-identity>
+      {set.target} · {set.role} · <span className="mono">{set.id}</span>
+    </p>
+  );
+  const optionsSummary = viewOptionsSummary([
+    `${set.target} · ${set.role}`,
+    shown ? `${shown.name} ${shown.size}` : "",
+    selectedCurves === "none" ? "none (uncalibrated)" : selectedCurves,
+    PRESETS.find((p) => p.id === presetOf(view.cols, PRESETS))?.label ?? "Custom",
+  ]);
+  /** The sort carried to member `i`'s tab: the same column at that member (name and kind unchanged). */
+  const sortAt = (i: number): View["sort"] => {
+    const mc = view.sort?.col.match(MEMBER_COL_RE);
+    return view.sort && mc ? { col: `m${i}:${mc[2]}`, dir: view.sort.dir } : view.sort;
+  };
+  /** The sort select's entries: the name, the kind, then the shown member's columns, each both ways. */
+  const sortOptions = (
+    [
+      ["name", "Flow", "name"],
+      ["kind", "Kind", "kind"],
+      ...(shown && members.some((m) => m.i === shown.i)
+        ? ([
+            [`m${shown.i}:status`, "Status", "status"],
+            ...leafCols.map((l) => [`m${shown.i}:${l}`, flowColumnLabel(l), "value"]),
+            ...(view.cols.families ? [[`m${shown.i}:family`, "Path cost", "value"]] : []),
+            ...(view.cols.complexity ? [[`m${shown.i}:complexity`, "Complexity", "value"]] : []),
+          ] as const)
+        : []),
+    ] as ReadonlyArray<readonly [string, string, "name" | "kind" | "status" | "value"]>
+  ).flatMap(([col, name, kind]) =>
+    (["asc", "desc"] as const).map((dir) => ({ value: `${col}:${dir}`, label: sortOptionLabel(kind, name, dir) })),
+  );
+
   const groups: { kind: KindTag; rows: Row[] }[] = view.group
     ? KIND_ORDER.map((k) => ({ kind: k, rows: rows.filter((r) => r.kind === k) })).filter((g) => g.rows.length > 0)
     : [];
 
+  /** Each shown member's card labels, one per chosen column (the header's name, unit and tag). */
+  const cardLabels = new Map(
+    members.map((m) => [m.i, new Map(leafCols.map((leafId) => [leafId, flowCardLabel(leafId, DEFS.get(leafId)?.unit, columnTag(m, leafId))]))]),
+  );
+
+  // One render of the rows: a table row at 721 px and wider, a card at 720 px and under (.card-table). On a
+  // card the name and the kind tag share line 1 (the tag in the name cell is shown on cards only; the Kind
+  // cell only in the table), the id is line 2, then the shown member's status, its values, then Scores.
   const renderRow = (r: Row) => (
     <tr key={r.id} data-flow-id={r.id} data-kind={r.kind}>
-      <th scope="row" className="route-cell flow-name">
-        {r.linkable ? <a href={flowHref(set.id, r.id, detailQuery)}>{r.name}</a> : r.name}
+      <th scope="row" className="route-cell flow-name card-head">
+        {r.linkable ? <a href={flowHref(set.id, r.id, detailQuery)}>{r.name}</a> : r.name}{" "}
+        <span className="flow-kind-card" data-csv-skip>
+          <FlowKindTag kind={r.kind} />
+        </span>
         <span className="flow-id mono">{r.id}</span>
       </th>
       <td data-col="kind">
         <FlowKindTag kind={r.kind} />
       </td>
       {members.map((m) => (
-        <MemberCells key={m.i} row={r} m={m} leaves={leafCols} quantiles={quantiles.get(m.viewportClass) ?? null} />
+        <MemberCells
+          key={m.i}
+          row={r}
+          m={m}
+          leaves={leafCols}
+          quantiles={quantiles.get(m.viewportClass) ?? null}
+          labelOf={(leafId) => cardLabels.get(m.i)?.get(leafId) ?? flowColumnLabel(leafId)}
+        />
       ))}
       {scorePerMember > 0 && <ScoreCells row={r} members={members} cols={view.cols} />}
     </tr>
@@ -615,11 +727,8 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
         {stale && <StaleBadge reason={stale} remeasure />}
       </div>
       <SetTabs setId={set.id} target={set.target} here="flows" />
-      <p className="muted">
-        {set.target} · {set.role} · <span className="mono">{set.id}</span>
-      </p>
 
-      <div className="view-bar">
+      <div className="view-bar flows-view-bar">
         <span />
         <nav className="view-switch" aria-label="Flows view">
           <a href={firstViewHref} aria-current={view.all ? undefined : "page"} data-view="ranked">
@@ -635,7 +744,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
       {!view.all && (
         <>
           {notMeasured.length > 0 && (
-            <p className="notice" role="note" data-not-measured>
+            <p className="notice" role="note" data-not-measured data-page-state="not-measured">
               Not measured yet: {notMeasured.map((m) => m.name).join(", ")}. Run <code>ariadne measure {set.id}</code>, then reload.
             </p>
           )}
@@ -773,6 +882,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
             />
             </div>
           )}
+          {identity}
           <p className="more-link">
             <a className="btn" href={tableHref} data-full-table>
               <Icon name="table" />
@@ -787,25 +897,32 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
       )}
 
       {view.all && (<>
-      <section className="context-bar panel" aria-label="View options">
-        {tabs && (
-          <nav className="member-tabs" aria-label="Members">
-            <ul>
-              {all.map((m) => (
-                <li key={m.i}>
-                  <a
-                    className="tab"
-                    href={hrefOf(set.id, view, { member: m.i, page: 1, sort: null })}
-                    aria-current={m.i === memberIndex ? "page" : undefined}
-                    data-member={m.name}
-                  >
-                    {m.name} {m.size}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
+      <section className="context-bar panel" aria-label="View options and legend">
+        <details className="view-options">
+          <summary>
+            <span className="view-options-label">View options</span>{" "}
+            <span className="view-options-summary">{optionsSummary}</span>
+          </summary>
+          <div className="view-options-body">
+        {identity}
+        {/* Member tabs: above five members at every width (one member rendered), as before; at five or
+            fewer in the phone layout only (data-phone-only), choosing the member a card shows. */}
+        <nav className="member-tabs" aria-label="Members" data-phone-only={tabs ? undefined : ""}>
+          <ul>
+            {all.map((m) => (
+              <li key={m.i}>
+                <a
+                  className="tab"
+                  href={hrefOf(set.id, view, { member: m.i, page: 1, sort: tabs ? null : sortAt(m.i) })}
+                  aria-current={m.i === memberIndex ? "page" : undefined}
+                  data-member={m.name}
+                >
+                  {m.name} {m.size}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
         <form method="get" action={flowsPath(set.id)} className="view-form">
           <Hidden v={view} omit={["curves", "group", "auto", "page"]} />
           <label className="field">
@@ -844,6 +961,8 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
             memberGroups={members.length}
           />
         )}
+          </div>
+        </details>
         {flowsMeasured.length > 0 && (
           <ScoreScale
             relativeTitle={RELATIVE_EACH_VIEWPORT_TITLE}
@@ -855,13 +974,13 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
       </section>
 
       {notMeasured.length > 0 && (
-        <p className="notice" role="note" data-not-measured>
+        <p className="notice" role="note" data-not-measured data-page-state="not-measured">
           Not measured yet: {notMeasured.map((m) => m.name).join(", ")}. Run <code>ariadne measure {set.id}</code>, then reload.
         </p>
       )}
       {failedPanels}
       {curvesFailed && (
-        <p className="notice" role="note" data-curves-failed>
+        <p className="notice" role="note" data-curves-failed data-page-state="curves-failed">
           Could not read the selected scoring curves, so every value is shown uncalibrated.
         </p>
       )}
@@ -877,7 +996,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
       )}
 
       {/* The sort buttons in the headers submit this form (form="sort-form"), keeping the other parameters. */}
-      <form id="sort-form" method="get" action={flowsPath(set.id)}>
+      <form id="sort-form" method="get" action={flowsPath(set.id)} hidden>
         <Hidden v={view} omit={["sort", "page"]} />
       </form>
 
@@ -893,11 +1012,35 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
         </p>
       ) : (
         <>
-        <ExportBar tableId="flows-table" name={[set.target, set.role, "flows"]} what="flows table" />
+        {/* The phone layout's sort (the headers' sort buttons are out of it): the shown member's columns. */}
+        <form method="get" action={flowsPath(set.id)} className="sort-select flows-sort" data-sort-select>
+          <Hidden v={view} omit={["sort", "page"]} />
+          <label>
+            Sort by
+            <select name="sort" defaultValue={view.sort ? `${view.sort.col}:${view.sort.dir}` : ""} autoFocus={view.sort !== null}>
+              <option value="">{SORT_NONE_LABEL}</option>
+              {sortOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className="btn">
+            Sort
+          </button>
+        </form>
+        <ExportBar tableId="flows-table" name={[set.target, set.role, "flows"]} what="flows table" pages={pages} page={page} />
         <div className="table-scroll states-scroll" role="region" aria-labelledby="flows-caption" tabIndex={0}>
-          <table className="facts states-table flows-table" id="flows-table">
+          <table className="facts states-table flows-table card-table" id="flows-table" data-phone-member={memberIndex}>
             <caption id="flows-caption">
-              {plural(listed.length, "flow")} · {members.map((m) => `${m.name} ${m.size}`).join(" · ")}
+              {plural(listed.length, "flow")}
+              {members.map((m) => (
+                <span key={m.i} data-mi={m.i}>
+                  {" · "}
+                  {m.name} {m.size}
+                </span>
+              ))}
               {pages > 1 && ` · page ${page} of ${pages}`}
             </caption>
             <colgroup span={2} />
@@ -985,7 +1128,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
             {view.group ? (
               groups.map((g) => (
                 <tbody key={g.kind} data-kind-group={g.kind}>
-                  <tr className="group-row">
+                  <tr className="group-row card-band">
                     <th scope="rowgroup" colSpan={totalCols}>
                       {g.kind} <span className="count">· {plural(g.rows.length, "flow")}</span>
                     </th>

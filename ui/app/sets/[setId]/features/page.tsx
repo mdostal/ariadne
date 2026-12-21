@@ -17,6 +17,7 @@
 // Read-only: no API route, no CLI spawn, no write. Nothing here computes coverage or a score: the state
 // count is Feature.states.length and the counts and ratio are Feature.coverage as features.json holds them.
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import {
   isSetId, isStateId, listCrawlSets, loadFeatures, loadWalkthroughs, UnsupportedFeaturesError, UnsupportedWalkthroughsError,
@@ -33,7 +34,12 @@ import "./features.css";
 import { BackLink } from "@/app/components/BackLink";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Features · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
+export async function generateMetadata({ params }: { params: Promise<{ setId: string }> }): Promise<Metadata> {
+  const { setId } = await params;
+  return { title: isSetId(setId) && findSet(setId) ? `Features · ${setId} · Ariadne` : "Not found · Ariadne" };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -57,9 +63,8 @@ function readWalkthroughs(id: string): Read<WalkthroughsFile> {
   }
 }
 
-function findSet(setId: string): CrawlSetSummary | null {
-  return listCrawlSets().find((s): s is CrawlSetSummary => s.readable && s.id === setId) ?? null;
-}
+/** One read per request: the title and the page share it (React cache). */
+const findSet = cache((setId: string): CrawlSetSummary | null => listCrawlSets().find((s): s is CrawlSetSummary => s.readable && s.id === setId) ?? null);
 
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const STATUSES: readonly WalkthroughStatus[] = ["reached", "not-found", "pending"];
@@ -162,11 +167,25 @@ export default async function FeaturesPage({ params, searchParams }: { params: P
       <SetTabs setId={set.id} target={set.target} here="features" />
 
       <div className="features-head features-section">
-        <FeaturesMemberTabs
-          base={featuresBase}
-          current={member?.name ?? null}
-          members={set.viewports.map((v) => ({ name: v.name, label: memberLabel(v), crawled: v.snapshotId !== null }))}
-        />
+        {/* integration-fixes-6 (mobile addendum 1.6 and 1.7): the member tabs sit in View options, closed on a
+            phone, whose summary starts with the set's name (the back link folds under the set tabs there);
+            at 721 px and wider they lay out inline, as before. */}
+        <details className="view-options">
+          <summary>
+            <span className="view-options-label">View options</span>{" "}
+            <span className="view-options-summary">
+              {setLabel}
+              {member ? ` · ${memberLabel(member)}` : ""}
+            </span>
+          </summary>
+          <div className="view-options-body">
+            <FeaturesMemberTabs
+              base={featuresBase}
+              current={member?.name ?? null}
+              members={set.viewports.map((v) => ({ name: v.name, label: memberLabel(v), crawled: v.snapshotId !== null }))}
+            />
+          </div>
+        </details>
         {unassigned !== null && (
           <span className="muted unassigned" data-unassigned>
             unassigned states: {unassigned}

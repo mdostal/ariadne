@@ -36,6 +36,8 @@ const LARGE_STATES = 1001;
 const CORRUPT_ID = "graphcorrupt-fixture-signed-out-desktop-20261123T000000Z";
 const OLD_SCHEMA_ID = "graphv1-fixture-signed-out-desktop-20261123T000000Z";
 const EXTRA_ID = "eeeeeeeeeeeeeeee";
+/** perf-graph-layout-cache (t-047): a copy of GRAPH_ID's graph that the changed-hash test edits on disk. */
+const CACHE_ID = "graphcache-fixture-signed-out-desktop-20261220T000000Z";
 const DANGLING_ID = "ffffffffffffffff";
 
 const runs = (): RunsSummary => JSON.parse(fs.readFileSync(RUNS_SUMMARY, "utf8")) as RunsSummary;
@@ -159,6 +161,7 @@ test.beforeAll(() => {
     fs.writeFileSync(path.join(dir, "graph.json"), JSON.stringify(graph));
   };
   write(GRAPH_ID, g);
+  write(CACHE_ID, { ...structuredClone(g), snapshot: { ...structuredClone(g.snapshot), id: CACHE_ID } });
   const empty = structuredClone(base);
   empty.snapshot.id = EMPTY_ID;
   empty.snapshot.crawlSet = null;
@@ -187,7 +190,7 @@ test.beforeAll(() => {
 });
 
 test.afterAll(() => {
-  for (const id of [GRAPH_ID, EMPTY_ID, LARGE_ID, CORRUPT_ID, OLD_SCHEMA_ID]) fs.rmSync(path.join(E2E_RUNS, id), { recursive: true, force: true });
+  for (const id of [GRAPH_ID, EMPTY_ID, LARGE_ID, CORRUPT_ID, OLD_SCHEMA_ID, CACHE_ID]) fs.rmSync(path.join(E2E_RUNS, id), { recursive: true, force: true });
 });
 
 // ---------- AC1 ----------
@@ -371,7 +374,8 @@ test.describe("focus and neighbourhood", () => {
     await expect(page.locator('[data-graph-details] [data-fact="coverage"]')).toHaveText("unexplored");
     await item(page, partial.id).click();
     await expect(page.locator('[data-graph-details] [data-fact="coverage"]')).toHaveText("partial");
-    await expect(page.locator("[data-partial]")).toContainText("Partial crawl.");
+    // The verdict above the graph (from 721 px; the phone layout draws its copy in the List pane).
+    await expect(page.locator(".graph-verdict-wide [data-partial]")).toContainText("Partial crawl.");
   });
 
   test("the neighbourhood counts inferred edges while they are hidden", async ({ page }) => {
@@ -577,31 +581,42 @@ test.describe("pass 2 (option C): the verdict, the hotspots and the route graph"
     await expect(page.locator("[data-graph-explore]")).toHaveJSProperty("open", true);
   });
 
-  test("on a phone the route graph is the default view, with the hotspots above it", async ({ browser, baseURL }) => {
+  // mobile-app-graph (mobile addendum 3.1): the phone layout opens on the List pane; the Routes graph shows
+  // when chosen, in the Map pane. The phone's own assertions are ui/e2e/mobile/app-graph.spec.ts.
+  test("on a phone the list is the default pane, the verdict tops it, and the route graph shows when chosen", async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     try {
       const page = await context.newPage();
       const res = await page.goto(`/graph/${GRAPH_ID}`);
       expect(res?.status()).toBe(200);
-      await expect(page.locator("[data-route-graph]")).toBeVisible();
-      await expect(page.locator('[data-nodes="routes"]')).toBeChecked();
-      await expect(page.locator('[data-hotspot="hub"]')).toBeVisible();
-      await expect(page.locator("[data-verdict-sentence]")).toBeVisible();
-      // An explicit choice in the URL wins over the phone's default (pass 3).
-      await page.goto(`/graph/${GRAPH_ID}?nodes=states`);
-      await expect(page.locator('[data-nodes="states"]')).toBeChecked();
+      await expect(page.locator("[data-graph-list]")).toBeVisible();
       await expect(page.locator("[data-route-graph]")).toHaveCount(0);
+      await expect(canvas(page)).toBeHidden();
+      await expect(page.locator(".graph-list [data-verdict-sentence]")).toBeVisible();
+      // The hotspots sit in View options, closed on load.
+      await expect(page.locator('[data-hotspot="hub"]')).toBeHidden();
+      await page.locator("[data-view-options] > summary").click();
+      await expect(page.locator('[data-hotspot="hub"]')).toBeVisible();
+      // An explicit Nodes choice shows the route graph in the Map pane.
+      await page.goto(`/graph/${GRAPH_ID}?nodes=routes&pane=map`);
+      await expect(page.locator("[data-route-graph]")).toBeVisible();
+      await expect(page.locator("[data-graph-list]")).toBeHidden();
     } finally {
       await context.close();
     }
   });
 
-  test("at 720 (the split pane) the canvas comes before the state list; Skip to graph reaches it (pass 3)", async ({ page }) => {
+  test("at 720 (the phone layout) the list comes first; in the Map pane Skip to graph reaches the canvas", async ({ page }) => {
     await page.setViewportSize({ width: 720, height: 900 });
-    await openGraph(page, GRAPH_ID);
-    const canvasTop = (await page.locator(".graph-canvas-wrap").boundingBox())!.y;
-    const listTop = (await page.locator(".graph-list").boundingBox())!.y;
-    expect(canvasTop).toBeLessThan(listTop);
+    await page.goto(`/graph/${GRAPH_ID}`);
+    await expect(page.locator("[data-graph-list]")).toBeVisible();
+    await expect(canvas(page)).toBeHidden();
+    // Not laid out while the List pane hides it (app-graph.phone.layout-on-show).
+    await expect(canvas(page)).toHaveAttribute("data-layout", "idle");
+    await page.locator('[data-pane-link="map"]').click();
+    await expect(page).toHaveURL(/[?&]pane=map(&|$)/);
+    await expect(canvas(page)).toHaveAttribute("data-layout", "ready", { timeout: 60_000 });
+    await expect(page.locator("[data-graph-list]")).toBeHidden();
     const skip = page.locator("[data-skip-graph]");
     await skip.focus();
     await expect(skip).toBeVisible();
@@ -707,6 +722,242 @@ test.describe("[SEC MAJ-1] CSP", () => {
     await expect(page.locator("style#__________cytoscape_stylesheet")).toHaveCount(0);
     await expect(page.locator("span#__________cytoscape_stylesheet")).toHaveCount(1);
     expect(violations).toEqual([]);
+  });
+
+  test("a cached second visit (positions read from IndexedDB) raises no CSP violation (t-047)", async ({ page }) => {
+    const violations: string[] = [];
+    page.on("console", (m) => {
+      if (/Content Security Policy|Content-Security-Policy/i.test(m.text())) violations.push(m.text());
+    });
+    page.on("pageerror", (e) => violations.push(`pageerror: ${e.message}`));
+    await page.addInitScript(() => {
+      document.addEventListener("securitypolicyviolation", (e) => console.error(`Content-Security-Policy violation: ${e.violatedDirective} ${e.blockedURI}`));
+    });
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "hit");
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "0");
+    await clickNode(page, synthetic.states[1].id);
+    await page.getByRole("button", { name: "Fit" }).click();
+    await page.keyboard.press("Escape");
+    expect(violations).toEqual([]);
+  });
+});
+
+// ---------- perf-graph-layout-cache (t-047): positions kept in the browser by the graph's hash ----------
+// Spec: .pHive/epics/ui-quality-passes/specs/perf-graph-layout-cache.feature. Each test has a fresh
+// browser context (an empty IndexedDB); a second visit in the same test reuses it on purpose.
+
+test.describe("[t-047] the layout position cache", () => {
+  const DB = "ariadne-graph-layout";
+  const STORE = "positions";
+  type Entry = { key: string; n: unknown; xy: unknown; at: number };
+
+  /** Every stored entry, read in the page. */
+  const entries = (page: Page): Promise<Entry[]> =>
+    page.evaluate(
+      ([db, store]) =>
+        new Promise<Entry[]>((resolve, reject) => {
+          const open = indexedDB.open(db);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const d = open.result;
+            if (!d.objectStoreNames.contains(store)) {
+              d.close();
+              return resolve([]);
+            }
+            const req = d.transaction(store, "readonly").objectStore(store).getAll();
+            req.onsuccess = () => {
+              d.close();
+              resolve(req.result as Entry[]);
+            };
+            req.onerror = () => reject(req.error);
+          };
+        }),
+      [DB, STORE] as const,
+    );
+  /** Replaces the `xy` and `n` of every stored entry. */
+  const spoil = (page: Page, xy: unknown, n?: number) =>
+    page.evaluate(
+      ([db, store, xy, n]) =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open(db);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const d = open.result;
+            const tx = d.transaction(store, "readwrite");
+            const os = tx.objectStore(store);
+            const all = os.getAll();
+            all.onsuccess = () => {
+              for (const e of all.result as Entry[]) os.put({ ...e, xy, n: n ?? e.n });
+            };
+            tx.oncomplete = () => {
+              d.close();
+              resolve();
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      [DB, STORE, xy, n ?? null] as const,
+    );
+
+  test("first visit: one layout, stored in the browser only; second visit: no worker, no layout, the same positions", async ({ page }) => {
+    const workers: Worker[] = [];
+    page.on("worker", (w) => workers.push(w));
+    const writes: string[] = [];
+    page.on("request", (r) => {
+      if (!["GET", "HEAD"].includes(r.method())) writes.push(`${r.method()} ${r.url()}`);
+    });
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+    expect(workers.length, "the first visit started the layout worker").toBe(1);
+    const first = await canvas(page).getAttribute("data-node-positions");
+    const stored = await entries(page);
+    expect(stored.map((e) => e.key)).toEqual([expect.stringMatching(/^graph-[0-9a-f]{64}$/)]);
+    expect(stored[0].n).toBe(synthetic.states.length);
+
+    workers.length = 0;
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "hit");
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "0");
+    await expect(page.locator("[data-graph-status]")).toContainText(`Laid out ${plural(synthetic.states.length, "state")} from the layout this browser saved earlier.`);
+    await expect.poll(() => canvas(page).getAttribute("data-node-positions")).toBe(first);
+    expect(workers, "no worker on the cached visit").toEqual([]);
+    expect(writes, "the graph page sends no write request").toEqual([]);
+    expect((await entries(page)).length).toBe(1);
+  });
+
+  test("a changed graph (a state added) runs the layout again and stores it under the new hash", async ({ page }) => {
+    const file = path.join(E2E_RUNS, CACHE_ID, "graph.json");
+    const original = fs.readFileSync(file, "utf8");
+    try {
+      await openGraph(page, CACHE_ID);
+      await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+      const [before] = (await entries(page)).map((e) => e.key);
+
+      const g = JSON.parse(original) as Graph;
+      g.states.push({ ...structuredClone(g.states[2]), id: "c0c0c0c0c0c0c0c0", route: "/added", title: "Added state", parent: g.states[0].id, depth: 1 } as State);
+      fs.writeFileSync(file, JSON.stringify(g));
+      await openGraph(page, CACHE_ID);
+      await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+      await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+      await expect(canvas(page)).toHaveAttribute("data-state-nodes", String(g.states.length));
+      const keys = (await entries(page)).map((e) => e.key);
+      expect(keys).toHaveLength(2);
+      expect(keys).toContain(before);
+      // The new hash's entry is used on the next visit.
+      await openGraph(page, CACHE_ID);
+      await expect(canvas(page)).toHaveAttribute("data-layout-runs", "0");
+    } finally {
+      fs.writeFileSync(file, original);
+    }
+  });
+
+  test("stored positions that cannot be used (malformed, too few, wrong count) fall back to the layout; never markup", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await openGraph(page, GRAPH_ID);
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
+    const n = synthetic.states.length;
+    const bad: [string, unknown, number?][] = [
+      ["text, not numbers", Array.from({ length: 2 * n }, () => '<img src=x onerror="window.__cacheXss=1">')],
+      ["a string", '<script>window.__cacheXss=1</script>'],
+      ["too few positions", Array.from({ length: 2 * (n - 1) }, (_, i) => i)],
+      ["a count that differs from the nodes", Array.from({ length: 2 * (n + 1) }, (_, i) => i), n + 1],
+      ["not finite", Array.from({ length: 2 * n }, () => null)],
+    ];
+    for (const [what, xy, count] of bad) {
+      await spoil(page, xy, count);
+      await openGraph(page, GRAPH_ID);
+      await expect(canvas(page), what).toHaveAttribute("data-layout-runs", "1");
+      await expect(canvas(page), what).toHaveAttribute("data-layout-cache", "stored");
+      await expect(page.locator("[data-graph-status]"), what).toContainText(`Laid out ${plural(n, "state")} in `);
+      expect(await page.evaluate(() => (window as { __cacheXss?: number }).__cacheXss), what).toBeUndefined();
+      await expect(page.locator("[data-graph-view] img"), what).toHaveCount(0);
+      // The fallback overwrote the entry with good positions.
+      const [e] = await entries(page);
+      expect(e.n, what).toBe(n);
+      expect(Array.isArray(e.xy) && (e.xy as unknown[]).length === 2 * n && (e.xy as unknown[]).every((v) => typeof v === "number"), what).toBe(true);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test("with no IndexedDB the layout runs on every visit and the page shows no error", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "indexedDB", {
+        configurable: true,
+        get() {
+          throw new DOMException("storage is blocked", "SecurityError");
+        },
+      });
+    });
+    for (let visit = 1; visit <= 2; visit++) {
+      await openGraph(page, GRAPH_ID);
+      await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+      await expect(canvas(page)).toHaveAttribute("data-layout-cache", "off");
+      await expect(page.locator("[data-graph-status]")).toContainText(`Laid out ${plural(synthetic.states.length, "state")} in `);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  // The fixture spreads its 4,001 inferred edges over 70 states, one edge per ordered pair at most, so
+  // drawing them costs what a crawl of that density costs (integration-fixes-3). It used to put them all
+  // between the 5 states of the fixture crawl: 160 or 161 parallel edges on each of 25 ordered pairs, 800
+  // of them loops. The same edge count spread out draws in a few seconds, so the cost was the parallel
+  // bezier bundles, not the count: the toggle held the page for 20 s or more and the test timed out at
+  // 30 s in every full run. Measured on the production build, desktop:
+  //   5 states (the old fixture)       toggle: frames of 30.5 to 49.6 s, one task of 33.5 s (load 52);
+  //                                    one task of 20.8 s in a full run (load 9 to 16)
+  //   70 states (this fixture)         layout ready 6.2 to 6.9 s, toggle 3.1 to 3.5 s (load 47)
+  //   400 states (~10 edges a state, flayr's density)  layout 8.3 to 8.7 s, toggle 2.3 s (load 46 to 48)
+  // On origin/dev the cap counted every drawn edge, so a graph like this was "too large" and not drawn.
+  // Timeout 90 s: the two waits, about 10 s at load 47, with room for three times the load.
+  test("the 4,000-edge cap counts the edges the layout uses: 4,001 inferred edges are drawn, left out of the layout (t-047, B8)", async ({ page }) => {
+    test.setTimeout(90_000);
+    const id = "graphwide-fixture-signed-out-desktop-20261220T000000Z";
+    const dir = path.join(E2E_RUNS, id);
+    const g = structuredClone(base);
+    g.snapshot.id = id;
+    g.snapshot.crawlSet = null;
+    const N = 70;
+    const root = g.states[0];
+    g.states = [
+      root,
+      ...Array.from({ length: N - 1 }, (_, i) => ({
+        ...structuredClone(base.states[1 + (i % (base.states.length - 1))]), id: `b${(i + 1).toString(16).padStart(15, "0")}`, route: `/wide/${i + 1}`,
+        parent: root.id, depth: 1, screenshot: null,
+      })),
+    ];
+    const ids = g.states.map((st) => st.id);
+    // One performed edge from the start state to each other state, then the inferred ones.
+    g.edges = ids.slice(1).map((to) => ({ from: root.id, to, action: { type: "click" as const, controlKey: null, value: null }, label: "go", activated: true, risk: null, targetUrl: null, note: null }));
+    const extra = 4001;
+    for (let k = 0; k < extra; k++) {
+      const from = ids[k % N];
+      const to = ids[(k + 1 + Math.floor(k / N)) % N];
+      g.edges.push({ from, to, action: { type: "click", controlKey: null, value: null }, label: `link ${k}`, activated: false, risk: null, targetUrl: null, note: "inferred-from-href" });
+    }
+    // No ordered pair carries two inferred edges.
+    expect(new Set(g.edges.filter((e) => e.note === "inferred-from-href").map((e) => `${e.from}>${e.to}`)).size).toBe(extra);
+    const drawn = drawnEdges(g);
+    const inferred = drawn.filter((e) => e.note === "inferred-from-href").length;
+    expect(drawn.length).toBeGreaterThan(4000);
+    expect(drawn.length - inferred).toBeLessThanOrEqual(4000);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, "graph.json"), JSON.stringify(g));
+    try {
+      await openGraph(page, id);
+      await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+      await expect(canvas(page)).toHaveAttribute("data-edges", String(drawn.length));
+      await page.getByRole("checkbox", { name: /Show inferred edges/ }).check();
+      await expect(canvas(page)).toHaveAttribute("data-visible-inferred", String(inferred));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -929,7 +1180,8 @@ test.describe("[ui-graph-color-filter] colour by and filters", () => {
     await expect(page).toHaveURL(/[?&]band=25(&|$)/);
     console.log(`[perf] graph filter ${await canvas(page).getAttribute("data-filter-ms")} ms for ${S.length} states`);
 
-    // A reload restores the filters from the URL.
+    // A reload restores the filters from the URL (and reads the positions back from the browser, t-047).
+    await expect(canvas(page)).toHaveAttribute("data-layout-cache", "stored");
     await page.reload();
     await expect(canvas(page)).toHaveAttribute("data-layout", "ready", { timeout: 60_000 });
     await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${keptIds.length} of ${S.length}`);
@@ -961,11 +1213,13 @@ test.describe("[ui-graph-color-filter] colour by and filters", () => {
     await pickColor(page, "");
     await expect(page.locator('[data-filter="band"]')).toBeDisabled();
     await expect(page.locator("[data-band-note]")).toHaveText("Colour by a raw leaf to filter by its quantile band.");
-    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+    // perf-graph-layout-cache (t-047): after the reload above the positions came from this browser's
+    // cache, so this page load ran no layout, and the colour and filter changes since added none.
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "0");
   });
 
-  test("filter, colour and scope parameters are allowlisted and never echoed", async ({ page }) => {
-    const res = await page.goto(`/graph/${GC_DESKTOP_ID}?color=%3Cb%3Ebold&cov=%3Ci%3Ex&band=99&prefix=%2Fnope-echo&scope=whole&curves=bogus-echo`);
+  test("filter, colour, scope and pane parameters are allowlisted and never echoed", async ({ page }) => {
+    const res = await page.goto(`/graph/${GC_DESKTOP_ID}?color=%3Cb%3Ebold&cov=%3Ci%3Ex&band=99&prefix=%2Fnope-echo&scope=whole&curves=bogus-echo&pane=pane-echo`);
     expect(res?.status()).toBe(200);
     await expect(canvas(page)).toHaveAttribute("data-layout", "ready", { timeout: 60_000 });
     await expect(canvas(page)).toHaveAttribute("data-color", "");
@@ -976,6 +1230,11 @@ test.describe("[ui-graph-color-filter] colour by and filters", () => {
     const body = await page.locator("main").innerText();
     for (const s of ["nope-echo", "bogus-echo", "<b>", "<i>"]) expect(body.includes(s), s).toBe(false);
     await expect(page.locator("main b, main i")).toHaveCount(0);
+    // mobile-app-graph: an unknown pane is the list; no text and no link carries it.
+    const hrefs = await page.locator("main a[href]").evaluateAll((els) => els.map((e) => e.getAttribute("href") ?? ""));
+    expect(hrefs.filter((h) => h.includes("pane-echo"))).toEqual([]);
+    expect(await page.locator("main").textContent()).not.toContain("pane-echo");
+    await expect(page.locator('[data-pane-link="list"]')).toHaveAttribute("aria-current", "page");
   });
 
   test("AC6: the scope toggle switches items.controls' values and quantiles; connectivity.betweenness ignores it", async ({ page }) => {

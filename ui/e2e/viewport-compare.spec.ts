@@ -132,7 +132,9 @@ test.describe("Viewport compare", () => {
       const img = td.locator("img[data-thumb]");
       await expect(img).toHaveAttribute("src", `/api/screenshot/${e.snapshot}/${e.state}`);
       await expect(img).toHaveAttribute("alt", `${SIZES[e.member as keyof typeof SIZES]} screenshot of “${e.title}”`);
-      expect(await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), `${e.member} thumbnail loaded`).toBe(true);
+      // Thumbnails are lazy (perf-screenshot-route): one loads once it is near the viewport.
+      await img.scrollIntoViewIfNeeded();
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { message: `${e.member} thumbnail loaded` }).toBe(true);
       await expect(td.locator("a.thumb")).toHaveAttribute("href", `/snapshots/${e.snapshot}/states/${e.state}?curves=none`);
       // The selected leaves (Overview preset) with units: items.controls at the fold.
       await expect(leafTd(page, "items.controls", e.member)).toHaveAttribute("data-raw", String(e.controls));
@@ -166,7 +168,9 @@ test.describe("Viewport compare", () => {
     await open(page, compareUrl(DB, "&curves=none"));
     const tablet = shot(page, "tablet");
     await expect(tablet).toHaveAttribute("data-column", "several");
-    const button = tablet.getByRole("button", { name: "tablet 768×1024 · 2 same-route states" });
+    // Mobile addendum 8.1: the visible text "Pick 1 of 2", the name naming the viewport.
+    const button = tablet.getByRole("button", { name: "Pick 1 of 2 same-route states in tablet 768×1024", exact: true });
+    await expect(button).toHaveText(/^Pick 1 of 2/);
     await expect(button).toHaveAttribute("aria-expanded", "false");
     // No values until a state is picked.
     await expect(tablet.locator("img")).toHaveCount(0);

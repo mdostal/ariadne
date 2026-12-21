@@ -44,16 +44,12 @@ const CONTROLS: Expected[] = [
   'link "States"',
   'link "App overview"',
   'link "Graph"',
-  // Pass 2: the view switch (the busiest cards or this full table), then the member links.
+  // Pass 2: the view switch (the busiest cards or this full table). fix-round-2-judged: View options is a
+  // closed disclosure at desktop on this view, so its summary is the stop and the member links, the
+  // form and Columns are reached once it is open (CONTROLS_OPEN).
   'link "Busiest 3"',
   'link "All 3 states"',
-  'link "desktop 1440×900"',
-  'link "mobile 390×844"',
-  'radio "Whole page"',
-  'combobox "Curves"',
-  'checkbox "Group by route"',
-  'button "Apply"',
-  'button "Columns · Overview"',
+  'summary "View options desktop 1440×900 · Whole page · none (uncalibrated) · Overview"',
   // Pass 2: the Q1–Q5 legend's "?" and the export bar (CSV of this table, copy link).
   'summary "What is Q1 to Q5?"',
   'button "Download CSV"',
@@ -78,6 +74,17 @@ const CONTROLS: Expected[] = [
   'link "Compare viewports for /b"',
   'link "/b"',
   'link "Compare viewports for /b"',
+];
+
+/** The controls inside View options, in order, once its summary has opened it. */
+const CONTROLS_OPEN: Expected[] = [
+  'link "desktop 1440×900"',
+  'link "mobile 390×844"',
+  'radio "Whole page"',
+  'combobox "Curves"',
+  'checkbox "Group by route"',
+  'button "Apply"',
+  'button "Columns · Overview"',
 ];
 
 const kb = new KeyboardChecks("states-table");
@@ -105,5 +112,36 @@ test(...kb.check("states-table", "keyboard.focus-after-action", "after a sort by
   const p = await focusLandsOn(page, button, "after the sort");
   fail("focus after a sort on the States table", p ? [p] : []);
 }));
+
+// A plain test (no C8 family): Enter on the View options summary opens it, and Tab from the summary then
+// walks its controls in order before the legend's "?" (fix-round-2-judged).
+test("View options: Enter on its summary opens it; Tab then reaches the member links, the form and Columns in order", async ({ page }) => {
+  await openPage(page, PAGE_URL);
+  const summary = page.locator("#states-options details.view-options > summary");
+  await tabTo(page, { selector: "#states-options details.view-options > summary" });
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#states-options details.view-options")).toHaveAttribute("open", "");
+  await expect(summary).toBeFocused();
+  const seen: string[] = [];
+  for (let k = 0; k < CONTROLS_OPEN.length; k++) {
+    await page.keyboard.press("Tab");
+    seen.push(await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return "";
+      const role = el instanceof HTMLAnchorElement ? "link" : el instanceof HTMLSelectElement ? "combobox"
+        : el instanceof HTMLInputElement ? el.type : el.tagName === "BUTTON" ? "button" : el.tagName.toLowerCase();
+      const labels = el instanceof HTMLSelectElement || el instanceof HTMLInputElement ? [...(el.labels ?? [])] : [];
+      const name = (labels.length > 0
+        ? labels.map((l) => {
+          const c = l.cloneNode(true) as HTMLElement;
+          for (const x of c.querySelectorAll("select, input, textarea, button")) x.remove();
+          return c.textContent;
+        }).join(" ")
+        : el.textContent ?? "").replace(/\s+/g, " ").trim();
+      return `${role} "${name}"`;
+    }));
+  }
+  expect(seen).toEqual(CONTROLS_OPEN.map(String));
+});
 
 kb.verifyFiles();

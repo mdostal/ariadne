@@ -15,6 +15,9 @@
 # 7567073, so neither is a page state here.
 # Checks left out: 4 (the members table has no sticky column) and 6 (no screenshot or thumbnail).
 # Tests: keyboard is gated by ui/e2e/keyboard/crawl-sets.spec.ts and keyboard/measure.spec.ts.
+# Primary (integration-fixes-6, as on State detail and the States and Flows tables): pass 2's set verdict
+# ([data-verdict], the sentence about the members' crawl and what waits for review, right after the set
+# tabs) is the view's main content, then the members.
 schema: 1
 id: set
 kind: route
@@ -22,7 +25,7 @@ source: ui/app/sets/[setId]/page.tsx
 route: /sets/{setId}
 seed: worst-case
 page_states: { loaded: set.loaded, stale: set.stale, not-measured: set.not-measured }
-primary: ".members"
+primary: "[data-verdict], .members"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]
 checks: [1, 2, 3, 5, 7, 8, 9, 10, 11]

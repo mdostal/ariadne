@@ -316,7 +316,9 @@ a { color: var(--link); text-underline-offset: 2px; }
 
 ::selection { background: var(--selection-bg); }
 
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+/* Every focusable control type: links, buttons, fields, selects, checkboxes and radios (input), disclosures
+   (summary), scroll regions and roving items ([tabindex]). The forced-colours block at the end keeps it. */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible, [contenteditable]:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
@@ -405,7 +407,7 @@ h1 {
   text-decoration: none;
   white-space: nowrap;
 }
-.primary-nav a:hover { color: var(--tab-active); }
+@media (hover: hover) { .primary-nav a:hover { color: var(--tab-active); } }
 .primary-nav a[aria-current="page"] {
   color: var(--tab-active);
   font-weight: var(--font-weight-semibold);
@@ -491,11 +493,12 @@ h1 {
   color: var(--ink);
   text-decoration: none;
 }
-.goto-results a:hover, .goto-results a:focus-visible, .goto-results a[data-active] {
+.goto-results a:focus-visible, .goto-results a[data-active] {
   background: var(--verdigris-soft);
   box-shadow: inset 3px 0 0 var(--thread);
   outline-offset: -2px;
 }
+@media (hover: hover) { .goto-results a:hover { background: var(--verdigris-soft); box-shadow: inset 3px 0 0 var(--thread); } }
 .goto-detail { color: var(--steel-text); font-size: var(--text-sm); text-align: right; overflow-wrap: normal; }
 @media (max-width: 600px) { .goto-results a { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding-top: var(--space-1); padding-bottom: var(--space-1); } .goto-detail { text-align: left; } }
 .goto-hint { margin: 0; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--hair); color: var(--steel-text); font-size: var(--text-sm); }
@@ -525,7 +528,7 @@ main:focus { outline: none; }
   font-weight: var(--font-weight-semibold);
   text-decoration: none;
 }
-.back:hover { text-decoration: underline; }
+@media (hover: hover) { .back:hover { text-decoration: underline; } }
 /* A page's one way on (Not found): its own line, a 44 px target. */
 .next-step a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 
@@ -595,7 +598,7 @@ main:focus { outline: none; }
   text-decoration: none;
   white-space: nowrap;
 }
-.tab:hover { color: var(--tab-active); }
+@media (hover: hover) { .tab:hover { color: var(--tab-active); } }
 .tab[aria-current="page"] {
   color: var(--tab-active);
   font-weight: var(--font-weight-semibold);
@@ -611,9 +614,13 @@ main:focus { outline: none; }
   .goto-open kbd { display: none; }
 }
 
+/* Layout keys on width; target size keys on width or a coarse pointer (mobile addendum 1.2), so a
+   768 px touch tablet gets 44 px controls in the tablet layout. */
 @media (max-width: 720px) {
-  .btn, .tab { min-height: 2.75rem; min-width: 2.75rem; }
   .page { padding: 1.25rem 1.25rem 2rem; }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .btn, .tab { min-height: 2.75rem; min-width: 2.75rem; }
   .back { min-height: 2.75rem; }
 }
 
@@ -749,7 +756,7 @@ main:focus { outline: none; }
 .fact-tile dt { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--steel-text); }
 .fact-tile dd { margin: 0.2rem 0 0; overflow-wrap: anywhere; }
 .route-cell { overflow-wrap: anywhere; }
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) {
   .facts td a, .facts th a { min-height: 2.75rem; }
 }
 
@@ -761,7 +768,9 @@ main:focus { outline: none; }
 .verdict { margin: 0; font-size: var(--text-lg); color: var(--ink); max-width: 48rem; }
 .verdict-sub { margin: 0; font-size: var(--text-sm); color: var(--steel-text); }
 .inbox-group { display: flex; flex-direction: column; gap: var(--space-2); }
-.group-head {
+/* Scoped to the inbox groups (home, Progress): the States and Flows tables name their column-group header
+   row `tr.group-head` too, and a flex row there turns the row into one cell. */
+.inbox-group .group-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -771,7 +780,7 @@ main:focus { outline: none; }
   text-transform: uppercase;
   color: var(--ink);
 }
-.group-head .count { font-weight: var(--font-weight-regular); color: var(--steel-text); letter-spacing: 0; }
+.inbox-group .group-head .count { font-weight: var(--font-weight-regular); color: var(--steel-text); letter-spacing: 0; }
 .items { list-style: none; margin: 0; padding: 0; background: var(--paper-raised); border: 1px solid var(--hair); }
 /* Pass 3: an item is a row link to its sheet; a "Needs you" job row adds Open job and Cancel under it. */
 .item { display: flex; flex-direction: column; }
@@ -780,7 +789,7 @@ main:focus { outline: none; }
 .item-badge { display: flex; }
 .item-text { display: flex; flex-direction: column; min-width: 0; }
 .item-title { font-weight: var(--font-weight-semibold); color: var(--ink); text-decoration: none; display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-height: 1.5rem; }
-a.item-title:hover { color: var(--madder-text); text-decoration: underline; }
+@media (hover: hover) { a.item-title:hover { color: var(--madder-text); text-decoration: underline; } }
 .item-when { font: var(--font-weight-regular) var(--text-xs) var(--font-mono); color: var(--steel-text); }
 .why { font-size: var(--text-sm); color: var(--ink-soft); }
 .item-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
@@ -824,7 +833,7 @@ details:not([open]) > :not(summary) { display: none; }
 .latest li { display: flex; flex-direction: column; gap: 0.125rem; padding: 0.375rem 0; border-top: 1px solid var(--hair); }
 .latest li:first-child { border-top: 0; }
 .latest a { display: flex; justify-content: space-between; gap: var(--space-2); min-height: 1.75rem; align-items: center; color: var(--ink); text-decoration: none; }
-.latest a:hover { color: var(--madder-text); }
+@media (hover: hover) { .latest a:hover { color: var(--madder-text); } }
 .ok-text { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--ok-text); font-size: var(--text-sm); font-weight: var(--font-weight-medium); }
 .quiet { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--steel-text); }
 .first-run { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); }
@@ -854,7 +863,7 @@ details:not([open]) > :not(summary) { display: none; }
 }
 .set-row-name { display: flex; flex-direction: column; min-width: 0; }
 .set-row-name a { font-weight: var(--font-weight-semibold); color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; min-height: 1.5rem; }
-.set-row-name a:hover { color: var(--madder-text); text-decoration: underline; }
+@media (hover: hover) { .set-row-name a:hover { color: var(--madder-text); text-decoration: underline; } }
 .set-role { font-weight: var(--font-weight-regular); color: var(--ink-soft); }
 .set-time { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--steel-text); }
 .set-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -891,13 +900,17 @@ details:not([open]) > :not(summary) { display: none; }
 
 @media (max-width: 600px) {
   .inbox-aside { grid-template-columns: 1fr; }
-  .item-action .btn { min-height: 2.75rem; padding: 0 var(--space-3); }
+  .item-action .btn { padding: 0 var(--space-3); }
+  .sets-filter input { width: 100%; }
+  .sets-filter { width: 100%; }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .item-action .btn { min-height: 2.75rem; }
   .more > details > summary, .earlier > summary { min-height: 2.75rem; }
   .card-link { min-height: 3rem; }
   .latest a { min-height: 2.75rem; }
   .set-row-links a, .set-row-name a { min-height: 2.75rem; }
-  .sets-filter input { min-height: 2.75rem; width: 100%; }
-  .sets-filter { width: 100%; }
+  .sets-filter input { min-height: 2.75rem; }
 }
 
 /* Member switchers (States table, App overview, Features): boxed tabs, so a member with no snapshot can
@@ -924,6 +937,16 @@ details:not([open]) > :not(summary) { display: none; }
 .verdict-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--steel-text); font-size: var(--text-sm); }
 .verdict-facts li { display: inline-flex; align-items: center; gap: var(--space-1); }
 .verdict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+/* A route list in a verdict (fix-round-2-judged): one line at desktop (1101 px and wider), cut with an
+   ellipsis (the whole words in its title); the facts line's "…: all n" disclosure lists every route.
+   Narrower, the words wrap as before (a title is no way to read cut text with a touch pointer, check 10). */
+@media (min-width: 1101px) {
+  .verdict-list { display: inline-block; max-width: min(100%, 40rem); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
+}
+.verdict-routes > summary { cursor: pointer; text-decoration: underline; text-underline-offset: 0.2em; }
+.verdict-routes[open] { flex-basis: 100%; }
+.verdict-routes .route-list { margin-top: var(--space-1); color: var(--ink); }
+.verdict-facts .verdict-routes-item:has(.verdict-routes[open]) { flex-basis: 100%; }
 
 .view-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin: var(--space-4) 0 0; }
 .view-switch { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--steel); background: var(--paper-raised); }
@@ -933,7 +956,7 @@ details:not([open]) > :not(summary) { display: none; }
 
 .export-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }
 .btn-quiet { border-color: var(--hair); color: var(--ink-soft); }
-.btn-quiet:hover { border-color: var(--steel); color: var(--ink); }
+@media (hover: hover) { .btn-quiet:hover { border-color: var(--steel); color: var(--ink); } }
 .copy-wrap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .copy-said { font-size: var(--text-sm); color: var(--steel-text); }
 .copy-said:empty { display: none; }
@@ -976,6 +999,8 @@ details:not([open]) > :not(summary) { display: none; }
   /* Cut noise at the split width (pass 2 graft 2): the facts line is one tap away in the table views. */
   .verdict-facts { display: none; }
   .cards-2 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px), (pointer: coarse) {
   .view-switch a { min-height: 2.75rem; }
 }
 
@@ -1032,8 +1057,10 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
 .goto-close { flex: none; }
 @media (max-width: 600px) {
   .goto-field kbd { display: none; }
-  .goto-close { min-height: 2.75rem; min-width: 2.75rem; }
   .goto-dialog { margin-top: 0.75rem; max-height: calc(100vh - 1.5rem); }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .goto-close { min-height: 2.75rem; min-width: 2.75rem; }
 }
 
 /* ======================================================================================================
@@ -1112,8 +1139,8 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
   color: var(--ink);
   text-decoration: none;
 }
-.row:hover { background: var(--paper); }
-.row:hover .item-title, .row:hover .row-title { color: var(--madder-text); text-decoration: underline; }
+@media (hover: hover) { .row:hover { background: var(--paper); } }
+@media (hover: hover) { .row:hover .item-title, .row:hover .row-title { color: var(--madder-text); text-decoration: underline; } }
 .row[aria-current] { background: var(--verdigris-soft); box-shadow: inset 3px 0 0 var(--thread); }
 .row:focus-visible { outline-offset: -3px; }
 .row-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
@@ -1125,6 +1152,49 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
 .lead-icon[data-tone="ok"] { background: var(--ok-bg); color: var(--ok-text); }
 .lead-icon[data-tone="warn"] { background: var(--warn-bg); color: var(--warn-text); }
 .row-plain { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4); }
+
+/* ---------- polish (polish-non-motion; mobile addendum 1.11): hover, pressed, numbers, scroll room ----------
+   Instant state changes, not motion: nothing here sets a transition or an animation. The owner's motion is
+   in motion.css (a button's sweep, bounce and squash, a row's thread, a thumbnail's lift); where it moves a
+   control, the colours below are where it lands, and where it already draws a state (a button's hover
+   fill) it is kept.
+   Hover (Portunus's pattern), only where the device can hover, so a tap never leaves a stuck hover: a
+   table row that links somewhere takes the soft verdigris fill, a card and a bordered control the
+   verdigris border, a plain link the text-safe brass (--link-pantheon). List rows (.row) keep pass 3's
+   paper fill above, so a hovered row never looks like the selected one (verdigris-soft and the thread). */
+@media (hover: hover) {
+  /* A table shown as cards (720 px and under) has a border of its own: it turns verdigris as well. */
+  tbody tr:not(.card-band):has(a[href]):hover { background-color: var(--verdigris-soft); border-color: var(--verdigris); }
+  tbody tr:not(.card-band):has(a[href]):hover > th[scope="row"] { background-color: var(--verdigris-soft); }
+  .card:has(a[href]):hover { border-color: var(--verdigris); }
+  a:not([class]):hover, .card-link:hover { color: var(--link-pantheon); }
+  :is(.member-tabs, .overview-members, .features-members, .sibling-tabs) .tab:hover, .explain > summary:hover, .goto-open:hover { border-color: var(--verdigris); }
+}
+/* Pressed (:active, mouse, touch or key), on every pointer: the addendum's fill and ink border, text
+   unchanged; a solid button or a toggle that is on goes ink with paper text. `html` (and the doubled class)
+   lifts these over the controls' own fills and over motion.css's hover colours, so a press always shows. */
+html :is(.btn, button, .tab, .sort-btn, .view-switch a, .card-link, .card-head a, summary):active:not([aria-disabled="true"], .btn-solid, [aria-pressed="true"]) { background-color: var(--verdigris-soft); border-color: var(--ink); }
+html .btn:active:not([aria-disabled="true"]):not(.btn-solid):not([aria-pressed="true"]) { border-color: var(--ink); }
+html :is(.btn-solid, [aria-pressed="true"]):active:not([aria-disabled="true"]) { background-color: var(--ink); border-color: var(--ink); color: var(--paper-raised); }
+html .btn.btn:is(.btn-solid, [aria-pressed="true"]):active:not([aria-disabled="true"]) { color: var(--paper-raised); }
+
+/* Numbers: tabular in every table and card, so digits line up; a value cell of a table is right-aligned
+   (a card sets its cells left again, globals.css "Table to card"). */
+table, .card { font-variant-numeric: tabular-nums; }
+:is(td, th).num, td[data-raw] { text-align: right; }
+
+/* Scroll room: a jump (#id), the skip link or a keyboard move never leaves its target under a sticky bar.
+   On the page's scroller: the top bar (3.5 rem; 3 rem from 421 to 760 px; it scrolls away at 420 px and
+   under) and, on a phone, the compare view's member headers that stick under it. In the sideways table
+   regions: the sticky first column (the States table's state, the Flows table's flow: 18 rem at most; the
+   compare table's leaf: 14 rem). Padding on the scroller, so the lists that scroll inside themselves (the
+   graph list, the items table) keep their own scrolling. */
+html { scroll-padding-top: 4.5rem; }
+@media (max-width: 420px) { html { scroll-padding-top: 1rem; } }
+@media (max-width: 720px) { html:has(.compare-table) { scroll-padding-top: 8rem; } }
+@media (max-width: 420px) { html:has(.compare-table) { scroll-padding-top: 5rem; } }
+.states-scroll { scroll-padding-inline-start: 18rem; }
+.compare-scroll { scroll-padding-inline-start: 14rem; }
 
 /* ---------- sheets ---------- */
 .sheet { display: none; }
@@ -1200,6 +1270,31 @@ td[data-member-line] { min-width: 12rem; font-size: var(--text-sm); }
 .section-tabs ul { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; overscroll-behavior-x: contain; }
 .section-tabs li { flex: none; }
 
+/* ---------- integration-fixes-2 (one block; mobile addendum 1.5 and 1.6) ----------
+   Phone layout: set and snapshot tabs wrap (shell.phone.tabs-wrap): every tab shows whole, none is cut
+   at the edge of a sideways row (check 10), and none hides behind a menu. Wider, graft 1's row stays.
+   The second row of set tabs is paid for as 1.5 says: on a page with set tabs the back link goes where
+   a tab on screen goes (Sets, the Members tab, the Flows tab), so it is visually hidden until it has
+   focus, and then shows in place at 44px (shell.phone.breadcrumb-folded-under-set-tabs). */
+@media (max-width: 720px) {
+  .section-tabs ul { flex-wrap: wrap; overflow-x: visible; }
+  .page:has(nav.section-tabs[aria-label="Set sections"]) > .back:not(:focus) {
+    position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+}
+/* ---------- end integration-fixes-2 ---------- */
+
+/* ---------- integration-fixes-6: the crawl set page (one block) ----------
+   Phone layout: less chrome above the set verdict, which check 11 counts as primary (set.yaml; 0.40 kept).
+   8 px between regions and in the title row, and no extra margin around the meta line and the verdict.
+   Nothing is hidden: the back link already folds under the set tabs (above). Verdict 396.8 -> 332.8 px. */
+@media (max-width: 720px) {
+  .page:has(> .members-panel) { gap: var(--space-2); }
+  .page:has(> .members-panel) > .title-row { gap: var(--space-2); }
+  .page:has(> .members-panel) > :is(.meta-line, .view-verdict) { margin: 0; }
+}
+/* ---------- end integration-fixes-6 ---------- */
+
 /* ---------- A's reflow rules: every block picks its layout from its own width ---------- */
 .page > * { min-width: 0; }
 /* Containers are blocks whose width never comes from their content; a sheet is never inside one (layout
@@ -1248,14 +1343,14 @@ img, svg, video, canvas { max-width: 100%; }
 .goto-results a { min-height: 2.75rem; }
 /* A route link can be one character ("/"): it still gets a 24 px (44 px on touch) box. */
 .card-title a, .route-cell a { display: inline-flex; align-items: center; min-width: 1.5rem; min-height: 1.5rem; }
-@media (pointer: coarse) {
+@media (max-width: 720px), (pointer: coarse) {
   .card-title a, .route-cell a { min-width: 2.75rem; min-height: 2.75rem; }
   html body .sort-btn, html body .item-ref { min-width: 2.75rem; }
 }
 .member-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); }
-@media (pointer: coarse) { .member-links a { min-width: 2.75rem; justify-content: center; padding: 0 var(--space-1); } }
+@media (max-width: 720px), (pointer: coarse) { .member-links a { min-width: 2.75rem; justify-content: center; padding: 0 var(--space-1); } }
 .goto-detail { overflow-wrap: normal; word-break: keep-all; }
-@media (pointer: coarse) {
+@media (max-width: 720px), (pointer: coarse) {
   .btn, .tab, .back, .view-switch a, summary, select, .goto-open, .sheet-close,
   .card-title a, .set-row-name a, .member-links a, .latest a, .sheet-open a, .kv a, .flows-line a, .quiet a, .facts td a, .facts th a,
   .explain > summary, .route-list a, .row, .sibling-tabs .tab, .target-row-links a, .set-row-links a {
@@ -1270,7 +1365,7 @@ img, svg, video, canvas { max-width: 100%; }
 @media (pointer: coarse), (max-width: 760px) {
   html body :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: max(1rem, 16px); }
 }
-@media (pointer: coarse) {
+@media (max-width: 720px), (pointer: coarse) {
   html body :is(input:not([type="checkbox"]):not([type="radio"]), select) { min-height: 2.75rem; }
   .item-ref { min-width: 2.75rem; }
   .step-state a, .skip-items { display: inline-flex; align-items: center; min-height: 2.75rem; min-width: 2.75rem; }
@@ -1289,3 +1384,374 @@ img, svg, video, canvas { max-width: 100%; }
 .verdict-sentence { overflow-wrap: anywhere; }
 /* Cancel on a "Needs you" row: the button, then the job's badge in the same box (focus moves there). */
 .job-cancel { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+
+/* ======================================================================================================
+   Moved here by mobile-foundation (2026-12-20) from snapshots/[id]/states/states-table.css and
+   sets/[setId]/flows/flows.css: the rules more than one page uses (the States table, the Flows table,
+   Flow detail and Viewport compare import those files). Same declarations, same order, placed after every
+   other shell rule so the cascade is as before. Each view story now owns its own stylesheet alone.
+   ====================================================================================================== */
+
+/* From states-table.css: context bar, member tabs, view form, column picker, sort button, table cells. */
+.context-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; }
+.context-bar .scale-legend { margin-left: auto; max-width: 34rem; }
+.member-tabs ul { display: flex; gap: 0.4rem; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.member-tabs .tab[aria-current="page"] { color: var(--tab-active); border-color: var(--thread); font-weight: 600; }
+.tab-off { border-style: dashed; color: var(--steel-text); }
+
+.view-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.scope-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border: 0; margin: 0; padding: 0; }
+.scope-field legend, .field-label, .picker-label {
+  float: left;
+  margin-right: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.radio, .field { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 1.5rem; font-size: 0.9rem; }
+.radio input { width: 1rem; height: 1rem; margin: 0; }
+.field select {
+  min-height: 1.75rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--field-border);
+  background: var(--paper-raised);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.column-picker { display: flex; flex-direction: column; gap: 0.5rem; }
+.column-picker-panel { display: flex; flex-direction: column; gap: 0.6rem; max-width: 38rem; }
+.column-picker-panel[hidden] { display: none; }
+.picker-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.picker-preset-off { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.btn[aria-pressed="true"] { background: var(--btn-solid-bg); color: var(--btn-solid-ink); border-color: var(--btn-solid-bg); }
+/* Scoped to the picker in the move: the App graph's disabled Fit button never took this rule. */
+.column-picker .btn:disabled { border-style: dashed; color: var(--steel-text); border-color: var(--steel); cursor: not-allowed; }
+.picker-note, .picker-limit, .cell-note { font-family: var(--font-mono); font-size: 0.75rem; color: var(--steel-text); }
+.picker-limit { color: var(--warn-text); }
+.picker-row { margin: 0; }
+.picker-family { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; border: 1px solid var(--hair); margin: 0; padding: 0.4rem 0.7rem 0.6rem; }
+.picker-family legend { font-weight: 600; padding: 0 0.3rem; }
+.picker-count { font-family: var(--font-mono); font-size: 0.75rem; font-weight: normal; color: var(--steel-text); }
+.picker-option { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.5rem; font-size: 0.9rem; }
+.picker-option input { width: 1rem; height: 1rem; margin: 0; }
+
+.states-scroll { max-width: 100%; }
+.states-table caption { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); }
+.states-table .group-head th { border-bottom: 1px solid var(--hair); }
+.states-table th[scope="colgroup"] { text-align: left; }
+.states-table td { white-space: nowrap; vertical-align: middle; }
+.states-table th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--paper-raised);
+  max-width: 18rem;
+}
+.states-table .group-row th {
+  background: var(--verdigris-soft);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  letter-spacing: 0;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.states-table .group-row .count { font-family: var(--font-mono); color: var(--steel-text); }
+.th-line, .cell-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: var(--brass-text);
+  cursor: pointer;
+  text-decoration: underline;
+}
+[aria-sort="ascending"] .sort-btn::after { content: " ▲" / ""; }
+[aria-sort="descending"] .sort-btn::after { content: " ▼" / ""; }
+.states-table .unit { text-transform: none; letter-spacing: 0; color: var(--steel-text); }
+.tag-relative, .tag-score { text-transform: lowercase; letter-spacing: 0; }
+
+@media (max-width: 720px) {
+  .context-bar .scale-legend { margin-left: 0; }
+  .states-table th[scope="row"] { max-width: 10rem; }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .radio, .field, .picker-option, .sort-btn { min-height: 2.75rem; }
+}
+
+/* From flows.css: the rules both the Flows table and Flow detail use. */
+.th-note { display: block; font-family: var(--font-mono); font-size: var(--text-xs); font-weight: normal; text-transform: none; letter-spacing: 0; color: var(--steel-text); }
+.flow-error { overflow-wrap: anywhere; white-space: normal; }
+
+/* ======================================================================================================
+   Touch sizes (mobile-foundation; mobile addendum 1.2, 1.4-1.6, C9 target_min_px 44 and target_gap_px 8).
+   Every rule here sits under the target-size condition: 720 px and under, or a coarse pointer. A
+   control that stands alone is at least 44 x 44 px with 8 px to its neighbour; a link inside a sentence
+   falls under C9's inline-link rule (24 px). Per-view stylesheets load after this file, so the rules that
+   reach their controls are scoped under `.shell .page` to out-rank them (never !important).
+   ====================================================================================================== */
+@media (max-width: 720px), (pointer: coarse) {
+  /* Tabs: 44 px and 8 px apart (primary tabs, set and snapshot tabs, member tabs). */
+  .primary-nav ul { gap: var(--space-2); }
+  .section-tabs ul { gap: var(--space-2); }
+  .shell .page :is(.member-tabs, .features-members, .overview-members, .flow-member-tabs, .sibling-tabs) ul { gap: var(--space-2); }
+  .brand { min-height: 2.75rem; min-width: 2.75rem; }
+  /* The view switch keeps its boxes but stands them 8 px apart. */
+  .view-switch { gap: var(--space-2); border: 0; background: none; }
+  .view-switch a { border: 1px solid var(--steel); background: var(--paper-raised); }
+  .view-switch a + a { border-left: 1px solid var(--steel); }
+  /* Links that stand alone in a row of links (a member's States · App overview · Graph; the set's Flows
+     line, whose links wrap onto rows 8 px apart). */
+  .member-links { gap: var(--space-2); }
+  .shell .page .flows-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-1); }
+  /* List rows are one link each: 8 px between rows (the rule between them stays), and between a row
+     and the Open job and Cancel buttons under it. */
+  .shell .page :is(.rows, .items) > li { padding-block: var(--space-1); }
+  .shell .page :is(.item, .job-row) > [data-row-actions] { padding-top: var(--space-2); }
+  /* Links inside a sentence or a notice: C9's inline-link rule, 24 px on each line. Vertical padding on an
+     inline box changes no line's height. */
+  .shell .page :is(p > a:not([class]), .notice a:not([class])) { padding-block: 0.3rem; }
+  /* Per-view controls whose own stylesheet sizes them by width only. */
+  .shell .page :is(
+    .prio-input, .prio-kind label,
+    .sugg-priority, .sugg-evidence a, .sugg-group-heading a, .sugg-row .flow-id, .sugg-rejected > summary,
+    .overview-field, .enqueue-choice label, .enqueue-field select, .enqueue-field input,
+    .features-table .sort-btn, .flow-item a.flow-id,
+    .mt-toggle, .mt-radio, .mt-field, .item-ref, .ov-layer-toggle
+  ) { min-height: 2.75rem; }
+  .shell .page :is(.prio-actions, .prio-edit, .compare-shot, .sugg-evidence, .sugg-card, .ov-view) { gap: var(--space-2); }
+  .shell .page .sugg-actions { row-gap: var(--space-2); }
+}
+/* The labelled header (420 px and under): brand, the three primary tabs and Go to, 8 px apart. */
+@media (max-width: 420px) {
+  .topbar { gap: var(--space-2); }
+}
+/* Under 360 px (320 px reflow) the three tabs do not fit beside the brand and Go to at 8 px apart: they
+   take a row of their own under them. */
+@media (max-width: 359px) {
+  .topbar { flex-wrap: wrap; padding-right: var(--space-2); }
+  .primary-nav { order: 3; flex-basis: 100%; }
+  .topbar-right { margin-left: auto; }
+}
+/* A touch tablet (761-1100 px, the desktop banner): the 8 px between tabs and the 44 px brand would push
+   Go to past the right edge at 768 px, so the banner's own gaps and padding come in. */
+@media (pointer: coarse) and (min-width: 761px) and (max-width: 1100px) {
+  .topbar { gap: var(--space-4); padding: 0 var(--space-4); }
+}
+
+/* ======================================================================================================
+   Shared phone patterns (mobile-foundation; mobile addendum 1.7, 1.8 and 1.10). The view stories build
+   their markup from these classes and add no rule of their own for them. Phone layout: (max-width: 720px),
+   any pointer. Nothing here animates.
+
+   View options (1.7): one <details class="view-options"> around a view's options, inside .context-bar,
+   with the legend (.scale-legend) after it and outside it.
+     .view-options          the <details>: closed on load; at 721 px and wider (where ::details-content is
+                            supported) it is not drawn as a disclosure and its controls sit inline in the bar
+     .view-options-label    "View options", first in the <summary>
+     .view-options-summary  the current choices after the label, one run of mono 0.75rem text
+     .view-options-body     the options: identity line, member tabs, form, Columns
+
+   Table to card (1.8): the same <table> restyled at 720 px and under, never rendered twice.
+     .card-table            the <table>: block; its header row hidden (sort moves to .sort-select)
+     .card-label            a <span> first in each value cell: the column's name (unit, relative/score tag);
+                            shown on cards only
+     .card-head             the identity cell (route or name): the card's first line
+     .card-prominent        the one value a card leads with: full width, 1rem
+     .card-rest             the other value cells: hidden until the card's .card-more is open
+     .card-more             a <td> holding <details><summary>n more values</summary></details>; cards only
+     .card-band             a group row (Group by route, by kind, a flow segment): a band above its cards
+     .sort-select           a GET form (<label>Sort by <select name="sort"></label> and a Sort button) above
+                            the cards; cards only (the headers sort at 721 px and wider)
+
+   Edge hint (1.10): .table-scroll (every sideways table region) shades the side that hides columns with a
+   12 px band from --hair to transparent, drawn as backgrounds, static. Up to 1100 px and on touch.
+   ====================================================================================================== */
+
+/* View options */
+/* The summary: the marker, then "View options" and the current choices as ONE run of text that wraps as a
+   sentence. It is a block (not a flex row, whose items each took a line: three lines, 58 px, at 390),
+   centred in its 44 px by align-content. At 390 the run takes two lines in the 44 px minimum. Nothing is
+   cut off (geometry check 10). */
+.view-options > summary {
+  display: block;
+  align-content: center;
+  min-height: 2.75rem;
+  box-sizing: border-box;
+  padding: 0.25rem 0.6rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  cursor: pointer;
+}
+.view-options-label { font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--ink); }
+/* A space between the label and the choices where the markup has none (adjacent spaces collapse). */
+.view-options-label::after { content: " "; letter-spacing: 0; }
+.view-options-summary { color: var(--steel-text); overflow-wrap: anywhere; }
+/* The disclosure marker of View options and "n more values": these summaries draw no ::marker (a block and
+   a flex row), so a static triangle stands in (closed ▸, open ▾). Decoration (empty alt text); it never
+   moves. */
+:is(.view-options > summary, .card-more summary)::before { content: "▸" / ""; flex: none; margin-right: var(--space-2); color: var(--steel-text); }
+:is(.view-options[open] > summary, .card-more details[open] > summary)::before { content: "▾" / ""; }
+.view-options-body { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-2); }
+/* Member tabs in the phone layout: a two-column grid of equal tabs; a label may wrap inside its 44 px tab. */
+@media (max-width: 720px) {
+  /* Opened, View options never widens the page (integration-fixes-3; VQM-01, 04 to 06: 1267 px on the App
+     graph at 390, 374 px on the tables and Viewport compare at 320). The disclosure is a flex item of its
+     bar, whose automatic minimum is its content's widest unbroken run, so it and each part of its body
+     shrink to the bar, and a select or button inside narrows with them. */
+  .view-options { min-width: 0; max-width: 100%; }
+  .view-options-body > *, .view-options-body :is(select, .btn, label) { min-width: 0; max-width: 100%; }
+  .view-options-body .member-tabs ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .view-options-body .member-tabs .tab { width: 100%; white-space: normal; overflow-wrap: anywhere; }
+}
+@media (min-width: 721px) {
+  @supports selector(::details-content) {
+    .view-options { display: contents; }
+    .view-options > summary { display: none; }
+    .view-options::details-content { content-visibility: visible; display: contents; }
+    .view-options-body, .view-options:not([open]) > .view-options-body { display: contents; }
+  }
+}
+/* .view-options-disclosure (fix-round-2-judged): a View options that is a disclosure again at desktop
+   (1101 px and wider), so a view whose options would fill the first desktop screen (the States table's
+   all-states view) shows its data first; from 721 to 1100 px it is inline like every View options
+   (addendum 5.2). The inline rules above stay one block at 721 px (shell.all.tablet-layout-condition);
+   these undo them for this class without display: none or content-visibility: its summary shows, and a
+   closed body takes no room (no width either, so the legend keeps its place beside the summary) and is hidden (visibility, so nothing in it takes focus or is read). Open, the
+   body is the bar's full width and lays its parts out in rows as the inline bar did. Keyboard: the
+   summary is the Tab stop; the controls follow when it is open. */
+@media (min-width: 1101px) {
+  .view-options.view-options-disclosure { display: block; flex: 0 1 auto; min-width: 0; border: 1px solid var(--hair); background: var(--paper); }
+  .view-options.view-options-disclosure[open] { flex-basis: 100%; }
+  .view-options.view-options-disclosure > summary { display: block; }
+  .view-options.view-options-disclosure > .view-options-body { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; padding: var(--space-2) 0.6rem 0.6rem; }
+  .view-options.view-options-disclosure:not([open]) > .view-options-body { visibility: hidden; width: 0; height: 0; overflow: hidden; padding: 0; }
+}
+
+/* Table to card */
+.card-label, .card-more, .sort-select { display: none; }
+@media (max-width: 720px) {
+  .card-table, .card-table tbody { display: block; width: 100%; }
+  .card-table caption { display: block; text-align: left; }
+  .card-table thead { display: none; }
+  .card-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0 0 var(--space-2);
+    padding: 0.6rem 0.8rem;
+    background: var(--paper-raised);
+    border: 1px solid var(--hair);
+  }
+  .card-table tbody tr > :is(td, th) {
+    display: block;
+    position: static;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .card-label {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--steel-text);
+  }
+  /* A row header on a card: the cell rule above, restated at a specificity over the tables' own row-header
+     rules (.states-table th[scope="row"] is sticky, .facts th[scope="row"] padded and bordered, the Flows
+     table's th.flow-name has a minimum width), so no page has to undo them. */
+  .card-table tbody tr > th[scope="row"] { position: static; min-width: 0; max-width: none; padding: 0; border: 0; background: none; }
+  .card-table tbody tr > .card-head { font-weight: var(--font-weight-semibold); }
+  .card-table tbody tr > .card-prominent { font-size: 1rem; }
+  .card-table tbody tr > .card-rest { display: none; }
+  .card-table tbody tr:has(> .card-more details[open]) > .card-rest { display: block; }
+  .card-table tbody tr > .card-more { display: block; }
+  .card-more summary { display: flex; align-items: center; min-height: 2.75rem; cursor: pointer; color: var(--link); }
+  .card-table tbody tr.card-band { padding: var(--space-2) 0.8rem; background: var(--verdigris-soft); border-color: var(--verdigris-soft); }
+  .sort-select { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
+  .sort-select label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .sort-select select { min-height: 2.75rem; max-width: 100%; font-size: max(1rem, 16px); }
+}
+
+/* Edge hint: the covers (local) scroll with the content and hide the bands (scroll) at each end. The table
+   is see-through inside the region so the bands show; the region carries the table's surface. */
+@media (max-width: 1100px), (pointer: coarse) {
+  .table-scroll {
+    background-color: var(--paper-raised);
+    background-image:
+      linear-gradient(to right, var(--paper-raised), var(--paper-raised)),
+      linear-gradient(to left, var(--paper-raised), var(--paper-raised)),
+      linear-gradient(to right, var(--hair), transparent),
+      linear-gradient(to left, var(--hair), transparent);
+    background-position: left center, right center, left center, right center;
+    background-size: 12px 100%, 12px 100%, 12px 100%, 12px 100%;
+    background-repeat: no-repeat;
+    background-attachment: local, local, scroll, scroll;
+  }
+  .table-scroll > table { background-color: transparent; }
+}
+
+/* ======================================================================================================
+   Forced colours (a11y-motion-forced-colors): Windows High Contrast and the like replace every colour
+   with the system's few and drop fills and shadows (SVG paint keeps its colours). What a fill or a shadow
+   carried here gets an outline, an underline or the system highlight instead, in system colour keywords
+   only. Every forced-colours rule of the UI is in this one block, selected by class; nothing in it
+   applies outside forced colours, and it adds no motion.
+   ====================================================================================================== */
+@media (forced-colors: active) {
+  /* Focus: every focusable control type keeps a 2 px outline, in the system highlight. */
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible, [contenteditable]:focus-visible {
+    outline: 2px solid Highlight;
+  }
+
+  /* Marks whose shape was a fill (chips, pills, badges, counts, finding tags): a 1 px outline inside the
+     box, so nothing moves. The text and the icons take the text colour: an icon in a badge keeps its own
+     colour otherwise, and a tag's light-on-dark text would stand on the forced light ground. */
+  .scale-chip, .scale-pill, .badge, .ncount, .lead-icon, .finding-tag { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .finding-tag { color: CanvasText; }
+  .badge svg { color: CanvasText; }
+
+  /* The current tab (section, member, sibling and primary tabs, the view switch): a 3 px underline in
+     place of the thread shadow. */
+  .tab[aria-current="page"], .primary-nav a[aria-current="page"], .view-switch a[aria-current="page"] {
+    text-decoration-line: underline;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 0.3em;
+  }
+  /* The current row, item or option: an outline inside its box in place of the fill and the thread. */
+  .row[aria-current], .goto-results a[data-active], .graph-item[aria-current="true"], .items-table tr[aria-current="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* Pressed buttons: the system highlight in place of the solid fill (the doubled class outranks the
+     overlay's and the graph's own pressed rules, which load later). A solid button reads as a button. */
+  .btn[aria-pressed="true"], .ov-view .btn.btn[aria-pressed="true"], .hotspot.hotspot[aria-pressed="true"] {
+    background-color: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+  .btn-solid:not([aria-pressed="true"]) { color: ButtonText; }
+
+  /* The progress bar, the inbox thread and the logo are SVG paint, which keeps its colours: map them. */
+  .job-bar .track { fill: Canvas; stroke: CanvasText; }
+  .job-bar .fill, .job-bar .sweep { fill: CanvasText; }
+  .thread-track { stroke: GrayText; }
+  .thread-done { stroke: CanvasText; }
+  .logo-ink { stroke: CanvasText; }
+  .logo-ink-fill { fill: CanvasText; }
+}

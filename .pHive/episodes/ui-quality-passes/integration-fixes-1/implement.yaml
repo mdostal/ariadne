@@ -1,0 +1,72 @@
+step_id: implement
+status: done
+timestamp: "2026-12-20T20:30:00Z"
+lane: uqf2 (branch uqf/lane2), wave 3, beside the Flow detail lane (none of its files touched)
+spec: the orchestrator's eight-item list (no story yaml)
+commits:
+  - 8858535 group-head scoped, card row-header rule, View options marker (first cut)
+  - ab6d1b6 Viewport compare chooser "Pick 1 of n"; focus back after a pick
+  - 4621890 colour-scheme switch runs no transition
+  - 3909ce9 Download CSV exports every page
+  - 21766cf task-measure URL, read-cache comments, progress primary
+  - 0b67a52, b7285ba View options summary as one run of text (replaces the first cut's ellipsis)
+what_changed:
+  - "1. globals.css: `.group-head` is `.inbox-group .group-head` (home and Progress), so the States and Flows
+    tables' tr.group-head stay table rows. A card rule `.card-table tbody tr > th[scope=row]` (0,2,3) restates
+    the cell reset over .states-table/.facts row-header rules and th.flow-name's min-width. Dropped the undo
+    rules in states-table.css (group-head, card row header) and flows.css (group-head, flow-name, member-start;
+    the member rule now applies at 721 px and wider only)."
+  - "2. View options summary: a block, centred by align-content, with the label and the choices one run of
+    text (the flex row made each its own item: label alone on line 1, 3 lines, 58 px). At 390 it is two
+    lines inside the 44 px minimum. A static ▸/▾ ::before marker (empty alt text) on View options and
+    'n more values'. A literal one-line summary was tried (ellipsis): it widened the bar past the screen and
+    cut text, which geometry check 10 fails on touch, so the run wraps instead."
+  - "3. ViewportSwitcher.tsx: SwitcherEntryView `pick` (the compare page passes it): visible 'Pick 1 of n',
+    name 'Pick 1 of n same-route states in <viewport size>' (sr-only rest). An option click notes
+    {path, viewport} in sessionStorage; on the next load of that path the chooser takes focus (the
+    SortFocus pattern). State detail keeps its old label. fixme removed; C8 file deleted."
+  - "4. SchemeChange.tsx (layout): on a prefers-color-scheme change, html[data-scheme-change] for 100 ms;
+    motion.css sets transition: none !important under it, cancelling fades already started. Owner picks
+    unchanged; motion guard green."
+  - "5. ExportBar: pages/page props (States and Flows tables). With more than one page the download reads
+    the other pages of this URL (only `page` changed, plain GETs) with DOMParser and takes their rows in
+    order; one header. 5,000 states on the perf instance: 5,000 rows, 25 pages, 17 s at load ~40. The page
+    gains two numbers: states-html-bytes 1,975,878 (was 1,975,788), within 2,009,632."
+  - "6. task-measure.mjs opens /states?view=all."
+  - "7. src/read/index.ts and ui/lib/read.ts headers describe the fstat-stamp caches."
+  - "8. progress.yaml primary `[data-section=\"jobs\"]`. Cause: the seed's restamped measure job (no queue
+    file) is listed as a running job; 2 minutes after `start` its heartbeat reads 'not responding', it moves
+    to Needs you and the Running group (the old primary) disappears, so check 11 fell back to #main."
+  - "Also: ui/e2e/mobile/state-detail.spec.ts comment 'Without animation:' matched the motion guard's
+    property pattern (guard red at the wave-2 tip); reworded."
+tests:
+  - "Guards + manifest (motion, fold, source, network-surface, ui-quality-manifest): 75/75. Typecheck root
+    and ui: pass."
+  - "Desktop suite, run 1 (tree as of 4621890 + first summary cut): states-table, flows, viewport-compare,
+    viewport-switcher, keyboard/viewport-compare, progress, shell: 95 passed, 2 failed (flows AC9 'no tracked
+    file' because I edited globals.css mid-run; states-table.phone.pager-touch, cards over the pager with the
+    ellipsis cut). Run 2 on the final tree, states-table + flows + viewport-compare + shell: 75/75. Run 3,
+    progress + keyboard/ + viewport-switcher: 44 passed, 1 failed, 11 not run (serial) — progress AC6 (Cancel
+    then 'You cancelled this job' on the card). progress.spec alone: run 4 failed the same way (load 9), run 6
+    14/14 (load 16-35). AC6 is a timing race, not this change: useRefreshOn refreshes the page as soon as the
+    job reads cancelled, and the refresh moves the row to Recent and drops the card (pass 3's docked sheet), so
+    the message lives only for one RSC round trip; a fast server can beat the assertion's polls. On the
+    wave-2 tip (c668c2d product code, run 5) the file stops earlier, at AC3/AC9: axe color-contrast on
+    .row-sub in dark, the item-4 bug; with this change AC3/AC9 passed in all four runs."
+  - "Look instance (build b7285ba): mobile states-table, flows-table, viewport-compare, shell, all size
+    projects: 157 passed, 1 skipped (earlier builds: 8 then 4 failures, all from the summary cuts, fixed).
+    geometry + sweep, every view: 424 passed, 22 skipped (viewer/guide), 18 runs under 15 known-failure files
+    as expected. a11y-tree + a11y-modes (desktop): 140/140."
+  - "progress check-11 at phone: passed on a fresh instance (Running group present) and again 3 minutes later
+    (Running group gone), on builds 21766cf and 0b67a52."
+  - "Perf instance (synthetic-5000): states-budget 1/1; task-measure ran to rank 250 (2 pages)."
+known_failures:
+  deleted: [ui/e2e/known-failures/keyboard/viewport-compare.keyboard.focus-after-action.json]
+  added: []
+left_for_later:
+  - "The worst-case fixture's JOB_RUNNING comment says /progress does not show it; it does (lib/queue.ts
+    `others`). Left as is: the seed is frozen; the primary no longer depends on it."
+  - "progress AC6's race (above): the card's cancelled message should outlive the refresh, or the test should
+    accept the Recent row's Cancelled badge; for the progress view's owner."
+  - "Viewport compare's other focus-after-action paths (Apply, ColumnPicker) are still untested, as the
+    deleted file's note said."

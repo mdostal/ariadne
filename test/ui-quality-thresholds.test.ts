@@ -1,6 +1,7 @@
 // The check thresholds (contract C9): scenarios/ui-quality/thresholds.yaml as mobile-projects-harness
-// writes it, and its strict reader scripts/ui-quality/thresholds.ts. Also the JSON the browser specs get
-// through scripts/ui-quality/browser-inputs.ts. YAML is parsed only by the readers; this test edits bytes
+// wrote it and mobile-foundation set it (the mobile addendum's values), and its strict reader
+// scripts/ui-quality/thresholds.ts. Also the JSON the browser specs get through
+// scripts/ui-quality/browser-inputs.ts. YAML is parsed only by the readers; this test edits bytes
 // in scratch copies.
 // Spec: .pHive/epics/ui-quality-passes/specs/mobile-projects-harness.feature (AC7, AC8)
 import { after, describe, test } from 'node:test';
@@ -34,12 +35,12 @@ function edited(edit: (text: string) => string): string {
 }
 const refused = (p: string, why: RegExp) => assert.throws(() => readThresholds(p), (e: unknown) => e instanceof ManifestError && why.test(e.message));
 
-describe('thresholds.yaml (C9), first values', () => {
-  test('holds schema 1, source design-discussion-3.5 and every C9 key and value, with lazy_distance_px as clean-checks-gesture-lazy measured it', () => {
+describe('thresholds.yaml (C9), the mobile addendum values', () => {
+  test('holds schema 1, source mobile-addendum and every C9 key and value, with lazy_distance_px as clean-checks-gesture-lazy measured it', () => {
     const t = readThresholds();
     assert.deepEqual(t, {
       schema: 1,
-      source: 'design-discussion-3.5',
+      source: 'mobile-addendum',
       target_min_px: 44,
       target_gap_px: 8,
       text_min_rem: 0.75,

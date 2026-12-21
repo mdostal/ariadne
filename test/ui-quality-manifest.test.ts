@@ -179,7 +179,7 @@ describe('field shapes', () => {
   });
 
   test('exceptions and budgets as the story fixes them', () => {
-    assert.deepEqual(entry('state-detail').exceptions, [{ check: 2, selector: '.ov-box', rule: 'equivalent', mirror: '.items-scroll .item-ref' }]);
+    assert.deepEqual(entry('state-detail').exceptions, [{ check: 2, selector: '.ov-box', rule: 'equivalent', mirror: '.items-list .item-ref' }]);
     assert.deepEqual(entry('app-graph').exceptions, [{ check: 2, selector: '.graph-canvas', rule: 'equivalent', mirror: '.graph-items .graph-item' }]);
     for (const e of entries) if (e.id !== 'state-detail' && e.id !== 'app-graph') assert.deepEqual(e.exceptions, [], e.id);
     assert.deepEqual(entry('states-table').budgets, ['states-html-bytes', 'states-dom-nodes']);

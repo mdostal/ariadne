@@ -1,7 +1,8 @@
 id: perf-lossy-webp-check
 epic: ui-quality-passes
 title: "t-051, conditional: store screenshots as lossy WebP at quality 0.8 only if the mask and overlay checks hold on re-encoded images"
-status: pending
+status: done
+result: sent to triage
 complexity: medium
 methodology: bdd
 step: 6

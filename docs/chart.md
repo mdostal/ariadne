@@ -31,11 +31,12 @@ is ignored with a warning, and the measures are computed instead. Screenshots ar
 ## Reading the chart
 
 - **Node** = one screen state (a URL, an open dialog or a selected tab are each their own state).
-  - **Colour** = complexity score from `measure()`, in 5 bins (`chart.scoreBins`, default
-    `<20, 20-35, 35-50, 50-65, >=65`). Light to dark blue: darker is heavier.
+  - **Colour** = the digest score from `measure()`, in 5 bins (`chart.scoreBins`, default
+    `<20, 20-35, 35-50, 50-65, >=65`), labelled "digest score (uncalibrated)". A neutral grey
+    ramp: the more it stands out from the page, the heavier the screen.
   - **Size** = visible controls, on a sqrt scale (`chart.nodeSize`).
   - **Thick dark ring** = heavy (the measure thresholds). **Dashed ring** = dead end.
-    **Orange ring** = search hit, selected screen or flow path.
+    **Brass ring** = search hit, selected screen or flow path.
 - **Edge** = every action from one screen to another, merged into one edge (up to 5 action labels
   are listed under links in and out in the panel). Dotted edges were inferred from links and never pressed.
 - **Not-pressed actions** (publish, delete, invite, outbound links, budget-capped) are not edges,
@@ -81,6 +82,11 @@ Below 720px the filters fold behind a Filters button, and the panel becomes a bo
 graph keeps the rest of the screen: pinch to zoom, drag to pan, tap a node for details. Tested at
 390x844.
 
+At 720px and under, or with a coarse pointer (touch) at any width, every control is at least
+44x44px with 8px between neighbours, and text fields use 16px text. No text is under 0.75rem.
+With reduced motion set, selecting a screen and picking a flow move the graph at once instead of
+animating it.
+
 ## Exports
 
 - **SVG**: the current view (positions, filter fading, flow highlight), drawn by our own exporter
@@ -92,20 +98,27 @@ Both follow the current theme (Dark toggles it).
 
 ## Palette
 
-The score ramp is one hue (blue), light to dark, with its own steps for dark mode. An orange
-accent is kept for highlights. Text and rings use text colours, never a ramp colour.
+The digest score is a 0 to 100 score in fixed bins. It is neither a rank within a set nor a
+calibrated score, so it takes neither of Ariadne's two data palettes (blue means "relative",
+orange means "score"). It uses a neutral grey ramp instead, labelled "digest score (uncalibrated)"
+in the legend, the SVG export and `svg/<id>.svg`, with its own steps for dark mode. The ramp comes
+from the mobile addendum (`.pHive/design/ariadne-ui-g1/mobile-addendum.md`, section 10). A brass
+accent marks highlights. Text and rings use text colours, never a ramp colour.
 
 | Mode | Bins (low to high) | Surface |
 |---|---|---|
-| Light | `#86b6ef #5598e7 #2a78d6 #1c5cab #0d366b` | `#fcfcfb` |
-| Dark | `#184f95 #256abf #3987e5 #6da7ec #b7d3f6` | `#1a1a19` |
+| Light | `#a7a7a7 #919191 #6f6f6f #505050 #343434` | `#eaecec` |
+| Dark | `#505050 #686868 #898989 #a8a8a8 #c7c7c7` | `#14171a` |
 
-Both ramps pass the dataviz palette validator in `--ordinal` mode (lightness rises monotonically,
-adjacent steps differ by at least 0.06 L, the hue spread is 3-4°). The lightest light step is
-2.06:1 against the surface, and the darkest dark step is 2.15:1. That is enough for a filled node
-with a ring, and labels never rely on it. The categorical checks fail, as they should for a
-sequential ramp. Bins are also told apart by the legend, the panel and the table, so colour is
-never the only signal.
+The ramp has no hue, so the three colour-vision simulations leave it unchanged. Lightness moves one
+way, adjacent steps differ by at least 0.07 L, and text on any step is at least 5:1. The two lightest
+steps are 2.0 to 3.0:1 against the page; the panel prints each score and the legend names each bin,
+so colour is never the only signal.
+
+The page colours are Pantheon token values copied from `ui/app/globals.css` (paper, paper-raised,
+hair, ink, steel-text, brass, brass-text, crit-text; steel for edges), and corners are square. The
+viewer imports nothing from `ui/`. The Dark button starts from the OS setting and sets the export
+theme.
 
 ## Layout
 

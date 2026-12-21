@@ -57,6 +57,9 @@ test.describe("write guard before any spawn", () => {
     const id = newJobId();
     writeJob(jobStatus(id, { state: "running", startedAt: "2026-11-20T10:15:04Z" }));
     const path = `/api/jobs/${id}`;
+    // Earlier specs (measure, App overview's "Measure this snapshot") spawn the stub on purpose: count
+    // only the calls made during this test.
+    const before = stubCalls().length;
     const cases: [Record<string, string>, number][] = [
       [{ Origin: "http://evil.example", "Content-Type": "application/json" }, 403],
       [{ Host: `evil.example:${E2E_PORT}`, Origin: `http://evil.example:${E2E_PORT}`, "Content-Type": "application/json" }, 403],
@@ -73,10 +76,11 @@ test.describe("write guard before any spawn", () => {
       expect(res.status, JSON.stringify(headers)).toBe(status);
     }
     expect(spawnedFor(id)).toBe(0);
-    expect(stubCalls()).toEqual([]);
+    expect(stubCalls().slice(before)).toEqual([]);
   });
 
   test("[SEC MOD-3] a Server Action POST to '/' (text/plain or multipart) is 415 and nothing runs", async () => {
+    const before = stubCalls().length;
     for (const type of ["text/plain;charset=UTF-8", "multipart/form-data; boundary=x"]) {
       const res = await raw({
         method: "POST",
@@ -89,7 +93,7 @@ test.describe("write guard before any spawn", () => {
       const bare = await raw({ method: "POST", path: "/", headers: { "Next-Action": "x", "Content-Type": type }, body: '["$K1"]' });
       expect(bare.status, type).toBe(403);
     }
-    expect(stubCalls()).toEqual([]);
+    expect(stubCalls().slice(before)).toEqual([]);
   });
 
   test("the control: a same-origin JSON POST with Sec-Fetch-Site same-origin reaches the CLI exactly once", async () => {

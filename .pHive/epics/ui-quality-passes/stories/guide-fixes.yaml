@@ -1,7 +1,7 @@
 id: guide-fixes
 epic: ui-quality-passes
 title: "Guide client: no transition under reduced motion, a 44x44 hit area and a visible focus style on \"Stop\", and a card clamped to the screen"
-status: pending
+status: done
 complexity: low
 methodology: bdd
 step: 6
@@ -15,7 +15,7 @@ metric:
   unit: count
   # The count is whatever viewer-guide-checks recorded at the end of Step 4 for guide-card; read it
   # from ui/e2e/known-failures/viewer-guide/ at the research step.
-  baseline: null
+  baseline: 3
   target: 0
   window: "story test step"
   source:

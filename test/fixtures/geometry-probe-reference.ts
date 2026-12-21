@@ -1,5 +1,5 @@
 // VENDORED REFERENCE (test-only), copied verbatim below this header from
-// ui/e2e/mobile/geometry-probe.ts on branch plan-ui-quality-passes (last changed in commit a65b7fb),
+// ui/e2e/mobile/geometry-probe.ts on branch plan-ui-quality-passes (last changed by story integration-fixes-2: check 9 and fixed chrome),
 // story clean-checks-geometry. Do not edit the copy: it is the reference that
 // test/collector-quality-facts.test.ts holds src/browser/quality.js's probe() to (story
 // quality-facts-collector, parity on checks 2, 9 and 10 at scroll 0). When the original changes,
@@ -310,13 +310,37 @@ export function probe(a: ProbeArgs): ProbeResult {
     if (groups.size === 0) notes.push("no sticky column");
   } else if (a.check === 9) {
     const exempt = a.overlapExempt!;
+    // Fixed chrome (integration-fixes-2): a control inside a position: fixed ancestor and an in-flow control
+    // (neither fixed nor sticky) that it covers at scroll position 0 do not overlap when the page can scroll
+    // the in-flow control to sit wholly on screen above it: some window scroll s, no more than the page
+    // scrolls, puts the in-flow control's bottom at or above the fixed control's top and its top at or below
+    // the window's top (a bottom bar whose height the page reserves). A fixed header over content at scroll 0,
+    // or a bar the page cannot scroll past, still fails.
+    const positionOf = (el: Element): "fixed" | "sticky" | "flow" => {
+      let sticky = false;
+      for (let p: Element | null = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        const pos = getComputedStyle(p).position;
+        if (pos === "fixed") return "fixed";
+        if (pos === "sticky") sticky = true;
+      }
+      return sticky ? "sticky" : "flow";
+    };
+    const root = document.scrollingElement ?? document.documentElement;
+    const scrollRoom = Math.max(0, root.scrollHeight - root.clientHeight - window.scrollY);
     const items = controls()
       .filter((el) => el.closest(exempt) === null)
       .map(targetOf)
       .filter((el, i, all) => all.indexOf(el) === i)
-      .map((el) => ({ el, box: visibleBox(el) }))
-      .filter((x): x is { el: Element; box: Box } => x.box !== null);
+      .map((el) => ({ el, box: visibleBox(el), pos: positionOf(el) }))
+      .filter((x): x is { el: Element; box: Box; pos: "fixed" | "sticky" | "flow" } => x.box !== null);
+    const scrollsClear = (x: (typeof items)[number], y: (typeof items)[number]): boolean => {
+      const f = x.pos === "fixed" ? x : y.pos === "fixed" ? y : null;
+      const c = f === x ? y : x;
+      if (f === null || c.pos !== "flow") return false;
+      return c.box.b - f.box.t <= Math.min(c.box.t, scrollRoom) + EPS;
+    };
     const overlaps: string[] = [];
+    let cleared = 0;
     for (let i = 0; i < items.length; i++) {
       for (let j = i + 1; j < items.length; j++) {
         if (nested(items[i].el, items[j].el)) continue;
@@ -324,10 +348,14 @@ export function probe(a: ProbeArgs): ProbeResult {
         const y = items[j].box;
         const w = Math.min(x.r, y.r) - Math.max(x.l, y.l);
         const h = Math.min(x.b, y.b) - Math.max(x.t, y.t);
-        if (w > EPS && h > EPS) overlaps.push(`${sig(items[i].el)} and ${sig(items[j].el)} overlap by ${round(w)}x${round(h)}`);
+        if (w > EPS && h > EPS) {
+          if (scrollsClear(items[i], items[j])) cleared++;
+          else overlaps.push(`${sig(items[i].el)} and ${sig(items[j].el)} overlap by ${round(w)}x${round(h)}`);
+        }
       }
     }
     notes.push(`${items.length} interactive element(s) compared at scroll position 0 (${exempt} exempt)`);
+    if (cleared > 0) notes.push(`${cleared} pair(s) under fixed chrome that the page scrolls clear`);
     if (overlaps.length > 0) problems.push(`${overlaps.length} overlapping pair(s): ${listed(overlaps).join("; ")}`);
   } else if (a.check === 10) {
     const norm = (s: string) => s.replace(/\s+/g, " ").trim();

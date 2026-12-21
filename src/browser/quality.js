@@ -644,14 +644,27 @@
       if (groups.size === 0) notes.push('no sticky column');
     } else if (a.check === 9) {
       var exempt = a.overlapExempt;
+      // Fixed chrome (integration-fixes-2), as geometry-probe.ts: a fixed control and an in-flow one (neither
+      // fixed nor sticky) it covers do not overlap when the page can scroll the in-flow one to sit wholly on
+      // screen above the fixed one (a bottom bar whose height the page reserves).
+      var root9 = document.scrollingElement || document.documentElement;
+      var scrollRoom = Math.max(0, root9.scrollHeight - root9.clientHeight - window.scrollY);
       var rawItems = controls().filter(function (el) { return el.closest(exempt) === null; }).map(h.targetOf);
       var uniqItems = rawItems.filter(function (el, idx, all) { return all.indexOf(el) === idx; });
       var items = [];
       for (var i9 = 0; i9 < uniqItems.length; i9++) {
         var vb9 = h.visibleBox(uniqItems[i9], false);
-        if (vb9 !== null) items.push({ el: uniqItems[i9], box: vb9 });
+        var pos9 = h.effectivePosition(uniqItems[i9]);
+        if (vb9 !== null) items.push({ el: uniqItems[i9], box: vb9, pos: pos9 === 'fixed' || pos9 === 'sticky' ? pos9 : 'flow' });
       }
+      var scrollsClear = function (x, y) {
+        var f = x.pos === 'fixed' ? x : y.pos === 'fixed' ? y : null;
+        var c = f === x ? y : x;
+        if (f === null || c.pos !== 'flow') return false;
+        return c.box.b - f.box.t <= Math.min(c.box.t, scrollRoom) + EPS;
+      };
       var overlaps = [];
+      var cleared = 0;
       for (var oi = 0; oi < items.length; oi++) {
         for (var oj = oi + 1; oj < items.length; oj++) {
           if (nested(items[oi].el, items[oj].el)) continue;
@@ -659,10 +672,14 @@
           var y9 = items[oj].box;
           var w9 = Math.min(x9.r, y9.r) - Math.max(x9.l, y9.l);
           var h9 = Math.min(x9.b, y9.b) - Math.max(x9.t, y9.t);
-          if (w9 > EPS && h9 > EPS) overlaps.push(sig(items[oi].el) + ' and ' + sig(items[oj].el) + ' overlap by ' + round1(w9) + 'x' + round1(h9));
+          if (w9 > EPS && h9 > EPS) {
+            if (scrollsClear(items[oi], items[oj])) cleared++;
+            else overlaps.push(sig(items[oi].el) + ' and ' + sig(items[oj].el) + ' overlap by ' + round1(w9) + 'x' + round1(h9));
+          }
         }
       }
       notes.push(items.length + ' interactive element(s) compared at scroll position ' + Math.round(window.scrollY) + ' (' + exempt + ' exempt)');
+      if (cleared > 0) notes.push(cleared + ' pair(s) under fixed chrome that the page scrolls clear');
       if (overlaps.length > 0) problems.push(overlaps.length + ' overlapping pair(s): ' + listed(overlaps).join('; '));
     } else if (a.check === 10) {
       var clipped10 = [];

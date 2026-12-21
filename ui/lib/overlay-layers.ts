@@ -191,6 +191,23 @@ export function inFold(box: Box, foldY: number, foldX: number): boolean {
   return box.y < foldY && box.x < foldX;
 }
 
+/**
+ * Where the phone preview of State detail is cut (mobile-state-detail): at the fold, the first screen,
+ * when the page is taller than it; null when the preview is not cut (no fold known, or a page that ends
+ * above the fold). In page px, like the boxes.
+ */
+export function previewCrop(foldY: number | null, height: number): number | null {
+  return foldY !== null && foldY > 0 && foldY < height ? foldY : null;
+}
+
+/**
+ * Whether a box shows in the cut preview: its top edge lies above the cut. The preview is fit width, so
+ * only the height matters. With no cut every box shows. A row whose box does not show opens the viewer.
+ */
+export function inPreview(box: Box, crop: number | null): boolean {
+  return crop === null || box.y < crop;
+}
+
 // 5 styles x 3 weights give 15 outlines. The last row reuses those of the six checks that never draw a box
 // (missing-main, missing-h1, error-page, empty-state, dead-end, heavy-screen), so no two outlines look alike.
 const CHECK_MARKS = {

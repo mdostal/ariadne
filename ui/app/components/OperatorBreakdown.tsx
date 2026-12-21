@@ -4,6 +4,11 @@
 // Seconds are relative predictions from borrowed constants, never measured time: no figure here carries
 // a bare "s". The label comes from the read library (flowTimingLabel); the operators and seconds come
 // from scores.json (PathTiming). Nothing here times anything. Server component, no state.
+//
+// Phone layout (mobile-flow-detail): a step's operators and subtotal are cells of the steps table, which
+// the shared .card-table classes turn into a card; each cell starts with a CardLabel naming its column,
+// so the operators and the subtotal sit below the action with their names. Wording and labels unchanged.
+import type { ReactNode } from "react";
 import type { Operator } from "@/lib/read";
 import { operatorText, totalText } from "@/lib/flows-view";
 
@@ -19,6 +24,14 @@ export const OPERATOR_KEY: readonly [string, string][] = [
   ["SCROLL", "scrolling"],
   ["R", "system response"],
 ];
+
+/**
+ * A value cell's column name on a card: the shared .card-label (globals.css shows it at 720 px and under
+ * only, where the table's header row is out of the tree), first in its cell.
+ */
+export function CardLabel({ children }: { children: ReactNode }) {
+  return <span className="card-label">{children}</span>;
+}
 
 /** One step's operators, in order: "M 1.35 · P 1.10 · B 0.10 …", with each operator's note when it has one. */
 export function OperatorList({ operators }: { operators: readonly Operator[] }) {

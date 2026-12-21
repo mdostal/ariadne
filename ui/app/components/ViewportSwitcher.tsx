@@ -21,6 +21,12 @@
 // chooser option opens the compare view with that state picked (SwitcherMatch.href, built by the page
 // from checked ids) and the picked option is marked current. Without href and picked (State detail),
 // every link opens the member's state as before.
+//
+// In the compare view (`pick`, mobile addendum 8.1) the chooser fits a narrow column: its visible text is
+// "Pick 1 of n" and its name "Pick 1 of n same-route states in <viewport size>". A pick reloads the page,
+// so before it leaves the chooser notes its viewport in sessionStorage; on the next load of the same path
+// that chooser takes focus again (keyboard.focus-after-action) and the note is forgotten. A page opened
+// any other way keeps the browser's own focus.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { entryKind, HELPER_TEXT, stateHref } from "@/lib/switcher";
 import { Icon } from "./Icon";
@@ -75,7 +81,37 @@ export function matchLabel(m: SwitcherMatch): string {
   return parts.join(" · ");
 }
 
-function Chooser({ entry, snapshotId, matches, query }: { entry: SwitcherEntry; snapshotId: string; matches: SwitcherMatch[]; query: string }) {
+const PICK_FOCUS_KEY = "ariadne.compare.pick-focus";
+
+interface PickNote {
+  path: string;
+  viewport: string;
+}
+
+function notePick(note: PickNote): void {
+  try {
+    sessionStorage.setItem(PICK_FOCUS_KEY, JSON.stringify(note));
+  } catch {
+    // Storage refused (private mode, quota): focus simply starts at the top, as before.
+  }
+}
+
+/** True when the last pick on this path was made in this viewport's chooser; that note is then forgotten. */
+function pickedHere(viewport: string): boolean {
+  try {
+    const raw = sessionStorage.getItem(PICK_FOCUS_KEY);
+    if (!raw) return false;
+    const v = JSON.parse(raw) as Partial<PickNote>;
+    const samePath = v.path === location.pathname;
+    // A note for another page is stale: drop it. One for another column on this page is that chooser's.
+    if (!samePath || v.viewport === viewport) sessionStorage.removeItem(PICK_FOCUS_KEY);
+    return samePath && v.viewport === viewport;
+  } catch {
+    return false;
+  }
+}
+
+function Chooser({ entry, snapshotId, matches, query, pick }: { entry: SwitcherEntry; snapshotId: string; matches: SwitcherMatch[]; query: string; pick: boolean }) {
   const [open, setOpen] = useState(false);
   const listId = `${useId()}-options`;
   const button = useRef<HTMLButtonElement>(null);
@@ -83,6 +119,10 @@ function Chooser({ entry, snapshotId, matches, query }: { entry: SwitcherEntry; 
   /** The option to focus once the list is shown (arrow keys on the closed button open it). */
   const focusNext = useRef<number | null>(null);
   const links = (): HTMLAnchorElement[] => Array.from(list.current?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []);
+
+  useEffect(() => {
+    if (pick && pickedHere(entry.viewportName)) button.current?.focus();
+  }, [pick, entry.viewportName]);
 
   useEffect(() => {
     if (!open || focusNext.current === null) return;
@@ -126,7 +166,16 @@ function Chooser({ entry, snapshotId, matches, query }: { entry: SwitcherEntry; 
         aria-controls={listId}
         onClick={() => setOpen((o) => !o)}
       >
-        {sizeOf(entry)} · {matches.length} same-route states
+        {pick ? (
+          <>
+            Pick 1 of {matches.length}
+            <span className="sr-only"> same-route states in {sizeOf(entry)}</span>
+          </>
+        ) : (
+          <>
+            {sizeOf(entry)} · {matches.length} same-route states
+          </>
+        )}
         <span aria-hidden="true" className="switcher-chevron">
           {open ? "▴" : "▾"}
         </span>
@@ -134,7 +183,12 @@ function Chooser({ entry, snapshotId, matches, query }: { entry: SwitcherEntry; 
       <ul ref={list} id={listId} className="switcher-options" hidden={!open}>
         {matches.map((m) => (
           <li key={m.id}>
-            <a href={m.href ?? stateHref(snapshotId, m.id, query)} data-match={m.id} aria-current={m.picked ? "true" : undefined}>
+            <a
+              href={m.href ?? stateHref(snapshotId, m.id, query)}
+              data-match={m.id}
+              aria-current={m.picked ? "true" : undefined}
+              onClick={pick ? () => notePick({ path: location.pathname, viewport: entry.viewportName }) : undefined}
+            >
               {matchLabel(m)}
             </a>
           </li>
@@ -144,8 +198,11 @@ function Chooser({ entry, snapshotId, matches, query }: { entry: SwitcherEntry; 
   );
 }
 
-/** One member's switcher state (current, match, no match, several, not crawled, unreadable). */
-export function SwitcherEntryView({ entry, current, query }: { entry: SwitcherEntry; current: string; query: string }) {
+/**
+ * One member's switcher state (current, match, no match, several, not crawled, unreadable). `pick`: the
+ * compare view's chooser ("Pick 1 of n", focus back on it after a pick).
+ */
+export function SwitcherEntryView({ entry, current, query, pick = false }: { entry: SwitcherEntry; current: string; query: string; pick?: boolean }) {
   const { snapshotId, matches } = entry;
   if (snapshotId === current) {
     return (
@@ -186,7 +243,7 @@ export function SwitcherEntryView({ entry, current, query }: { entry: SwitcherEn
       </a>
     );
   }
-  return <Chooser entry={entry} snapshotId={snapshotId} matches={matches} query={query} />;
+  return <Chooser entry={entry} snapshotId={snapshotId} matches={matches} query={query} pick={pick} />;
 }
 
 export function ViewportSwitcher({ current, entries, query = "" }: ViewportSwitcherProps) {

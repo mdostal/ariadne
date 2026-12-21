@@ -93,14 +93,12 @@ const STATES_CONTROLS: Expected[] = [
   'link "States"',
   'link "App overview"',
   'link "Graph"',
-  // Pass 2: the view switch. This snapshot is in no set, so there are no member links.
+  // Pass 2: the view switch. This snapshot is in no set, so there are no member links. fix-round-2-judged:
+  // View options is a closed disclosure at desktop, so its summary is the stop (the scope radios, Curves,
+  // Group by route, Apply and Columns follow once it is open; keyboard/states-table.spec.ts walks them).
   'link "Busiest 5"',
   'link "All 5 states"',
-  'radio "Above the fold"',
-  'combobox "Curves"',
-  'checkbox "Group by route"',
-  'button "Apply"',
-  'button "Columns · Overview"',
+  'summary "View options tablet · Above the fold · none (uncalibrated) · Overview"',
   // Pass 2: the export bar (CSV of this table, copy link). No set, so no Q1–Q5 legend.
   'button "Download CSV"',
   'button "Copy link"',
@@ -186,8 +184,8 @@ test(...kb.check("set", "keyboard.focus-visible", "every control Tab reaches on 
 test(...kb.check("set", "keyboard.no-trap", "Tab past the last control and Shift+Tab before the first leave set B's page content and come back", (page) =>
   checkNoTrap(page, setPage())));
 
-// Not a C8 run (review finding 3): set keyboard.focus-after-action expects Cancel to fail today, so
-// Measure set keeping focus is asserted here on its own; a failure here fails the run, file or no file.
+// Not a C8 run (review finding 3): set keyboard.focus-after-action is Cancel's (it holds since
+// integration-fixes-6), so Measure set keeping focus is asserted here on its own; a failure here fails the run.
 test("set Measure set (plain assertion): after Measure set by Enter, focus stays on the Measure set button once the job is shown", async ({ page }) => {
   test.setTimeout(90_000);
   plan({ stepMs: 60_000, outcome: "internal" });

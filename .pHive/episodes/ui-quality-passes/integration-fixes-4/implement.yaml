@@ -1,0 +1,46 @@
+step_id: implement
+status: done
+timestamp: "2026-12-20T23:59:00Z"
+lane: uqf2 (branch uqf/lane2), wave 5, from 12282b9
+spec: the orchestrator's two items, VQM-07 and VQM-08 of .pHive/audits/visual-qa-mobile/2026-12-20T2030/report.md (owner calls; no story yaml)
+commits:
+  - a4236db VQM-08 touch-size full.png stitched from viewport images
+  - 1b0bd5f VQM-07 State detail phone chrome under 0.40; geometry state-detail.check-11 deleted
+what_changed:
+  - "VQM-07 (owner call: keep chrome_max_fraction_phone 0.40, verdict counts as primary). At 720px and under
+    the State detail title row uses 8px gaps, so the status row (coverage, state id) and Compare viewports
+    share one row when they fit (they do at 390 on the fixture; the tablet already does this), and the
+    verdict sits 8px under it. Loaded at 390x844: verdict 369.8px (43.8%) -> 321.7px (38.1%); stale and
+    not-measured 277.9 -> 229.8. Nothing hidden, no DOM move, no disclosure. ScreenshotOverlay.css; the
+    addendum's 4.1 notes the owner call."
+  - "VQM-08. Chromium's full-page screenshot (captureBeyondViewport) drops touch emulation, so phone and tablet
+    full.png showed the mouse layout. At a touch size the capture scenario's third step is now a SimMan look
+    at 12 stops (gen-scenarios.ts FULL_LOOK_STOPS) instead of `capture full`; capture.ts stitchLook joins the
+    viewport images into full.png with the scroll positions SimMan reports (stitch.ts: a small PNG reader and
+    writer on node:zlib; each row from the earliest image that shows it, so a sticky header is not repeated;
+    a gap fails that run). Covers pages up to 12 viewports (10,128 CSS px at phone; tallest capture so far
+    4,803). Desktop and half-window keep SimMan's own full-page capture. A stitched full.png is the viewport's
+    width (no horizontal overflow in it). Deviation from capture-route-views AC1: a touch scenario holds a
+    `look` step (no rubric, no key). Scenario files of touch sizes change text, so an existing capture root's
+    scenarios/ would refuse a rerun; the final capture is a new build root anyway."
+tests:
+  - "test/ui-quality-stitch.test.ts 7/7: PNG round trip, earliest-image rule, gap refusals, and the live part:
+    the pinned SimMan (worktree /pantheon/code/worktrees/simman/pin-b260b74, made for this; skipped when absent)
+    at 768x1024@2,touch on a page whose blocks are red only under (pointer: coarse): the stitched full.png is
+    red down to the last block and shows the sticky header once; SimMan's own full capture is blue (control)."
+  - "test/ui-quality-capture.test.ts 39/39 (stand-in SimMan acts out the look with real PNGs; new test: stitched
+    phone/tablet sizes, a missing look image and a too-tall page fail that run). ui-quality-scenario-lint pass."
+  - "Sandbox look instance on 1b0bd5f: geometry + mobile/state-detail + sweep, --grep state-detail, all
+    projects: 56/56 (check-11 at phone holds on all four page states with no C8 file)."
+  - "mobile/shell.spec.ts + polish.spec.ts: 156 passed, 2 failed; both fail the same on a4236db (the base UI):
+    polish.pressed-state 'a toggle that is on' at tablet (.ov-view is hidden at 721-1100 since
+    integration-fixes-2) and polish.hover-portunus at half-window (5 min timeout). Pre-existing, left for intake."
+  - "Desktop suite e2e/state-detail.spec.ts + e2e/metric-tree.spec.ts: 31/31."
+  - "Guards test/ui-*guard*.test.ts 18/18; typecheck root and ui clean."
+known_failures:
+  deleted: [ui/e2e/known-failures/geometry/state-detail.check-11.json]
+  added: []
+left_for_later:
+  - "polish.spec.ts tablet 'a toggle that is on' expects the page's zoom toggle at 768; it now lives in the viewer."
+  - "polish.hover-portunus at half-window times out (5 min) on the base build too."
+  - "Re-capture phone and tablet images with the new capture before the final grade (not run here)."

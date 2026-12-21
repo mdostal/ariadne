@@ -151,6 +151,30 @@ for (const code of CODES) {
   });
 }
 
+// A status file written by a newer Ariadne: a failed job whose error code this UI has no text for. The
+// job page used to throw on it (no fallback in jobLabel and JobProgress); now every place that shows a
+// failed job gives the generic designed text with the code, never the raw message (integration-fixes-3;
+// the inbox, Jobs page and cancel texts read the same errorText, test/ui-job-error-text.test.ts).
+test("failed with an error code this UI does not know: a generic designed title with the code, never the raw message", async ({ page }) => {
+  const id = newJobId();
+  const code = "from-a-newer-ariadne";
+  const title = `Job failed with error code ${code}`;
+  writeJob(jobStatus(id, { state: "failed", startedAt: "2026-11-20T10:15:04Z", finishedAt: "2026-11-20T10:16:00Z", exitCode: 1, error: { code: code as JobErrorCode, message: "RAW-ERROR-TEXT stderr: /pantheon/secret" } }));
+  try {
+    await page.goto(`/jobs/${id}`);
+    await expect(page.locator("[data-route-error]")).toHaveCount(0);
+    await expect(page.locator(".title-row .badge")).toHaveText(title);
+    await expect(page).toHaveTitle(`${title} · Job ${id} · Ariadne`);
+    const status = page.getByRole("region", { name: "Job status" });
+    await expect(status.locator(".job-error-title")).toHaveText(title);
+    await expect(status).toContainText("This version of Ariadne has no text for this error code");
+    expect(await page.content()).not.toContain("RAW-ERROR-TEXT");
+    await expectAxeClean(page, "failed with an unknown code");
+  } finally {
+    fs.rmSync(path.join(E2E_HOME, "jobs", `${id}.json`), { force: true });
+  }
+});
+
 test("a corrupt status file: the designed error panel, never its text, and the API answers internal", async ({ page }) => {
   const id = newJobId();
   fs.writeFileSync(path.join(E2E_HOME, "jobs", `${id}.json`), '{"id": "RAW-CORRUPT-BYTES", not json');

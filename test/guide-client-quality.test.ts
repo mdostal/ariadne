@@ -118,7 +118,7 @@ after(async () => {
  * `reset`, the host page removes focus outlines. Fails on any page error and on any request that would
  * leave this host: only file:, data:, blob: and http://127.0.0.1 are let through.
  */
-async function withCard(size: SizeId, opts: { scheme?: Scheme; reducedMotion?: 'reduce'; lost?: boolean; reset?: boolean }, fn: (page: Page) => Promise<void>): Promise<void> {
+async function withCard(size: SizeId, opts: { scheme?: Scheme; reducedMotion?: 'reduce'; lost?: boolean; reset?: boolean; at?: 'left' | 'right' }, fn: (page: Page) => Promise<void>): Promise<void> {
   const ctx: BrowserContext = await browser.newContext({ ...contextSize(size), colorScheme: opts.scheme ?? 'light', reducedMotion: opts.reducedMotion ?? 'no-preference' });
   try {
     const blocked: string[] = [];
@@ -137,8 +137,12 @@ async function withCard(size: SizeId, opts: { scheme?: Scheme; reducedMotion?: '
     await page.goto(opts.reset ? `${hostUrl}reset` : hostUrl);
     await page.addScriptTag({ url: `${hostUrl}client.js` });
     if (opts.lost) await page.evaluate(() => document.getElementById('open-menu')!.remove());
+    // The step's control pinned to the left or the right edge of the page.
+    if (opts.at) await page.evaluate((at) => { document.getElementById('open-menu')!.style.cssText = `position:absolute;top:120px;${at}:0`; }, opts.at);
     // No server: the walk is the answer above, and nothing is reported anywhere.
-    await page.evaluate(({ a, ms }) => (window as any).AriadneGuide.walk(a, { highlighter: 'builtin', reportDrift: false, persist: false, resolveTimeoutMs: ms }),
+    // onStop records each reason in window.__stops.
+    await page.evaluate(({ a, ms }) => (window as any).AriadneGuide.walk(a, { highlighter: 'builtin', reportDrift: false, persist: false, resolveTimeoutMs: ms,
+      onStop: (why: string) => { const w = window as any; (w.__stops ||= []).push(why); } }),
       { a: answer, ms: opts.lost ? 300 : 3000 });
     const card = page.locator('[data-ariadne-guide=card]');
     await card.waitFor();
@@ -320,6 +324,93 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   });
 }
+
+// ---------- story guide-fixes: Stop, the card's width at the edges, Escape, motion on, the look ----------
+
+const CARD_BG = 'rgb(17, 24, 39)'; // #111827
+
+test('guide-card, phone: Stop has a 44x44 hit area, and a click anywhere inside it stops the walk', { timeout: 60_000 }, async () => {
+  for (const corner of ['top-left', 'bottom-right'] as const) {
+    await withCard('phone', {}, async (page) => {
+      const b = await stop(page).boundingBox();
+      assert.ok(b && b.width >= 44 && b.height >= 44, `Stop is ${b?.width}x${b?.height}`);
+      await page.touchscreen.tap(corner === 'top-left' ? b.x + 1 : b.x + b.width - 1, corner === 'top-left' ? b.y + 1 : b.y + b.height - 1);
+      await page.waitForFunction(() => !document.querySelector('[data-ariadne-guide]'));
+      assert.deepEqual(await page.evaluate(() => (window as any).__stops), ['closed'], `a tap at the ${corner} corner stops the walk`);
+    });
+  }
+});
+
+test('guide-card, phone: Stop shows a 2px outline unlike the card background when focused, none when not, on a host page that removes outlines', { timeout: 60_000 }, async () => {
+  await withCard('phone', { reset: true }, async (page) => {
+    const look = () => stop(page).evaluate((b) => {
+      const s = getComputedStyle(b);
+      return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), color: s.outlineColor, focused: document.activeElement === b };
+    });
+    const before = await look();
+    assert.equal(before.focused, false);
+    assert.equal(before.style, 'none', 'no outline while Stop is not focused');
+    for (let i = 0; i < 20 && !(await look()).focused; i++) await page.keyboard.press('Tab');
+    const on = await look();
+    assert.ok(on.focused, 'Tab reaches Stop');
+    assert.ok(on.style !== 'none' && on.width >= 2, `outline ${on.style} ${on.width}px`);
+    assert.notEqual(on.color, CARD_BG, 'the outline colour differs from the card background');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal((await look()).style, 'none', 'the outline goes when focus leaves');
+  });
+});
+
+for (const size of CARD_WIDTH_SIZES) {
+  test(`guide-card, ${size}: the card lies inside the viewport for a control at the left edge, at the right edge and with no target, with no sideways scroll`, { timeout: 60_000 }, async () => {
+    const vp = contextSize(size).viewport;
+    for (const at of ['left', 'right', null] as const) {
+      await withCard(size, at ? { at } : { lost: true }, async (page) => {
+        const r = await page.evaluate(() => {
+          const b = document.querySelector('[data-ariadne-guide=card]')!.getBoundingClientRect();
+          const se = document.scrollingElement!;
+          return { left: b.left, right: b.right, sideways: se.scrollWidth - se.clientWidth };
+        });
+        const where = at ?? 'no target';
+        assert.ok(r.left >= -0.5 && r.right <= vp.width + 0.5, `${where}: card ${Math.round(r.left)}..${Math.round(r.right)} of ${vp.width}`);
+        assert.ok(r.sideways <= 1, `${where}: the page scrolls sideways by ${r.sideways}px`);
+      });
+    }
+  });
+}
+
+test('guide-card: Escape stops the walk with reason "escape", removes the ring and the card, and calls onStop', { timeout: 60_000 }, async () => {
+  await withCard('phone', {}, async (page) => {
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('[data-ariadne-guide]'));
+    assert.deepEqual(await page.evaluate(() => (window as any).__stops), ['escape']);
+  });
+});
+
+test('guide-card: without reduced motion the ring keeps its 0.15s transition and the card has none', { timeout: 60_000 }, async () => {
+  await withCard('phone', {}, async (page) => {
+    assert.equal(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), false);
+    const d = await page.evaluate(() => ['ring', 'card'].map((k) => getComputedStyle(document.querySelector(`[data-ariadne-guide=${k}]`)!).transitionDuration));
+    assert.deepEqual(d, ['0.15s', '0s']);
+  });
+});
+
+test('guide-card, desktop: the card and the ring keep their neutral look (colours, font, padding, radius, shadow, z-index, outline)', { timeout: 60_000 }, async () => {
+  await withCard('desktop', {}, async (page) => {
+    const look = await page.evaluate(() => {
+      const c = getComputedStyle(document.querySelector('[data-ariadne-guide=card]')!);
+      const r = getComputedStyle(document.querySelector('[data-ariadne-guide=ring]')!);
+      return {
+        card: { bg: c.backgroundColor, color: c.color, font: `${c.fontSize}/${c.lineHeight} ${c.fontFamily}`, padding: c.padding, radius: c.borderRadius, shadow: c.boxShadow, z: c.zIndex, maxWidth: c.maxWidth },
+        ring: { outline: `${r.outlineWidth} ${r.outlineStyle} ${r.outlineColor}`, offset: r.outlineOffset, shadow: r.boxShadow, radius: r.borderRadius, z: r.zIndex },
+      };
+    });
+    assert.deepEqual(look.card, {
+      bg: CARD_BG, color: 'rgb(249, 250, 251)', font: '14px/19.6px system-ui, sans-serif', padding: '10px 12px', radius: '8px',
+      shadow: 'rgba(0, 0, 0, 0.3) 0px 4px 16px 0px', z: '2147483647', maxWidth: '320px',
+    });
+    assert.deepEqual(look.ring, { outline: '3px solid rgb(37, 99, 235)', offset: '0px', shadow: 'rgba(37, 99, 235, 0.25) 0px 0px 0px 4px', radius: '8px', z: '2147483646' });
+  });
+});
 
 test('every guide-card known-failure file is covered by a planned check (judged before the first test too)', () => {
   assertFilesPlanned();

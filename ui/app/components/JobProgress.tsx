@@ -4,9 +4,9 @@
 // under the button that started the job, and "full" on /jobs/[id]. It renders only the designed
 // texts in lib/job-messages.ts, never error.message or stderr (the projection it gets has none).
 // The state comes from useJob(); ui-crawl-progress (2b) and ui-measure-action (3a) reuse both.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { JobErrorCode } from "../../../src/jobs.ts";
-import { ERROR_TEXT, KIND_LABEL, STATE_TEXT, waitingMessage, type JobAction } from "@/lib/job-messages";
+import { errorText, KIND_LABEL, STATE_TEXT, waitingMessage, type JobAction } from "@/lib/job-messages";
 import { jobLabel, jobView, type JobView } from "@/lib/job-view";
 import type { PublicJob } from "@/lib/public-job";
 import { Icon, type IconName } from "./Icon";
@@ -174,7 +174,7 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
       break;
     }
     case "failed": {
-      const t = ERROR_TEXT[job.error?.code ?? "internal"];
+      const t = errorText(job.error?.code);
       message = t.message;
       actions = t.actions;
       break;
@@ -186,8 +186,25 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
   const cancelDisabled = !canCancel || cancelling;
   const p = job.progress;
 
+  // Focus after Cancel (keyboard.focus-after-action; integration-fixes-6): the Cancel button goes once the
+  // job reads cancelled (or ends otherwise), which would drop focus to the page. When it held focus then,
+  // focus moves to the first action that replaces it (Run again), else to this block itself.
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLElement>(null);
+  const cancelHadFocus = useRef(false);
+  useEffect(() => {
+    if (showCancel || !cancelHadFocus.current) return;
+    cancelHadFocus.current = false;
+    const now = document.activeElement;
+    if (now && now !== document.body && now.isConnected) return; // focus went somewhere on purpose
+    const action = actionsRef.current?.querySelector<HTMLElement>("button, a[href]");
+    if (action) return action.focus();
+    statusRef.current?.setAttribute("tabindex", "-1");
+    statusRef.current?.focus();
+  }, [showCancel]);
+
   return (
-    <section className={`job-progress panel ${size}`} aria-label="Job status">
+    <section className={`job-progress panel ${size}`} aria-label="Job status" ref={statusRef}>
       {size === "inline" && (
         <p className="job-message">
           <JobBadge job={job} />
@@ -217,7 +234,7 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
           </div>
         </dl>
       )}
-      {view === "failed" && <p className="job-error-title">{ERROR_TEXT[job.error?.code ?? "internal"].title}</p>}
+      {view === "failed" && <p className="job-error-title">{errorText(job.error?.code).title}</p>}
       {message && <p className="job-message">{message}</p>}
       {(view === "running" || view === "cancel-requested") && <ProgressBar job={job} />}
       {details && p && (view === "running" || view === "cancel-requested") && (p.frontier !== undefined || p.coverage) && (
@@ -232,12 +249,19 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
         </p>
       )}
       {(showCancel || actions.length > 0) && (
-        <div className="job-actions">
+        <div className="job-actions" ref={actionsRef}>
           {showCancel && (
             <button
               type="button"
               className="btn"
               aria-disabled={cancelDisabled ? "true" : undefined}
+              onFocus={() => {
+                cancelHadFocus.current = true;
+              }}
+              onBlur={(e) => {
+                // Focus moved to another control: not ours to move back. (Removal gives no relatedTarget.)
+                if (e.relatedTarget) cancelHadFocus.current = false;
+              }}
               onClick={() => {
                 if (!cancelDisabled && onCancel) onCancel();
               }}
@@ -251,7 +275,7 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
       )}
       {cancelError && (
         <p className="job-message" role="alert">
-          <strong>{ERROR_TEXT[cancelError].title}.</strong> {ERROR_TEXT[cancelError].message}
+          <strong>{errorText(cancelError).title}.</strong> {errorText(cancelError).message}
         </p>
       )}
       <p className="sr-only" aria-live="polite">

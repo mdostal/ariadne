@@ -1,7 +1,7 @@
 id: mobile-state-detail
 epic: ui-quality-passes
 title: "State detail in the phone layout: one scroll owner, a fit-width preview cropped to the fold, a full-screen viewer, two-line metric-tree rows"
-status: pending
+status: partial
 complexity: high
 methodology: bdd
 step: 6

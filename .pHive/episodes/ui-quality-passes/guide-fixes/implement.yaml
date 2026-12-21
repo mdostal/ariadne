@@ -1,0 +1,15 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-20T00:00:00Z"
+artifacts:
+  - src/guide-client/guide.js
+  - docs/guide.md
+  - test/guide-client-quality.test.ts
+  - .pHive/epics/ui-quality-passes/specs/guide-fixes.feature
+notes:
+  - "Built-in highlighter only (Driver.js path untouched, no style element injected): the ring's 'transition:all .15s' is left out when matchMedia('(prefers-reduced-motion: reduce)') matches as the ring is made; Stop gets min-width/min-height 44px with its link-like text unchanged; a 2px #93c5fd outline (offset 2px, !important on the element) is set on keyboard focus (:focus-visible) and cleared on blur; the card's max-width is min(320px, 100vw - 40px), so 320px on any desktop and inside the 8px margins at 320 wide."
+  - "One more change for the 'no sideways scroll' criterion: the ring is clamped to the page's width, so a control flush with the right edge no longer pushes the ring 6px past it (found by the new edge test)."
+  - "Look unchanged at desktop (tested): background #111827, text #f9fafb, font, padding, radius 8px, shadow, z-index, max width 320px; ring outline, offset, shadow, radius, z-index."
+  - "C8 deleted (3): guide-card.check-2.json, guide-card.guide.reduced-motion.json, guide-card.guide.stop-focus-reset.json. Metric baseline 3, now 0. The viewer-guide folder is now empty and gone."
+  - "Tests: test/guide-client-quality.test.ts 22/22 (15 before + 7 new: Stop hit area and corner taps, focus outline width/colour/absence on the reset host page, card at left edge/right edge/no target at 390 and 320 with no sideways scroll, Escape with reason 'escape', ring 0.15s without reduced motion, desktop look). test/guide-client.test.ts + guide-server + guide 25/25 unchanged. typecheck exit 0. Guard tests 18/18."
+  - "Not run: the whole npm test suite (brief: hours on this host)."

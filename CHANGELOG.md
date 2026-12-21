@@ -29,6 +29,33 @@ the CLI or the snapshot format; the change is listed here.
   microphone, granted without a prompt, so camera and microphone flows work in a headless crawl and
   their result goals can be measured. Part of `configHash` only when true.
 
+### UI quality passes: the product half (epic ui-quality-passes)
+
+- **Phone and tablet layouts** for the App graph, State detail, States table, Flows table, Viewport
+  compare and Flow detail, from the mobile addendum: one scroll owner per page, cards built from one
+  table render, a "View options" disclosure with the legend kept in view, sort as a select, 44 px
+  targets at 720 px and under or on a coarse pointer, a full-screen screenshot viewer on State
+  detail (Close, Escape, focus return, previous and next), lazy cropped step thumbnails on Flow
+  detail. App overview, Set, Features and Suggestions fit their chrome on a phone too.
+- **Performance**: the States table pages by `page` (200 rows; HTML at 5,000 states down from
+  89.7 MB to 5.8 MB); read caches checked by `fstat` (zero bytes hashed on a warm read; the home
+  listing 9.6 s to about 10 ms on 5,000 states); one graph parse per snapshot behind the
+  screenshot route; the App graph keeps its layout in the browser by graph hash, and inferred edges
+  stay out of the layout. Lossy WebP was tested and not shipped (masked fields stop reading as
+  exactly #FF00FF).
+- **Accessibility**: forced-colours support, a focus style on every control type, reduced motion
+  stops every owner-picked motion, focus returns to the control used after a reload, and a light or
+  dark switch runs no colour transition.
+- **Chart viewer and guide card**: a neutral "digest score (uncalibrated)" ramp, 0.75 rem text, 44 px
+  targets, no animation under reduced motion; the guide card fits a 320 px screen, has a 44x44 Stop
+  with its own focus outline and no longer covers the controls below its target.
+- **Smaller fixes**: "Measure this snapshot" in place of a CLI sentence, a route-level error panel,
+  per-page titles, one shared SnapshotTabs, Download CSV exports every page, a job with an unknown
+  error code no longer breaks its page, desktop first screens show the table, graph and overview.
+- **Checks**: every known-failure file is cleared; phone and tablet full-page captures keep touch
+  emulation; check 9 understands fixed chrome with reserved room; the guide-card axe check scans
+  the card only.
+
 ### Motion (pass 1 of 3, picked with a 30-persona motion panel)
 
 - Review UI: motion is no longer banned outright; it lives in one file, `ui/app/motion.css`, held to a

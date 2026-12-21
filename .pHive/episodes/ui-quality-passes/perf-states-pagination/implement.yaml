@@ -1,0 +1,42 @@
+step_id: implement
+story: perf-states-pagination
+triage: t-049
+status: partial
+timestamp: "2026-12-20T16:45:00Z"
+changed:
+  - "ui/lib/columns.ts: STATES_PAGE_SIZE = 200 (the row count behind @one-page in perf-baseline.md), parsePage, pageSlice."
+  - "ui/app/snapshots/[id]/states/page.tsx: `page` in View and queryOf (left out on page 1, opens the table view); filter and sort all states, then slice; group by route over the page; h1, caption and partial-crawl counts over all states; caption says 'page p of n'; sort form, view form, column picker, member tabs and view switch open page one; Pager under the table when there is more than one page."
+  - "ui/app/components/Pager.tsx + pager.css (new, shared): nav.pager with an aria-label, the range 'States a–b of n', Previous/Next links (rel prev/next) from hrefs the caller passes; server component, no client code, tokens only, no motion."
+  - "ui/e2e/states-table.spec.ts: a 437-state snapshot derived in the spec from the desktop member; tests for page one by default, bad and too-large page, kept parameters, cross-page order (asc and desc), keyboard and axe in light and dark, 404 unchanged; no pager on a one-page table."
+  - "ui/e2e/perf/states-budget.spec.ts (new): reads budgets.json (schema 1, keys checked), asserts every row asserted_in this file with a value or reference; resolves <id>@one-page from the @one-page line of perf-baseline.md table 3a and checks its row count equals STATES_PAGE_SIZE; reports transfer bytes, CDP times, wall time and load, asserts no time."
+  - ".pHive/epics/ui-quality-passes/specs/perf-states-pagination.feature (new)."
+tests:
+  - "states-table.spec.ts (main suite, lane slot): run 1 26 passed, 1 failed (AC7 Tab start point: clicking the range text did not set the focus start; the test now focuses the last row link); AC7 alone 1 passed; run 2 (whole file) 27 passed, 0 failed."
+  - "states-budget.spec.ts, perf project, perf instance of build 297d75a on synthetic-5000 (port 3352): run 1 and run 2 passed. html_bytes 1,883,832 <= 2,009,632 (ratio 1.031 to one page); dom_nodes 11,823 <= 12,882 (ratio 1.010); 200 rows of 5000; load1 39-85."
+  - "typecheck root and ui: exit 0. Guards and columns unit tests (ui-source-guards, ui-motion-guard, ui-fold-guard, ui-network-surface-guard, org-guard, ui-states-columns): 48 passed, 0 failed. No exception added."
+  - "git status unchanged by the runs (states-table AC11 test passes)."
+measured:
+  task_measure: >-
+    scripts/perf/task-measure.mjs as committed fails on every build since pass 2 ('leaf column items.controls is not
+    visible on the default states table'): /states now opens the verdict view, the table is ?view=all. Ran a scratch
+    copy with only the open URL changed to ?view=all (items.controls asc, rank 250, synthetic-5000). Paged build
+    297d75a, 2 runs: 60 requests, HTML 5,759,052 B, decoded 8,263,515 B, transfer 435,389 B, CDP task 1,938 / 2,343 ms,
+    script 261 / 297 ms, layout 476 / 646 ms, 2 pages visited, load1 92 / 87. Pre-story build 59f9e99: 43 requests,
+    HTML 90,756,381 B, decoded 92,635,122 B, transfer 1,856,499 B, task 73,746 ms, script 3,413 ms, layout 18,640 ms,
+    load1 58. Baseline doc (8024f66c): 34 requests, HTML 89,669,695 B, transfer 1,715,482 B.
+  server_cpu: >-
+    utime+stime of the instance's process group from /proc (the counters process.cpuUsage() reads), 5 GETs of
+    /states?view=all at 5000 states after a warm one: paged median 29,130 ms (min 25,100), pre-story 38,480 ms
+    (min 30,090), load1 48-82. The read layer (scores.json 262 MB hashed per request) dominates; perf-read-caches owns it.
+  ab: >-
+    scripts/perf/ab.mjs, A = 59f9e99 (pre-story), B = 297d75a, local-real synthetic-5000, GET
+    /snapshots/<desktop>/states?view=all, 1 warmup + 10 pairs: median B/A 0.7825, min 0.6786, max 0.9372;
+    A median 18,742 ms, B median 14,635 ms; load1 31.35 at start, 76.02 at end. Reported, not asserted.
+acceptance_not_met:
+  - "AC6 requests: 60 against the baseline's 34. Bytes are far better (HTML 5.8 MB against 89.7 MB, transfer 0.44 MB against 1.7 MB). The requests rose 34 -> 43 before this story (later passes added stylesheets and scripts per load); this story adds one navigation (rank 250 is on page 2: about 15 requests, mostly cached chunks) and one stylesheet per load (pager.css is its own chunk). Meeting it would need fewer requests per page load or client-side page changes, which the story rules out."
+  - "AC6 tooling: task-measure.mjs needs ?view=all since pass 2; it is not this story's file (run, not edited). Left for perf-baseline-budgets / triage."
+  - "AC10: the whole `npm test` and `npm run test:ui` were not run (lane brief: the touched files and the guards only)."
+later:
+  - "Download CSV (components/ExportBar.tsx) saves the rendered table, so now one page. Name it in the bar or export all rows server-side: a shared-component change, not this story's."
+  - "Unit tests for parsePage/pageSlice belong in test/ui-states-columns.test.ts (not in files_to_modify); the e2e covers them."
+known_failures: "none added, none deleted"

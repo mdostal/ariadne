@@ -67,6 +67,25 @@ export const ERROR_TEXT: Readonly<Record<JobErrorCode, ErrorText>> = {
   },
 };
 
+/** An error code is shown only when it is a short slug, the shape every code of ERROR_TEXT has. */
+const CODE_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/**
+ * The designed text of a failed job's error code. No code is the internal error. A code this UI has no
+ * text for (a status file written by a newer Ariadne) gets a generic designed text that names the code,
+ * never error.message, so no failed job can break the page that shows it (integration-fixes-3).
+ */
+export function errorText(code: unknown): ErrorText {
+  if (code === undefined || code === null) return ERROR_TEXT.internal;
+  if (typeof code === "string" && Object.hasOwn(ERROR_TEXT, code)) return ERROR_TEXT[code as JobErrorCode];
+  const shown = typeof code === "string" && CODE_RE.test(code) ? code : null;
+  return {
+    title: shown ? `Job failed with error code ${shown}` : "Job failed with an unrecognised error",
+    message: `This version of Ariadne has no text for ${shown ? "this error code" : "this job's error"}; the job may have been run by a newer version. The job log has the details.`,
+    actions: ["copy-log"],
+  };
+}
+
 /** The label and message of each non-failed state (rule (f)). */
 export const STATE_TEXT = {
   queued: { label: "Queued", message: "Waiting to start." },

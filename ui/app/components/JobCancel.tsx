@@ -5,7 +5,7 @@
 // once the job leaves "running" its badge replaces the button, and focus (if the button had it) moves to
 // that badge's box, so it is never dropped on the body.
 import { useEffect, useRef } from "react";
-import { ERROR_TEXT } from "@/lib/job-messages";
+import { ERROR_TEXT, errorText } from "@/lib/job-messages";
 import { SLOW_POLL_MS } from "@/lib/job-health";
 import type { PublicJob } from "@/lib/public-job";
 import { useJob } from "@/lib/use-job";
@@ -46,7 +46,7 @@ export function JobCancel({ job: initial, label, quiet = true }: { job: PublicJo
           </button>
           {cancelError && (
             <span role="alert" className="field-error">
-              {ERROR_TEXT[cancelError].title}
+              {errorText(cancelError).title}
             </span>
           )}
         </>

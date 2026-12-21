@@ -45,6 +45,11 @@
   function vpKey(s) { return s.viewport.name + ' ' + s.viewport.width + 'x' + s.viewport.height; }
   function pal() { return S.PALETTE[st.theme]; }
 
+  /** An animation's duration: 0 when the person asks for reduced motion (read at each call). */
+  function animMs(ms) {
+    return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms;
+  }
+
   // ---------- pickers: role -> viewport -> run ----------
 
   function fillSelect(sel, values, labels, keep) {
@@ -312,7 +317,7 @@
       cy.$(':selected').unselect();
       var c = cy.getElementById(id);
       c.select();
-      if (zoom) cy.animate({ center: { eles: c }, zoom: Math.max(cy.zoom(), 1.1) }, { duration: 250 });
+      if (zoom) cy.animate({ center: { eles: c }, zoom: Math.max(cy.zoom(), 1.1) }, { duration: animMs(250) });
     }
     showPanel(nodePanel(n));
     writeHash();
@@ -409,7 +414,8 @@
       n.controls.forEach(function (c) {
         tb.appendChild(el('tr', null, [el('td', { text: c[0] }), el('td', { text: c[1] + (c[2] !== 'visible' ? ' (' + c[2] + ')' : '') + (c[3] ? ' · ' + c[3] : '') })]));
       });
-      f.appendChild(el('div', { class: 'ctl' }, [tb]));
+      // It scrolls on its own, so it takes keyboard focus (and a name) to be scrollable without a mouse.
+      f.appendChild(el('div', { class: 'ctl', tabindex: '0', role: 'region', 'aria-label': 'Controls on this screen' }, [tb]));
     }
     return f;
   }
@@ -445,7 +451,7 @@
     applyFilter();
     if (name) {
       var fl = st.snap.flows.filter(function (x) { return x.name === name; })[0];
-      if (fl && cy) cy.animate({ fit: { eles: cy.collection(fl.states.map(function (id) { return cy.getElementById(id); })), padding: 60 } }, { duration: 250 });
+      if (fl && cy) cy.animate({ fit: { eles: cy.collection(fl.states.map(function (id) { return cy.getElementById(id); })), padding: 60 } }, { duration: animMs(250) });
     }
     showPanel(flowsPanel());
   }
@@ -502,7 +508,7 @@
     lg.innerHTML = '';
     var colors = S.binColors(CFG.scoreBins, st.theme);
     var labels = S.binLabels(CFG.scoreBins);
-    lg.appendChild(el('span', { class: 'muted', text: 'Score' + (st.snap.scoreSource === 'computed' ? ' (computed at build, no contrast audit)' : '') }));
+    lg.appendChild(el('span', { class: 'muted', text: S.SCORE_LABEL + (st.snap.scoreSource === 'computed' ? ' (computed at build, no contrast audit)' : '') }));
     colors.forEach(function (c, i) {
       var sw = el('span', { class: 'sw' });
       sw.style.background = c;

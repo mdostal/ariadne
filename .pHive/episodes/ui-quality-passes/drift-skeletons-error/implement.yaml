@@ -1,0 +1,73 @@
+step_id: implement
+status: done
+timestamp: "2026-12-20T22:40:00Z"
+lane: uqf1 (branch uqf/lane1)
+commits:
+  - d6dda90 Route-level error panel, flat fill behind a loading screenshot, wait measurement
+  - (this commit) this record, story status
+what_changed:
+  - "scripts/perf/wait-measure.mjs (run with node --import tsx): reads the C6 state file (fixture data, look or perf
+    mode, deny-all stub, 127.0.0.1:3310-3399, pid alive, GET / 200), the manifest through manifest.ts and the
+    instance's seed index; per route view, 2 warm-up loads then 10 loads of the `loaded` page state at desktop
+    1440x900; ready = primary (C1) visible and, with [data-graph-canvas], data-layout past idle/layout; the time is
+    performance.now() at that frame (zero = navigation start). Writes wait-measure.json/.md under --out, which must
+    be under /pantheon/scratch. No trace, screenshot or video."
+  - "ui/app/error.tsx: client error boundary. h1 'Could not read <artifact>' (id page-title, so main keeps its name),
+    a cause sentence ending 'Nothing was changed.', Retry (a plain link to the same path and query) and Back to inbox,
+    in the existing .panel/.job-message/.job-actions classes. Artifact and cause come from a fixed table keyed by the
+    route pattern (16 routes + fallback); the error prop is never read. It renders a <title> too, because the page's
+    own generateMetadata may be what threw (axe document-title)."
+  - "ScreenshotOverlay.css: one rule, .shot-frame gets background: var(--paper) (the flat fill behind img[data-shot]
+    while it loads). ScreenshotThumb's .thumb-frame already had var(--paper) (globals.css); unchanged."
+  - "No Skeleton.tsx, no skeleton.css, no page.tsx edit, no loading.tsx: the measured list is empty."
+  - "ui/e2e/errors.spec.ts (6 tests) and specs/drift-skeletons-error.feature."
+measurement:
+  instance: "perf, fixture data, port 3334, stopped and its folder removed after the run"
+  build_sha: c2350736df11e787364add7afc6ad3d661899d9a
+  seed_id: 88105fd51c50c4f3bea731cec38141bd0bb05b082609038afc00e3de7708891d
+  size: desktop 1440x900 scale 1
+  loads: "2 warm-up + 10 per view"
+  rule: "real wait when the minimum of the 10 loads is over 1000 ms; borderline within 10%"
+  load_avg_1min: "31.5 to 54.2 over the run (32 cores)"
+  record: /pantheon/scratch/ariadne/lanes/uqf1/dse/wait-1/wait-measure.json
+  views:  # ms per load; min; verdict
+    app-graph:        {loads: [273, 269, 250, 244, 283, 269, 290, 243, 242, 249], min: 242, verdict: no skeleton}
+    app-overview:     {loads: [156, 150, 151, 342, 180, 157, 144, 172, 175, 143], min: 143, verdict: no skeleton}
+    features:         {loads: [166, 159, 160, 187, 188, 182, 176, 162, 169, 170], min: 159, verdict: no skeleton}
+    flow-detail:      {loads: [204, 201, 196, 198, 220, 219, 207, 235, 223, 239], min: 196, verdict: no skeleton}
+    flows-table:      {loads: [194, 172, 158, 161, 170, 151, 144, 173, 160, 145], min: 144, verdict: no skeleton}
+    home:             {loads: [191, 171, 230, 198, 206, 175, 185, 180, 185, 198], min: 171, verdict: no skeleton}
+    job:              {loads: [176, 177, 143, 149, 162, 149, 159, 151, 149, 149], min: 143, verdict: no skeleton}
+    not-found:        {loads: [120, 122, 145, 128, 122, 135, 121, 127, 154, 123], min: 120, verdict: no skeleton}
+    priorities:       {loads: [134, 134, 132, 138, 173, 154, 160, 157, 150, 141], min: 132, verdict: no skeleton}
+    progress:         {loads: [204, 183, 179, 189, 159, 149, 177, 169, 161, 154], min: 149, verdict: no skeleton}
+    set:              {loads: [193, 205, 201, 210, 216, 181, 210, 219, 209, 237], min: 181, verdict: no skeleton}
+    state-detail:     {loads: [179, 164, 159, 153, 150, 167, 158, 160, 153, 157], min: 150, verdict: no skeleton}
+    states-table:     {loads: [183, 191, 162, 148, 160, 163, 163, 217, 182, 186], min: 148, verdict: no skeleton}
+    suggestions:      {loads: [148, 165, 145, 161, 168, 180, 175, 183, 169, 150], min: 145, verdict: no skeleton}
+    viewport-compare: {loads: [155, 179, 172, 183, 174, 205, 210, 219, 213, 176], min: 155, verdict: no skeleton}
+  listed: []
+  borderline: []
+metric:
+  ui.routes_with_error_boundary: "16 of 16 page.tsx files under ui/app (14 at 7567073; /sets and /sets/[setId]/quality
+    came later), all under the root ui/app/error.tsx. errors.spec shows the panel on a throwing route."
+tests:
+  - "ui/e2e/errors.spec.ts: run 1 4 passed 2 failed (axe document-title: no <title> when generateMetadata throws;
+    transition-property 'all' is the default computed value); fixed; run 2 6 passed"
+  - "ui/e2e/state-detail.spec.ts + jobs.spec.ts (existing suite): 34 passed"
+  - "sandbox config, look instance of d6dda90: mobile/state-detail.spec.ts 28 passed (all projects);
+    mobile/gesture-lazy + geometry -g state-detail 20 passed, 2 known-failure files hold as expected
+    (geometry/state-detail.check-11 phone, gesture-lazy/state-detail.check-5 tablet; both pre-existing, untouched)"
+  - "guards: ui-motion-guard, ui-source-guards, ui-fold-guard, ui-network-surface-guard, ui-quality-manifest: 75/75
+    (first run flagged 'names a manifest path' for a comment naming the sizes file in wait-measure.mjs; reworded)"
+  - "typecheck: root and ui, both clean"
+  - "git status --porcelain clean after every run"
+known_failure_files: {deleted: [], added: []}
+left_for_later:
+  - "Triage: the job page throws on a failed job whose error code this UI has no text for (jobLabel in
+    ui/lib/job-view.ts and JobProgress index ERROR_TEXT with no fallback; the inbox falls back to internal).
+    errors.spec uses exactly that as its throwing fixture; if it gets a fallback, the spec needs another
+    fixture that throws."
+  - "scripts/perf/README.md does not list wait-measure.mjs (outside this story's files); its header has the usage."
+  - "The full npm test and npm run test:ui were not run (lane brief: touched files and guards only)."
+  - "The view yamls still say 'no error.tsx at 7567073' (true of that commit); their owners may add a note."

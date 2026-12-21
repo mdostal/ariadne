@@ -52,7 +52,8 @@ export const KEYBOARD_RUNS = {
   // view and test id, so two specs must not assert different actions under one run: the Re-measure
   // write keeps focus today while the sort loses it. measure.spec.ts asserts the write in a plain test.
   // Likewise set keyboard.focus-after-action is Cancel -> Run again only; Measure set keeping focus is a
-  // plain test in measure.spec.ts, so the expected Cancel failure cannot hide a regression there.
+  // plain test in measure.spec.ts, so a Cancel failure cannot hide a regression there (Cancel keeps focus
+  // since integration-fixes-6; its C8 file is deleted).
   measure: { "states-table": ["keyboard.tab-order", "keyboard.focus-visible", "keyboard.no-trap"], set: KEYBOARD_CHECKS },
 } as const satisfies Record<string, Partial<Record<(typeof C1_VIEWS)[number], readonly KeyboardCheck[]>>>;
 export type KeyboardSpec = keyof typeof KEYBOARD_RUNS;
@@ -162,7 +163,7 @@ const KB = "__ariadneKeyboard";
  * Lists the interactive controls of the page in document order and remembers the elements in the page
  * (window[KB]) for the walk. A control is a link with href, a button, an input other than hidden, a
  * select, a textarea, a details' summary, or any element with a tabindex of 0 or more; it counts when
- * it is enabled, rendered, not inert and not inside a closed details. Of a radio group only the checked
+ * it is enabled, rendered, not inert and not inside a closed details whose body is hidden. Of a radio group only the checked
  * radio (else the first) is a Tab stop, so only it is listed.
  */
 export async function documentControls(page: Page): Promise<Control[]> {
@@ -218,11 +219,12 @@ export async function documentControls(page: Page): Promise<Control[]> {
       if (el.tagName === "SUMMARY") {
         const d = el.parentElement;
         if (!(d instanceof HTMLDetailsElement) || d.querySelector(":scope > summary") !== el) return false;
-        const outer = d.parentElement?.closest("details:not([open])");
-        if (outer) return false;
-      } else if (el.closest("details:not([open])")) {
-        return false;
       }
+      // Inside a closed <details> a control is not a Tab stop, unless the page shows the closed body
+      // inline: the View options disclosure at 721 px and wider (mobile addendum 1.7, ::details-content).
+      // A .view-options-disclosure (the States table's all-states view, fix-round-2-judged) stays closed at
+      // 1101 px and wider too: its summary is the stop and its controls are not, until it is opened.
+      // checkVisibility is false under a closed body that is hidden (content-visibility: hidden).
       return h.checkVisibility({ visibilityProperty: true });
     };
     let list = [...document.querySelectorAll(SEL)].filter(usable);
