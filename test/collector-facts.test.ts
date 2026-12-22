@@ -345,15 +345,15 @@ test('AC4: scoped header/footer, unnamed form/section, other roles and hidden la
 
 test('AC5: wizard step 2 has step markers; the dead end has none and no landmarks', async () => {
   const step = await collectOn('/v2/campaigns/new/step-2');
-  assert.deepEqual(step.stepMarkers, { ariaCurrentStep: true, text: 'Step 2 of 3', current: 2, total: 3 });
+  assert.deepEqual(step.stepMarkers, { ariaCurrentStep: true, text: 'Step 2 of 3', current: 2, total: 3, progressbar: false, stepList: true });
   const dead = await collectOn('/v2/dead-end');
-  assert.deepEqual(dead.stepMarkers, { ariaCurrentStep: false, text: null, current: null, total: null });
+  assert.deepEqual(dead.stepMarkers, { ariaCurrentStep: false, text: null, current: null, total: null, progressbar: false, stepList: false });
   assert.deepEqual(dead.landmarks, []);
 });
 
 test('AC5: the first "Step n of m" match wins, case-insensitive, whitespace collapsed', async () => {
   const raw = await collectHtml('<p>step  4\n of 9</p><p>Step 1 of 2</p>');
-  assert.deepEqual(raw.stepMarkers, { ariaCurrentStep: false, text: 'step 4 of 9', current: 4, total: 9 });
+  assert.deepEqual(raw.stepMarkers, { ariaCurrentStep: false, text: 'step 4 of 9', current: 4, total: 9, progressbar: false, stepList: false });
 });
 
 // ---------- AC7: read-only collector ----------
