@@ -1077,3 +1077,115 @@ items:
   state_history:
   - state: inbox
     at: '2026-12-02T17:10:00Z'
+- id: t-063
+  state: inbox
+  kind: bug
+  title: "First screen is mostly chrome and controls on phone (and some desktop views)"
+  description: "Final grade 2026-12-21 (gemini-4-hydrogen, after session final-grade-scorecard-20261222T005655Z-2ec0dbdd, build 761e2d2): the judge counted hierarchy-density on 18 view/state/size keys. On phone the title, tabs, verdict, View options, legend, check banner and export row push the first state or row to the bottom of the screen (States table loaded: blocker). Candidates: legend inside View options on phone, one-line check banner plus export, verdict collapsed to one line. Findings: f-0195a3d6c693, f-b08c9d02c2d5, f-178b2a4f389b, f-143ccdbfd1cc, f-0a7df076ad24, f-ecbd831e36a2, f-47d8ed481f63, f-26e0b5a285c6, f-b0b13e7e8a5e, f-056781079fc6, f-d0b9e9a49ab3, f-fdc5a6f11340, f-d8d8e5475fa1, f-c8fd25021e10, f-a15927ab45e6, f-ff52261b81f7, f-1e0d35d5fd93, f-3691035d5f8b."
+  reporter: final-grade-scorecard (ui-quality-passes), judged 2026-12-21
+  reported_at: '2026-12-22T02:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: ui-quality-passes
+  linked_story: final-grade-scorecard
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-22T02:30:00Z'
+- id: t-064
+  state: inbox
+  kind: bug
+  title: "Table rows give every value the same weight (no leading value)"
+  description: "Final grade 2026-12-21: viewer table (desktop and phone), priorities (phone) and States table stale cards (desktop) read as rows of equal-weight values. Lead each row with its key value (name or ratio) and quieten the rest. Findings: f-bef61e86d365, f-505185fe9d32, f-39c333d0a603, f-fb6f1e1a7350."
+  reporter: final-grade-scorecard (ui-quality-passes), judged 2026-12-21
+  reported_at: '2026-12-22T02:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: ui-quality-passes
+  linked_story: final-grade-scorecard
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-22T02:30:00Z'
+- id: t-065
+  state: inbox
+  kind: bug
+  title: "Content cut at the right edge: priorities actions, chart viewer table, viewport compare"
+  description: "Final grade 2026-12-21, three blockers confirmed by eye: priorities on phone (Edit weight and Remove buttons cut mid-label in a sideways-scrolling table; the table should become cards on phone), the chart site viewer table on phone (count and fifth column cut), viewport compare at desktop (fifth viewport column and its full page link cut with no visible scroll cue). Findings: f-4450190d2cca, f-41190379373e, f-6e1a96fdaf11."
+  reporter: final-grade-scorecard (ui-quality-passes), judged 2026-12-21
+  reported_at: '2026-12-22T02:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: ui-quality-passes
+  linked_story: final-grade-scorecard
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-22T02:30:00Z'
+- id: t-066
+  state: inbox
+  kind: bug
+  title: "Long routes and patterns wrap mid-token on phone"
+  description: "Final grade 2026-12-21: priorities pattern, State detail and App graph routes, and the Features route prefix column break inside words at 390 px. Break only after a slash (the desktop States table fix of 761e2d2), or give the column a minimum width. Findings: f-600f26841543, f-ef81a4251b05, f-c8beaf429c48, f-c1ae79b02eb8."
+  reporter: final-grade-scorecard (ui-quality-passes), judged 2026-12-21
+  reported_at: '2026-12-22T02:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: ui-quality-passes
+  linked_story: final-grade-scorecard
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-22T02:30:00Z'
+- id: t-067
+  state: inbox
+  kind: bug
+  title: "Quantile legend Q1-Q5 wraps with orphaned badges on phone"
+  description: "Final grade 2026-12-21: States table and viewport compare legends wrap Q3-Q5 or Q5 alone onto the next line at 390 px. Keep the five badges on one line (nowrap group) under the label. Findings: f-43edd9dfbae6, f-5f45edaba3f6, f-941200f1a4d3."
+  reporter: final-grade-scorecard (ui-quality-passes), judged 2026-12-21
+  reported_at: '2026-12-22T02:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: ui-quality-passes
+  linked_story: final-grade-scorecard
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-22T02:30:00Z'
+- id: t-068
+  state: inbox
+  kind: bug
+  title: "Guide card highlight ring overlaps neighbouring controls on a dense host page"
+  description: "Final grade 2026-12-21: the card itself no longer covers the host controls (fix-round 2 held). The 4 px ring around the target overlaps the adjacent links and buttons of the unstyled fixture page. Consider an inset ring or a smaller offset when neighbours are within the ring. The hierarchy findings on guide-card are about the fixture host page, not Ariadne, and are rejected. Findings: f-445541d9d38d, f-5c4e166d4dcb, f-140ffb9883b0, f-5ba824464d1a."
+  reporter: final-grade-scorecard (ui-quality-passes), judged 2026-12-21
+  reported_at: '2026-12-22T02:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: ui-quality-passes
+  linked_story: final-grade-scorecard
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-22T02:30:00Z'
+- id: t-069
+  state: inbox
+  kind: bug
+  title: "Small overlaps and wraps: graph label over node, preview badge over text, not-measured summary wrap"
+  description: "Final grade 2026-12-21: App graph partial (desktop) hub label overlaps the root node icon; State detail phone preview C2 badge overlaps page text; States table not-measured (phone) monospace summary wraps flush left under the All 5 states button. Findings: f-6ea7b65d19fd, f-fea86ec07bc7, f-fc269069ce0b."
+  reporter: final-grade-scorecard (ui-quality-passes), judged 2026-12-21
+  reported_at: '2026-12-22T02:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: ui-quality-passes
+  linked_story: final-grade-scorecard
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-22T02:30:00Z'

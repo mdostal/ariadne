@@ -1,7 +1,20 @@
 id: final-grade-scorecard
 epic: ui-quality-passes
 title: Final capture, one judging session of the final build at the baseline's image keys (decision 32), the before-and-after scorecard, the design of record and the closing of findings
-status: partial
+status: done
+done:
+  date: "2026-12-21"
+  note: >-
+    Final build re-captured at 761e2d2 (dev's UI; 436 of 436 images) and judged once at the baseline's keys:
+    session final-grade-scorecard-20261222T005655Z-2ec0dbdd (99 reports, every call measured; recal 2 status
+    changes, inside tolerance, bar holds). docs/ui-quality/scorecard-final.md and .json built by scorecard.ts with
+    docs/ui-quality/findings.json (39 counted findings: 38 triaged as t-063 to t-069, 1 rejected, 0 open; 9
+    confirmed by eye). Result in docs/ui-quality/grade-before-after.md: phone 18 cells better, 2 worse, 36 the
+    same; desktop 4 better, 2 worse, 41 the same. Deviations: the gates read not-evaluated because no producer of
+    the browser-suite record exists (no record was hand-written); the deterministic suites ran green separately.
+    The design-of-record images are the capture root
+    /pantheon/scratch/ariadne/ui-quality/captures/761e2d2f97c354f632eda86ecfe988ea5f7646af (not committed). The
+    SimMan PR state check was not run.
 partial:
   date: "2026-12-20"
   reason: >-
