@@ -90,7 +90,7 @@ test('a crawl counts a click under an open panel as covered, not failed; the sum
     target: 'cover',
     startUrl: `${base}/`,
     budget: { maxStates: 10, maxDepth: 3, timeLimitSec: 120, perRouteCap: 6, maxActionsPerState: 10, maxSelectOptions: 1 },
-    politeness: { actionDelayMs: 100, settleTimeoutMs: 800, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1 },
+    politeness: { actionDelayMs: 250, settleTimeoutMs: 800, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1 },
     screenshots: false,
     outDir: join(dir, 'runs'),
   } as Parameters<typeof buildConfig>[0]);
