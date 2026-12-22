@@ -121,6 +121,8 @@ async function openViewer(page: Page, _size: Size): Promise<Locator> {
   const img = viewer(page).locator("img[data-viewer-shot]");
   await expect(img).toBeVisible();
   await img.evaluate((i: HTMLImageElement) => i.decode().catch(() => undefined));
+  // The viewer opens on the owner's spring (motion.css): measure it as it lands, not mid-flight.
+  await viewer(page).evaluate((d) => Promise.all(d.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined))));
   return opener;
 }
 

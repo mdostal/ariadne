@@ -18,8 +18,8 @@
    bounce (a 2 px hop on a spring, 380 ms, and a 0.96 x 0.94 squash), other buttons fill with a
    colour sweep and give 2 % when pressed, and a thumbnail of a long page pans to its bottom while the
    pointer rests on it (2.2 s), so it is clear there is more below the fold.
-   The hover and pressed colours the polish pass added in globals.css (2026-12-20: a table row that links,
-   a linked card, a bordered control, a sort button, a summary) fade over 120 ms like every other colour
+   The hover and pressed colours the polish pass added in globals.css (2026-12-20: a linked card, the go-to
+   button, a sort button, a view switch, an explain toggle) fade over 120 ms like every other colour
    here, and a solid button's ink fill on press over 70 ms with its squash, instead of jumping (2026-12-21:
    measured as snaps against the transitions beside them). */
 
@@ -30,11 +30,14 @@
   --motion-spring-soft: linear(0, 0.111 4%, 0.339 8%, 0.577 12%, 0.772 17%, 0.91 21%, 0.993 25%, 1.033 29%, 1.046 33%, 1.043 38%, 1.033 42%, 1.022 46%, 1.012 50%, 1.005 54%, 1.001 58%, 1);
 }
 
-/* The screenshot viewer opens on the owner's soft spring (the docs site's viewer, picked 2026-12-19): it
-   grows from 95 % and fades in, landing with a small overshoot. Closing is at once. */
-.viewer-dialog[open] { transition: transform 520ms var(--motion-spring-soft), opacity 160ms ease-out; }
+/* The screenshot viewer opens on the owner's soft spring (the docs site's viewer, picked 2026-12-19): the
+   viewer fades in and the picture grows from 95 %, landing with a small overshoot; its buttons keep their size
+   throughout. Closing is at once. */
+.viewer-dialog[open] { transition: opacity 160ms ease-out; }
+.viewer-dialog[open] .viewer-scroll { transition: transform 520ms var(--motion-spring-soft); }
 @starting-style {
-  .viewer-dialog[open] { transform: scale(0.95); opacity: 0; }
+  .viewer-dialog[open] { opacity: 0; }
+  .viewer-dialog[open] .viewer-scroll { transform: scale(0.95); }
 }
 
 /* Rows: the thread draws down the leading edge. */
@@ -97,10 +100,6 @@
 .btn:active:not([aria-disabled="true"]):not(.btn-solid) { transform: scale(0.98); }
 .btn-solid { transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 200ms ease-out, background-color 70ms ease-out, border-color 70ms ease-out, color 70ms ease-out; }
 
-/* The polish pass's hover and pressed colours (globals.css): they fade, as a button's tint does. */
-:is(.sort-btn, .view-switch a, .card-link, .card-head a, summary, .goto-open, .card:has(a[href]), tbody tr:not(.card-band):has(a[href]), tbody tr:not(.card-band):has(a[href]) > th[scope="row"]):not(.btn, .tab) {
-  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
-}
 .btn-solid:active:not([aria-disabled="true"]) { transform: scale(0.96, 0.94); transition-duration: 70ms; }
 
 @media (hover: hover) and (pointer: fine) {
@@ -128,6 +127,12 @@
   .tab { transition: color 120ms ease-out, box-shadow 160ms ease-out, border-color 120ms ease-out; }
   .tab:not([aria-current]):hover { box-shadow: inset 0 -2px 0 var(--thread); }
   .set-row-name a, a.item-title { transition: color 120ms ease-out; }
+  /* The polish pass's hover and pressed colours (globals.css) fade, as a button's tint does, where a fine pointer
+     hovers. Not the mobile shell (the card tables' rows, View options, a card's more values), which the mobile
+     addendum keeps still at every size (shell.all.no-motion): a table row's fill changes at once. */
+  :is(.sort-btn, .view-switch a, .card-link, .goto-open, .card:has(a[href]), .explain > summary):not(.btn, .tab) {
+    transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+  }
 }
 
 /* A colour-scheme switch is not motion: while SchemeChange (components/SchemeChange.tsx) marks the root,
@@ -138,8 +143,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .row, .row::before, .thumb .thumb-frame, .thumb::after, .thumb .thumb-frame img, .btn, .btn::before, .btn-solid, .tab, .set-row-name a, a.item-title { transition: none; }
-  :is(.sort-btn, .view-switch a, .card-link, .card-head a, summary, .goto-open, .card:has(a[href]), tbody tr:not(.card-band):has(a[href]), tbody tr:not(.card-band):has(a[href]) > th[scope="row"]):not(.btn, .tab) { transition: none; }
-  .viewer-dialog[open] { transition: none; }
+  :is(.sort-btn, .view-switch a, .card-link, .goto-open, .card:has(a[href]), .explain > summary):not(.btn, .tab) { transition: none; }
+  .viewer-dialog[open], .viewer-dialog[open] .viewer-scroll { transition: none; }
   /* The same selectors as the rules that set a transition above, so none outranks this block: the
      outline button's fill sweep, the solid button's hop and shadow, the thumbnail's pan. */
   .btn:not(.btn-solid)::before, .btn-solid:hover:not([aria-disabled="true"]), .btn-solid:hover:active:not([aria-disabled="true"]), .btn-solid:active:not([aria-disabled="true"]), .thumb:hover .thumb-frame img { transition: none; }

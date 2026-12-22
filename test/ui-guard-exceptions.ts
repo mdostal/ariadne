@@ -168,12 +168,12 @@ export interface MotionPreference {
 export const MOTION_PREFERENCES: readonly MotionPreference[] = [
   {
     id: 'viewer-spring',
-    selector: /^\.viewer-dialog\[open\]$/,
+    selector: /^\.viewer-dialog\[open\] \.viewer-scroll$/,
     allows: /520ms is over 320 ms/,
     pickedBy: 'owner',
     decided: '2026-12-19',
     panel: 'v3 Spring zoom: 3.63 of 10 (docs site viewer options); the panel picked v1, zoom from the thumbnail (8.03).',
-    reason: 'The owner gave the spring zoom 5 of 5 for the docs site viewer; the review UI viewer (added 2026-12-20) opens on the same soft spring, 520 ms, from 95 %.',
+    reason: 'The owner gave the spring zoom 5 of 5 for the docs site viewer; the review UI viewer (added 2026-12-20) opens on the same soft spring: its picture grows from 95 % over 520 ms.',
   },
   {
     id: 'bounce',
