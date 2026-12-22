@@ -22,8 +22,8 @@
     "maxStates": 40,
     "maxDepth": 5,
     "timeLimitSec": 1800,
-    "perRouteCap": 4,
-    "maxActionsPerState": 40,
+    "perRouteCap": 6,
+    "maxActionsPerState": 60,
     "maxSelectOptions": 2
   },
   "politeness": {
