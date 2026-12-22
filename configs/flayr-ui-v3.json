@@ -183,6 +183,9 @@
       "^redirect_url$",
       "^__clerk",
       "^navV2$"
+    ],
+    "ignoreSelectors": [
+      "[data-sonner-toaster]"
     ]
   }
 }
