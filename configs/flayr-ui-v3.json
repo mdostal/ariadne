@@ -172,5 +172,17 @@
       }
     ],
     "maxStates": 40
+  },
+  "signature": {
+    "ignoreQueryParams": [
+      "^utm_",
+      "^ref$",
+      "^fbclid$",
+      "^gclid$",
+      "^_rsc$",
+      "^redirect_url$",
+      "^__clerk",
+      "^navV2$"
+    ]
   }
 }
