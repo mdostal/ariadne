@@ -106,11 +106,19 @@ export function Sheet({
   /** A row was chosen here (or the URL named one): the docked sheet no longer follows `initialKey`. */
   const chosen = useRef(false);
   // A docked sheet nobody has chosen a row in follows the page's default (e.g. the job that runs now, after a refresh).
+  // When that default goes away (the job ended) while it is the row shown and still listed (now under Recent),
+  // it stays, so its end state ("You cancelled this job…") is not swapped for another job's at once
+  // (integration-fixes-2). The next change of default moves the sheet on as before.
   const fallback = initialKey ?? keys[0] ?? null;
+  const lastInitial = useRef(initialKey);
   useEffect(() => {
-    if (dock && !chosen.current && !modal && fallback !== selected) setSelected(fallback);
+    const was = lastInitial.current;
+    lastInitial.current = initialKey;
+    if (!dock || chosen.current || modal || fallback === selected) return;
+    if (initialKey === null && was !== null && selected === was && keysRef.current.includes(was)) return;
+    setSelected(fallback);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dock, fallback]);
+  }, [dock, fallback, initialKey]);
   const [modal, setModal] = useState(false);
   const ref = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);

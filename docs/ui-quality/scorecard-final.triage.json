@@ -1,0 +1,1171 @@
+{
+  "schema": 1,
+  "kind": "ariadne-triage",
+  "form": "capture-index",
+  "build_sha": "761e2d2f97c354f632eda86ecfe988ea5f7646af",
+  "index_sha256": "c51d51e6ecfb8cdcac8b52189b2e654eaaea8026ab9766b6bbb4dc72e1fb07b3",
+  "rule": {
+    "r": 0.1,
+    "min": 2,
+    "seed_sha256": "adb586d6c9dd4a30875f5e74adb62e3645dc88238aee047b5f7d4bdce9f1f28d"
+  },
+  "members": [
+    {
+      "run": "761e2d2f97c354f632eda86ecfe988ea5f7646af",
+      "target": "ariadne-ui",
+      "member": {
+        "name": "desktop",
+        "width": 1440,
+        "height": 900
+      },
+      "findings_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "judged": [
+        {
+          "view": "app-graph",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "f0cc22ad6bcadb0587e176be76aaf4f425c7b901e3bc19bb7fcc3b2d9713c994",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "app-graph",
+          "page_state": "partial",
+          "reason": "random",
+          "flags": [],
+          "image_sha256": "72018d5fcbcb8e8fa7fe7735130e5940ad0b81e230a084c186bb212ef425da6e",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "app-overview",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "e33f5bbce1dfe5a98e0e6e0fce8b34aeb59e51cca803433127d90afc6fe2d5d8",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "features",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "2ce7f7fc6d6e70080491bb3ac5d70560db4c05377590c5da2d3b159a1e188161",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "flow-detail",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "3eb8d59cd278eb9a5bf38f693152e0b5f58f92da7b071177438d25be979afae1",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "flows-table",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "ede6f0d3fa79b16d8667214ec672e84b5ee9ef8af9b45df9280bc3789c2e6205",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "guide-card",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "b3187dd8b55025ea634e2b5b506c936238fda6c951ea545fdd4c53d22a64303e",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "home",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "81a153f21579f5c5c42d24485b5811ec12f66b73b2000aeb4e5f29c051404419",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "job",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "9c185a615c13dbb9c0991e9384ba005403ec41cd76de8cb7aa036beb64bc933b",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "not-found",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "7c308b8431e6ef3940c97f978c1ad1db44c6b62f0895105c7b77978e96a5a6cf",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "priorities",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "7404450a7b07ba5b006945b6ad48cf0206060e951918410b180fe1e703fd2451",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "progress",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "e3ed7128e1a838cbeaf0de2a8d95657f8f60c3a169d289b1ecf66cadbe268507",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "set",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "5978549b627725eb9f9d8f365d6f33a3b12febe60e9063654a85a6cbea32bccd",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "state-detail",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "0c74891aaf173680db630095a91539f1391a426c82f76f1c9593a1bc8baa2e6e",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "states-table",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "ea49d6088363606955996c27cac2d04c53978119c8e0ca55f11148b22622435f",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "states-table",
+          "page_state": "stale",
+          "reason": "random",
+          "flags": [],
+          "image_sha256": "bcc4348575451b85cf40273de8add74883824ae2b17a9032088d2925f6d7d9d2",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "states-table",
+          "page_state": "not-measured",
+          "reason": "random",
+          "flags": [],
+          "image_sha256": "f52154020185f2042c614b5d7ed852743b1824f6cc9da51661e198463dc2bc48",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "suggestions",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "6111b682ca20503aef53c9319922e881a30036e3bbc3db16d26d2bb0abcf25fb",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "viewer-graph",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "319092280f98002e95d77b1f915efea66507c56e105badef65d91c883ff69094",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "viewer-table",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "5ce5bc7b27ea004674ddcb958180b3471a8c9230b06151d31f9c8b6985854a41",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "viewport-compare",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "1cc69f3939b735f67f08ff4ccc0c13e0a40659dbcb8b1b6bb3cfa8f7c2d43d0f",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "viewport-compare",
+          "page_state": "stale",
+          "reason": "random",
+          "flags": [],
+          "image_sha256": "255e727f9d0f2f1a86101e4d4c9f4e4cfced0b4f2b41e2b88271a4bb7e279528",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        }
+      ],
+      "not_judged": [
+        {
+          "view": "app-graph",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-graph/loaded"
+        },
+        {
+          "view": "app-graph",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-graph/loaded"
+        },
+        {
+          "view": "app-graph",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-graph/loaded"
+        },
+        {
+          "view": "app-graph",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-graph/loaded"
+        },
+        {
+          "view": "app-overview",
+          "page_state": "partial",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-overview/loaded"
+        },
+        {
+          "view": "app-overview",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-overview/loaded"
+        },
+        {
+          "view": "app-overview",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-overview/loaded"
+        },
+        {
+          "view": "app-overview",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-overview/loaded"
+        },
+        {
+          "view": "features",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as features/loaded"
+        },
+        {
+          "view": "features",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as features/loaded"
+        },
+        {
+          "view": "flow-detail",
+          "page_state": "partial",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flow-detail/loaded"
+        },
+        {
+          "view": "flow-detail",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flow-detail/loaded"
+        },
+        {
+          "view": "flow-detail",
+          "page_state": "not-found",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flow-detail/loaded"
+        },
+        {
+          "view": "flows-table",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flows-table/loaded"
+        },
+        {
+          "view": "flows-table",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flows-table/loaded"
+        },
+        {
+          "view": "flows-table",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flows-table/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "queued",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "failed",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "cancelled",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "not-responding",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "priorities",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as priorities/loaded"
+        },
+        {
+          "view": "priorities",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as priorities/loaded"
+        },
+        {
+          "view": "set",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as set/loaded"
+        },
+        {
+          "view": "set",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as set/loaded"
+        },
+        {
+          "view": "state-detail",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as state-detail/loaded"
+        },
+        {
+          "view": "state-detail",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as state-detail/loaded"
+        },
+        {
+          "view": "state-detail",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as state-detail/loaded"
+        },
+        {
+          "view": "states-table",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as states-table/loaded"
+        },
+        {
+          "view": "states-table",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as states-table/loaded"
+        },
+        {
+          "view": "states-table",
+          "page_state": "partial",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as states-table/loaded"
+        },
+        {
+          "view": "suggestions",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as suggestions/loaded"
+        },
+        {
+          "view": "suggestions",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as suggestions/loaded"
+        },
+        {
+          "view": "viewport-compare",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as viewport-compare/loaded"
+        }
+      ]
+    },
+    {
+      "run": "761e2d2f97c354f632eda86ecfe988ea5f7646af",
+      "target": "ariadne-ui",
+      "member": {
+        "name": "phone",
+        "width": 390,
+        "height": 844
+      },
+      "findings_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "judged": [
+        {
+          "view": "app-graph",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "d788fbf33f6be1b43bc19dae55be45393eef70d127e1f2919cd775ebfa6b4a16",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "app-graph",
+          "page_state": "partial",
+          "reason": "random",
+          "flags": [],
+          "image_sha256": "a72f0ec292e923e8113668bc6c64134fb6d891a50bf6e0bcc23d1a9b33d9e5df",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "app-overview",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "1f33e7f2fa5da711444c628a4aaa13f43c71ab02027d19afdca111502e9cb280",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "features",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "19450d5baec679c3ce30d047d7e1728ce361a1d0d1aedde508cc684dc9b0ea39",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "flow-detail",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "a494085607b6b31178c76c15da35e65dad5ef82ba276c6d4a1fcf105a1ea00d7",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "flows-table",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "1a15864617b4efa2bc340588403c4d4646b10c1d5053c85c3c9627f4624d3003",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "guide-card",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "db0b3886996ba636b3756e83cfdc8626801a5d026315e6b12b71d1d2fef4782b",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "home",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "a6f31d4943e3695dcec33b8b690ee06c3cab8ff98a5fb06995c964d0d964540b",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "job",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "b965a65f6b3c9d72f5b1758cdb71b0e1c1b370150d48f43cedb81afef395e0ab",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "not-found",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "0b66b03984690943b95ff110cce41d95d4b4706a8c09b0abd8753711f3baf7fd",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "priorities",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "2315c9581fbf91e6792375af4b8603bb9c7bdc491d9ee0228169dd409c647921",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "progress",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "80e22b259347a7618112c789c2714bd84477fda9398b812b904b82116d7f8592",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "set",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "30437fec3016814543ebbce1327097ed6f0ada4497e6f940e3bacf9d3338115b",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "state-detail",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "dfdae8d46dc7689eadbf07e95fad0e7ecdb1cd81840a63a480eccaf129948cad",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "states-table",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "94eb24e758644628a2bbac90838631e57fe64eff5df6fef432e7900626b04c24",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "states-table",
+          "page_state": "stale",
+          "reason": "random",
+          "flags": [],
+          "image_sha256": "cc4072f772ea0046cff501e4a9ace0fd2e9a102ca1fcaa9dddb1d46478d17102",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "states-table",
+          "page_state": "not-measured",
+          "reason": "random",
+          "flags": [],
+          "image_sha256": "99f2bcadccc79b36e1ed9dfe9c4b18ab76291b40773c2797cc9c09daf5f578fa",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "suggestions",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "8a6e256e91ea6a5e3d9d2b6801e156c0f4f284bf1389b1883b6311af67fdd723",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "viewer-graph",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "d1e560f7cec21ba7651d7af01b5f2d3507d7a550506b16f2592dd28666f47e2d",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "viewer-table",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "5837101ce0f7f0178791090086b119478975420aa1770ba1dd7b7c6aa4bdd99e",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "viewport-compare",
+          "page_state": "loaded",
+          "reason": "representative",
+          "flags": [],
+          "image_sha256": "7dc5740279fa3189436088984ed2afa8cc8a4c8eb7e19101fd6f77f763a186ef",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        },
+        {
+          "view": "viewport-compare",
+          "page_state": "stale",
+          "reason": "random",
+          "flags": [],
+          "image_sha256": "bd3c68bc45bb854d031d0655e6f40181b56b17007553e439f50a2c965fefe76f",
+          "tiles": [
+            {
+              "index": 0,
+              "asked": [
+                "hierarchy-density",
+                "cleanliness",
+                "readability"
+              ]
+            }
+          ]
+        }
+      ],
+      "not_judged": [
+        {
+          "view": "app-graph",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-graph/loaded"
+        },
+        {
+          "view": "app-graph",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-graph/loaded"
+        },
+        {
+          "view": "app-graph",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-graph/loaded"
+        },
+        {
+          "view": "app-graph",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-graph/loaded"
+        },
+        {
+          "view": "app-overview",
+          "page_state": "partial",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-overview/loaded"
+        },
+        {
+          "view": "app-overview",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-overview/loaded"
+        },
+        {
+          "view": "app-overview",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-overview/loaded"
+        },
+        {
+          "view": "app-overview",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as app-overview/loaded"
+        },
+        {
+          "view": "features",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as features/loaded"
+        },
+        {
+          "view": "features",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as features/loaded"
+        },
+        {
+          "view": "flow-detail",
+          "page_state": "partial",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flow-detail/loaded"
+        },
+        {
+          "view": "flow-detail",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flow-detail/loaded"
+        },
+        {
+          "view": "flow-detail",
+          "page_state": "not-found",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flow-detail/loaded"
+        },
+        {
+          "view": "flows-table",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flows-table/loaded"
+        },
+        {
+          "view": "flows-table",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flows-table/loaded"
+        },
+        {
+          "view": "flows-table",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as flows-table/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "queued",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "failed",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "cancelled",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "not-responding",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "job",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as job/loaded"
+        },
+        {
+          "view": "priorities",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as priorities/loaded"
+        },
+        {
+          "view": "priorities",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as priorities/loaded"
+        },
+        {
+          "view": "set",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as set/loaded"
+        },
+        {
+          "view": "set",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as set/loaded"
+        },
+        {
+          "view": "state-detail",
+          "page_state": "stale",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as state-detail/loaded"
+        },
+        {
+          "view": "state-detail",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as state-detail/loaded"
+        },
+        {
+          "view": "state-detail",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as state-detail/loaded"
+        },
+        {
+          "view": "states-table",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as states-table/loaded"
+        },
+        {
+          "view": "states-table",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as states-table/loaded"
+        },
+        {
+          "view": "states-table",
+          "page_state": "partial",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as states-table/loaded"
+        },
+        {
+          "view": "suggestions",
+          "page_state": "empty",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as suggestions/loaded"
+        },
+        {
+          "view": "suggestions",
+          "page_state": "error",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as suggestions/loaded"
+        },
+        {
+          "view": "viewport-compare",
+          "page_state": "not-measured",
+          "reason": "not-sampled",
+          "detail": "not in random sample; same view as viewport-compare/loaded"
+        }
+      ]
+    }
+  ]
+}

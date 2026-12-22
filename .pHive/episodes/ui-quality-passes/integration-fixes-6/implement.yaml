@@ -1,0 +1,70 @@
+step_id: implement
+status: done
+timestamp: "2026-12-21T00:15:00Z"
+lane: uqf1 (branch uqf/lane1), from 48d561c (everything merged)
+spec: the orchestrator's items (no story yaml) - the last six known-failure files (all fix_story intake) and the guide-card check-7 scope
+commits:
+  - b68b4b2 phone chrome on App overview, set, Features, Suggestions; ReturnFocus; JobProgress focus after Cancel; guide-card axe scope
+  - 96675d0 four geometry check-11 C8 files deleted; Features unassigned line left-aligned
+  - 1af60b1 two keyboard focus-after-action C8 files deleted; Curves Apply plain test
+  - 30cfa09 guideScope reads OWN_UI whole; planted-fault test checks the node is in the card
+what_changed:
+  - "Check 11 at phone (390x844), chrome_max_fraction_phone 0.40 kept (337.6 px). Measured on the look instance:
+    App overview loaded/partial .overview-section 733.9 -> 292.8 px, stale 666.7 -> 324.8; set verdict
+    ([data-verdict], now primary) 396.8 -> 332.8 (.members was 621.5); Features .features-table 485 -> 328.3;
+    Suggestions .sugg-panel 420 -> 321.8. Error, empty and not-measured states use #main (49 px)."
+  - "App overview: the identity line (with the Flows link), the member tabs and the Curves form moved into a
+    View options <details> (addendum 1.6/1.7; inline at 721 px and wider, identity line the bar's first row);
+    the legend stays outside. At 720 px and under: 8 px between regions and in the title row, the compact
+    title of State detail (1rem / 1.25), the bar without a panel box. Legend note shortened to one line:
+    'No relative colour: one value per snapshot.' (was '... app figures are one value per snapshot, shown as
+    plain numbers.')."
+  - "Set page: scenarios/ui-quality/views/set.yaml primary '[data-verdict], .members' (pass 2's set verdict is
+    the view's main content, as on State detail). At 720 px and under (globals.css block): 8 px regions and
+    title row, no extra margin on the meta line and the verdict. Nothing hidden (the back link already folds
+    under the set tabs)."
+  - "Features: the member tabs sit in View options (summary: target · role · member); 8 px regions, no 1rem
+    top margins; the unassigned-states line is left-aligned on a phone (it was centred). Suggestions: 8 px
+    regions and title row; the intro (all of it) in the body face at 13 px (five lines, was six in mono)."
+  - "ReturnFocus.tsx (the SortFocus pattern): a form with data-return-focus notes its name in sessionStorage
+    on submit; on the next load of the same path its submit button takes focus (opening a closed View
+    options first). Used by both App overview Apply buttons (Curves, Per viewport)."
+  - "JobProgress: when the Cancel button held focus and goes (job cancelled or ended), focus moves to the first
+    action that replaces it (Run again), else to the job block. Applies wherever JobProgress is used."
+  - "sweep.spec.ts check 7 on a guide view scans only the guide's own UI (OWN_UI of src/guide-client/guide.js,
+    read from the file: [data-ariadne-guide], .driver-popover, .driver-overlay) through axe include; page-level
+    rules and the fixture host's nav links, #menu-btn and html lang are out of scope. helpers.ts axe() takes an
+    optional include list. A desktop unit test plants host faults and a nameless button in a card: the whole
+    page shows html-has-lang and button-name, the scoped scan shows only button-name on the card's button, and
+    nothing once the card's button is named."
+  - "a11y-tree snapshots app-overview and features: the moved controls sit in the <details> unnamed group."
+tests:
+  - "Keyboard specs (main suite, e2e/keyboard/): run 1 (app-overview + measure, files still in place) 11 passed,
+    2 failed = both C8 files now hold; run 2 all keyboard specs with the files deleted 37/37 (36 + the new
+    Curves Apply plain test)."
+  - "Desktop suite app-overview, features, suggestions, crawl-sets, measure, progress, jobs: 104/104."
+  - "Whole sandbox config, look instance of 1af60b1 (port 3326), six size projects: 974 tests, 937 passed,
+    1 failed, 36 skipped (14.6 min, load 11-27). The failure was the new guide-card unit test (OWN_UI regex
+    stopped at the ']' inside '[data-ariadne-guide]'); fixed in 30cfa09 and passing (1/1). The 36 skips are as
+    before (22 viewer/guide not served, 13 gesture-lazy check-5 at tablet, 1 pager-touch)."
+  - "Viewer/guide views, look instance --with-viewer-guide of 1af60b1 (port 3327), --grep viewer-graph|viewer-table|guide-card,
+    every size project: 23/23 twice (22 view tests + the unit test); guide-card check-7 at phone and desktop hold."
+  - "Guards ui-fold, ui-motion, ui-network-surface, ui-source + ui-quality-manifest + ui-sandbox-config: 126/126.
+    Typecheck root and ui clean."
+known_failures:
+  deleted:
+    - ui/e2e/known-failures/geometry/app-overview.check-11.json
+    - ui/e2e/known-failures/geometry/features.check-11.json
+    - ui/e2e/known-failures/geometry/set.check-11.json
+    - ui/e2e/known-failures/geometry/suggestions.check-11.json
+    - ui/e2e/known-failures/keyboard/app-overview.keyboard.focus-after-action.json
+    - ui/e2e/known-failures/keyboard/set.keyboard.focus-after-action.json
+  added: []
+  remaining: "none: ui/e2e/known-failures/ no longer exists (git keeps no empty folder). The runtime reads a
+    missing family folder as empty; scorecard.ts readKnownFailures refuses a missing root, so the final
+    scorecard's --checks <sha>=<folder> needs an empty folder made for it."
+left_for_later:
+  - "Margins at 390x844: set 332.8 px (4.8 under 337.6), Features 328.3, Suggestions 321.8, App overview stale
+    324.8. A two-line set name or App overview title, or a longer Suggestions count line, would go over."
+  - "Instances and builds: instances 3326/3327 stopped and their folders deleted; build folders 48d561c, b68b4b2
+    and 1af60b1 kept under ui-sandbox/builds (never deleted by the script)."

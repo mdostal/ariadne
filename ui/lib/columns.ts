@@ -196,3 +196,37 @@ export function sameSelection(a: Selection, b: Selection): boolean {
 export function presetOf(sel: Selection, presets: readonly Preset[]): PresetId | null {
   return presets.find((p) => p.selection !== null && sameSelection(p.selection, sel))?.id ?? null;
 }
+
+/**
+ * How many state rows one States table page renders (t-049, story perf-states-pagination). It is the row
+ * count behind C11's `@one-page` reference in docs/ui-quality/perf-baseline.md (the 10x set, 200 states),
+ * so the budget compares one page with one page.
+ */
+export const STATES_PAGE_SIZE = 200;
+
+/**
+ * The page a `page` URL value asks for: a positive whole number of at most 6 digits, else 1 (no value,
+ * zero, a sign, a fraction, text). Not clamped to the last page here: pageSlice does that once the row
+ * count is known. Nothing in the value is echoed.
+ */
+export function parsePage(raw: unknown): number {
+  if (typeof raw !== "string" || !/^\d{1,6}$/.test(raw)) return 1;
+  const n = Number(raw);
+  return n >= 1 ? n : 1;
+}
+
+/** One page of `total` rows: the page clamped to 1..pages, and the slice bounds [start, end). */
+export interface PageSlice {
+  page: number;
+  pages: number;
+  start: number;
+  end: number;
+}
+
+/** The page `wanted` of `total` rows at `size` per page, clamped to the last page (at least one page). */
+export function pageSlice(wanted: number, total: number, size: number = STATES_PAGE_SIZE): PageSlice {
+  const pages = Math.max(1, Math.ceil(total / size));
+  const page = Math.min(Math.max(1, Math.floor(wanted) || 1), pages);
+  const start = (page - 1) * size;
+  return { page, pages, start, end: Math.min(start + size, total) };
+}

@@ -59,10 +59,18 @@ import { ViewportSwitcher, ViewportSwitcherError } from "../../../../components/
 import "../../../../components/ScreenshotOverlay.css";
 import { BackLink } from "@/app/components/BackLink";
 import { Verdict } from "@/app/components/Verdict";
+import { RouteText } from "@/app/components/RouteText";
 import { CopyButton, CopyLink } from "@/app/components/ExportBar";
+import { MeasureButton } from "@/app/components/MeasureButton";
+import { activeMeasureJobFor } from "@/lib/measure";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "State · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
+export async function generateMetadata({ params }: { params: Promise<{ id: string; stateId: string }> }): Promise<Metadata> {
+  const { id, stateId } = await params;
+  return { title: load(id, stateId) !== null ? `State ${stateId} · ${id} · Ariadne` : "Not found · Ariadne" };
+}
 
 type GraphState = SnapshotGraph["states"][number];
 type Loaded = { kind: "ok"; graph: SnapshotGraph; state: GraphState } | { kind: "unreadable" };
@@ -206,8 +214,8 @@ const first = (v: string | string[] | undefined): string | undefined => (typeof 
 /** The leaf registry by qualified id (`${leafId}@${level}`): units and the informational flag for MetricTree. */
 const DEFS: Readonly<Record<string, LeafDef>> = Object.fromEntries(LEAF_REGISTRY.leaves.map((d) => [`${d.id}@${d.level}`, d]));
 
-function MetricTreePanel({ id, stateId, setId, scope, curves, curvesList, scores, open }: {
-  id: string; stateId: string; setId: string | null; scope: Scope; curves: string; curvesList: CurvesList; scores: ScoresRead;
+function MetricTreePanel({ id, stateId, scope, curves, curvesList, scores, open }: {
+  id: string; stateId: string; scope: Scope; curves: string; curvesList: CurvesList; scores: ScoresRead;
   /** Open on load: the URL carries the panel's scope or curves (its own form was just applied). */
   open: boolean;
 }) {
@@ -270,9 +278,11 @@ function MetricTreePanel({ id, stateId, setId, scope, curves, curvesList, scores
         </p>
       )}
       {scores.kind === "not-measured" && (
-        <p className="notice" role="note" data-not-measured>
-          Not measured yet. Run <code>ariadne measure {setId ?? "<run-dir>"}</code>, then reload.
-        </p>
+        // drift-measure-action: the Measure action in place of the CLI sentence (brief rule (f)).
+        <div className="notice" role="note" data-not-measured>
+          <p className="job-message">Not measured yet.</p>
+          <MeasureButton id={id} kind="snapshot" measured={false} label="Measure this snapshot" initialJob={activeMeasureJobFor(id)} />
+        </div>
       )}
       {scores.kind === "unsupported" && (
         <p className="notice" role="note">
@@ -422,8 +432,12 @@ export default async function StateDetail({ params, searchParams }: {
     <>
       <BackLink href={statesHref} label={`${viewportLabel} · States`} />
       <div className="title-row">
+        {/* One text in every layout ("route · “title”"); the phone layout shows the title first and the
+            route on its own line (mobile addendum 4.1, ScreenshotOverlay.css), without moving the DOM. */}
         <h1 id="page-title" className="state-title" data-state-title>
-          {route || "(no route)"} · “{title}”
+          <span className="state-title-route">{route ? <RouteText route={route} /> : "(no route)"}</span>
+          <span className="state-title-sep"> · </span>
+          <span className="state-title-text">“{title}”</span>
         </h1>
         <CoverageLabel coverage={coverage} />
         <span className="tag" data-state-id>
@@ -530,7 +544,6 @@ export default async function StateDetail({ params, searchParams }: {
             <MetricTreePanel
               id={id}
               stateId={stateId}
-              setId={isSetId(snap?.crawlSet) ? snap.crawlSet : null}
               scope={scope}
               curves={curves}
               curvesList={curvesList}

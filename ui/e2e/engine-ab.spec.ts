@@ -210,7 +210,7 @@ test.describe("Flow detail: engine A and engine B", () => {
     await expect(tile(page, "B").locator("[data-timing-label]")).toHaveCount(0);
     await expect(page.locator("[data-timing-reason]")).toHaveCount(0);
     await expect(page.locator("td.step-ops-b")).toHaveCount(5);
-    for (const td of await page.locator("td.step-ops-b").all()) await expect(td).toHaveText(MISSING);
+    for (const td of await page.locator("td.step-ops-b").all()) await expect(td).toHaveText(MISSING, { useInnerText: true }); // without the card label (mobile-flow-detail)
     await expect(page.locator("[data-difference-none]")).toHaveText("needs both engines' timings · same path, two engines");
     await expect(page.locator("[data-difference-value]")).toHaveCount(0);
     await expect(page.locator(".flows-error, [data-flows-error]")).toHaveCount(0);
@@ -226,7 +226,7 @@ test.describe("Flow detail: engine A and engine B", () => {
     await expect(tile(page, "A").locator("[data-total-seconds]")).toHaveText(totalText(s.flows["sugg-4be1a09c"].timings.A.seconds));
     await expect(tile(page, "B").locator("[data-timing-failed]")).toContainText(MISSING);
     await expect(tile(page, "B").locator("[data-timing-reason]")).toHaveText(B_FAILED);
-    await expect(page.locator("td.step-ops-b")).toHaveText(MISSING);
+    await expect(page.locator("td.step-ops-b")).toHaveText(MISSING, { useInnerText: true }); // without the card label (mobile-flow-detail)
     expect(await page.locator("body").innerText()).not.toContain(reason as string);
     expect(await page.content()).not.toContain(reason as string);
     await expectAxeClean(page, "Flow detail: B failed");
@@ -288,7 +288,7 @@ test.describe("Flows table: the B seconds column", () => {
         }
         const b = rec.timings.B;
         if (!b) {
-          await expect(td, `${m.name} ${id}`).toHaveText(MISSING);
+          await expect(td, `${m.name} ${id}`).toHaveText(MISSING, { useInnerText: true }); // without the card label (mobile-flows-table)
           await expect(td.locator('[data-palette="relative"]')).toHaveCount(0);
           continue;
         }
@@ -307,8 +307,9 @@ test.describe("Flows table: the B seconds column", () => {
 
   test("AC3: with no timings.B (tablet, an older measure; desktop's engine B failure) the B cells read 'engine B not measured', with no error", async ({ page }) => {
     await open(page, WITH_B);
-    for (const id of ["publish-campaign", "sugg-4be1a09c", "hostile-flow"]) await expect(cell(page, id, "tablet", B_COL)).toHaveText(MISSING);
-    await expect(cell(page, "sugg-4be1a09c", "desktop", B_COL)).toHaveText(MISSING);
+    // innerText: the cell's card label (mobile-flows-table) shows on cards only.
+    for (const id of ["publish-campaign", "sugg-4be1a09c", "hostile-flow"]) await expect(cell(page, id, "tablet", B_COL)).toHaveText(MISSING, { useInnerText: true });
+    await expect(cell(page, "sugg-4be1a09c", "desktop", B_COL)).toHaveText(MISSING, { useInnerText: true });
     await expect(cell(page, "sugg-4be1a09c", "desktop", "path.seconds").locator('[data-palette="relative"]')).toHaveCount(1);
     await expect(page.locator("[data-flows-error]")).toHaveCount(0);
     const reason = scoresOf("desktop").timingErrors?.["sugg-4be1a09c"]?.B as string;

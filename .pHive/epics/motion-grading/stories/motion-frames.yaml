@@ -1,0 +1,91 @@
+id: motion-frames
+epic: motion-grading
+title: >-
+  Filmstrip frames: a frame function sharing the state screenshot's masks and writer, without animations disabled;
+  frames only for probes that moved
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S2
+depends_on:
+- motion-pass-capture
+metric:
+  applies: false
+  justification: >-
+    Capture plumbing: frames are evidence for people, guarded by mask and hang tests; no trend metric applies.
+description: >-
+  Design discussion 3.3 Frames. Add a frame capture function in src/crawl/screenshot.ts that shares mask resolution
+  (ALWAYS_MASK, fail closed) and the private writer (0600 under confine()) with state screenshots, clips to the
+  element plus padding, and does not pass animations:'disabled'. The state screenshot path and its tests are unchanged.
+  ariadne motion writes 6 frames per probe that moved (0, 12, 25, 40, 60, 100 % of total-1 ms) to runs/<id>/motion/<stateId>/<probeId>/
+  and lists their paths in motion.json.
+acceptance_criteria:
+- >-
+  Given /v2/motion/otp-card, when its hover frames are written, then the OTP input is masked in every frame
+- >-
+  Given a mask that cannot be resolved, when frames are captured, then no frame is written and the probe records
+  the failure
+- Given a probe with no motion, when the pass runs, then no frames are written for it
+- >-
+  Given the existing screenshot tests, when run, then they pass unchanged and state screenshots still use animations
+  disabled
+- >-
+  Given /v2/stuck/grind, when frames are taken there, then the renderer does not hang (bounded, with a test)
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: src/crawl/screenshot.ts
+    purpose: ALWAYS_MASK, fail-closed masking, animations disabled at 433-438, maxHeightPx, private writer
+  - path: test/fixtures/pages/v2-stuck.ts
+    purpose: The animationcancel hang fixture
+cross_cutting:
+- concern: crawl-safety
+  action: Every frame carries ALWAYS_MASK and fails closed
+- concern: snapshot-schema-sync
+  action: Frames live under runs/<id>/motion/, listed in motion.json only
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S2; depends_on ['motion-pass-capture']

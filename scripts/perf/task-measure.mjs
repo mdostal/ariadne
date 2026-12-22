@@ -228,10 +228,10 @@ async function main() {
       const steps = [];
       const tStart = performance.now();
 
-      // Step 1: open the states table
+      // Step 1: open the states table (`?view=all`: the route opens on its summary view, the table is "All")
       const openNav = await measureNav(async () => {
         const resp = await page.goto(
-          `${state.base_url}/snapshots/${encodeURIComponent(opts.snapshotId)}/states`,
+          `${state.base_url}/snapshots/${encodeURIComponent(opts.snapshotId)}/states?view=all`,
           { waitUntil: "load", timeout: 180_000 },
         );
         if (!resp || resp.status() !== 200) throw new Error(`states table returned HTTP ${resp?.status() ?? 0}`);

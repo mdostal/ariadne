@@ -12,7 +12,8 @@
 # Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. Each sort button is
 # required by its column and its action and nothing after: the arrow is decoration (its CSS content has
 # empty alternative text). A space before the comma is allowed. A Back link replaces the Breadcrumb
-# navigation, so none is listed.
+# navigation, so none is listed. integration-fixes-6: the member tabs sit in View options, a <details> that
+# lays out inline at this width (its summary hidden), so they are in its unnamed group (mobile addendum 1.7).
 - link "Skip to content":
   - /url: "#main"
 - banner:
@@ -43,18 +44,19 @@
         - link "Quality"
       - listitem:
         - link "Priorities of worstcase"
-  - navigation "Members":
-    - list:
-      - listitem:
-        - link "desktop 1440×900"
-      - listitem:
-        - link "half-window 720×900"
-      - listitem:
-        - link "tablet 768×1024"
-      - listitem:
-        - link "mobile 390×844"
-      - listitem:
-        - link "narrow 320×640"
+  - group:
+    - navigation "Members":
+      - list:
+        - listitem:
+          - link "desktop 1440×900"
+        - listitem:
+          - link "half-window 720×900"
+        - listitem:
+          - link "tablet 768×1024"
+        - listitem:
+          - link "mobile 390×844"
+        - listitem:
+          - link "narrow 320×640"
   - region /^Features \d+$/:
     - region "Features of desktop 1440×900, with their declared flows":
       - table "Features of desktop 1440×900, with their declared flows":

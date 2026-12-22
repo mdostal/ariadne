@@ -113,8 +113,15 @@ test("a judgement being published reads as pending, and the rest of each page re
   }
 });
 
+/** Opens the States table's View options, a closed disclosure on load at desktop (fix-round-2-judged); Apply reopens it. */
+async function showOptions(page: Page): Promise<void> {
+  const d = page.locator("#states-options details.view-options");
+  if (!(await d.evaluate((el) => (el as HTMLDetailsElement).open))) await d.locator(":scope > summary").click();
+}
+
 test("States findings filters survive reload, sorting and the column picker", async ({ page }) => {
   await page.goto(states(TABLE_DESKTOP_ID));
+  await showOptions(page);
   const row = (id: string) => page.locator(`tr[data-state-id="${id}"]`);
   await expect(row(FLAGGED.id).locator('[data-col="findings"]')).toContainText("2 decided by code");
   await expect(row(FLAGGED.id).locator('[data-col="findings"]')).toContainText("1 sent to the judge");
@@ -146,6 +153,7 @@ test("States findings filters survive reload, sorting and the column picker", as
   await page.locator('[data-sort-col="title"] button').click();
   await expect(page.locator('[data-sort-col="title"]')).toHaveAttribute("aria-sort", "ascending");
   await expect(filter).toHaveValue("check:overlap");
+  await showOptions(page);
   await page.getByRole("button", { name: /^Columns/ }).click();
   const preset = page.locator("[data-preset]:not([aria-pressed=true])").first();
   await preset.click();
@@ -257,6 +265,9 @@ for (const width of [1440, 390]) {
         [quality, '[data-set-tab="quality"]'],
       ]) {
         await page.goto(url);
+        // At 720 and under the States table's options sit in its closed "View options" (mobile-states-table).
+        const viewOptions = page.locator("#states-options .view-options > summary");
+        if (await viewOptions.isVisible()) await viewOptions.click();
         await page.screenshot({ path: testInfo.outputPath(`${url === quality ? "quality" : url.includes(FLAGGED.id) ? "detail" : "states"}-${width}.png`), fullPage: true });
         await checkLayout(page, control, width === 390);
         if (url === quality) {

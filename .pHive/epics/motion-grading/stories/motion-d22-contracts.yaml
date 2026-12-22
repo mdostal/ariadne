@@ -1,0 +1,117 @@
+id: motion-d22-contracts
+epic: motion-grading
+title: >-
+  D22 and the motion contracts: Q5 motion.json and Q6 motion-edges.json types and strict readers, the motion config
+  section (left out of configHash)
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S1
+depends_on: []
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: >-
+    Contract and decision story: it adds types, readers and a config section with no behaviour a number can move;
+    motion-pass-capture and motion-checks carry the measurable outcomes.
+description: >-
+  Write decision D22 (motion grading, beta) in docs/decisions.md from design discussion rev 2 sections 1, 3.1, 3.5,
+  3.6 and 3.9. Add src/motion/contract.ts with the Q5 type (`kind: 'ariadne-quality-motion'`, `schema: 1`: pass
+  stats, probes with measures and frame paths, findings, not-reachable and not-measurable lists) and the Q6 type
+  (`kind: 'ariadne-quality-motion-edges'`, `schema: 1`: one record per pressed edge with declared timing, properties
+  and keyframe extents). Each has a strict parser that refuses an unknown schema or kind and an atomic writer through
+  src/paths.ts (writePrivateAtomic). Add the `motion` config section `{ enabled: false, observeCrawl: false, maxProbesPerState:
+  12, maxStates: 200, settleCapMs: 3000, panel: { keyEnv: 'ANTHROPIC_API_KEY', maxUsd: null, judges: null, command:
+  null } }` with strict key validation (the panel runs on the user's own key and limit), left out of configHash
+  entirely like `contrast` (it says how a snapshot is read or observed, not what is crawled). Document both artifacts
+  in docs/graph-schema.md section Sibling artifacts.
+acceptance_criteria:
+- >-
+  Given a motion.json with schema 2 or a different kind, when it is parsed, then the reader refuses it with an Unsupported...Error
+  naming the file
+- >-
+  Given a valid Q5 and Q6 object, when written and read back, then the round trip is equal and the files are 0600
+- >-
+  Given a config with motion.enabled true and any other motion setting, when configHash runs, then the hash equals
+  the hash without the motion section
+- >-
+  Given a config with an unknown motion key, when it loads, then it is refused with "motion.<key> is not a setting
+  (known: ...)"
+- >-
+  Given docs/decisions.md, when read, then D22 states the beta boundary (off by default, outside complexity, outside
+  ariadne check findings, triage and gates) and that thresholds change only by owner decision
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: src/config.ts
+    purpose: Strict sections and configHash; contrast is the left-out precedent (comment near 1114-1122)
+  - path: src/crawl/quality-facts.ts
+    purpose: 'parseQualityFactsFile and the store: the sibling-artifact precedent'
+  - path: docs/graph-schema.md
+    purpose: Sibling artifacts section and the schema-v2 freeze (20-35)
+  - path: docs/decisions.md
+    purpose: D21 is the last decision; D22 is next
+files_to_modify:
+- file: docs/decisions.md
+  change: see description
+- file: src/motion/contract.ts
+  change: see description
+- file: src/config.ts
+  change: see description
+- file: docs/graph-schema.md
+  change: see description
+- file: test/motion-contract.test.ts
+  change: see description
+cross_cutting:
+- concern: documentation
+  action: >-
+    docs/decisions.md D22, docs/graph-schema.md Sibling artifacts (Q5, Q6), docs/configuration section for motion
+- concern: snapshot-schema-sync
+  action: No change to graph.json, SQL_SCHEMA or SCHEMA_VERSION; Q5/Q6 are siblings with their own versions
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S1; depends_on []

@@ -1,0 +1,35 @@
+step_id: implement
+status: partial
+timestamp: "2026-12-20T18:00:00Z"
+commits:
+  - "e6ec23e [mobile-state-detail] Phone preview cut at the fold, full-screen viewer dialog, two-line item and leaf rows"
+  - "7df2448 [mobile-state-detail] Phone spec for the addendum's State detail assertions; images lazy, check-6 file deleted; remaining C8 files re-recorded"
+  - "74a8f61 [mobile-state-detail] The closed viewer names no heading that is not rendered"
+  - "f061c67 [mobile-state-detail] BDD feature for the phone and tablet State detail"
+changed:
+  - "ScreenshotOverlay.tsx (full variant only; thumb branch unchanged): phone preview cut at the fold (an SVG viewBox gives its height, no new style site), fold line as the preview's bottom edge, boxes below the cut not drawn there (data-below-crop); 'Open full screen' under the preview (phone) and in the toolbar (721-1100 px), hidden on desktop; the viewer is a native modal <dialog> (Close 44px, Escape, Tab wrap, focus back to the opener, Previous/Next box with 'Cn of m', Fit width / 100 % / Jump to fold, 100 % default), rendered only while open; a row whose box is below the cut opens the viewer on it in the phone layout; img loading=lazy. The three style-prop lines are reused (frame() and boxesOf(where)), so test/ui-guard-exceptions.ts is unchanged."
+  - "ScreenshotOverlay.css: phone layout drops the 80vh and 60vh regions, items become two-line rows (header row kept in the tree, out of sight), compact h1 (title first, route mono 0.8rem, 1.25); .item-ref 44x44 under (max-width: 720px), (pointer: coarse); viewer layout. No transition, animation or smooth scroll."
+  - "metric-tree.css: leaves are two-line rows at 720 px and under, .mt-table no longer overflows at 390; toggles on the pointer rule. The header was already var(--text-xs) = 0.75rem."
+  - "page.tsx: the h1 split into route / separator / title spans (same text and name; CSS puts the title first on the phone). Region order unchanged, as the addendum says."
+  - "overlay-layers.ts: previewCrop() and inPreview()."
+  - "C1 state-detail.yaml unchanged: primary .state-detail is the addendum's; the addendum's new mirror (.items-list .item-ref) and viewer exception are not written because test/ui-quality-manifest.test.ts:182 (outside this story's files) pins the entry; .items-scroll .item-ref still matches at phone."
+tests:
+  - "ui/e2e/mobile/state-detail.spec.ts (new; 22 phone + 6 tablet tests, one per named assertion, plus shell.phone.viewer-own-scroll and the viewer / metric-tree aria snapshots): 28/28 pass on look instances of e6ec23e and of the final build."
+  - "geometry, sweep, gesture-lazy for state-detail (all sizes) + a11y-tree desktop: 33/33 pass on the final build (with the three remaining C8 files)."
+  - "gesture check 5 for state-detail, --repeat-each 20: 40/40 (phone holds every run; tablet fails as its file expects every run)."
+  - "shell.spec.ts phone, tablet, half-window: 75/75."
+  - "Existing suite e2e/state-detail.spec.ts + e2e/metric-tree.spec.ts: run 1 30 passed / 1 failed (closed dialog's aria-labelledby pointed at an unrendered heading; fixed in 74a8f61), run 2 31/31. No assertion was changed."
+  - "typecheck root and ui exit 0; node:test ui-source-guards, ui-motion-guard, ui-overlay-layer, ui-fold-guard, ui-network-surface-guard 27/27."
+known_failures:
+  deleted: ["ui/e2e/known-failures/gesture-lazy/state-detail.check-6.json (holds at desktop, phone, tablet, half-window)"]
+  re_recorded_to_intake:
+    - "geometry/state-detail.check-11.json (phone): .state-detail at 523px loaded, 431px stale/not-measured, over 0.40. The addendum already says this view fails 0.40; pass 2's verdict (not in the addendum) adds ~150px. Needs the 0.45 sign-off and a ruling on whether the verdict counts as primary."
+    - "gesture-lazy/state-detail.check-5.json (tablet): the addendum's 4.2 keeps the 80vh screenshot region scrolling, which takes the drag; 2.2 and AC1 say the drag must move the page. Contradiction for the owner."
+    - "sweep/state-detail.check-7.json (phone): axe target-size on the preview's boxes (stale, not-measured). The boxes stay buttons as the addendum says; WCAG 2.5.8's Equivalent exception applies (items list, 44px) but axe cannot see it. Needs sweep.spec.ts to honour C1 equivalent exceptions for target-size, or an owner call."
+not_met:
+  - "AC1 at tablet (drag on the screenshot moves the page): see check-5 above."
+  - "Metric target 0 files: 3 remain, retargeted to intake with reasons."
+  - "AC 'no file outside files_to_modify' kept by not writing the addendum's new C1 exceptions (see C1 line above)."
+  - "Items rows: the link target is on a third line under the item, not beside it on line 2."
+left_for_later:
+  - "Full npm test, full test:ui and the full sandbox config run were not run (brief); the touched files' tests were."

@@ -19,7 +19,9 @@ import { armXss, expectNoXss, HOSTILE_TEXT, SCRIPT_PAYLOAD, XSS_SNAPSHOT_ID } fr
 import {
   HOSTILE_FEATURE, HOSTILE_ROUTE_PREFIX, LEGAL, LEVELS_K, OVERVIEW_CURVES, OVERVIEW_DESKTOP_ID, OVERVIEW_MOBILE_ID, OVERVIEW_SET_ID, PUBLISH,
 } from "./fixtures/overview-set";
-import { axe, raw } from "./helpers";
+import type { JobErrorCode } from "../../src/jobs.ts";
+import { ERROR_TEXT } from "../lib/job-messages";
+import { axe, jobStatus, newJobId, raw, readJob, stubCalls, writeJob } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -360,10 +362,15 @@ test.describe("completeness by feature", () => {
 });
 
 test.describe("states and links", () => {
-  test("not measured: set B's desktop member reads 'Not measured yet' with the measure command and no tiles", async ({ page }) => {
+  test("not measured: set B's desktop member reads 'Not measured yet.' with the Measure action and no tiles", async ({ page }) => {
     const { setB } = runs();
     await open(page, `/snapshots/${setB.members.desktop}/overview`);
-    await expect(page.locator("[data-not-measured]")).toContainText(`Not measured yet. Run ariadne measure ${setB.id}, then reload.`);
+    // drift-measure-action: the Measure action in place of the CLI sentence.
+    const notice = page.locator("[data-not-measured]");
+    await expect(notice).toHaveText(/^\s*Not measured yet\./);
+    await expect(notice).not.toContainText("ariadne measure");
+    await expect(notice.locator("[data-measure-button]")).toHaveText("Measure this snapshot");
+    await expect(notice.getByRole("button", { name: "Measure this snapshot", exact: true })).toBeVisible();
     await expect(page.locator("dl.overview-tiles")).toHaveCount(0);
     await expectAxeClean(page, "App overview, not measured");
   });
@@ -403,6 +410,155 @@ test.describe("states and links", () => {
       `/snapshots/${"a".repeat(300)}/overview`,
       "/snapshots/.hidden/overview",
     ]) {
+      expect((await raw({ path: p })).status, p).toBe(404);
+    }
+  });
+});
+
+// ---------- drift-measure-action: the Measure action in the not-measured notice ----------
+// Spec: .pHive/epics/ui-quality-passes/specs/drift-measure-action.feature. A standalone copy of set B's
+// desktop member (no scores.json) is measured here, so the real measure the stub runs on 'done' changes
+// nothing another spec reads; afterAll removes it, the stub plan and every job these tests started.
+
+test.describe("[drift-measure-action] Measure this snapshot", () => {
+  const ID = "unmeasured-e2e-desktop-20261220T000000Z";
+  const PLAN = path.join(E2E_HOME, "stub-measure.json");
+  const started: string[] = [];
+  const plan = (p: { stepMs: number; outcome: "done" | JobErrorCode }): void => fs.writeFileSync(PLAN, JSON.stringify(p));
+  const progress = (page: Page) => page.locator("[data-not-measured] [data-measure-progress]");
+  const badge = (page: Page) => progress(page).locator(".badge").first();
+  const button = (page: Page) => page.locator("[data-not-measured]").getByRole("button", { name: "Measure this snapshot", exact: true });
+  let firstState = "";
+
+  /** A fresh unmeasured copy of set B's desktop member (graph id rewritten, out of the set). */
+  function makeUnmeasured(): void {
+    const src = path.join(E2E_RUNS, runs().setB.members.desktop as string);
+    const dst = path.join(E2E_RUNS, ID);
+    fs.rmSync(dst, { recursive: true, force: true });
+    fs.cpSync(src, dst, { recursive: true, filter: (f) => !/(checkpoint|scores)\.json$|scores\.sqlite/.test(f) });
+    const graph = JSON.parse(fs.readFileSync(path.join(dst, "graph.json"), "utf8"));
+    graph.snapshot = { ...graph.snapshot, id: ID, crawlSet: null };
+    fs.writeFileSync(path.join(dst, "graph.json"), JSON.stringify(graph));
+    firstState = graph.states[0].id;
+  }
+  const endJobs = (): void => {
+    for (const id of started) {
+      try {
+        const j = readJob(id);
+        if (j.state === "queued" || j.state === "running") writeJob({ ...j, state: "cancelled", finishedAt: new Date().toISOString() });
+      } catch {
+        // gone
+      }
+    }
+  };
+  const overview = () => `/snapshots/${ID}/overview`;
+  const detail = () => `/snapshots/${ID}/states/${firstState}`;
+  /** State detail keeps the notice in the Metric tree fold; open it. */
+  async function openFold(page: Page): Promise<void> {
+    const fold = page.locator("[data-metric-tree]");
+    if (!(await fold.evaluate((el) => (el as HTMLDetailsElement).open))) await fold.locator("> summary").click();
+  }
+
+  test.beforeAll(() => makeUnmeasured());
+  test.afterAll(() => {
+    endJobs();
+    fs.rmSync(PLAN, { force: true });
+    fs.rmSync(path.join(E2E_RUNS, ID), { recursive: true, force: true });
+  });
+
+  test("App overview: one same-origin JSON POST {id}, queued -> running -> done inline, then the notice is gone; axe idle and running", async ({ page }) => {
+    test.setTimeout(180_000);
+    makeUnmeasured();
+    plan({ stepMs: 2500, outcome: "done" });
+    await open(page, overview());
+    await expect(button(page)).toBeVisible();
+    await expectAxeClean(page, "App overview, not measured, idle");
+    const writes: { method: string; url: string; type: string | undefined; body: string | null }[] = [];
+    page.on("request", (r) => {
+      if (!["GET", "HEAD"].includes(r.method())) writes.push({ method: r.method(), url: r.url(), type: r.headers()["content-type"], body: r.postData() });
+    });
+    const before = stubCalls().length;
+    const [res] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/api/measure") && r.request().method() === "POST"),
+      button(page).click(),
+    ]);
+    const body = (await res.json()) as { ok: boolean; jobId: string };
+    started.push(body.jobId);
+    expect(res.status()).toBe(200);
+    expect(Object.keys(body).sort()).toEqual(["jobId", "ok"]);
+    expect(body.ok).toBe(true);
+    expect(writes).toEqual([{ method: "POST", url: new URL("/api/measure", page.url()).toString(), type: "application/json", body: JSON.stringify({ id: ID }) }]);
+    expect(stubCalls().slice(before)).toEqual([{ argv: ["measure", "--background", "--json", "--", ID], caller: "ui" }]);
+
+    await expect(badge(page)).toHaveText("Queued");
+    await expect(button(page)).toHaveAttribute("aria-disabled", "true");
+    await expect(progress(page).getByRole("link", { name: "Open job page" })).toHaveAttribute("href", `/jobs/${body.jobId}`);
+    await expect(badge(page)).toHaveText("Running", { timeout: 15_000 });
+    await expect(progress(page).getByRole("progressbar", { name: "Job progress" })).toBeVisible();
+    await expectAxeClean(page, "App overview, not measured, running");
+    // 'done' refreshes the page: the snapshot is measured now, so the notice (and the button) are gone.
+    await expect(page.locator("[data-not-measured]")).toHaveCount(0, { timeout: 90_000 });
+    expect(readJob(body.jobId).state).toBe("done");
+    expect(writes).toHaveLength(1);
+    await expect(page.locator("body")).not.toContainText("RAW-STDERR");
+  });
+
+  test("State detail: the same action in the notice; a failed job shows its designed state, never the raw message", async ({ page }) => {
+    test.setTimeout(120_000);
+    makeUnmeasured();
+    plan({ stepMs: 150, outcome: "internal" });
+    await open(page, detail());
+    await openFold(page);
+    const notice = page.locator("[data-not-measured]");
+    await expect(notice).toHaveText(/^\s*Not measured yet\./);
+    await expect(notice).not.toContainText("ariadne measure");
+    await expect(notice.locator("[data-measure-button]")).toHaveText("Measure this snapshot");
+    await expectAxeClean(page, "State detail, not measured, idle");
+    const before = stubCalls().length;
+    const [res] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/api/measure") && r.request().method() === "POST"),
+      button(page).click(),
+    ]);
+    const body = (await res.json()) as { ok: boolean; jobId: string };
+    started.push(body.jobId);
+    expect(body.ok).toBe(true);
+    expect(res.request().postData()).toBe(JSON.stringify({ id: ID }));
+    expect(stubCalls().slice(before)).toEqual([{ argv: ["measure", "--background", "--json", "--", ID], caller: "ui" }]);
+    await expect(progress(page).locator(".job-error-title")).toHaveText(ERROR_TEXT.internal.title, { timeout: 15_000 });
+    await expect(progress(page)).toContainText(ERROR_TEXT.internal.message);
+    await expect(progress(page).getByRole("link", { name: "Open job page" })).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("RAW-STDERR");
+    await expect(page.locator("body")).not.toContainText("/secret/path");
+    await expect(notice).toBeVisible();
+  });
+
+  test("an active measure job at render: on both pages the button is focusable, aria-disabled and the progress shows; axe light and dark", async ({ page }) => {
+    makeUnmeasured();
+    const now = new Date().toISOString();
+    const job = jobStatus(newJobId(), {
+      kind: "measure", state: "running", member: null, pid: process.pid, startedAt: now, heartbeatAt: now, lastRunDir: path.join(E2E_RUNS, ID),
+      progress: { phase: "measure", done: 1, total: 4 },
+    });
+    writeJob(job);
+    started.push(job.id);
+    try {
+      for (const url of [overview(), detail()]) {
+        await open(page, url);
+        if (url === detail()) await openFold(page);
+        await expect(button(page), url).toHaveAttribute("aria-disabled", "true");
+        await button(page).focus();
+        await expect(button(page), url).toBeFocused();
+        await expect(badge(page), url).toHaveText("Running");
+        await expect(progress(page).getByRole("progressbar", { name: "Job progress" }), url).toHaveAttribute("aria-valuenow", "1");
+        await expectAxeClean(page, `${url}, active job`);
+      }
+    } finally {
+      writeJob({ ...readJob(job.id), state: "cancelled", finishedAt: new Date().toISOString() });
+    }
+  });
+
+  test("State detail: unknown and malformed ids are 404", async () => {
+    for (const p of [`/snapshots/nope-signed-out-desktop-20990101T000000Z/states/0000000000000000`, `/snapshots/${ID}/states/not-a-state-id`, "/snapshots/..%2Fx/states/0000000000000000"]) {
       expect((await raw({ path: p })).status, p).toBe(404);
     }
   });

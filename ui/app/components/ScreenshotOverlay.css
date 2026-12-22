@@ -16,7 +16,18 @@
   .state-detail { grid-template-columns: minmax(0, 1fr); }
 }
 
-.state-title { text-transform: none; overflow-wrap: anywhere; }
+/* fix-round-2-judged: the route breaks after a "/" (RouteText puts a <wbr> after each). overflow-wrap:
+   anywhere breaks inside a segment only when the line has no other break point, so a segment is cut only
+   when it is longer than a whole line (on the fixture's 112-character segment, under 1101 px), rather than
+   widen the page. At every width the title leads and the route sits on its own line in mono (addendum
+   4.1's phone layout, now also from 721 px), so the title line holds the human title. */
+.state-title { text-transform: none; overflow-wrap: anywhere; min-width: 0; }
+@media (min-width: 721px) {
+  .state-title { display: flex; flex-direction: column; gap: 4px; flex-basis: 100%; }
+  .state-title-text { order: -1; }
+  .state-title-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .state-title-route { font-family: var(--font-mono); font-size: 0.95rem; font-weight: var(--font-weight-regular); line-height: 1.3; letter-spacing: 0; }
+}
 
 .shot-col, .side-col { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
 
@@ -85,7 +96,8 @@
   /* room for the tags of boxes at the very top of the page */
   padding-top: 1.1rem;
 }
-.shot-frame { position: relative; }
+/* A flat fill holds the image's reserved box while it loads (drift-skeletons-error); the image covers it. */
+.shot-frame { position: relative; background: var(--paper); }
 .shot-frame img { display: block; height: auto; }
 .shot-frame.zoom-fit { width: 100%; }
 .shot-frame.zoom-fit img { width: 100%; }
@@ -193,8 +205,11 @@
 .state-facts dd { margin: 0; overflow-wrap: anywhere; }
 .state-facts ul { margin: 0; padding-left: 1.1rem; }
 
-@media (max-width: 720px) {
-  .item-ref, .ov-layer-toggle { min-height: 2.75rem; }
+/* Target sizes (mobile-state-detail): at 720 px and under, or with a coarse pointer. The list's reference
+   button is the mirror the overlay boxes are measured through (check 2, rule equivalent). */
+@media (max-width: 720px), (pointer: coarse) {
+  .item-ref { min-width: 2.75rem; min-height: 2.75rem; }
+  .ov-layer-toggle { min-height: 2.75rem; }
 }
 
 /* The viewport switcher's slot (ui-viewport-switcher fills it); takes no room while empty. */
@@ -212,3 +227,127 @@
   .ov-layer-toggle:has(:is([data-layer-toggle="findings"], [data-layer-toggle="judgement"])) { min-width: 2.75rem; min-height: 2.75rem; }
 }
 .state-judgement { overflow-wrap: anywhere; }
+
+/* ---------- phone, tablet and the full-screen viewer (mobile-state-detail; mobile addendum 4) ----------
+   Phone layout: (max-width: 720px), any pointer. Tablet layout: (min-width: 721px) and (max-width: 1100px).
+   The preview (cut at the fold, "Open full screen" under it, zoom in the viewer) shows in both: at the
+   tablet too the page is the only vertical scroll owner, so a drag on the screenshot moves the page
+   (integration-fixes-2: addendum 2.2 and the story's AC1 win over 4.2's 80vh region).
+   Nothing here moves: the viewer opens and closes at once, and no scroll is smooth. */
+
+.state-title-sep { white-space: pre; }
+.shot-crop { position: relative; }
+.shot-crop-size, .ov-fold-edge, .ov-open { display: none; }
+
+@media (max-width: 720px) {
+  /* The h1: the title first, in the display face at 1rem, then the route on its own line in mono. */
+  /* fix-round-2-judged: a long route now breaks after a "/" first, which can take one more line than a
+     break anywhere did, so the gap is 2px (check 11: 337.7 px of 337.6 at 390 with 4px). */
+  .state-title { display: flex; flex-direction: column; gap: 2px; flex-basis: 100%; font-size: 1rem; line-height: 1.25; }
+  .state-title-text { order: -1; }
+  .state-title-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .state-title-route { font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.25; letter-spacing: 0; overflow-wrap: anywhere; }
+  /* Less chrome above the verdict (VQM-07, integration-fixes-4; chrome_max_fraction_phone 0.40 kept): the
+     status row (coverage, state id) and Compare viewports share one row when they fit (they do at 390 on
+     the fixture), with 8px gaps, and the verdict sits 8px under it. Nothing is hidden and nothing moves. */
+  .title-row:has(> .state-title) { gap: var(--space-2); }
+  .title-row:has(> .state-title) + .view-verdict { margin-top: var(--space-2); }
+
+  .items-scroll { max-height: none; overflow: visible; }
+}
+
+@media (max-width: 1100px) {
+  /* One scroll owner: the screenshot region and the items list stop scrolling on their own (at the
+     tablet the items table may still scroll sideways). */
+  .shot-col .shot-scroll { max-height: none; overflow: visible; padding-top: 0; }
+  .items-scroll { max-height: none; }
+
+  /* The preview: fit width, cut at the fold. The SVG holds the cut's height; the frame lies over it. */
+  .shot-col .shot-frame { width: 100%; }
+  .shot-col .shot-frame img { width: 100%; max-width: 100%; }
+  .shot-crop[data-cropped] { overflow: clip; }
+  .shot-crop[data-cropped] > .shot-crop-size { display: block; width: 100%; height: auto; }
+  .shot-crop[data-cropped] > .shot-frame { position: absolute; top: 0; left: 0; }
+  .shot-crop[data-cropped] .ov-fold,
+  .shot-crop[data-cropped] :is(.ov-box, .ov-tag)[data-below-crop] { display: none; }
+  /* The fold is the preview's bottom edge: the dashed line, its tag just above it. */
+  .ov-fold-edge {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 0;
+    border-top: 2px dashed var(--ov-ink);
+    box-shadow: 0 -1px 0 var(--ov-halo), 0 1px 0 var(--ov-halo);
+    pointer-events: none;
+  }
+  .shot-crop[data-cropped] > .ov-fold-edge { display: block; }
+  .ov-fold-edge .ov-fold-tag { top: auto; bottom: 2px; white-space: normal; max-width: 100%; }
+  .shot-col .shot-missing[data-no-screenshot] { aspect-ratio: 16 / 9; display: flex; align-items: center; }
+
+  /* Zoom lives in the viewer; "Open full screen" follows the preview. */
+  .shot-col .ov-toolbar .ov-view { display: none; }
+  .ov-open-preview { display: inline-flex; align-items: center; align-self: flex-start; }
+}
+
+@media (max-width: 720px) {
+  /* Items: two-line rows (ref, kind and where; then the item and its link target). The header row stays
+     in the tree, out of sight, so every value keeps its column name. */
+  .items-table, .items-table tbody { display: block; width: 100%; }
+  .items-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .items-table tbody tr {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 0.15rem 0.6rem;
+    align-items: center;
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid var(--hair);
+  }
+  .items-table tbody td { display: block; padding: 0; border: 0; min-width: 0; }
+  .items-table tbody td:first-child { grid-column: 1; grid-row: 1 / span 3; align-self: start; }
+  .items-table tbody td:nth-child(2) { grid-column: 2; grid-row: 1; }
+  .items-table tbody td:nth-child(3) { grid-column: 2 / -1; grid-row: 2; }
+  .items-table tbody td:nth-child(4) { grid-column: 3; grid-row: 1; color: var(--steel-text); }
+  .items-table tbody td:nth-child(5) { grid-column: 2 / -1; grid-row: 3; }
+  .items-table tbody td:nth-child(5):empty { display: none; }
+  .items-table tbody tr[aria-current="true"] { background: var(--verdigris-soft); }
+}
+
+/* The viewer: a modal dialog over the whole screen, its own scroll owner while open. */
+.viewer-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--paper);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+.viewer-dialog::backdrop { background: var(--paper); }
+html:has(.viewer-dialog[open]) { overflow: hidden; }
+.viewer-body { display: flex; flex-direction: column; gap: 0.5rem; height: 100%; padding: 0.5rem 0.75rem; box-sizing: border-box; }
+.viewer-head { display: flex; align-items: center; gap: 0.6rem; }
+.viewer-title { flex: 1; min-width: 0; margin: 0; font-family: var(--font-mono); font-size: 0.8rem; font-weight: normal; line-height: 1.25; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
+.viewer-close { flex: none; min-width: 2.75rem; min-height: 2.75rem; }
+.viewer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.viewer-tools .ov-view { margin-left: 0; }
+.viewer-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.viewer-step { min-width: 2.75rem; min-height: 2.75rem; }
+.viewer-count { font-family: var(--font-mono); font-size: 0.85rem; }
+.viewer-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--hair);
+  background: var(--paper-raised);
+  padding-top: 1.1rem;
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .viewer-dialog .btn { min-height: 2.75rem; min-width: 2.75rem; }
+}

@@ -7,7 +7,9 @@
 //            (pickers are found on the page, not listed in C1). Sizes: C9 check_sizes check-1.
 //   check 7  axe with the WCAG 2.2 AA tag (helpers.ts AXE_TAGS_WCAG22), in light and in dark. C9 is
 //            silent: every size the entry lists. Geometry does not change with the colour scheme, so only
-//            this check runs twice.
+//            this check runs twice. axe's target-size rule honours the view's declared `equivalent`
+//            exceptions (C1), as WCAG 2.5.8 allows: a box measured through its mirror is not a violation
+//            while the mirror is rendered and passes the rule itself (exceptEquivalents below).
 //   check 8  no console error, no page error, no failed request and no subresource answering 400 or more
 //            (the document's own status belongs to the page state: not-found answers 404). Sizes: every
 //            size the entry lists.
@@ -122,13 +124,64 @@ async function check1(page: Page, base: string, ps: PageState, notes: string[]):
   return problems;
 }
 
-/** Check 7 on one page state: the violations per scheme. */
-async function check7(page: Page, base: string, ps: PageState, out: Record<Scheme, string[]>): Promise<void> {
+/** An `equivalent` exception of the view's entry (C1): `selector` is measured through `mirror`. */
+type Equivalent = { selector: string; mirror: string };
+
+/**
+ * WCAG 2.5.8's Equivalent exception, applied to axe's target-size rule (integration-fixes-2): a node that
+ * matches (or sits inside) the selector of one of the view's declared `equivalent` exceptions is not a
+ * violation when the mirror matches at least one rendered element and no mirror element is itself a
+ * target-size violation in the same run. Every other rule, and every node outside a declared selector, is
+ * left as axe reports it. Nodes whose target cannot be found again are kept. Returns the nodes excepted.
+ */
+export async function exceptEquivalents(page: Page, violations: { id: string; nodes: string[] }[], equivalents: readonly Equivalent[]): Promise<{ violations: { id: string; nodes: string[] }[]; excepted: string[] }> {
+  const ts = violations.find((v) => v.id === "target-size");
+  if (!ts || equivalents.length === 0) return { violations, excepted: [] };
+  const keep = await page.evaluate(({ nodes, eqs }) => {
+    const find = (t: string): Element | null => { try { return document.querySelector(t); } catch { return null; } };
+    const flagged = nodes.map(find);
+    const usable = eqs.filter((q) => {
+      const mirrors = [...document.querySelectorAll(q.mirror)].filter((m) => m.getClientRects().length > 0);
+      return mirrors.length > 0 && !flagged.some((f) => f !== null && mirrors.includes(f));
+    });
+    return flagged.map((el) => el === null || !usable.some((q) => el.matches(q.selector) || el.closest(q.selector) !== null));
+  }, { nodes: ts.nodes, eqs: [...equivalents] });
+  const kept = ts.nodes.filter((_, i) => keep[i]);
+  const excepted = ts.nodes.filter((_, i) => !keep[i]);
+  const rest = violations.filter((v) => v !== ts);
+  return { violations: kept.length > 0 ? [...rest, { id: ts.id, nodes: kept }] : rest, excepted };
+}
+
+/**
+ * What check 7 scans on a guide view (integration-fixes-6): the guide card and whatever else the guide client
+ * puts on the host page, read from the client's own list of its UI (OWN_UI in src/guide-client/guide.js), so
+ * the two cannot drift apart. The host page around the card is the fixture app, not Ariadne: its nav links,
+ * menu button and missing html lang are not what the guide-card check is about. Route views scan the whole page.
+ */
+export function guideScope(source = fs.readFileSync(path.resolve(__dirname, "..", "..", "..", "src", "guide-client", "guide.js"), "utf8")): string[] {
+  const m = /var OWN_UI = \[(.*)\];/.exec(source);
+  const list = m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : [];
+  if (list.length === 0) throw new Error("src/guide-client/guide.js names no OWN_UI list: the guide card's scan scope is unknown");
+  return list;
+}
+
+/** Check 7 on one page state: the violations per scheme, after the view's declared equivalents. `scope` limits the scan (guideScope). */
+async function check7(page: Page, base: string, ps: PageState, out: Record<Scheme, string[]>, equivalents: readonly Equivalent[], notes: string[], scope?: readonly string[]): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
   await open(page, base, ps);
+  if (scope) {
+    // axe refuses an include context that matches nothing; say what is missing instead.
+    const found = await page.evaluate((sels) => sels.some((sel) => document.querySelector(sel) !== null), [...scope]);
+    if (!found) {
+      for (const scheme of SCHEMES) out[scheme].push(`${ps.name}: nothing on the page matches ${scope.join(", ")}, so there is nothing to scan`);
+      return;
+    }
+  }
   for (const scheme of SCHEMES) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const v of await axe(page, AXE_TAGS_WCAG22)) out[scheme].push(`${ps.name}: ${v.id} at ${v.nodes.slice(0, 3).join(", ")}${v.nodes.length > 3 ? ` (+${v.nodes.length - 3})` : ""}`);
+    const { violations, excepted } = await exceptEquivalents(page, await axe(page, AXE_TAGS_WCAG22, scope), equivalents);
+    if (excepted.length > 0) notes.push(`${ps.name} (${scheme}): ${excepted.length} target-size node(s) excepted through a declared equivalent`);
+    for (const v of violations) out[scheme].push(`${ps.name}: ${v.id} at ${v.nodes.slice(0, 3).join(", ")}${v.nodes.length > 3 ? ` (+${v.nodes.length - 3})` : ""}`);
   }
   await page.emulateMedia({ colorScheme: "light" });
 }
@@ -221,7 +274,12 @@ for (const view of inputs.views) {
           confirm(r, null);
         } else if (n === 7) {
           const found: Record<Scheme, string[]> = { light: [], dark: [] };
-          for (const ps of states) await check7(page, base, ps, found);
+          const equivalents = view.exceptions.filter((e) => e.rule === "equivalent").map((e) => ({ selector: e.selector, mirror: e.mirror }));
+          const notes: string[] = [];
+          const scope = view.kind === "guide" ? guideScope() : undefined;
+          if (scope) testInfo.annotations.push({ type: "scope", description: `axe scans ${scope.join(", ")} only (the guide's own UI; the host page is the fixture app)` });
+          for (const ps of states) await check7(page, base, ps, found, equivalents, notes, scope);
+          for (const note of notes) testInfo.annotations.push({ type: "equivalent", description: note });
           const errors: string[] = [];
           for (const scheme of SCHEMES) {
             try {
@@ -403,5 +461,28 @@ test.describe("C8 rule and null thresholds (unit)", { tag: "@desktop" }, () => {
       expect.stringMatching(/set\.check-8\.json: fix_story "some-other-story" is not a Step 6 story or intake/),
       expect.stringMatching(/features\.check-1\.json: only check 7 depends on the colour scheme/),
     ]));
+  });
+
+  test("guide-card check 7 scans the guide's own UI: a violation in the card is caught, the host page's are not", async ({ page }) => {
+    const scope = guideScope();
+    expect(scope).toEqual(['[data-ariadne-guide]', ".driver-popover", ".driver-overlay"]);
+    expect(() => guideScope("var nothing = [];")).toThrow(/names no OWN_UI list/);
+    // A host page with the faults the fixture app has (no html lang, small nav links, an unnamed menu
+    // button), and a guide card with a planted fault of its own: a button with no name.
+    const host = (card: string) => `<!doctype html><html><head><title>host</title></head><body>
+      <nav><a href="#a" style="font-size:8px">a</a><a href="#b" style="font-size:8px">b</a><button id="menu-btn" style="width:8px;height:8px"></button></nav>
+      <main><h1>Host</h1></main>${card}</body></html>`;
+    const card = (button: string) => `<div data-ariadne-guide="ring"></div><div data-ariadne-guide="card" role="dialog" aria-label="Guide">
+      <div>Step 1 of 2</div><div>Open the menu</div>${button}</div>`;
+    await page.setContent(host(card('<button type="button"></button>')));
+    const whole = (await axe(page, AXE_TAGS_WCAG22)).map((v) => v.id);
+    expect(whole, "control: the whole page shows the host's faults").toEqual(expect.arrayContaining(["html-has-lang", "button-name"]));
+    const scoped = await axe(page, AXE_TAGS_WCAG22, scope);
+    expect(scoped.map((v) => v.id), "scoped: the card's own fault").toEqual(["button-name"]);
+    expect(scoped[0].nodes, "scoped: one node").toHaveLength(1);
+    const inCard = await page.evaluate((sel) => document.querySelector(sel)?.closest('[data-ariadne-guide="card"]') != null, scoped[0].nodes[0]);
+    expect(inCard, `scoped: the flagged node ${scoped[0].nodes[0]} is the card's button, not #menu-btn`).toBe(true);
+    await page.setContent(host(card('<button type="button">Next</button>')));
+    expect(await axe(page, AXE_TAGS_WCAG22, scope), "scoped, the card fixed: nothing left, the host's faults are out of scope").toEqual([]);
   });
 });

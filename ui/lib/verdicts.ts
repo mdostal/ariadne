@@ -14,6 +14,12 @@ export interface Part {
   text: string;
   strong?: boolean;
   mono?: boolean;
+  /**
+   * A route list (fix-round-2-judged): `text` is the words the sentence reads ("/a, /b, /c and 2 more"),
+   * `routes` every distinct route it stands for and `name` what they are ("Dead-end routes"). The page
+   * caps the words to one line and lists every route behind a disclosure.
+   */
+  list?: { name: string; routes: string[] };
 }
 
 export interface Verdict {
@@ -149,9 +155,15 @@ export function stateName(x: Pick<GraphVerdictNode, "route" | "start">): string 
 
 /** The distinct routes of `indexes`, in order, as words ("/about and /pricing"; past 3, "/a, /b, /c and 2 more"). */
 function routeWords(nodes: readonly GraphVerdictNode[], indexes: readonly number[]): string {
-  const routes = [...new Set(indexes.map((i) => nodes[i].route || "(no route)"))];
+  const routes = routesOf(nodes, indexes);
   return routes.length > 3 ? `${routes.slice(0, 3).join(", ")} and ${n(routes.length - 3)} more` : listWords(routes);
 }
+const routesOf = (nodes: readonly GraphVerdictNode[], indexes: readonly number[]): string[] => [...new Set(indexes.map((i) => nodes[i].route || "(no route)"))];
+/** A route-list part: the words of routeWords, with every route and the list's name for the page's disclosure. */
+const routeList = (nodes: readonly GraphVerdictNode[], indexes: readonly number[], name: string): Part => ({
+  text: routeWords(nodes, indexes),
+  list: { name, routes: routesOf(nodes, indexes) },
+});
 
 export function graphVerdict(nodes: readonly GraphVerdictNode[], edges: readonly GraphVerdictEdge[], previous: Previous | null = null): Verdict {
   const performed = edges.filter((e) => e.kind === "performed").length;
@@ -164,7 +176,7 @@ export function graphVerdict(nodes: readonly GraphVerdictNode[], edges: readonly
   const h = hotspots(nodes, edges);
   const parts: Part[] = [];
   if (h.deadEnds.length === 0) parts.push(t("No dead ends. "));
-  else parts.push(b(s(h.deadEnds.length, "dead end")), t(`: ${routeWords(nodes, h.deadEnds)}. `));
+  else parts.push(b(s(h.deadEnds.length, "dead end")), t(": "), routeList(nodes, h.deadEnds, "Dead-end routes"), t(". "));
   if (h.hub) {
     parts.push(m(stateName(nodes[h.hub.index])), t(` is the hub: ${n(h.hub.out)} of ${s(nodes.length, "state")} ${h.hub.out === 1 ? "is" : "are"} one click from it. `));
   } else {
@@ -176,7 +188,7 @@ export function graphVerdict(nodes: readonly GraphVerdictNode[], edges: readonly
     parts.push(t(`It is also reached from the most states, ${n(h.reached.from)}. `));
   }
   if (h.open.length > 0) {
-    parts.push(t(`The ${s(h.open.length, "state")} not fully explored, on ${routeWords(nodes, h.open)}, may hide links.`));
+    parts.push(t(`The ${s(h.open.length, "state")} not fully explored, on `), routeList(nodes, h.open, "Routes not fully explored"), t(", may hide links."));
   }
   const last = parts[parts.length - 1];
   parts[parts.length - 1] = { ...last, text: last.text.trimEnd() };

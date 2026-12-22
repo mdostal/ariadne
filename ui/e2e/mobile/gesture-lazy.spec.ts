@@ -76,8 +76,8 @@ const threshold = (name: string) => thresholdValue(inputs.thresholds, name);
 const PROJECT_SIZES = ["phone", "tablet", "tablet-landscape", "half-window", "reflow", "desktop"];
 
 /**
- * Where a gesture starts. The canvas is the map of app-graph; at 600 px and narrower its first view is the
- * routes drawing (RouteGraph, the canvas one Nodes switch away); the screenshot region is drawn by ScreenshotOverlay.
+ * Where a gesture starts. The canvas is the map of app-graph (in the phone layout, its Map pane: PANE_VISITS);
+ * the routes drawing (RouteGraph) shows when Nodes is Routes; the screenshot region is drawn by ScreenshotOverlay.
  */
 const STARTS = [
   { id: "canvas", label: "the graph canvas", selector: "[data-graph-canvas]" },
@@ -85,6 +85,12 @@ const STARTS = [
   { id: "screenshot", label: "the screenshot", selector: ".shot-scroll" },
 ] as const;
 type StartId = (typeof STARTS)[number]["id"];
+/**
+ * Views whose phone layout shows the gesture's start element in a second pane, named by a URL parameter:
+ * App graph's List / Map switch (mobile-app-graph; mobile addendum 3.1) hides the canvas in the default
+ * List pane, so check 5 also visits each page state with `pane=map`. Wider, `pane` changes nothing.
+ */
+export const PANE_VISITS: Record<string, string[]> = { "app-graph": ["pane=map"] };
 /** The views the story names for the gesture (AC2): at least one static page state must show this start element. */
 const REQUIRED_START: Record<string, StartId[]> = { "app-graph": ["canvas", "routes"], "state-detail": ["screenshot"] };
 /** The images check 6 judges. */
@@ -243,8 +249,13 @@ async function gesture(page: Page, cdp: CDPSession, el: Locator, what: string): 
 interface ImageBox { src: string; loading: string | null; w: number; h: number; top: number }
 
 /** Every check-6 image of the page: its src, loading attribute, box and the distance of its top below the viewport (at scroll 0). */
+/**
+ * The check-6 images the page renders. An image under a display: none ancestor is never in view, so a lazy
+ * one is never fetched (Viewport compare renders every member and hides those past the three shown at
+ * 1100 px and under, mobile addendum 8.1); it is not measured.
+ */
 function images(page: Page): Promise<ImageBox[]> {
-  return page.evaluate((sel) => [...document.querySelectorAll<HTMLImageElement>(sel)].map((img) => {
+  return page.evaluate((sel) => [...document.querySelectorAll<HTMLImageElement>(sel)].filter((img) => img.getClientRects().length > 0).map((img) => {
     const r = img.getBoundingClientRect();
     return { src: img.src, loading: img.getAttribute("loading"), w: r.width, h: r.height, top: r.top + window.scrollY - window.innerHeight };
   }), CHECK6_IMAGES);
@@ -290,11 +301,11 @@ async function check6AttrRatio(page: Page, base: string, ps: PageState, gate: { 
   if (empty.length > 0) problems.push(`${ps.name}: ${empty.length} placeholder(s) are empty before the image arrives (${empty.slice(0, 3).map((b) => `${short(b.src)} ${Math.round(b.w)}x${Math.round(b.h)}`).join(", ")})`);
   // Each image brought into view (a lazy one is then fetched) and decoded; a broken one is replaced by a
   // "no screenshot" note (ScreenshotThumb, ScreenshotOverlay) and has no final box to compare.
-  const count = await page.locator(CHECK6_IMAGES).count();
+  const count = before.length;
   for (let i = 0; i < count; i++) {
     // complete: decoded, or broken; an image that is gone was replaced by its note.
     const done = () => page.evaluate(([sel, k]) => {
-      const img = document.querySelectorAll<HTMLImageElement>(sel)[k];
+      const img = [...document.querySelectorAll<HTMLImageElement>(sel)].filter((x) => x.getClientRects().length > 0)[k];
       if (!img) return true;
       img.scrollIntoView({ block: "nearest", behavior: "instant" });
       return img.complete;
@@ -401,7 +412,8 @@ for (const view of inputs.views) {
           const problems: string[] = [];
           const found = new Set<StartId>();
           const r = await known.run(run, async () => {
-            for (const ps of states) {
+            const visits = states.flatMap((ps) => [ps, ...(PANE_VISITS[view.id] ?? []).map((q) => ({ ...ps, name: `${ps.name} (${q})`, path: `${ps.path}${ps.path.includes("?") ? "&" : "?"}${q}` }))]);
+            for (const ps of visits) {
               await open(page, base, ps);
               if (counted) {
                 const owners = await scrollOwners(page);

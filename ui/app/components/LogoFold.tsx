@@ -1,7 +1,7 @@
 "use client";
 // The logo fold (.pHive/brand/logo/ariadne-fold.html): a tangle of lines folds into the letter A and the
 // thread. It plays once, on the first-run home only (no crawl sets yet), when the page loads; the owner's
-// pass-1 brief allows exactly that one exception to "nothing animates beyond the progress bar". Under
+// pass-1 brief allows exactly that one exception to "nothing animates beyond the progress bar" (since 2026-12-19, to the motion budget of app/motion.css). Under
 // prefers-reduced-motion it does not play: it draws the last frame at once. The motion is a
 // requestAnimationFrame loop that sets SVG attributes for 2.8 s and stops; no CSS animation, no inline
 // style. test/ui-fold-guard.test.ts keeps it the only such loop in ui/app and on the home page only.

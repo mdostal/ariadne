@@ -1,0 +1,132 @@
+id: motion-panel
+epic: motion-grading
+title: >-
+  The motion panel (advisory, bring your own key): 30 default judges or the user's own, numbers-free prompts, the
+  user's spend limit, motion-panel.json shown beside findings
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S6
+depends_on:
+- motion-panel-simman-fit
+- motion-ui-panels
+metric:
+  applies: true
+  name: motion.panel.usd_per_run
+  direction: down
+  unit: USD
+  baseline: 1.61
+  target: at or under 1.61 for 12 probes x 30 judges
+  window: first two runs
+  source:
+    kind: manual
+    ref: motion ledger file settle lines
+  verify_at: test
+  owner: tester
+description: >-
+  Design discussion 3.8 (rev 3: owner decision 2026-12-19, the panel sits separate and runs on the user's own API
+  key). `ariadne motion panel` is a separate, opt-in command. The key is the user's own: read from the environment
+  variable named by motion.panel.keyEnv (default ANTHROPIC_API_KEY) or a key file, held only in the child process
+  env, never logged or written; Ariadne ships no key and spends nothing of its own. Spend is the user's: motion.panel.maxUsd
+  is required to run (no default), with a per-call cap, the ledger module with its own file and kind motion-panel,
+  reserved per session. Judges: scenarios/motion/judges.yaml ships 30 default judges in 6 cohorts (from the ariadne-ui-overhaul
+  personas-30 list); motion.panel.judges points at the user's own file instead, validated by the same strict reader.
+  Runner: the built-in runner per panel-runner.md (frames and probe context only, the unseen conditions named, a
+  cached shared prefix), or motion.panel.command, the user's own program, which receives the frames and context
+  as JSON on stdin and must write motion-panel.json in the published schema. Output motion-panel.json (advisory),
+  shown in the Motion (beta) panel as "advisory (motion panel)", never changing a finding. Never part of npm test
+  or CI. For Ariadne's own runs the key comes from Portunus into the same env variable.
+acceptance_criteria:
+- >-
+  Given no key in the configured variable, when the panel starts, then it exits with a skip reason naming the variable
+  and writes nothing
+- 'Given no motion.panel.maxUsd, when the panel starts, then it refuses: the user sets their own limit'
+- >-
+  Given a session whose estimate exceeds the user's remaining limit, when it starts, then it refuses before any
+  call
+- >-
+  Given motion.panel.judges naming the user's own judges file, when the panel runs, then those judges are used,
+  and a malformed file is refused before any call
+- >-
+  Given motion.panel.command, when the panel runs, then the command gets the frames and context on stdin and its
+  output is accepted only if it parses as motion-panel.json
+- >-
+  Given a finished panel, when motion-panel.json is read, then each probe has a mean, cohort means, too_much/too_slow/too_subtle
+  counts and notes, and the UI labels it advisory
+- >-
+  Given the prompt sent, when inspected in a test with a stub, then it contains no measured numbers and names the
+  unseen conditions
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: ui-design
+  description: >-
+    Delegate to /design for wireframes (atomic external call; see skills/design/SKILL.md). Beta label, still filmstrip,
+    fits the UI motion guard.
+  agent: ui-designer
+  delegates_to: design
+  depends_on:
+  - behavior-spec
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - ui-design
+  inputs:
+  - source: step_output
+    step: ui-design
+    key: wireframe_brief
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: scripts/ui-quality/judge-session.ts
+    purpose: Child-env-only key handling; copy its pattern, reading the user's variable instead of Portunus
+  - path: scripts/ui-quality/ledger.ts
+    purpose: Reserve and settle per session
+  - path: /pantheon/scratch/ariadne/motion-passes/tools/panel.mjs
+    purpose: The prototype panel (shared cached prefix, aggregation)
+cross_cutting:
+- concern: ui-sandbox-only
+  action: No key in the sandbox; the panel runs outside it on stored frames
+- concern: documentation
+  action: >-
+    docs/motion.md panel section: advisory, bring your own key and limit, your own judges or command, cost, how
+    to run
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S6; depends_on ['motion-panel-simman-fit', 'motion-ui-panels']

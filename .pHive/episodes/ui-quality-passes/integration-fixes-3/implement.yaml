@@ -1,0 +1,49 @@
+step_id: implement
+status: done
+timestamp: "2026-12-20T23:50:00Z"
+lane: uqf1 (branch uqf/lane1), wave 5, from 12282b9
+spec: the orchestrator's five-item list (no story yaml)
+commits:
+  - 44d127e shell spec: opened View options never widens the page at 320, 390 and 768
+  - b626622 View options wraps inside the screen when opened (VQM-01, 04, 05, 06)
+  - f16ab82 a failed job with an unknown error code no longer breaks its page
+  - e054269 t-047 graph test: a fixture of crawl density, and an honest timeout
+  - bc097cd scripts/perf/README.md lists wait-measure.mjs and the perf-baseline scripts
+  - 4f93928 jobs spec: the unknown-code test checks the job page only
+what_changed:
+  - "1-2. Cause: .view-options is a flex item of its bar, whose automatic minimum width is its content's
+    min-content, so opening it widened the page (App graph 1267 px at 390 and 320; States table, Flows table
+    ?view=all and Viewport compare 374 px at 320). globals.css (<=720): .view-options, each child of
+    .view-options-body and its selects, buttons and labels take min-width 0 / max-width 100%. graph.css: the
+    Explore groups (fieldsets keep a min-content minimum) narrow too and the radio groups wrap. GraphFilters
+    and GraphColorControls markup unchanged."
+  - "3. The product is not slow at real densities; the test's fixture was. Its 4,001 inferred edges sat on 25
+    ordered pairs of 5 states (160 each, 800 loops). Production build, desktop: that fixture's toggle froze
+    the page 20.8 s (full run, load 9-16) to 33.5 s (load 52); 4,001 inferred edges over 70 states (one per
+    pair) toggle in 3.1-3.5 s and over 400 states (flayr's ~10 a state) in 2.3 s (load 46-52). origin/dev
+    counted inferred edges in the 4,000 cap, so such a graph was 'too large' and never drawn. Fixture now 70
+    states; timeout 90 s. Not done: Cytoscape with many parallel edges between one pair is still slow; a real
+    graph like that would freeze the toggle (intake if it matters)."
+  - "4. ui/lib/job-messages.ts errorText(code): known code -> its text; none -> internal; otherwise
+    'Job failed with error code <code>' (slug codes only, else 'an unrecognised error'), copy-log action,
+    never error.message. Used by jobLabel, JobProgress (status and cancel error), /progress end text,
+    ProgressLive and JobCancel cancel errors, and the inbox. errors.spec.ts now provokes the route error with
+    a snapshot folder holding only scores.json (/snapshots/<id>/states throws an uncaught NotFoundError from
+    loadRunQuality); no list shows that folder."
+  - "5. scripts/perf/README.md: a table of the scripts added after the audit, with wait-measure.mjs."
+tests:
+  - "Before/after on sandbox look builds: shell.all.view-options-open-no-sideways at 44d127e (test only)
+    phone FAILED (app-graph at 320: 1267 > 320), tablet passed; at b626622 phone and tablet passed."
+  - "Mobile specs on a look instance of 4f93928 (phone, tablet, reflow, half-window): shell, app-graph,
+    states-table, flows-table, viewport-compare 187 passed, 1 skipped. geometry + polish 236 passed, 2 failed:
+    polish.pressed-state 'a toggle that is on' at tablet and polish.hover-portunus at half-window; both fail the
+    same way on a build of the base 12282b9, so not from this lane."
+  - "e2e (main suite): run 1 graph, jobs, errors, inbox, progress 86/87 (the new jobs test's inbox check: the
+    job was folded off the inbox; removed in 4f93928). Run 2 graph + jobs 57/57. graph.spec.ts fully twice:
+    39/39 and 39/39. Instrumented run with the old fixture: the toggle took 23 s, one long task of 20.8 s."
+  - "unit: test/ui-job-error-text.test.ts 3/3 (fails before: no errorText export); guards ui-*guard* 21/21
+    with it; ui-graph-color-filter, ui-states-columns, ui-sandbox-config 68/68. typecheck root and ui clean."
+known_failure_files: none deleted or added
+left_for_later:
+  - "Cytoscape is slow with hundreds of parallel edges between one pair of states (see 3)."
+  - "Curves select text is cut at 320 inside View options (the select narrows to fit; nothing scrolls)."

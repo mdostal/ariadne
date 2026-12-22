@@ -1,0 +1,68 @@
+step_id: implement
+story: mobile-app-graph
+status: done
+timestamp: "2026-12-20T23:30:00Z"
+lane: uqf1 (branch uqf/lane1)
+what_changed:
+  - "page.tsx: `pane` (list / map, ui/lib/graph-view.ts asPane; absent or unknown is list, never echoed),
+    documented in the header. The identity line moves into AppGraph's View options. The verdict renders twice
+    from the same data: .graph-verdict-wide above the graph from 721 px, and the List pane's copy on a phone
+    (CSS shows one), so the list starts on the first screen. The curves-failed notice carries
+    data-page-state."
+  - "AppGraph.tsx: the controls panel is section.context-bar with the shared details.view-options (summary:
+    colour by, scope, showing k of n; 'not measured' when unmeasured); hotspots, inferred toggle and the
+    Explore fold sit in its body. A List / Map nav (aria-label 'Graph pane', links keep every parameter,
+    aria-current + check icon) shows in the phone layout only. A map toolbar above the canvas: Explore map
+    (pointer: coarse only, aria-pressed, check icon, polite status line), Fit, zoom in, zoom out (cy.zoom,
+    no animation). With a coarse pointer and Explore off, Cytoscape's user pan/zoom are off and a capture
+    listener keeps touchstart from Cytoscape, so a drag on the canvas scrolls the page; taps still select
+    through the compatibility click. Explore ends on a second press, Escape in the map pane, a pane switch
+    or leaving. The canvas is laid out when first shown (data-layout 'idle' in the List pane). Phone list:
+    first 50 matches, 'Show 50 more · n left' / 'Show n more', focus on the first new row; a selected row's
+    details render inline as the next list item; in the Map pane they sit under the map. Clear filters in
+    the List pane on no match. New probe data-user-pan."
+  - "Removed pass 2/3's width defaults that conflict with the addendum: the Routes graph is no longer the
+    default at 600 px and under (it shows when chosen, in the Map pane), and the canvas is no longer first at
+    900 px and under (721-1100 px is the two-column tablet layout)."
+  - "graph.css: tablet rule written as (min-width: 721px) and (max-width: 1100px); phone rules (one pane,
+    no inner list scroll, canvas 60svh, 8 px region gaps, summary on two lines, Explore's controls flattened
+    into View options under @supports); target-size rules (44 px fields, radios, Explore summary, 8 px
+    between list rows and beside the explainer)."
+  - "C1 app-graph.yaml: primary '.notice[data-page-state], .graph-columns' (addendum 2.3); exception unchanged."
+  - "Out of files_to_modify (needed for the story's own checks): ui/e2e/mobile/gesture-lazy.spec.ts gains
+    PANE_VISITS so check 5 also visits app-graph with pane=map (the canvas lives in the Map pane, so the
+    List default has no gesture start); ui/e2e/a11y-tree/snapshots/app-graph.aria.yml (desktop tree: the
+    View options group, the map toolbar)."
+tests:
+  - "npm run typecheck and ui tsc: exit 0"
+  - "node --test test/ui-*guard*.test.ts test/ui-quality-manifest.test.ts: 75/75 pass"
+  - "node --test ui-graph-color-filter, ui-graph-view, ui-sandbox-config, ui-quality-thresholds,
+    ui-quality-scorecard, quality-triage, quality-findings, ui-verdicts: 170/170 pass"
+  - "sandbox (look instance, build 76a398a): ui/e2e/mobile/app-graph.spec.ts + geometry + sweep +
+    gesture-lazy for app-graph, all projects: 56/56 pass"
+  - "gesture-lazy app-graph check-5, --repeat-each=20 at phone and tablet: 40/40 pass"
+  - "a11y-tree app-graph at desktop: pass; perf graph-budget (graph-second-visit-layout-runs): pass"
+  - "existing suite graph.spec.ts + a11y-floor.spec.ts: 41/41 pass with the edge-cap test left out; the
+    t-047 test 'the 4,000-edge cap ... 4,001 inferred edges' times out at 30 s on the inferred toggle in
+    two runs, and fails the same way with the wave-1 tip's ui/app (2d954e4) at load ~55: pre-existing,
+    for triage, not this story."
+  - "full playwright.sandbox.config.ts run (look instance, build 76a398a): 588 passed, 34 skipped, 7 failed,
+    none in app-graph. 4 perf specs (read-cache, screenshot x2, states budget) need a perf-mode instance; 3 in
+    other lanes' views: states-table and viewport-compare desktop trees (thumbnail link names), flows-table
+    check-7 dark contrast on .row-sub."
+known_failure_files:
+  deleted: [geometry/app-graph.check-2.json, geometry/app-graph.check-11.json, gesture-lazy/app-graph.check-5.json]
+  added:
+    - "geometry/app-graph.check-9.json (half-window, fix_story intake): the fixed bottom bar over the last
+      56 px of the first screen, the same cause as the seven other views' check-9 files; the List pane now
+      puts a state row there."
+addendum_statements_not_met_as_written:
+  - "Partial page state: the addendum puts a partial notice under the snapshot tabs. Since pass 2 the
+    partial line is a fact of the verdict; on a phone it shows at the top of the List pane (primary
+    content), not above View options."
+  - "Hotspot chips (pass 2, not in the addendum) sit inside View options on a phone."
+  - "The breadcrumb is pass 3's Back link; the phone h1 still has the 1.5 line height (globals.css)."
+left_for_later:
+  - "RouteGraph.tsx's header comment still says it is the phone's default view (file not owned here)."
+  - "The 50-row bound and 'Show more' focus are asserted on the label function; the seed's largest graph has 20 states."
+  - "check 11 on the stale state at phone holds with about 1.4 px to spare at 0.40."

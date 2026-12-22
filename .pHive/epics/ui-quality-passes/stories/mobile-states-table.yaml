@@ -1,7 +1,7 @@
 id: mobile-states-table
 epic: ui-quality-passes
 title: "States table in the phone layout: ranked cards from one DOM, sort as a select, 44px rows on touch"
-status: pending
+status: partial
 complexity: medium
 methodology: bdd
 step: 6

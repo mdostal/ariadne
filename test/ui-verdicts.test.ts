@@ -76,6 +76,18 @@ test('graphVerdict: dead ends, hub, most reached, open states; facts; same data,
   assert.equal(graphVerdict([], []).sentence, 'This snapshot has no states.');
 });
 
+test('graphVerdict: route lists are parts of their own with every route, the sentence unchanged (fix-round-2-judged)', () => {
+  const routes = ['/a', '/b', '/c', '/d', '/e'];
+  const nodes = [node('/', { start: true, depth: 0 }), ...routes.map((r) => node(r, { deadEnd: true })), node('/p', { coverage: 'partial' })];
+  const edges: GraphVerdictEdge[] = routes.map((_, i) => ({ from: 0, to: i + 1, kind: 'performed' as const }));
+  const v = graphVerdict(nodes, edges);
+  assert.equal(v.sentence, '5 dead ends: /a, /b, /c and 2 more. / (start) is the hub: 5 of 7 states are one click from it. /a is reached from the most states, 1. The 1 state not fully explored, on /p, may hide links.');
+  const lists = v.parts.filter((p) => p.list);
+  assert.deepEqual(lists.map((p) => p.text), ['/a, /b, /c and 2 more', '/p']);
+  assert.deepEqual(lists.map((p) => p.list), [{ name: 'Dead-end routes', routes }, { name: 'Routes not fully explored', routes: ['/p'] }]);
+  assert.equal(v.parts.map((p) => p.text).join(''), v.sentence);
+});
+
 test('stateVerdict: controls, fold, quintile, risky', () => {
   const v = stateVerdict({ controls: 15, aboveFold: 11, quintile: 5, risky: 3, byKind: { link: 5, action: 6, input: 1 }, reachedFrom: 14, screens: 2.43 });
   assert.equal(v.sentence, "15 controls, 11 above the fold: quintile Q5 of this set's states. 3 risky controls were never pressed.");

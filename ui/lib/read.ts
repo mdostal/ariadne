@@ -7,8 +7,9 @@ import "server-only";
 //
 // Roots come from the environment through src/paths.ts (ARIADNE_HOME, ARIADNE_RUNS and
 // ARIADNE_CURVES_REPO, set by `ariadne ui` or the e2e, read at run time), never from a request:
-// nothing here takes a root or a path. Each call reads the files again (loadScores keeps a scored
-// result keyed by file content, src/read/scores.ts).
+// nothing here takes a root or a path. Each call opens and fstat-stamps the files again; a file whose
+// stamp has not changed (and had settled) is not read or parsed again, its cached result is used (the
+// read caches, src/read/index.ts header and src/read/scores.ts).
 import * as readLibrary from "@ariadne/read";
 import type {
   AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, FlowQuantiles, JobStatus, LeafQuantiles, LoadedScores, Overlay, QueueJob,

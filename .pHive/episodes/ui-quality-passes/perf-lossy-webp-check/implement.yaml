@@ -1,0 +1,85 @@
+step_id: implement
+status: done
+result: sent to triage
+timestamp: "2026-12-20T19:30:00Z"
+lane: uqf6 (branch uqf/lane6)
+commits:
+  - (this commit) scripts/perf/reencode.mjs --out option, README row, BDD spec, this record, story status
+artifacts:
+  - scripts/perf/reencode.mjs
+  - scripts/perf/README.md
+  - .pHive/epics/ui-quality-passes/specs/perf-lossy-webp-check.feature
+verdict: |
+  The mask check fails, so the quality-80 change does not ship. The overlay check holds. The trial
+  encoder change (quality: 80 in src/crawl/screenshot.ts) was reverted with git checkout; nothing under
+  src/, test/, docs/ or ui/ changed. t-051 stays inbox; .pHive/triage/queue.yaml is not edited.
+mask_check:
+  verdict: FAIL
+  how: "src/crawl/screenshot.ts quality 100 -> 80 in the working tree only; node --import tsx --test test/screenshot.test.ts, no assertion changed, no tolerance added."
+  totals: "31 tests, 25 pass, 6 fail"
+  named_tests:
+    - name: "AC4 [SEC MOD-6]: password fields are masked: by type, by autocomplete on a text field, and inside an iframe"
+      verdict: fail
+      decoded: ["#FE02FD", "#FF00FD", "#FF01FF"]
+      expected: ["#FF00FF", "#FF00FF", "#FF00FF"]
+    - name: "AC4: screenshots.maskSelectors and signature.ignoreSelectors are masked the same way"
+      verdict: fail
+      decoded: ["#FF01FF", "#FF01FF", "#FE01FF"]
+      expected: ["#FF00FF", "#FF00FF", "#FF00FF"]
+    - name: "[SEC MOD-6] a field the crawler typed into is masked until its document is replaced"
+      verdict: fail
+      decoded: "#FF01FF"
+      expected: "#FF00FF"
+    - name: "[SEC MOD-6] in Chromium: a password in a closed shadow root means no image; in an open root it is masked"
+      verdict: fail
+      decoded: ["#FF01FF"]
+      expected: ["#FF00FF"]
+  other_failures:
+    - "AC2 (test/screenshot.test.ts:205, 'quality 100 is lossless'): no VP8L chunk. Expected; it is the one assertion the ship branch would change."
+    - "AC3 'the high-contrast button on /about is where its box says': #010101 where #000000 is expected. Not a mask test, but the same one-step drift on a flat colour."
+  why: "Lossy WebP (VP8, YUV 4:2:0) moves flat colours by one or two steps per channel. Masks still cover the field, but they no longer decode to exactly MASK_COLOR, and the story forbids a tolerance."
+  crawl_safety: "AC7 and AC8 pass on the trial encoder and on the committed one."
+  note: "On the trial encoder the test process did not exit after its last test (about 10 minutes idle); I stopped my own test PID with SIGTERM and the summary printed. The committed encoder's run exited by itself in 168 s, so the hang follows the failing tests (their cleanup is skipped), not the encoder."
+overlay_check:
+  verdict: HOLDS
+  how: |
+    A scratch Playwright config (/pantheon/scratch/ariadne/lanes/uqf6/work/webp/pw-overlay.config.ts) that
+    reuses ui/playwright.config.ts with only state-detail.spec.ts, and a global setup that runs the usual
+    make-runs, then swaps every WebP in that run's own runs root (under the lane's TMPDIR) for its
+    reencode.mjs --out copy and checks each is lossy (VP8, no VP8L). 25 WebP swapped in 5 snapshots.
+  state_detail_spec: "17 passed (7.0 min), no assertion edited. Route serves the image, natural size = record, Controls overlay boxes and list render; axe 0."
+  overlay_test_ts: |
+    Run 1 (with test/ui-overlay-layer.test.ts): 23 of 24 pass; 1 fail 'AC5 + AC9 + [SEC MOD-9]: a priority
+    written mid-crawl re-scores at the next checkpoint ...' (156 s, load about 45-58, committed source, the
+    test reads no image). Run 2 (overlay.test.ts alone): 15 of 15 pass (849 s, load 41.8 at start).
+    ui-overlay-layer.test.ts 9 of 9. As the story notes, overlay.test.ts tests overlay.json and reads no
+    image, so the image side of this check rests on state-detail.spec.ts.
+bytes:
+  source: "test/screenshot.test.ts's default fixture crawl (same config), crawled at the committed encoder into scratch; 12 states, 10 WebP and 2 PNG (/tall, 20,124 px)."
+  webp_only: {images: 10, in_bytes: 321080, out_bytes: 107530, ratio: 0.335, mean_in: 32108, mean_out: 10753}
+  with_png_kept: {images: 12, ratio: 0.64, mean_in: 49396, mean_out: 31600, png_bytes: [135700, 135964]}
+  e2e_runs_root: "5 snapshots x 5 WebP: ratio 0.328 to 0.378, about 31 KB -> 11 KB per image."
+  audit: "B18 0.59 MB per image mean (real crawl); B19 0.29 on 20 real images. Fixture pages are small and plain, so per-image bytes are about 1/18 of the audit's; the WebP ratio 0.335 is close to 0.29."
+  metric: "crawl.screenshot_bytes_lossy_over_lossless not read: the story closes as sent to triage."
+seconds_per_shot:
+  - "committed (q100), test/screenshot.test.ts: 0.373 s (4.48 s over 12 shots), load 30.9 -> 19.1"
+  - "committed (q100), scratch fixture crawl: 0.273 s (3.27 s over 12 shots), load 49.1 -> 30.5"
+  - "trial (q80), test/screenshot.test.ts: 0.571 s (6.85 s over 12 shots), load 48.9 -> 52.5"
+  - "Different loads; no conclusion on time. No test asserts a wall time."
+checks_run:
+  - "test/screenshot.test.ts trial q80: 25/31 (above). Committed q100: 31/31."
+  - "ui/e2e/state-detail.spec.ts on re-encoded images: 17/17."
+  - "test/overlay.test.ts: run 1 14/15 (+ ui-overlay-layer 9/9), run 2 15/15."
+  - "test/ui-*guard*.test.ts: 18/18. Root typecheck: exit 0."
+  - "Full npm test not run (lane brief: touched files and guards only). test:ui not run (nothing shipped)."
+git_status_after: "No change under src/, test/, docs/ or ui/ (git status --porcelain shows only scripts/perf and .pHive)."
+script_change: |
+  reencode.mjs gains --out <dir>: each WebP written there as lossy WebP q=0.8 (mode 0600), each PNG copied
+  unchanged; it refuses an out folder that holds an input, so nothing is rewritten in place; it now also
+  prints mean bytes per image. Without --out it behaves as before.
+for_triage: |
+  t-051 evidence: lossy WebP q0.8 cuts fixture WebP bytes to 0.335 and overlays stay correct, but masked
+  points decode one or two steps off #FF00FF (values above), so exact-colour mask verification no longer
+  holds. Options for the next intake: verify masks before encoding (on the raw capture) and encode lossy
+  after; or verify with a tolerance in a separate, reviewed story (this story forbids it); or keep lossless.
+c8_files: none added or deleted

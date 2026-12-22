@@ -1,0 +1,95 @@
+id: motion-crawl-observation
+epic: motion-grading
+title: >-
+  Crawl observation: motion.observeCrawl records the animations real crawl presses start (declared timing only)
+  into motion-edges.json; motion-flight check
+status: backlog
+complexity: high
+methodology: bdd
+slice: S5
+depends_on:
+- motion-d22-contracts
+- motion-lab-fixtures
+metric:
+  applies: false
+  justification: >-
+    Observation plumbing inside the crawl; its guarantee is "no change to the map", proven by identity tests, rather
+    than a number that moves.
+description: >-
+  Design discussion 3.1 B. When motion.observeCrawl is true, Crawler.perform() attaches observation around presses
+  the crawler makes anyway: a CDP Animation.enable listener for animationStarted (no playback-rate change) plus,
+  after settle, the started animations' getTiming() and getKeyframes() read in an isolated world. It records declared
+  duration, delay, easing, properties and keyframe extents (translate, scale, opacity) per edge into motion-edges.json
+  (Q6, single writer: the crawler), atomically at checkpoints and on finish, preserved across --resume. No frames,
+  no new action, nothing in graph.json or CrawlStats (observation time is in Q6's own stats). Works signed-in. Add
+  motion-flight (advisory, minor): an opening element's declared translate over 160 px or scale under 0.5.
+acceptance_criteria:
+- >-
+  Given /v2/motion/dialog-open crawled with observeCrawl, when the crawl finishes, then motion-edges.json records
+  the 280 ms enter for that edge
+- >-
+  Given observeCrawl false, when the crawl runs, then no CDP Animation session is opened and the graph, signatures
+  and screenshots are byte-identical to before
+- >-
+  Given observeCrawl true, when compared with false on the fixture app, then graph.json and the state ids are identical
+- >-
+  Given a crawl resumed after a session limit, when it finishes, then motion-edges.json holds both sessions' records
+- Given a declared 400 px flight on a lab dialog, when the checks run, then motion-flight fires
+steps:
+- id: research
+  description: >-
+    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
+    dev.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit and push to the epic branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne
+  base: dev after feat/motion-passes merges
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium (CDP)
+    ui: Next.js review UI under ui/
+  key_files:
+  - path: src/crawler.ts
+    purpose: perform() at 4393 is the one place a control is pressed; settle at 3401; checkpoints
+  - path: src/crawl/quality-facts.ts
+    purpose: Crawler-written sibling artifact preserved across --resume
+cross_cutting:
+- concern: crawl-safety
+  action: 'No new action: observation only around existing presses'
+- concern: snapshot-schema-sync
+  action: motion-edges.json only; graph.json and CrawlStats untouched; a test proves byte identity
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
+    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
+    sets a check.
+- path: .pHive/epics/motion-grading/docs/vertical-plan.md
+  relevant_excerpt: Slice S5; depends_on ['motion-d22-contracts', 'motion-lab-fixtures']

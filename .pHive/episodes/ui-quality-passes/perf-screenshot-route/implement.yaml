@@ -1,0 +1,27 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-20T10:40:00Z"
+commits:
+  - "a2ed94f [perf-screenshot-route] t-038: one graph parse per snapshot behind the screenshot route; lazy compare thumbnails"
+changed:
+  - "src/read/screenshot.ts: screenshotPathsIn(root, snapshotId), a bounded (LRU 32) per-snapshot map state id -> stored screenshot path string, parsed once from the file readRun reads (graph.json, else checkpoint.json) and kept while that file's fstat stamp (descriptor from openIn) is unchanged and settled. Holds only stored strings. screenshotGraphParses counter exported for tests."
+  - "src/read/index.ts: screenshotPath() uses the lookup instead of loadGraph(); isStateId, isScreenshotPath, isFileIn, resolveIn and readScreenshotIn (openIn, fstat, sniff) run on every request. No export added."
+  - "ui/app/components/ScreenshotThumb.tsx: loading=\"lazy\" on the image; the SVG spacer still reserves the box. Checked in Chromium: a deferred lazy image reports complete=false, so the hydration broken-image check does not misfire; a failed lazy image still reaches onError."
+  - "Cache-Control unchanged (private, no-store); the route file is not edited."
+  - "test/read-screenshot.test.ts: refusal cases rerun on a warm lookup, plus 4 new cases (parse count, rewrite by rename and in place, unsettled file, checkpoint source, symlink swaps on a warm lookup)."
+  - "ui/e2e/perf/screenshot-budget.spec.ts (new), .pHive/epics/ui-quality-passes/specs/perf-screenshot-route.feature (new)."
+  - "Deleted ui/e2e/known-failures/gesture-lazy/viewport-compare.check-6.json."
+tests:
+  - "node:test read-screenshot.test.ts 9/9, read.test.ts + read-screenshot 53/53, guards pass; typecheck root and ui exit 0."
+  - "browser suite (test:e2e) viewport-compare, state-detail (header at :113 and hostile fixtures), headers, states-table, sets-list, crawl-sets, read-bridge: 88/88 pass."
+  - "sandbox perf instance (fixture seed, build a2ed94f, port 3373): screenshot-budget 2/2 pass."
+  - "gesture-lazy.spec.ts --grep 'check-6|margin', all size projects, same instance: 18/18 pass. viewport-compare check-6 holds at desktop, phone, tablet, half-window with no file; flow-detail and state-detail check-6 fail as their files expect (8 runs under 2 files); no known-failure file holds."
+report:
+  viewport_compare: {path: "worstcase set compare, loaded", screenshot_requests: 4, distinct_snapshots: 4, graph_parses: 4, warm_replay_parses: 0, screenshot_bytes: 130056, requests: 19, bytes: 848602, load1: 79.58}
+  flow_detail: {path: "worstcase set flow create-report, loaded", screenshot_requests: 3, distinct_snapshots: 1, graph_parses: 1, baseline_parses: 4, warm_replay_parses: 0, screenshot_bytes: 97542, requests: 18, bytes: 811876, load1: 79.58}
+known_failures:
+  deleted: ["ui/e2e/known-failures/gesture-lazy/viewport-compare.check-6.json"]
+  added: []
+  unchanged: ["flow-detail.check-6.json and state-detail.check-6.json (ScreenshotOverlay; their view stories)", "every check-5 file"]
+left_for_later:
+  - "Full `npm test` and `npm run test:ui` not run (brief); the touched unit files, guards and browser specs were."

@@ -1,0 +1,243 @@
+name: motion-grading
+title: Motion and interaction grading (beta)
+status: backlog
+description: >-
+  Ariadne measures the motion it can safely provoke (load, hover, focus) or already sees (crawl presses), flags
+  motion that is too slow, too far, too wild, missing a reduced-motion fallback, moving layout, or absent where
+  feedback is due, shows filmstrips in the review UI, and offers an advisory 30-judge motion panel. People choose
+  and the panel advises: owner picks are named preferences beside the panel's view. For a site that asks for motion
+  improvement it offers option sets per element kind (ten by default) from a public catalogue, records the picks,
+  and writes a patch. Beta: off by default, outside complexity and outside ariadne check while in beta.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor
+version_bump_note: Proposed (a beta feature); confirm when the epic is picked up.
+sidecar_retention: committed
+git_flow:
+  base_branch: dev
+  branch_strategy: per-epic
+depends_on_epic_state:
+- feat/motion-passes merged to dev (UI motion guard and the pass commits)
+- ariadne-calibration g2-security-plan-audit before any third-party motion pass
+- ui-quality-passes simman-pr5-judge-stored-image and simman-pr7-personas before motion-panel
+planning_team:
+  matched_tags:
+  - crawler
+  - quality-checks
+  - ui
+  - dev-tooling
+  - model-judging
+  roster:
+  - researcher (Explore agent)
+  - technical-writer (orchestrator)
+  - grill (independent agent)
+  confidence: medium
+  gate_decisions:
+    scale: medium
+    h_v: combined vertical plan
+    structured_outline: deferred to pickup
+    collaborative_review: replaced by the independent grill pass
+    concept_illustration: skipped (image tool unavailable)
+    rev3_grill: >-
+      sections 3.10 and 3.11 (owner decision 2026-12-19) are not grilled yet; grill them when the epic is picked
+      up
+planning_docs:
+  research_brief: .pHive/epics/motion-grading/docs/research-brief.md
+  design_discussion: .pHive/epics/motion-grading/docs/design-discussion.md
+  grill_record: .pHive/epics/motion-grading/docs/grill-record.md
+  vertical_plan: .pHive/epics/motion-grading/docs/vertical-plan.md
+owner_questions: []
+owner_decisions:
+- decided: '2026-12-19'
+  decision: >-
+    flayr: when flayr v3 is done, Ariadne runs two more passes on it; on the final pass motion.observeCrawl is turned
+    on. Not on every flayr dev crawl. S1 and S5 (motion-d22-contracts, motion-lab-fixtures, motion-crawl-observation)
+    must have landed by then; S5 depends only on S1, so it can be built ahead of the rest of the epic.
+- decided: '2026-12-19'
+  decision: >-
+    No beta exit bar: the beta flag stays while we play with it, maybe for good; it comes off only if the owner
+    decides so (motion-beta-exit is parked).
+- decided: '2026-12-19'
+  decision: >-
+    The motion panel sits separate and runs on the user's own API key and spend limit; users may bring their own
+    judges or their own panel command. Ariadne ships no key and no spend of its own for it.
+- decided: '2026-12-19'
+  decision: >-
+    People choose; the panel advises. Motion improvement is offered as option sets (ten per kind by default, adjustable,
+    with defaults across sites) with measures and the panel as advice, and the person's pick decides.
+  evidence: >-
+    On the five option sets the owner agreed with the 30-persona panel on 2 (cards, thumbnails) and chose against
+    it on 3 (buttons: bounce 3.1/10 and fill sweep; viewer: spring zoom 3.6/10; page changes: title morph 6.4/10
+    with the thread line). Built in feat/motion-passes pass 4 (429ee71) and dostal-tools 7162ca9.
+stories:
+- id: motion-d22-contracts
+  title: >-
+    D22 and the motion contracts: Q5 motion.json and Q6 motion-edges.json types and strict readers, the motion config
+    section (left out of configHash)
+  slice: S1
+  complexity: medium
+  status: backlog
+  depends_on: []
+- id: motion-lab-fixtures
+  title: 'The /v2/motion fixture lab: one page per planted motion defect, good controls, and the safety traps'
+  slice: S1
+  complexity: medium
+  status: backlog
+  depends_on: []
+- id: motion-probe-interceptor
+  title: >-
+    Probe safety: target selection (risk null, not excluded) and a probe interceptor that also blocks excluded and
+    risky GETs
+  slice: S2
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-d22-contracts
+  - motion-lab-fixtures
+- id: motion-pass-capture
+  title: >-
+    ariadne motion: settle, load, hover and focus probes with enter and exit, seek sampling, rest-relative measures,
+    frequency class, reduce mode, motion.json and resume
+  slice: S2
+  complexity: high
+  status: backlog
+  depends_on:
+  - motion-probe-interceptor
+- id: motion-frames
+  title: >-
+    Filmstrip frames: a frame function sharing the state screenshot's masks and writer, without animations disabled;
+    frames only for probes that moved
+  slice: S2
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-pass-capture
+- id: motion-checks
+  title: >-
+    Motion checks in motion.json: eight rules, MOTION_RULES_VERSION, scenarios/motion/thresholds.yaml with its own
+    strict reader, decisive and advisory classes
+  slice: S3
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-pass-capture
+- id: motion-read-api
+  title: >-
+    Read layer and frame route: src/read/motion.ts on ReadApi, ui/lib/read.ts re-export, and a hardened /api/motion-frame
+    route
+  slice: S4
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-frames
+  - motion-checks
+- id: motion-ui-panels
+  title: >-
+    Review UI (beta): a Motion panel on state detail with still filmstrips, numbers and findings, and a Motion section
+    on the set Quality tab
+  slice: S4
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-read-api
+- id: motion-crawl-observation
+  title: >-
+    Crawl observation: motion.observeCrawl records the animations real crawl presses start (declared timing only)
+    into motion-edges.json; motion-flight check
+  slice: S5
+  complexity: high
+  status: backlog
+  depends_on:
+  - motion-d22-contracts
+  - motion-lab-fixtures
+- id: motion-edges-ui
+  title: Show crawl-observed motion on a state's outgoing edges in the Motion (beta) panel
+  slice: S5
+  complexity: low
+  status: backlog
+  depends_on:
+  - motion-crawl-observation
+  - motion-ui-panels
+- id: motion-panel-simman-fit
+  title: >-
+    Spike: can SimMan's stored-image judge grade a filmstrip as 30 judges with a cached shared prefix, and at what
+    cost per call?
+  slice: S6
+  complexity: low
+  status: backlog
+  depends_on:
+  - motion-frames
+- id: motion-panel
+  title: >-
+    The motion panel (advisory, bring your own key): 30 default judges or the user's own, numbers-free prompts,
+    the user's spend limit, motion-panel.json shown beside findings
+  slice: S6
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-panel-simman-fit
+  - motion-ui-panels
+- id: motion-calibration-corpus
+  title: >-
+    Calibration report: re-measure Ariadne's site and review UI at the four pass commits, a fresh numbers-free panel,
+    agreement per check
+  slice: S6
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-checks
+  - motion-panel
+- id: motion-docs-skill
+  title: >-
+    docs/motion.md, README beta section, CLI help, and the public skill pointers (motion-vocabulary, ariadne-ui-overhaul)
+  slice: S6
+  complexity: low
+  status: backlog
+  depends_on:
+  - motion-ui-panels
+  - motion-checks
+- id: motion-beta-exit
+  title: 'Parked: taking the beta label off (only if the owner decides to; there is no exit bar)'
+  slice: S7
+  complexity: medium
+  status: parked
+  depends_on:
+  - motion-calibration-corpus
+- id: motion-human-preference
+  title: >-
+    People choose, the panel advises: owner picks as named preferences beside the panel's view, and the 2026-12-19
+    divergence as the first record
+  slice: S6
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-checks
+  - motion-panel
+- id: motion-option-catalogue
+  title: >-
+    A catalogue of motion options in the dostal-tools motion kit: at least ten per kind across twelve kinds, each
+    built, tested and described
+  slice: S8
+  complexity: high
+  status: backlog
+  depends_on: []
+- id: motion-options-offer
+  title: >-
+    ariadne motion offer: when a site asks for motion improvement, option sets per element kind (ten by default),
+    judged live by people, with measures and the panel as advice
+  slice: S8
+  complexity: high
+  status: backlog
+  depends_on:
+  - motion-option-catalogue
+  - motion-human-preference
+  - motion-pass-capture
+- id: motion-picks-apply
+  title: >-
+    Apply the picks: a patch for the target site from the catalogue, with its reduced-motion block, a budget guard
+    naming the preferences, and a before/after measure
+  slice: S8
+  complexity: medium
+  status: backlog
+  depends_on:
+  - motion-options-offer

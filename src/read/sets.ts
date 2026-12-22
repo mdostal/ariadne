@@ -10,7 +10,6 @@
 // ui-viewport-switcher adds sameRouteIn (C11 sameRoute): which states of the set's other members share
 // a state's same-route key. The key and the index builder are imported from src/measure/same-route.ts,
 // never restated, so this and scores-set.json's sameRoute agree by construction.
-import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { ConfigError, MAX_VIEWPORT_PX } from '../config.ts';
 import {
@@ -24,7 +23,9 @@ import { isSlug, PathEscapeError } from '../paths.ts';
 import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
 import type { CrawlSetListing, CrawlSetSummary, CrawlSetViewport, SnapshotSummary } from './index.ts';
 import { activeSetIdsIn } from './queue.ts';
-import { overlayFlowsIn, scoresBytesStaleness, type OverlayFlowsOf } from './scores.ts';
+import {
+  fieldsStaleness, LruCache, openFileIn, overlayFlowsIn, settled, sha256, stalenessFieldsOf, type OpenedFile, type OverlayFlowsOf, type StalenessFields,
+} from './scores.ts';
 import {
   CHECKPOINT_HEAD_BYTES, isCheckpointV2Head, isSnapshotId, isStateId, NotFoundError, readBytesIn, readPrefixIn, readTextIn, resolveIn,
 } from './validate.ts';
@@ -181,8 +182,6 @@ const SNAPSHOT_STATUSES: readonly SnapshotMeta['status'][] = ['running', 'comple
 /** Thrown for a graph whose snapshot fields are not what a SnapshotSummary shows (a hand-edited or damaged file). */
 export class UnreadableSnapshotError extends Error {}
 
-const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
-
 /** A summary plus the content hashes listCrawlSetsIn compares with scores-set.json. */
 export interface SummarizedRun {
   summary: SnapshotSummary;
@@ -195,16 +194,49 @@ export interface SummarizedRun {
 }
 
 /**
- * The SnapshotSummary of run directory `id` under `root`, from `run` (readRun's result): coverage by
- * the one rule, chunksCompleted from a CheckpointV2, and scores.present / scores.stale from scores.json
- * and the C2 staleness check against graph.json's bytes. graph-json.ts checks only schemaVersion, so
- * the snapshot fields a summary carries are checked here: a non-string target, role or viewport name,
- * an unknown viewport class or status, or states/edges that are not lists throw
- * UnreadableSnapshotError, and listings skip that snapshot rather than hand the UI a value it cannot
- * render. A scores.json or checkpoint.json that is a symlink or resolves outside the runs root counts
- * as absent.
+ * A run file as a summary reads it: opened once through openIn() and stamped on its descriptor (see
+ * src/read/scores.ts, t-048), null when absent, 'refused' when it is a symlink or resolves outside the
+ * runs root.
  */
-export function summarizeRun(root: string, id: string, run: RunRead, overlayOf?: OverlayFlowsOf): SummarizedRun {
+type RunFile = OpenedFile | null | 'refused';
+
+function openRunFile(root: string, id: string, name: string): RunFile {
+  try {
+    return openFileIn(root, id, name);
+  } catch (e) {
+    if (e instanceof PathEscapeError) return 'refused';
+    throw e;
+  }
+}
+
+const opened = (f: RunFile): OpenedFile | null => (f === null || f === 'refused' ? null : f);
+
+/** The checkpoint.json text a finished snapshot needs for chunksCompleted (finishedCheckpointText's rule), from an opened file. */
+function finishedCheckpointTextOf(f: RunFile): string | null {
+  const cp = opened(f);
+  if (cp === null || !isCheckpointV2Head(cp.prefix(CHECKPOINT_HEAD_BYTES))) return null;
+  return cp.bytes().toString('utf8');
+}
+
+/**
+ * What a listing keeps of one run directory across calls: its summary with the staleness left out,
+ * and what staleness is judged from, so each call judges it again (the overlay can change without
+ * any of the run's files changing) without reading a file.
+ */
+interface KeptRun {
+  base: SummarizedRun;
+  scoresPresent: boolean;
+  /** The staleness fields of scores.json; null when there is none or it cannot be read as one. */
+  fields: StalenessFields | null;
+  /** graph.json's hash and snapshot.target; null while the graph comes from checkpoint.json. */
+  graph: { hash: string; target: string } | null;
+}
+
+/**
+ * The parts of a summary of run directory `id`, from `run` (its graph), the hash of its graph.json
+ * bytes, its scores.json and the checkpoint text (see summarizeRun).
+ */
+function keptRun(id: string, run: RunRead, graphHash: string | null, scoresFile: RunFile, checkpointText: string | null | undefined): KeptRun {
   const g = run.graph;
   const s = g.snapshot as Partial<SnapshotMeta> | undefined;
   const vp = s?.viewport as Partial<SnapshotMeta['viewport']> | undefined;
@@ -213,17 +245,7 @@ export function summarizeRun(root: string, id: string, run: RunRead, overlayOf?:
     || !SNAPSHOT_STATUSES.includes(s.status as SnapshotMeta['status']) || !Array.isArray(g.states) || !Array.isArray(g.edges)) {
     throw new UnreadableSnapshotError(`Snapshot ${shown(id)} has a graph this summary cannot show`);
   }
-  const coverage = coverageCounts(g.states);
-  const absentIfEscaped = <T>(read: () => T | null): T | null => {
-    try {
-      return read();
-    } catch (e) {
-      if (e instanceof PathEscapeError) return null; // a symlink, or outside the runs root: not ours
-      throw e;
-    }
-  };
-  const scoresBytes = absentIfEscaped(() => readBytesIn(root, id, 'scores.json'));
-  const checkpointText = run.checkpointText !== undefined ? run.checkpointText : finishedCheckpointText(root, id);
+  const scores = opened(scoresFile);
   const summary: SnapshotSummary = {
     id,
     target: s.target,
@@ -234,16 +256,112 @@ export function summarizeRun(root: string, id: string, run: RunRead, overlayOf?:
     status: s.status as SnapshotMeta['status'],
     states: g.states.length,
     edges: g.edges.length,
-    coverage,
+    coverage: coverageCounts(g.states),
     chunksCompleted: chunksCompletedOf(checkpointText),
-    scores: { present: scoresBytes !== null, stale: scoresBytes === null ? null : scoresBytesStaleness(scoresBytes, run.graphBytes, overlayOf) },
+    scores: { present: scores !== null, stale: null },
   };
   return {
-    summary,
-    startedAt: Date.parse(String(s.startedAt)) || 0,
-    graphHash: run.graphBytes === null ? null : sha256(run.graphBytes),
-    scoresHash: scoresBytes === null ? null : sha256(scoresBytes),
+    base: { summary, startedAt: Date.parse(String(s.startedAt)) || 0, graphHash, scoresHash: scores === null ? null : scores.hash() },
+    scoresPresent: scores !== null,
+    fields: scores === null ? null : stalenessFieldsOf(scores),
+    graph: graphHash === null ? null : { hash: graphHash, target: s.target },
   };
+}
+
+/** A kept run as a SummarizedRun, its staleness judged now under `overlayOf`; a fresh object each call. */
+function withStale(k: KeptRun, overlayOf?: OverlayFlowsOf): SummarizedRun {
+  const { graph } = k;
+  const stale = k.fields === null ? null : fieldsStaleness(k.fields, graph === null ? null : { hash: graph.hash, target: () => graph.target }, overlayOf);
+  const summary = { ...k.base.summary, coverage: { ...k.base.summary.coverage }, scores: { present: k.scoresPresent, stale } };
+  return { ...k.base, summary };
+}
+
+/**
+ * The SnapshotSummary of run directory `id` under `root`, from `run` (readRun's result): coverage by
+ * the one rule, chunksCompleted from a CheckpointV2, and scores.present / scores.stale from scores.json
+ * and the C2 staleness check against graph.json's bytes. graph-json.ts checks only schemaVersion, so
+ * the snapshot fields a summary carries are checked here: a non-string target, role or viewport name,
+ * an unknown viewport class or status, or states/edges that are not lists throw
+ * UnreadableSnapshotError, and listings skip that snapshot rather than hand the UI a value it cannot
+ * render. A scores.json or checkpoint.json that is a symlink or resolves outside the runs root counts
+ * as absent. Listings do not call it: they keep each run's summary across calls (summarized()).
+ */
+export function summarizeRun(root: string, id: string, run: RunRead, overlayOf?: OverlayFlowsOf): SummarizedRun {
+  const scores = openRunFile(root, id, 'scores.json');
+  try {
+    const checkpointText = run.checkpointText !== undefined ? run.checkpointText : finishedCheckpointText(root, id);
+    return withStale(keptRun(id, run, run.graphBytes === null ? null : sha256(run.graphBytes), scores, checkpointText), overlayOf);
+  } finally {
+    opened(scores)?.close();
+  }
+}
+
+/** How many run directories' summaries are kept across listing calls (a flayr-sized runs root has a few hundred). */
+export const RUN_SUMMARIES_MAX = 512;
+
+/** A kept summary, the stamps of the three files it was read from, and whether those stamps may be trusted. */
+interface KeptEntry {
+  stamps: string;
+  trusted: boolean;
+  run: KeptRun | null;
+}
+
+/**
+ * Kept run summaries by run directory (t-048: summarizeRun's result cached across calls). An entry is
+ * used only while graph.json, scores.json and checkpoint.json all keep the stamps (fstat on the
+ * descriptor openIn() returned) they had when it was made, and those stamps are settled (src/read/
+ * scores.ts); a change to any of the three drops that run's entry and no other. null entries are runs
+ * that cannot be summarised (no graph, another schemaVersion, corrupt, refused). A file-system error is
+ * never kept. Bounded. @internal Exported for tests.
+ */
+export const runSummaries = new LruCache<string, KeptEntry>(RUN_SUMMARIES_MAX);
+
+/** Whether `e` is a file-system error (EIO and the like), which says nothing lasting about the files. */
+const isSystemError = (e: unknown): boolean => {
+  const x = e as NodeJS.ErrnoException | null;
+  return typeof x?.errno === 'number' || (typeof x?.code === 'string' && /^E[A-Z0-9]+$/.test(x.code));
+};
+
+/**
+ * The kept summary of run directory `id`, from the cache when its three files' stamps are unchanged
+ * (then no file is read past its stamp, nothing is parsed and nothing is hashed), else read and
+ * summarised again from the descriptors just stamped. null: not a readable, summarisable v2 snapshot
+ * of this runs root (see readRun and summarizeRun for the rules, which are the same).
+ */
+function keptSummary(root: string, id: string): KeptRun | null {
+  if (!isSnapshotId(id)) return null;
+  const files: RunFile[] = [];
+  try {
+    for (const name of ['graph.json', 'scores.json', 'checkpoint.json']) files.push(openRunFile(root, id, name));
+    const [graph, scores, checkpoint] = files;
+    const stamps = files.map((f) => (f === null ? '-' : f === 'refused' ? 'refused' : f.stamp.key)).join('|');
+    const trusted = files.every((f) => opened(f) === null || settled((f as OpenedFile).stamp, (f as OpenedFile).openedAtNs));
+    const where = JSON.stringify([root, id]);
+    const hit = runSummaries.get(where);
+    if (hit !== undefined && hit.trusted && hit.stamps === stamps) return hit.run;
+    let run: KeptRun | null = null;
+    try {
+      // readRun's rule: graph.json when there is one, else checkpoint.json's graph; a refused graph file is not found.
+      const g = opened(graph);
+      const cp = opened(checkpoint);
+      if (g !== null) {
+        const { bytes, hash } = g.read();
+        run = keptRun(id, { graph: parseGraphJson(bytes.toString('utf8')), graphBytes: bytes }, hash, scores, finishedCheckpointTextOf(checkpoint));
+      } else if (graph === null && cp !== null) {
+        const checkpointText = cp.bytes().toString('utf8');
+        run = keptRun(id, { graph: parseCheckpointGraph(checkpointText), graphBytes: null, checkpointText }, null, scores, checkpointText);
+      }
+    } catch (e) {
+      if (isSystemError(e)) return null; // not kept: the next listing tries again
+      run = null; // another schemaVersion, corrupt, or unsummarisable
+    }
+    runSummaries.set(where, { stamps, trusted, run });
+    return run;
+  } catch {
+    return null; // a file could not be opened or stamped
+  } finally {
+    for (const f of files) opened(f)?.close();
+  }
 }
 
 // ---------- crawl sets (C11 listCrawlSets) ----------
@@ -285,9 +403,10 @@ function scoresSetStale(root: string, setId: string, members: Map<string, Summar
 }
 
 /**
- * Each run directory read and summarised at most once per listing call, shared by the sets and the
- * snapshot list (listRunsIn). null: not a readable, summarisable v2 snapshot of this runs root.
- * Never kept across calls: every listing reads the files again.
+ * Each run directory summarised at most once per listing call, shared by the sets and the snapshot
+ * list (listRunsIn). null: not a readable, summarisable v2 snapshot of this runs root. Across calls a
+ * run's summary is kept in runSummaries while its files' stamps hold; its staleness is judged again on
+ * every call.
  */
 type RunCache = Map<string, SummarizedRun | null>;
 
@@ -300,12 +419,8 @@ interface Listing { cache: RunCache; overlayOf?: OverlayFlowsOf }
 function summarized(root: string, id: string, l: Listing): SummarizedRun | null {
   const { cache } = l;
   if (cache.has(id)) return cache.get(id) ?? null;
-  let r: SummarizedRun | null = null;
-  try {
-    r = summarizeRun(root, id, readRun(root, id), l.overlayOf);
-  } catch {
-    // No graph yet, unreadable, unsummarisable, or outside the runs root.
-  }
+  const kept = keptSummary(root, id);
+  const r = kept === null ? null : withStale(kept, l.overlayOf);
   cache.set(id, r);
   return r;
 }

@@ -10,7 +10,10 @@
 # listed, and no link, button or form field without a name. The loopback tag (it prints the instance's
 # port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs Inbox, Sets and
 # Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. A Back link replaces
-# the Breadcrumb navigation, so none is listed.
+# the Breadcrumb navigation, so none is listed. mobile-viewport-compare (mobile addendum 1.7, 8.1): the
+# options sit in the View options disclosure (an unnamed group at desktop, its summary hidden) inside the
+# context bar, and the legend moved into the bar, after the options and before the table. A thumbnail
+# link's name ends with the "Open state" label motion.css draws (motion pass 1), so it is a pattern.
 - link "Skip to content":
   - /url: "#main"
 - banner:
@@ -28,34 +31,36 @@
   - link "Back to worstcase · signed-out"
   - region "Title and context":
     - heading "Same route · /reports" [level=1]
-    - form "View options":
-      - group "Scope":
-        - radio "Above the fold" [checked]
-        - radio "Whole page"
-      - combobox "Curves"
-      - button "Apply"
-    - button "Columns · Overview"
+    - region "View options and legend":
+      - group:
+        - form "View options":
+          - group "Scope":
+            - radio "Above the fold" [checked]
+            - radio "Whole page"
+          - combobox "Curves"
+          - button "Apply"
+        - button "Columns · Overview"
+      - region "Legend"
   - region "Same route at 5 viewports · Above the fold":
     - table "Same route at 5 viewports · Above the fold":
       - caption: Same route at 5 viewports · Above the fold
       - rowgroup:
         - row:
           - cell:
-            - link "desktop 1440×900 screenshot of “Reports”"
+            - link /^desktop 1440×900 screenshot of “Reports”( Open state)?$/
             - paragraph:
               - link "full page"
           - cell:
-            - link "half-window 720×900 screenshot of “Reports”"
+            - link /^half-window 720×900 screenshot of “Reports”( Open state)?$/
             - paragraph:
               - link "full page"
           - cell:
-            - button "tablet 768×1024 · 2 same-route states"
+            - button "Pick 1 of 2 same-route states in tablet 768×1024"
           - cell:
-            - link "mobile 390×844 screenshot of “Reports”"
+            - link /^mobile 390×844 screenshot of “Reports”( Open state)?$/
             - paragraph:
               - link "full page"
           - cell:
-            - link "narrow 320×640 screenshot of “Reports”"
+            - link /^narrow 320×640 screenshot of “Reports”( Open state)?$/
             - paragraph:
               - link "full page"
-  - region "Legend"

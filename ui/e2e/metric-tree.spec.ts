@@ -376,15 +376,17 @@ test.describe("panel states", () => {
     }
   });
 
-  test("a state of an unmeasured snapshot reads 'Not measured yet' and the page still renders", async ({ page }) => {
+  test("a state of an unmeasured snapshot reads 'Not measured yet.' with the Measure action and the page still renders", async ({ page }) => {
     const runs = JSON.parse(fs.readFileSync(RUNS_SUMMARY, "utf8")) as RunsSummary;
     const snap = runs.setB.members.desktop;
     expect(snap).toBeTruthy();
     const graph = JSON.parse(fs.readFileSync(path.join(E2E_RUNS, snap as string, "graph.json"), "utf8")) as { states: { id: string }[] };
     const res = await page.goto(`/snapshots/${snap}/states/${graph.states[0].id}`);
     expect(res?.status()).toBe(200);
-    await expect(panel(page).locator("[data-not-measured]")).toContainText("Not measured yet. Run ariadne measure");
-    await expect(panel(page).locator("[data-not-measured]")).toContainText(runs.setB.id);
+    // drift-measure-action: the Measure action in place of the CLI sentence.
+    await expect(panel(page).locator("[data-not-measured]")).toHaveText(/^\s*Not measured yet\./);
+    await expect(panel(page).locator("[data-not-measured]")).not.toContainText("ariadne measure");
+    await expect(panel(page).locator("[data-not-measured] [data-measure-button]")).toHaveText("Measure this snapshot");
     await expect(panel(page).locator(".mt-family")).toHaveCount(0);
     await expect(page.locator("[data-facts]")).toBeVisible();
     await expectAxeClean(page, "Metric tree, not measured");

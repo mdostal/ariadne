@@ -158,7 +158,10 @@ For each step it:
 Options: `server`, `role`, `viewport`, `highlighter`, `resolveTimeoutMs`, `pollMs`, `settleMs`,
 `maxReroutes`, `reportDrift`, `persist`, `persistTtlMs`, `text` (all strings, for localisation),
 and the hooks `onStep(step, { element, via })`, `onDrift(info)`, `onBreak(info)`, `onDone(answer)`
-and `onStop(reason)`. Escape or the close button stops the walk.
+and `onStop(reason)`. Escape or the close button stops the walk. The built-in card's Stop
+button is a 44x44 target with its own focus outline (set on the element, so a host page that removes
+outlines cannot hide it), the card fits a 320px-wide screen, and the ring has no transition when the
+person asks for reduced motion.
 
 Drift reports carry the page origin and path, never the query string. The client sends no
 cookies (`credentials: 'omit'`).

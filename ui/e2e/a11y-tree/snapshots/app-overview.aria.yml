@@ -10,7 +10,9 @@
 # listed, and no link, button or form field without a name. The loopback tag (it prints the instance's
 # port) is left out. Self-redesign pass 3: the banner holds the brand, the Primary tabs Inbox, Sets and
 # Jobs (their counts are patterns) and Go to; a list row is one link to its sheet. A Back link replaces
-# the Breadcrumb navigation, so none is listed.
+# the Breadcrumb navigation, so none is listed. integration-fixes-6: the identity line, the member tabs and
+# the Curves form sit in View options, a <details> that lays out inline at this width (its summary hidden),
+# so they are in its unnamed group (mobile addendum 1.7).
 - link "Skip to content":
   - /url: "#main"
 - banner:
@@ -35,23 +37,24 @@
         - link "App overview"
       - listitem:
         - link "Graph"
-  - paragraph:
-    - link "Flows of this crawl set"
   - region "View options":
-    - navigation "Members":
-      - list:
-        - listitem:
-          - link "desktop 1440×900"
-        - listitem:
-          - link "half-window 720×900"
-        - listitem:
-          - link "tablet 768×1024"
-        - listitem:
-          - link "mobile 390×844"
-        - listitem:
-          - link "narrow 320×640"
-    - combobox "Curves"
-    - button "Apply"
+    - group:
+      - paragraph:
+        - link "Flows of this crawl set"
+      - navigation "Members":
+        - list:
+          - listitem:
+            - link "desktop 1440×900"
+          - listitem:
+            - link "half-window 720×900"
+          - listitem:
+            - link "tablet 768×1024"
+          - listitem:
+            - link "mobile 390×844"
+          - listitem:
+            - link "narrow 320×640"
+      - combobox "Curves"
+      - button "Apply"
   - region "Structure"
   - region "Completeness by feature":
     - checkbox "Per viewport"

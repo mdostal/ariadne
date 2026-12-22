@@ -1,7 +1,27 @@
 id: baseline-first-grade
 epic: ui-quality-passes
 title: Judge the stored baseline images as two personas in one session and commit the first scorecard
-status: pending
+status: done
+done:
+  date: "2026-12-21"
+  note: >-
+    Re-run after the disk outage, with the host quieted: session baseline-first-grade-20261222T005609Z-62995b8f
+    judged the calibration set and all 43 subject images of docs/ui-quality/scorecard-baseline.triage.json at build
+    8402e78 (98 reports, every call measured). recal: 2 status changes, inside the tolerance of 3, bar holds.
+    docs/ui-quality/scorecard-baseline.md and .json built by scorecard.ts. The stopped 2026-12-20 session was
+    repriced in the ledger (ledger.ts correct).
+partial:
+  date: "2026-12-20"
+  reason: >-
+    Collapsed run (owner decision 2026-12-20: fixes landed by hand first, one grade at the end; see
+    docs/ui-quality/grade-before-after.md). The baseline was re-captured with the current capture tool at build
+    8402e78 (exactly the tree of 4a8ab68; branch uqf/baseline-4a8ab68-tree) and its triage list committed as
+    docs/ui-quality/scorecard-baseline.triage.json (22 desktop, 21 phone; home/loaded/phone could not be captured).
+    Session baseline-first-grade-20261221T010724Z-6bcd78b8 judged the calibration set (recal: 0 status changes,
+    inside tolerance, usable_if holds) and 18 desktop images, then stopped (exit 4, child-timeout) when the host
+    was paused 19:45-20:03. scorecard.ts refuses a stopped session, so no scorecard-baseline file exists. The
+    ledger settled the session at USD 23.10 (estimated, 385 calls x 0.06) against USD 4.06 measured.
+  resume_when: "the owner or orchestrator approves the spend of a re-run (about USD 5.4 measured for this session)"
 complexity: medium
 methodology: bdd
 step: 3

@@ -68,4 +68,11 @@
 
 @media (max-width: 720px) {
   .sugg-priority, .sugg-evidence a, .sugg-group-heading a, .sugg-row .flow-id, .sugg-rejected > summary { min-height: 2.75rem; }
+  /* integration-fixes-6: less chrome above the panel (check 11, chrome_max_fraction_phone 0.40 kept). 8 px
+     between regions and in the title row; the intro (all of it, still shown) in the body face, which sets
+     the same words in five lines where the mono face took six. .sugg-panel 420 -> 321.8 px at 390x844. */
+  .page:has(> .sugg-intro) { gap: var(--space-2); }
+  .page:has(> .sugg-intro) > .title-row { gap: var(--space-2); }
+  .sugg-intro { margin: 0; font-family: var(--font-body); font-size: var(--text-sm); }
+  .sugg-panel { margin-top: 0; }
 }

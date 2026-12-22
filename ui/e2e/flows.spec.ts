@@ -106,6 +106,8 @@ async function open(page: Page, url: string): Promise<void> {
 
 const row = (page: Page, id: string): Locator => page.locator(`tr[data-flow-id="${id}"]`);
 const cell = (page: Page, id: string, member: string, col: string): Locator => row(page, id).locator(`td[data-member="${member}"][data-col="${col}"]`);
+/** A cell's text as the table shows it: innerText, without its card label (mobile-flows-table: shown on cards only). */
+const SHOWN = { useInnerText: true } as const;
 const stepRow = (page: Page, n: number): Locator => page.locator(`tr[data-step="${n}"]`);
 const title = (id: string): string => STATES.find((s) => s.id === id)?.title ?? "";
 
@@ -119,6 +121,8 @@ test.describe("Flows table", () => {
       await expect(th).toHaveText(size);
       await expect(th).toHaveAttribute("scope", "colgroup");
     }
+    // The member row is a table row, not the inbox's flex `.group-head`.
+    await expect(page.locator("thead tr.group-head")).toHaveCSS("display", "table-row");
     expect(await page.locator("tbody tr[data-flow-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-flow-id")))).toEqual(DECLARED);
     await expect(page.locator('tr[data-kind="auto"]')).toHaveCount(0);
 
@@ -126,11 +130,12 @@ test.describe("Flows table", () => {
     await expect(publish.locator("th a")).toHaveText("Publish a campaign");
     await expect(publish.locator("th a")).toHaveAttribute("href", `${FLOWS}/publish-campaign?curves=none`);
     await expect(publish.locator(".flow-id")).toHaveText("publish-campaign");
-    await expect(publish.locator('[data-kind-tag="config"]')).toHaveText("config");
-    await expect(row(page, "sugg-4be1a09c").locator("[data-kind-tag]")).toHaveText("accepted suggestion");
-    await expect(row(page, "invite-accept").locator("[data-kind-tag]")).toHaveText("joined");
+    // The Kind cell (mobile-flows-table: the name cell holds a second copy of the tag, shown on cards only).
+    await expect(publish.locator('td[data-col="kind"] [data-kind-tag="config"]')).toHaveText("config");
+    await expect(row(page, "sugg-4be1a09c").locator('td[data-col="kind"] [data-kind-tag]')).toHaveText("accepted suggestion");
+    await expect(row(page, "invite-accept").locator('td[data-col="kind"] [data-kind-tag]')).toHaveText("joined");
     for (const m of ["desktop", "tablet", "mobile"]) {
-      await expect(cell(page, "publish-campaign", m, "status")).toHaveText("resolved");
+      await expect(cell(page, "publish-campaign", m, "status")).toHaveText("resolved", SHOWN);
       await expect(cell(page, "publish-campaign", m, "path.steps")).toContainText("5 steps");
       await expect(cell(page, "publish-campaign", m, "path.clicks")).toContainText("4 clicks");
       await expect(cell(page, "publish-campaign", m, "path.typing")).toContainText("11 chars");
@@ -152,7 +157,7 @@ test.describe("Flows table", () => {
     expect(await page.locator('tr[data-kind="auto"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-flow-id")))).toEqual(AUTO);
     const link = row(page, `auto:${W1}`).locator("th a");
     await expect(link).toHaveAttribute("href", `${FLOWS}/auto%3A${W1}?curves=none`);
-    await expect(row(page, `auto:${W1}`).locator("[data-kind-tag]")).toHaveText("auto");
+    await expect(row(page, `auto:${W1}`).locator('td[data-col="kind"] [data-kind-tag]')).toHaveText("auto");
     await link.click();
     await page.waitForURL(new RegExp(`/flows/auto%3A${W1}`));
     await expect(page.locator("h1")).toHaveText("Step 1 of 3");
@@ -185,8 +190,8 @@ test.describe("Flows table", () => {
     await expect(page.locator("[data-legend-relative] .scale-legend-title")).toHaveText("relative within each viewport");
     await expect(page.locator("[data-legend-score]")).toHaveCount(0);
     for (const m of ["desktop", "tablet", "mobile"]) {
-      await expect(cell(page, "publish-campaign", m, "family:path")).toHaveText("not yet calibrated");
-      await expect(cell(page, "publish-campaign", m, "complexity")).toHaveText("not yet calibrated");
+      await expect(cell(page, "publish-campaign", m, "family:path")).toHaveText("not yet calibrated", SHOWN);
+      await expect(cell(page, "publish-campaign", m, "complexity")).toHaveText("not yet calibrated", SHOWN);
       await expect(page.locator(`th[data-sort-col="m${FLW_MEMBERS.findIndex((x) => x.name === m)}:path.steps"] [data-tag]`)).toHaveText("relative");
     }
   });
@@ -197,7 +202,7 @@ test.describe("Flows table", () => {
     await expect(page.locator('tbody [data-palette="score"]')).toHaveCount(0);
     await expect(cell(page, "publish-campaign", "desktop", "path.steps").locator('[data-palette="relative"]')).toHaveCount(1);
     await expect(page.locator("[data-legend-score]")).toContainText(TEST_CURVES);
-    await expect(cell(page, "publish-campaign", "desktop", "family:path")).toHaveText("not yet calibrated");
+    await expect(cell(page, "publish-campaign", "desktop", "family:path")).toHaveText("not yet calibrated", SHOWN);
   });
 
   test("AC3: a curves version anchoring path.steps at desktop switches only those cells to the score palette", async ({ page }) => {
@@ -217,7 +222,7 @@ test.describe("Flows table", () => {
     // The desktop Path cost family now has a score (one calibrated leaf), with its "basic average" tag.
     await expect(cell(page, "publish-campaign", "desktop", "family:path").locator('[data-palette="score"]')).toHaveCount(1);
     await expect(cell(page, "publish-campaign", "desktop", "family:path")).toContainText("basic average");
-    await expect(cell(page, "publish-campaign", "tablet", "family:path")).toHaveText("not yet calibrated");
+    await expect(cell(page, "publish-campaign", "tablet", "family:path")).toHaveText("not yet calibrated", SHOWN);
     await expect(page.locator("[data-legend-score]")).toContainText(FLOW_CURVES);
     await expect(page.locator("[data-legend-relative] .scale-legend-title")).toHaveText("relative within each viewport");
   });
@@ -233,7 +238,7 @@ test.describe("Flows table", () => {
       await expect(td.locator("[data-palette]")).toHaveCount(0);
     }
     await expect(row(page, "invite-accept").locator('td[data-member="tablet"][data-status="not-found"]')).toContainText(JOINED_ERROR);
-    await expect(cell(page, "invite-accept", "desktop", "status")).toHaveText("resolved");
+    await expect(cell(page, "invite-accept", "desktop", "status")).toHaveText("resolved", SHOWN);
   });
 
   test("a per-flow engine failure reads 'failed' with no colour, never the raw error", async ({ page }) => {
@@ -376,9 +381,15 @@ test.describe("Flow detail", () => {
       const img = stepRow(page, n).locator("img[data-shot]");
       await expect(img).toHaveAttribute("src", `/api/screenshot/${DESKTOP}/${froms[n - 1]}`);
       await expect(img).toHaveAttribute("alt", `Step ${n}: ${title(froms[n - 1])}, ${controls[n - 1]} outlined`);
-      expect(await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), `step ${n} thumbnail loaded`).toBe(true);
-      await expect(stepRow(page, n).locator("th[scope=row]")).toHaveText(String(n));
+      // mobile-flow-detail: the thumbnail loads lazily, so it is brought into view first.
+      await expect(img).toHaveAttribute("loading", "lazy");
+      await img.scrollIntoViewIfNeeded();
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { message: `step ${n} thumbnail loaded` }).toBe(true);
+      // The row header holds the card label "Step", shown on cards only.
+      await expect(stepRow(page, n).locator("th[scope=row]")).toHaveText(String(n), SHOWN);
       await expect(stepRow(page, n).locator("a[data-state-link]")).toHaveAttribute("href", `/snapshots/${DESKTOP}/states/${froms[n - 1]}`);
+      // The thumbnail is a pointer-only link to the same State detail (mobile-flow-detail).
+      await expect(stepRow(page, n).locator("a[data-thumb-link]")).toHaveAttribute("href", `/snapshots/${DESKTOP}/states/${froms[n - 1]}`);
     }
     for (let n = 1; n <= 4; n++) {
       await expect(stepRow(page, n).locator('.ov-box[data-kind="pressed"][data-style="solid"]')).toHaveCount(1);
@@ -388,7 +399,8 @@ test.describe("Flow detail", () => {
     const blockedBox = last.locator('.ov-box[data-kind="blocked"][data-style="hatched"]');
     await expect(blockedBox).toHaveCount(1);
     await expect(blockedBox).toHaveAttribute("data-placed", "");
-    await expect(blockedBox).toHaveAttribute("aria-label", 'blocked: button "Publish"');
+    // An outline inside the link, not a button (mobile-flow-detail): its label is data, not a name.
+    await expect(blockedBox).toHaveAttribute("data-label", 'blocked: button "Publish"');
     // AC4 as amended in execution review round 1: the risk the crawler recorded (the fixture Publish: destructive).
     await expect(last.locator("[data-blocked-text]")).toHaveText("Blocked: never pressed (destructive)");
     await expect(page.locator('[data-legend="step"] [data-legend-kind="blocked"]')).toContainText("blocked, never pressed");
@@ -471,7 +483,7 @@ test.describe("Flow detail", () => {
     await open(page, `${FLOWS}/sugg-4be1a09c?member=mobile`);
     await expect(page.locator('[data-engine="A"] [data-timing-failed]')).toHaveText(TIMING_FAILED);
     await expect(page.locator("[data-timing-label]")).toHaveCount(0);
-    await expect(stepRow(page, 1).locator('.step-ops[data-engine="A"]')).toHaveText("not timed");
+    await expect(stepRow(page, 1).locator('.step-ops[data-engine="A"]')).toHaveText("not timed", SHOWN); // without the card label (mobile-flow-detail)
     expect(await page.locator("body").innerText()).not.toContain(ENGINE_ERROR);
   });
 

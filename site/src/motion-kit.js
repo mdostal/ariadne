@@ -1,4 +1,4 @@
-// Copied from dostal-tools motion-kit (MIT) at c3737b3: https://github.com/mdostal/dostal-tools/tree/main/motion-kit
+// Copied from dostal-tools motion-kit (MIT) at 7162ca9: https://github.com/mdostal/dostal-tools/tree/main/motion-kit
 // Copy it again rather than editing it here.
 // motion-kit.js: named UI transitions as small, dependency-free functions. MIT, (c) 2026 Mathew Dostal.
 //
@@ -694,4 +694,287 @@ export function carouselDepth(track) {
   });
   update();
   return { next: () => go(1), prev: () => go(-1), update };
+}
+
+// ---------- image viewer ----------
+
+/** A damped spring (damping 0.7) as a CSS linear() easing: about 5 % overshoot. Same as --mk-spring-soft. */
+const SPRING_SOFT = 'linear(0, 0.111 4%, 0.339 8%, 0.577 12%, 0.772 17%, 0.91 21%, 0.993 25%, 1.033 29%, 1.046 33%, 1.043 38%, 1.033 42%, 1.022 46%, 1.012 50%, 1.005 54%, 1.001 58%, 1)';
+
+const IMAGE_HREF = /\.(png|jpe?g|webp|gif|avif|svg)(?:[?#].*)?$/i;
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  for (const k of kids) n.append(k);
+  return n;
+};
+
+/**
+ * Image viewer: links that open an image (`<a href="x.webp"><img …></a>`) open it in a modal viewer on
+ * the same page instead of leaving it. The picture grows out of the thumbnail you clicked and shrinks
+ * back into it (`open: 'zoom'`, the default), lands with a soft spring (`open: 'spring'`, about 5 %
+ * overshoot over 520 ms) or fades in place (`open: 'fade'`); a link's data-mk-open overrides it. Arrow keys, the ‹ ›
+ * buttons and a sideways swipe move through every such link in `root`; Esc, ✕ or a click outside the
+ * picture closes it, and focus goes back to the link. Clicking a picture larger than the screen shows it
+ * at full size, scrollable. The link stays a link: ctrl/cmd/shift/middle-click still open the file,
+ * and "Open original" in the viewer does too. The caption is the link's data-mk-caption, else the
+ * figure's figcaption, else the image's alt. Under reduced motion it opens and closes at once.
+ * Returns { open(index), close(), destroy() }.
+ */
+export function imageViewer(root = document, { selector = 'a[href]', open: style = 'zoom', label = 'Image viewer' } = {}) {
+  const links = () => [...root.querySelectorAll(selector)].filter((a) => a.querySelector('img') && IMAGE_HREF.test(a.getAttribute('href') || ''));
+  const img = el('img', { className: 'mk-v-img', alt: '', decoding: 'async' });
+  const count = el('span', { className: 'mk-v-count' });
+  count.setAttribute('aria-live', 'polite');
+  const orig = el('a', { className: 'mk-v-orig', textContent: 'Open original', target: '_blank', rel: 'noopener' });
+  const close = el('button', { className: 'mk-v-btn mk-v-close', type: 'button', textContent: '✕' });
+  close.setAttribute('aria-label', 'Close');
+  close.autofocus = true; // the dialog opens with focus on Close, not on "Open original"
+  const prev = el('button', { className: 'mk-v-btn mk-v-prev', type: 'button', textContent: '‹' });
+  prev.setAttribute('aria-label', 'Previous image');
+  const next = el('button', { className: 'mk-v-btn mk-v-next', type: 'button', textContent: '›' });
+  next.setAttribute('aria-label', 'Next image');
+  const stage = el('div', { className: 'mk-v-stage' }, img, prev, next);
+  const cap = el('p', { className: 'mk-v-cap' });
+  const bd = el('div', { className: 'mk-v-bd' });
+  const bar = el('div', { className: 'mk-v-bar' }, count, el('span', { className: 'mk-v-tools' }, orig, close));
+  const dlg = el('dialog', { className: 'mk-viewer' }, bd, el('div', { className: 'mk-v-panel' }, bar, stage, cap));
+  dlg.setAttribute('aria-label', label);
+  document.body.append(dlg);
+
+  const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+  let list = [], i = 0, closing = false, natural = { w: 0, h: 0 };
+  const thumbOf = (a) => a.querySelector('img');
+  // A link may choose its own opening with data-mk-open="zoom" | "spring" | "fade".
+  const modeOf = (a) => a.dataset.mkOpen || style;
+  const visible = (r) => r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+  const sizeOf = (a) => {
+    const t = thumbOf(a);
+    const same = t.currentSrc && new URL(a.href, location.href).href === new URL(t.currentSrc, location.href).href;
+    const w = (same && t.naturalWidth) || +t.getAttribute('width') || t.naturalWidth || 800;
+    const h = (same && t.naturalHeight) || +t.getAttribute('height') || t.naturalHeight || 600;
+    return { w, h };
+  };
+  function fit() {
+    const s = stage.getBoundingClientRect(), pad = Math.min(24, s.width * 0.04);
+    const k = Math.min((s.width - pad * 2) / natural.w, (s.height - pad * 2) / natural.h, 1);
+    const w = natural.w * k, h = natural.h * k;
+    return { left: s.left + (s.width - w) / 2, top: s.top + (s.height - h) / 2, width: w, height: h, scale: k };
+  }
+  function place() {
+    dlg.classList.remove('mk-v-actual');
+    const r = fit();
+    Object.assign(img.style, { left: `${r.left - stage.getBoundingClientRect().left}px`, top: `${r.top - stage.getBoundingClientRect().top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    img.classList.toggle('mk-v-zoomable', r.scale < 0.999);
+    return r;
+  }
+  function show(k) {
+    i = (k + list.length) % list.length;
+    const a = list[i], t = thumbOf(a);
+    natural = sizeOf(a);
+    img.src = a.href;
+    img.alt = t.alt || '';
+    const fc = a.closest('figure')?.querySelector('figcaption');
+    cap.textContent = (a.dataset.mkCaption || fc?.textContent || t.alt || '').trim();
+    count.textContent = list.length > 1 ? `${i + 1} of ${list.length}` : '';
+    orig.href = a.href;
+    prev.hidden = next.hidden = list.length < 2;
+    return place();
+  }
+  // The picture grows out of the thumbnail. A thumbnail far from the centre or much smaller than the
+  // picture would make a long, fast flight, so the trip is capped (14 % of the short side of the
+  // window, about 125 px on a laptop, and no smaller than 0.6 of full size) and the picture is fully
+  // there a quarter of the way in, so the page never shows through it for long.
+  const flip = (from, to) => {
+    let dx = from.left + from.width / 2 - (to.left + to.width / 2), dy = from.top + from.height / 2 - (to.top + to.height / 2);
+    let sx = from.width / to.width, sy = from.height / to.height;
+    const max = Math.min(innerWidth, innerHeight) * 0.14, d = Math.hypot(dx, dy), far = d > max || Math.min(sx, sy) < 0.6;
+    if (d > max) { dx *= max / d; dy *= max / d; }
+    if (far) { sx = Math.max(sx, 0.6); sy = Math.max(sy, 0.6); }
+    // transform-origin is 0 0: move the top-left corner so the centre lands where it should.
+    const tx = dx + (to.width * (1 - sx)) / 2, ty = dy + (to.height * (1 - sy)) / 2;
+    return [
+      { transform: `translate(${tx}px, ${ty}px) scale(${sx}, ${sy})`, opacity: far ? 0 : 1, offset: 0 },
+      ...(far ? [{ opacity: 1, offset: 0.25 }] : []),
+      { transform: 'none', opacity: 1, offset: 1 },
+    ];
+  };
+  function openAt(k) {
+    list = links();
+    if (!list.length) return;
+    dlg.showModal();
+    document.documentElement.classList.add('mk-viewer-open');
+    const to = show(k);
+    if (reducedMotion()) return;
+    const from = thumbOf(list[i]).getBoundingClientRect();
+    bd.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+    for (const c of [bar, cap, prev, next]) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 120, fill: 'backwards' });
+    const mode = modeOf(list[i]);
+    if (mode !== 'fade' && visible(from)) img.animate(flip(from, to), mode === 'spring' ? { duration: 520, easing: SPRING_SOFT } : { duration: 320, easing: EASE });
+    else img.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
+  }
+  async function shut() {
+    if (!dlg.open || closing) return;
+    closing = true;
+    const a = list[i];
+    if (!reducedMotion()) {
+      dlg.classList.remove('mk-v-actual');
+      const to = img.getBoundingClientRect(), from = thumbOf(a).getBoundingClientRect();
+      const out = [bd.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' })];
+      for (const c of [bar, cap, prev, next]) out.push(c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }));
+      if (modeOf(a) !== 'fade' && visible(from)) out.push(img.animate(flip(from, to).reverse().map((k) => ({ ...k, offset: 1 - k.offset })), { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }));
+      else out.push(img.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.97)' }], { duration: 150, fill: 'forwards' }));
+      await Promise.all(out.map((x) => x.finished.catch(() => {})));
+      dlg.close();
+      out.forEach((x) => x.cancel());
+    } else dlg.close();
+    document.documentElement.classList.remove('mk-viewer-open');
+    img.removeAttribute('src');
+    a.focus({ preventScroll: true });
+    closing = false;
+  }
+  function step(d) {
+    if (list.length < 2) return;
+    if (reducedMotion()) return void show(i + d);
+    img.getAnimations().forEach((x) => x.finish());
+    img.animate([{ opacity: 1 }, { opacity: 0, transform: `translateX(${-d * 16}px)` }], { duration: 110, easing: 'ease-in' }).finished.then(() => {
+      show(i + d);
+      img.animate([{ opacity: 0, transform: `translateX(${d * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 170, easing: EASE });
+    });
+  }
+  const onClick = (e) => {
+    const a = e.target.closest?.(selector);
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const k = links().indexOf(a);
+    if (k < 0) return;
+    e.preventDefault();
+    openAt(k);
+  };
+  root.addEventListener('click', onClick);
+  dlg.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    shut();
+  });
+  dlg.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowLeft') step(-1);
+  });
+  close.addEventListener('click', shut);
+  prev.addEventListener('click', () => step(-1));
+  next.addEventListener('click', () => step(1));
+  let swipe = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse') swipe = { x: e.clientX, y: e.clientY, moved: false };
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (swipe && Math.abs(e.clientX - swipe.x) > 10) swipe.moved = true;
+  });
+  stage.addEventListener('pointerup', (e) => {
+    if (!swipe) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+    setTimeout(() => (swipe = null), 0);
+  });
+  stage.addEventListener('click', (e) => {
+    if (swipe?.moved) return;
+    if (e.target === img) {
+      if (!img.classList.contains('mk-v-zoomable') && !dlg.classList.contains('mk-v-actual')) return;
+      if (dlg.classList.contains('mk-v-actual')) place();
+      else {
+        dlg.classList.add('mk-v-actual');
+        Object.assign(img.style, { left: '', top: '', width: `${natural.w}px`, height: `${natural.h}px` });
+      }
+    } else if (e.target === stage) shut();
+  });
+  addEventListener('resize', () => dlg.open && !dlg.classList.contains('mk-v-actual') && place());
+  return {
+    open: openAt,
+    close: shut,
+    destroy() {
+      root.removeEventListener('click', onClick);
+      dlg.remove();
+    },
+  };
+}
+
+// ---------- navigation line ----------
+
+/**
+ * A thin line across the top of the window while a link loads the next page, shown only if the load
+ * takes longer than `delay` ms (a fast page shows nothing). It is real: it starts when you click and
+ * goes when the page goes, or comes back from the back-forward cache. The delay is a CSS
+ * animation-delay, not a timer: a page whose navigation is under way may run no more script. Under
+ * reduced motion the line appears, after the same delay, without growing. Same-origin links only;
+ * new-tab clicks, downloads, image links and in-page anchors are left alone.
+ */
+export function navProgress({ delay = 120 } = {}) {
+  const line = el('div', { className: 'mk-navline' });
+  line.setAttribute('aria-hidden', 'true');
+  line.style.setProperty('--mk-navline-delay', `${delay}ms`);
+  document.body.append(line);
+  const stop = () => line.classList.remove('is-on');
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.target && a.target !== '_self') return;
+    if (a.hasAttribute('download')) return;
+    const u = new URL(a.href, location.href);
+    if (u.origin !== location.origin) return;
+    if (u.pathname === location.pathname && u.search === location.search && u.hash) return;
+    if (IMAGE_HREF.test(u.pathname)) return;
+    stop();
+    void line.offsetWidth; // restart the animation if the line was already on
+    line.classList.add('is-on');
+  });
+  addEventListener('pageshow', stop);
+  return { stop };
+}
+
+// ---------- title morph ----------
+
+/**
+ * Title morph between pages: the title of the card you clicked (`links`, its `title` inside) becomes the
+ * next page's heading (`heading`), and the rest of the page crossfades; going back, the heading turns
+ * into the card again. Other navigations just crossfade (two headings never morph into each other). It names the two elements for a cross-document View Transition, so both pages
+ * need `@view-transition { navigation: auto; }` in their CSS and this call in a render-blocking script
+ * (a module script in <head> with blocking="render"), or the arriving page misses its pagereveal.
+ * Browsers without cross-document View Transitions load the page as before. Under reduced motion
+ * (the media query or <html data-motion="reduce">) the transition is skipped.
+ */
+export function titleMorph({ links = 'a[data-mk-morph]', title = 'strong, h2, h3', heading = 'main h1', name = 'mk-title' } = {}) {
+  if (!('onpagereveal' in window)) return;
+  const key = (u) => {
+    const x = new URL(u, location.href);
+    return x.origin + x.pathname.replace(/index\.html$/, '');
+  };
+  const cardFor = (url) => {
+    if (!url) return null;
+    const k = key(url);
+    const a = [...document.querySelectorAll(links)].find((l) => key(l.href) === k);
+    return a ? a.querySelector(title) || a : null;
+  };
+  const named = [];
+  const clear = () => named.splice(0).forEach((n) => (n.style.viewTransitionName = ''));
+  const mark = (n) => {
+    clear();
+    if (!n) return;
+    n.style.viewTransitionName = name;
+    named.push(n);
+  };
+  addEventListener('pageswap', (e) => {
+    if (!e.viewTransition) return;
+    if (reducedMotion()) return void e.viewTransition.skipTransition();
+    // Leaving by a card: its title flies. Going back (Back, or a link to the page we came from): the
+    // heading flies home to its card (if that page has none, it just fades). Other links name nothing.
+    const to = e.activation?.entry?.url, came = window.navigation?.activation?.from?.url;
+    const back = e.activation?.navigationType === 'traverse' || (to && came && key(to) === key(came));
+    mark(cardFor(to) || (back ? document.querySelector(heading) : null));
+    e.viewTransition.finished.finally(clear);
+  });
+  addEventListener('pagereveal', (e) => {
+    if (!e.viewTransition) return;
+    if (reducedMotion()) return void e.viewTransition.skipTransition();
+    const act = window.navigation?.activation;
+    mark(cardFor(act?.from?.url) || (act?.navigationType !== 'traverse' ? document.querySelector(heading) : null));
+    e.viewTransition.finished.finally(clear);
+  });
 }

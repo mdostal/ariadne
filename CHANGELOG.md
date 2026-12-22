@@ -29,6 +29,93 @@ the CLI or the snapshot format; the change is listed here.
   microphone, granted without a prompt, so camera and microphone flows work in a headless crawl and
   their result goals can be measured. Part of `configHash` only when true.
 
+### UI quality passes: the product half (epic ui-quality-passes)
+
+- **Phone and tablet layouts** for the App graph, State detail, States table, Flows table, Viewport
+  compare and Flow detail, from the mobile addendum: one scroll owner per page, cards built from one
+  table render, a "View options" disclosure with the legend kept in view, sort as a select, 44 px
+  targets at 720 px and under or on a coarse pointer, a full-screen screenshot viewer on State
+  detail (Close, Escape, focus return, previous and next), lazy cropped step thumbnails on Flow
+  detail. App overview, Set, Features and Suggestions fit their chrome on a phone too.
+- **Performance**: the States table pages by `page` (200 rows; HTML at 5,000 states down from
+  89.7 MB to 5.8 MB); read caches checked by `fstat` (zero bytes hashed on a warm read; the home
+  listing 9.6 s to about 10 ms on 5,000 states); one graph parse per snapshot behind the
+  screenshot route; the App graph keeps its layout in the browser by graph hash, and inferred edges
+  stay out of the layout. Lossy WebP was tested and not shipped (masked fields stop reading as
+  exactly #FF00FF).
+- **Accessibility**: forced-colours support, a focus style on every control type, reduced motion
+  stops every owner-picked motion, focus returns to the control used after a reload, and a light or
+  dark switch runs no colour transition.
+- **Chart viewer and guide card**: a neutral "digest score (uncalibrated)" ramp, 0.75 rem text, 44 px
+  targets, no animation under reduced motion; the guide card fits a 320 px screen, has a 44x44 Stop
+  with its own focus outline and no longer covers the controls below its target.
+- **Smaller fixes**: "Measure this snapshot" in place of a CLI sentence, a route-level error panel,
+  per-page titles, one shared SnapshotTabs, Download CSV exports every page, a job with an unknown
+  error code no longer breaks its page, desktop first screens show the table, graph and overview.
+- **Checks**: every known-failure file is cleared; phone and tablet full-page captures keep touch
+  emulation; check 9 understands fixed chrome with reserved room; the guide-card axe check scans
+  the card only.
+- **Motion on the new pieces** (2026-12-21): the hover and pressed colours the polish pass added
+  (linked cards, the go-to button, sort buttons, view switches, card links, explain toggles) fade over
+  120 ms where a fine pointer hovers instead of jumping, and a solid button's ink press fades with its
+  squash (measured as snaps with a frozen-clock probe). The mobile shell (card-table rows, View
+  options) stays still, as the mobile addendum says. The State detail viewer opens on the owner's soft
+  spring (its picture grows from 95 % over 520 ms; buttons keep their size); reduced motion opens it
+  at once.
+- **The judged grade, finished**: both builds judged at the same keys on desktop and phone. Phone: 18
+  cells better, 2 worse, 36 the same (counted findings 35 to 23, blockers 14 to 5); desktop: 4 better,
+  2 worse, 41 the same. `docs/ui-quality/grade-before-after.md`, `scorecard-final.md`; the remaining
+  findings are triage items t-063 to t-069.
+- **Spend ledger**: `ledger.ts correct <session> <worst calls>` reprices a session that was settled
+  whole at the worst case from its measured tokens (a `corrected` line, plus the cut-off calls at the
+  worst case as `<session>-worst`). The two grade sessions cut short by a host pause went from USD
+  46.20 to 10.48 on the ledger.
+
+### Motion (pass 1 of 3, picked with a 30-persona motion panel)
+
+- Review UI: motion is no longer banned outright; it lives in one file, `ui/app/motion.css`, held to a
+  budget by `test/ui-motion-guard.test.ts` (transitions of transform, opacity, colours and shadows only;
+  at most 320 ms; at most 4 px of travel; scale within 0.95-1.05; hover effects behind
+  `(hover: hover)`; nothing travels under reduced motion). The guard proves it catches each breach.
+- Review UI: a list row that is a link draws the thread down its leading edge on hover, a screenshot
+  thumbnail rises 3 px and says "Open state", buttons give a little while pressed, and tabs and links
+  change colour over 120 ms.
+- Site: a picture opens in a viewer on the page, grown from its thumbnail, instead of loading the raw
+  image and leaving the story (arrow keys, swipe, Esc; ctrl/cmd-click and "Open original" still open
+  the file). Pictures rise with a "View larger" label; case and doc cards draw the thread down their
+  edge; prose links draw a thread underline; buttons give when pressed; a page load that takes more than
+  120 ms shows a thin thread line along the top.
+- Pass 2, from the panel's notes on pass 1:
+  - the case and doc card lift now moves instead of snapping (a site rule overrode the kit's transition),
+    and doc cards no longer also draw the link underline;
+  - the theme wipe is 420 ms on the shared ease-out curve (was 560 ms; 28 of 29 found it slow);
+  - the viewer's flight from a far or small thumbnail is capped (a quarter of the window's short side,
+    0.6 scale) and fades in, its arrows are stronger, and "View larger" is always shown on touch screens;
+  - review UI: the row hover thread is half strength so it never reads as the current-row marker,
+    "Open state" is always shown on touch screens, a tab that is not current shows a faint thread
+    underline on hover, and the button hover tint is stronger.
+- Pass 3, from the panel's notes on pass 2:
+  - the viewer's flight from a far thumbnail is capped nearer 125 px and the picture is opaque a quarter
+    of the way in (a 225 px flight still ghosted over the page);
+  - links and cards draw their thread in the same 220 ms; the "View larger" label is a little larger;
+    a pressed solid button darkens instead of lightening;
+  - review UI: the hover thread on rows and tabs is a solid 2 px line, thinner than the 3 px current
+    marker (half-strength rose fell short of 3:1), and the "Open state" label is a smaller chip.
+- After pass 3 (panel mean 6.58, 7.44, 7.55 over the three passes): the theme wipe is 320 ms and the
+  first click from "auto" goes to the theme opposite the system's, so it always changes what you see
+  (a step that changes only the setting changes at once, with no wipe); the review UI row thread draws
+  in 140 ms.
+- The owner's picks (pass 4). The owner judged the five option sets and agreed with the panel on cards
+  (thread edge) and thumbnails (lift and label), and chose against it on the rest:
+  - site: solid buttons bounce (a 2 px hop on a spring, a squash when pressed; panel 3.1 of 10), outline
+    buttons fill with a colour sweep and a light press, a picture opens in the viewer on a soft spring
+    (panel 3.6 of 10), and a doc or case card's title becomes the page heading (cross-document View
+    Transitions), with the thread line still showing during a slow load;
+  - review UI: the same bounce and fill sweep on buttons, and a thumbnail of a long page pans to its
+    bottom while the pointer rests on it (panel 3.5 of 10);
+  - the motion guard allows each pick by name (`MOTION_PREFERENCES`), with who picked it, when, and
+    what the panel thought; the same finding anywhere else is still a break of the budget.
+
 ### Site
 
 - A case studies page (`/cases/`), linked from the header, the footer and the home page. A case is

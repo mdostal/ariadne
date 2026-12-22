@@ -1,7 +1,13 @@
 id: regrade-round-1
 epic: ui-quality-passes
 title: Capture the round-1 build, judge it at the baseline session's image keys (decision 32), commit the re-grade scorecard paired with the stored baseline reports, and apply the stop rule
-status: pending
+status: skipped
+skipped:
+  date: "2026-12-20"
+  reason: >-
+    Owner decision 2026-12-20: the fixes landed by hand from the visual-qa reports, and the grade runs once at the
+    end on the baseline against the final build (baseline-first-grade and final-grade-scorecard, collapsed run in
+    docs/ui-quality/grade-before-after.md). There is no round-1 regrade.
 complexity: medium
 methodology: bdd
 step: 7

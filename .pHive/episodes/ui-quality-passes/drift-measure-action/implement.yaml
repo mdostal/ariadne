@@ -1,0 +1,20 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-20T11:10:00Z"
+story: drift-measure-action
+metric: "ui.brief_drifts_open 4 -> 3 (missing Measure action closed)"
+changed:
+  - "ui/app/components/MeasureButton.tsx: optional `label` prop only; when omitted the text is built as before."
+  - "ui/app/snapshots/[id]/states/[stateId]/page.tsx: the not-measured notice is a div.notice[role=note][data-not-measured] with 'Not measured yet.' and <MeasureButton kind=snapshot measured={false} label='Measure this snapshot' initialJob={activeMeasureJobFor(id)}>. The notice stays where it was, inside the Metric tree fold. MetricTreePanel's setId prop, used only by the removed sentence, was dropped with its call-site line."
+  - "ui/app/snapshots/[id]/overview/page.tsx: the same notice change; the other CLI sentences (features, per viewport, set scores) are unchanged."
+  - "ui/e2e/app-overview.spec.ts: not-measured test updated; new [drift-measure-action] block on a standalone unmeasured copy of set B's desktop member (press on App overview: one same-origin JSON POST {id}, stub argv, Queued/Running/Open job page, done refreshes and the notice is gone; press on State detail with a failed job: designed title and message, no raw text; an active job at render on both pages: focusable, aria-disabled, progress shown; axe light and dark idle and running on both pages; State detail 404s). Copy, plan and jobs removed in afterAll."
+  - "ui/e2e/metric-tree.spec.ts: the State detail not-measured assertions now expect the action, not the CLI text."
+tests:
+  - "ui/e2e/app-overview.spec.ts + metric-tree.spec.ts + measure.spec.ts + states-table.spec.ts (measure and states-table unedited), one run, slot 2: 65 passed, 0 failed (7.3 min)."
+  - "guards: ui-fold-guard, ui-motion-guard, ui-network-surface-guard, ui-source-guards: 18 passed, 0 failed."
+  - "typecheck: ui exit 0."
+  - "Not run (brief: hours on this host): the whole npm test and test:ui."
+notes:
+  - "`git grep -n 'label=\"Measure' -- ui/app` lists the two pages plus the pre-existing aria-label=\"Measure not started\" in MeasureButton.tsx (a substring match of the refusal section, not a label prop)."
+  - "No change under ui/app/api or ui/proxy.ts; no CSS change; no motion."
+known_failures: "none deleted, none added"

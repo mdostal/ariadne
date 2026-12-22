@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { CoverageCountsView } from "@/app/components/Badges";
 import { JobBadge, JobProgress } from "@/app/components/JobProgress";
-import { ERROR_TEXT } from "@/lib/job-messages";
+import { ERROR_TEXT, errorText } from "@/lib/job-messages";
 import { isTerminal, type PublicJob } from "@/lib/public-job";
 import { NOT_RESPONDING_MS, notResponding, SLOW_POLL_MS } from "@/lib/job-health";
 import { POLL_MS, useJob } from "@/lib/use-job";
@@ -227,7 +227,7 @@ export function QueueCancel({ initial, label }: { initial: PublicJob; label: str
       </button>
       {cancelError && (
         <span role="alert" className="field-error">
-          {ERROR_TEXT[cancelError].title}
+          {errorText(cancelError).title}
         </span>
       )}
     </>

@@ -25,6 +25,7 @@
 // curves name, 'current' or 'none') and per ('viewport'); anything else is ignored, never echoed.
 // Feature names and route prefixes are crawled text: React text nodes only. No crawled URL is shown.
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import {
   familiesCounted, isSetId, isSnapshotId, LEAF_REGISTRY, leavesCounted, listCrawlSets, listCurves, loadFeatures, loadGraph, loadScores, loadSetScores,
@@ -37,9 +38,22 @@ import { CoverageLabel, StaleBadge } from "../../../components/Badges";
 import { NoValue, ScorePill, ScoreScale } from "../../../components/ScoreScale";
 import "./overview.css";
 import { BackLink } from "@/app/components/BackLink";
+import { SnapshotTabs } from "@/app/components/SnapshotTabs";
+import { ReturnFocus } from "@/app/components/ReturnFocus";
+import { MeasureButton } from "@/app/components/MeasureButton";
+import { activeMeasureJobFor } from "@/lib/measure";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "App overview · Ariadne" };
+// The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
+// 'Not found · Ariadne' when the page is the 404, decided by the page's own first read.
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }): Promise<Metadata> {
+  const { id } = await params;
+  if (!isSnapshotId(id)) return { title: "Not found · Ariadne" };
+  // The page's own reads, in its order: the scores (shared through React cache), the graph only without them.
+  const curves = pickCurves(first((await searchParams).curves), readCurves());
+  const found = scoresOf(id, curves as CurvesSelection).kind === "ok" || readGraph(id) !== null;
+  return { title: found ? `App overview · ${id} · Ariadne` : "Not found · Ariadne" };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 type Coverage = keyof CoverageCounts;
@@ -94,7 +108,6 @@ function queryOf(v: View, over: Partial<View> = {}): string {
 }
 
 const overviewPath = (id: string): string => `/snapshots/${encodeURIComponent(id)}/overview`;
-const statesPath = (id: string): string => `/snapshots/${encodeURIComponent(id)}/states`;
 
 // ---------- reading ----------
 
@@ -121,6 +134,11 @@ function readScores(id: string, curves: CurvesSelection): ScoresRead {
   if (curves === "none" || tried.kind === "ok" || tried.kind === "not-measured" || tried.kind === "unsupported") return tried;
   return attempt("none", true);
 }
+/** The scores of a snapshot, read once per request: the title and the page share them (React cache). */
+const scoresOf = cache(readScores);
+/** The curves a request asks for, when they exist; else the current ones. */
+const pickCurves = (raw: string | undefined, list: { names: { name: string }[] }): string =>
+  raw === "none" || raw === "current" || list.names.some((c) => c.name === raw) ? (raw as string) : "current";
 
 function readGraph(id: string): { kind: "ok"; graph: SnapshotGraph } | { kind: "unreadable" } | null {
   try {
@@ -488,30 +506,6 @@ function Crumbs({ set }: { here: React.ReactNode; set?: { href: string; label: s
   return set ? <BackLink href={set.href} label={set.label} /> : <BackLink href="/sets" label="Sets" />;
 }
 
-function SnapshotTabs({ id, view }: { id: string; view: View }) {
-  return (
-    <nav className="section-tabs" aria-label="Snapshot sections">
-      <ul>
-        <li>
-          <a className="tab" href={`${statesPath(id)}${queryOf(view, { perViewport: false })}`}>
-            States
-          </a>
-        </li>
-        <li>
-          <a className="tab" href={`${overviewPath(id)}${queryOf(view)}`} aria-current="page">
-            App overview
-          </a>
-        </li>
-        <li>
-          <a className="tab" href={`/graph/${encodeURIComponent(id)}`}>
-            Graph
-          </a>
-        </li>
-      </ul>
-    </nav>
-  );
-}
-
 function scoresLabel(s: ScoresRead): string {
   if (s.kind === "ok") {
     const base = s.curvesFailed ? "uncalibrated (curves unavailable)" : s.scored.curves ?? "uncalibrated";
@@ -528,10 +522,10 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
   // URL state, each value checked before use.
   const curvesList = readCurves();
   const rawCurves = first(sp.curves);
-  const curves = rawCurves === "none" || rawCurves === "current" || curvesList.names.some((c) => c.name === rawCurves) ? (rawCurves as string) : "current";
+  const curves = pickCurves(rawCurves, curvesList);
   const view: View = { curves, perViewport: first(sp.per) === "viewport" };
 
-  const scores = readScores(id, curves as CurvesSelection);
+  const scores = scoresOf(id, curves as CurvesSelection);
   let graph: SnapshotGraph | null = null;
   if (scores.kind !== "ok") {
     const g = readGraph(id);
@@ -596,27 +590,40 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
   return (
     <>
       <Crumbs here={`${viewportLabel} · App overview`} set={setCrumb} />
+      {/* After Apply (Curves, Per viewport) reloads the page, focus goes back to that Apply. */}
+      <ReturnFocus />
       <div className="title-row">
         <h1 id="page-title">
           App overview · {target} {member?.name ?? viewportLabel}
         </h1>
         {scored?.stale && <StaleBadge reason={scored.stale} remeasure />}
       </div>
-      <SnapshotTabs id={id} view={view} />
-      <p className="muted">
-        {set ? `${set.target} · ${set.role}` : `${text(snap?.target) || target} · ${text(snap?.role)}`} · {viewportLabel} ·{" "}
-        <span className="mono">{id}</span> · Scores: <span data-scores>{scoresLabel(scores)}</span>
-        {set && (
-          <>
-            {" "}
-            · <a href={`/sets/${encodeURIComponent(set.id)}/flows${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`} data-flows-link>
-              Flows of this crawl set
-            </a>
-          </>
-        )}
-      </p>
+      <SnapshotTabs id={id} here="overview" statesQuery={queryOf(view, { perViewport: false })} overviewQuery={queryOf(view)} />
 
-      <section className="overview-bar panel" aria-label="View options">
+      {/* integration-fixes-6 (mobile addendum 1.6 and 1.7): the identity line, the member tabs and the Curves
+          form sit in View options, closed on a phone; at 721 px and wider they lay out inline in the bar, as
+          before, with the identity line as its first row. The legend stays outside, always shown. */}
+      <section className="overview-bar context-bar panel" aria-label="View options">
+        <details className="view-options">
+          <summary>
+            <span className="view-options-label">View options</span>{" "}
+            <span className="view-options-summary">
+              {viewportLabel} · {selectedCurves === "none" ? "none (uncalibrated)" : selectedCurves}
+            </span>
+          </summary>
+          <div className="view-options-body">
+        <p className="muted overview-identity" data-identity>
+          {set ? `${set.target} · ${set.role}` : `${text(snap?.target) || target} · ${text(snap?.role)}`} · {viewportLabel} ·{" "}
+          <span className="mono">{id}</span> · Scores: <span data-scores>{scoresLabel(scores)}</span>
+          {set && (
+            <>
+              {" "}
+              · <a href={`/sets/${encodeURIComponent(set.id)}/flows${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`} data-flows-link>
+                Flows of this crawl set
+              </a>
+            </>
+          )}
+        </p>
         {set && (
           <nav className="overview-members" aria-label="Members">
             <ul>
@@ -641,7 +648,7 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
             </ul>
           </nav>
         )}
-        <form method="get" action={overviewPath(id)} className="overview-form">
+        <form method="get" action={overviewPath(id)} className="overview-form" data-return-focus="curves">
           {view.perViewport && <input type="hidden" name="per" value="viewport" />}
           <label className="overview-field">
             <span className="overview-field-label">Curves</span>
@@ -658,19 +665,23 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
             Apply
           </button>
         </form>
+          </div>
+        </details>
         {scored && (
           <ScoreScale
             relativeOver={null}
-            noRelative="No relative colour: app figures are one value per snapshot, shown as plain numbers."
+            noRelative="No relative colour: one value per snapshot."
             curves={scored.curves}
           />
         )}
       </section>
 
       {scores.kind === "not-measured" && (
-        <p className="notice" role="note" data-not-measured>
-          Not measured yet. Run <code>ariadne measure {measureTarget}</code>, then reload.
-        </p>
+        // drift-measure-action: the Measure action in place of the CLI sentence (brief rule (f)).
+        <div className="notice" role="note" data-not-measured>
+          <p className="job-message">Not measured yet.</p>
+          <MeasureButton id={id} kind="snapshot" measured={false} label="Measure this snapshot" initialJob={activeMeasureJobFor(id)} />
+        </div>
       )}
       {scores.kind === "unsupported" && (
         <p className="notice" role="note">
@@ -728,7 +739,7 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
               Completeness by feature
             </h2>
             {own.length > 0 && set && (
-              <form method="get" action={overviewPath(id)} className="overview-form">
+              <form method="get" action={overviewPath(id)} className="overview-form" data-return-focus="per-viewport">
                 {view.curves !== "current" && <input type="hidden" name="curves" value={view.curves} />}
                 <label className="overview-field">
                   <input type="checkbox" name="per" value="viewport" defaultChecked={view.perViewport} data-per-viewport />

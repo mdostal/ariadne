@@ -5,6 +5,8 @@ target_codebase: /pantheon/code/ariadne
 methodology: bdd
 depends_on_epic: ui-complexity-scoring
 version_bump: minor   # proposed
+git_flow:
+  base_branch: dev    # every god works on dev and releases to main (updated 2026-12-19)
 reference_pattern: >-
   Follow the Pantheon god pattern: portunus/ui/src-tauri (sidecar on a free port, login-shell PATH,
   /api/health poll, windows: [], com.mdostal.<god>), mnemosyne/scripts/install.sh (clone + npm install +
@@ -12,11 +14,18 @@ reference_pattern: >-
   (`<god> agent init|status`: register MCP with Claude Code and Codex idempotently, copy skills),
   scripts/install.sh mirrored to docs/install.sh with a sync test, docs site published to a gh-pages
   subpath only (never gh-deploy). Do NOT copy mnemosyne's bare listen(PORT) (binds all interfaces).
+backlog_update_2026_12_19: >-
+  Deep backlog update (.pHive/roadmap/ariadne-god.md). The MCP server, agent init and installer moved
+  to dedicated epics with full acceptance criteria (ariadne-mcp, ariadne-skills, ariadne-standalone).
+  The docs site shipped with the site build (site/build.mjs builds docs/**/*.md under /docs/,
+  .github/workflows/pages.yml). What stays here is the desktop app and its release workflow (wave 3,
+  after the CLI, MCP and service are stable) and the UI per-launch token, which ariadne-pantheon's
+  pan-ui-mount depends on.
 stories:
-  - {id: ariadne-mcp-server, status: backlog, depends_on: [], title: "`ariadne mcp`: MCP server exposing read-only map/measure queries (snapshots, states, flows, features, scores) for agents"}
-  - {id: agent-init-status, status: backlog, depends_on: [ariadne-mcp-server], title: "`ariadne agent init|status`: idempotently register the MCP server with Claude Code and Codex; copy agent skills"}
-  - {id: install-sh, status: backlog, depends_on: [agent-init-status], title: "scripts/install.sh (+ docs/install.sh mirror and sync test): CLI, Playwright Chromium, MCP, skills; host-rule aware"}
-  - {id: tauri-desktop-shell, status: backlog, depends_on: [], title: "ui/src-tauri desktop shell: Next standalone as sidecar on a free port bound to 127.0.0.1, health poll, tray, updater"}
-  - {id: release-desktop-workflow, status: backlog, depends_on: [tauri-desktop-shell], title: "CI: build and attach the desktop app to GitHub releases (ship target: github-release)"}
-  - {id: docs-site, status: backlog, depends_on: [install-sh], title: "Docs site (quickstart, concepts, scoring model, decisions) on a gh-pages subpath"}
-  - {id: ui-per-launch-token, status: backlog, depends_on: [], title: "Per-launch UI token (one-time URL -> HttpOnly SameSite=Strict cookie) before signed-in screenshots ship (Epic 2 G2 item 'auth'; may land in Epic 2 instead)"}
+  - {id: ariadne-mcp-server, status: superseded, superseded_by: "ariadne-mcp (mcp-ops-core, mcp-protocol, mcp-read-tools, mcp-job-tools, mcp-safety)", depends_on: [], title: "`ariadne mcp`: MCP server exposing read-only map/measure queries (snapshots, states, flows, features, scores) for agents"}
+  - {id: agent-init-status, status: superseded, superseded_by: "ariadne-skills/skill-packaging", depends_on: [ariadne-mcp-server], title: "`ariadne agent init|status`: idempotently register the MCP server with Claude Code and Codex; copy agent skills"}
+  - {id: install-sh, status: superseded, superseded_by: "ariadne-standalone/sa-install-sh", depends_on: [agent-init-status], title: "scripts/install.sh (+ docs/install.sh mirror and sync test): CLI, Playwright Chromium, MCP, skills; host-rule aware"}
+  - {id: tauri-desktop-shell, status: backlog, size: L, launch: after, depends_on: [pan-serve-http, sa-ui-from-package], title: "ui/src-tauri desktop shell: Next standalone as sidecar on a free port bound to 127.0.0.1, health poll, tray, updater"}
+  - {id: release-desktop-workflow, status: backlog, size: M, launch: after, depends_on: [tauri-desktop-shell], title: "CI: build and attach the desktop app to GitHub releases (ship target: github-release)"}
+  - {id: docs-site, status: complete, completed_by: "site/build.mjs + .github/workflows/pages.yml (live at mdostal.github.io/ariadne/docs/)", depends_on: [], title: "Docs site (quickstart, concepts, scoring model, decisions) on a gh-pages subpath"}
+  - {id: ui-per-launch-token, status: backlog, size: M, launch: nice, depends_on: [], title: "Per-launch UI token (one-time URL -> HttpOnly SameSite=Strict cookie) before signed-in screenshots ship (Epic 2 G2 item 'auth'; may land in Epic 2 instead); prerequisite of ariadne-pantheon/pan-ui-mount"}
