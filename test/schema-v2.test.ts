@@ -37,6 +37,8 @@ const RAW_CONTROL_KEYS = [
   'key', 'role', 'name', 'nth', 'tag', 'type', 'href', 'target', 'download', 'testId', 'css', 'inForm', 'isSubmit', 'disabled',
   'expanded', 'selected', 'options', 'inDialog', 'ignored', 'box', 'visibility',
   'required', 'groupId', 'landmark', 'navLandmark',
+  // PANT-3228: generic CTA labels report whether a flagged action looks primary.
+  'primary',
 ] as const;
 const RAW_PAGE_KEYS = [
   'url', 'title', 'headings', 'dialogs', 'selectedTabs', 'textLength', 'pageHeight', 'controls',
@@ -47,6 +49,8 @@ const RAW_PAGE_KEYS = [
 const CONTROL_KEYS = [
   'key', 'role', 'name', 'tag', 'selector', 'box', 'visibility', 'disabled', 'inDialog', 'href', 'risk', 'riskReason',
   'required', 'groupId', 'landmark', 'navLandmark',
+  // PANT-3228 (optional: absent in older snapshots).
+  'primary',
 ] as const;
 const STATE_KEYS = [
   'id', 'url', 'route', 'title', 'headings', 'dialogs', 'selectedTabs', 'depth', 'entryUrl', 'parent', 'via', 'textLength',
