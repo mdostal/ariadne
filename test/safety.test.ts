@@ -46,3 +46,14 @@ test('allowedOrigins and allowPatterns widen what is safe', () => {
   assert.ok(!s.isAllowedUrl('https://evil.test/'));
   assert.ok(!s.isAllowedUrl('not a url'));
 });
+
+test('linkAllowPatterns lets a named link navigate, but never a button, and still judges the link path', () => {
+  const s = makeSafety({ ...DEFAULTS.safety, linkAllowPatterns: ['^buy embers$'] }, 'https://flayr.social');
+  assert.equal(s.classify(rawControl({ role: 'link', name: 'Buy Embers', href: 'https://flayr.social/settings/credits' })), null);
+  assert.equal(s.classify(rawControl({ name: 'Buy Embers' }))?.kind, 'destructive');
+  assert.equal(s.classify(rawControl({ role: 'link', name: 'Buy Embers', href: 'https://flayr.social/checkout?pack=1' }))?.kind, 'destructive');
+  assert.equal(s.classify(rawControl({ role: 'link', name: 'Buy Embers', href: 'https://pay.example.com/x' }))?.kind, 'outbound');
+  // Off by default: the same link is refused.
+  const d = makeSafety(DEFAULTS.safety, 'https://flayr.social');
+  assert.equal(d.classify(rawControl({ role: 'link', name: 'Buy Embers', href: 'https://flayr.social/settings/credits' }))?.kind, 'destructive');
+});

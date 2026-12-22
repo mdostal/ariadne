@@ -215,6 +215,12 @@ export interface SafetyConfig {
   clerkDevHandshake: ClerkDevHandshakeConfig | null;
   /** Extra name patterns that are always allowed even if another rule matches (use sparingly). */
   allowPatterns: string[];
+  /**
+   * Name patterns allowed ONLY on a same-origin link that just navigates (a GET to an allowed origin), such as
+   * "Buy Embers" opening /settings/credits. A button with the same name stays blocked, and a link whose own path
+   * matches a destructive pattern (/checkout, /settings/delete-account) stays blocked. Default []: off.
+   */
+  linkAllowPatterns: string[];
   /** Honour robots.txt on every allowed origin (D11). Turning it off needs robotsOptOutReason. */
   respectRobots: boolean;
   /** Why this target is crawled without robots.txt (our own targets only). Required when respectRobots is false. */
@@ -598,6 +604,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     webSocketAllowActions: [],
     clerkDevHandshake: null,
     allowPatterns: [],
+    linkAllowPatterns: [],
     respectRobots: true,
     robotsOptOutReason: null,
   },
@@ -848,7 +855,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   const patterns = [
     ...matchPatterns,
     ...cfg.safety.destructivePatterns, ...cfg.safety.actionPatterns, ...cfg.safety.outboundPatterns, ...cfg.safety.sessionPatterns,
-    ...cfg.safety.allowPatterns, ...cfg.safety.blockRequestPatterns, ...cfg.safety.mutatingAllowPatterns, ...cfg.signature.ignoreQueryParams, ...cfg.excludeRoutes,
+    ...cfg.safety.allowPatterns, ...cfg.safety.linkAllowPatterns, ...cfg.safety.blockRequestPatterns, ...cfg.safety.mutatingAllowPatterns, ...cfg.signature.ignoreQueryParams, ...cfg.excludeRoutes,
     ...cfg.typing.map((t) => t.match),
   ];
   for (const p of patterns) {
@@ -1217,6 +1224,8 @@ export function configHash(cfg: CrawlConfig): string {
     if (safety.webSocketBlock === undefined || (Array.isArray(safety.webSocketBlock) && safety.webSocketBlock.length === 0)) delete safety.webSocketBlock;
     if (safety.webSocketAllowActions === undefined || (Array.isArray(safety.webSocketAllowActions) && safety.webSocketAllowActions.length === 0)) delete safety.webSocketAllowActions;
     if (safety.clerkDevHandshake === undefined || safety.clerkDevHandshake === null) delete safety.clerkDevHandshake;
+    // safety.linkAllowPatterns, added later, is left out at its default ([]) for the same reason.
+    if (safety.linkAllowPatterns === undefined || (Array.isArray(safety.linkAllowPatterns) && safety.linkAllowPatterns.length === 0)) delete safety.linkAllowPatterns;
   }
   // Budget fields added after configHash existed are left out at their defaults, so older crawl sets keep their hashes.
   let budget: Partial<BudgetConfig> | undefined = fullBudget;
