@@ -244,3 +244,14 @@ test('outputs: markdown has the per-screen count, run total and flag table; sqli
     sql.close();
   }
 });
+
+test('the docs/measures.md genericCtas example is a config the code accepts', () => {
+  const md = readFileSync(new URL('../docs/measures.md', import.meta.url), 'utf8');
+  const section = md.slice(md.indexOf('### Generic CTA labels'), md.indexOf('### Dead ends'));
+  const block = /```json\n([\s\S]*?)\n```/.exec(section);
+  assert.ok(block, 'the section has a json example');
+  const cfg = buildConfig({ target: 'app', startUrl: 'https://app.test/', outDir: tmp(), ...JSON.parse(block[1]) });
+  const labels = genericCtaLabels(cfg.measure);
+  assert.ok(labels.has('try it free') && !labels.has('continue'));
+  for (const l of DEFAULT_GENERIC_CTA_LABELS) assert.match(section, new RegExp(l), `the doc lists ${l}`);
+});
