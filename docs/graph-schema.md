@@ -979,10 +979,11 @@ directory, or `--contrast <file>`), and is empty when there is none.
 screen_measures(snapshot_id, state_id, route, score, heavy, heavy_reasons_json, controls,
                 controls_above_fold, controls_hidden, words, words_estimated, sections, fields,
                 required_fields, optional_fields, depth, modals, links_out, contrast_json,
-                contrast_failures, dead_end, terms_json,  PK(snapshot_id, state_id))
+                contrast_failures, dead_end, terms_json, ui_laws_json, ui_law_flags_json,
+                PK(snapshot_id, state_id))
 flow_measures(snapshot_id, name, found, reason, steps, clicks, typing_fields, screens, branches,
               dead_ends, long, long_reasons_json, path_json, result_status, result_ms,
-              time_to_result_ms, result_json,  PK(snapshot_id, name))
+              time_to_result_ms, result_json, progress_json, progress_flagged,  PK(snapshot_id, name))
               -- result_status: 'route-only' or the result goal's status (docs/measures.md "Result goals")
 contrast_failures(snapshot_id, state_id, theme, target, html, x, y, width, height, fg, bg, ratio,
                   required, apca)
