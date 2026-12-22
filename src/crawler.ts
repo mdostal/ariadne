@@ -69,7 +69,7 @@ import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } fro
 import { encodeJsonWithin, JsonSizeError, MAX_JSON_CHARS, SIZE_CEILING_FRACTION, writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
 import { HostPauseClock } from './crawl/host-pause.ts';
-import { coveredBy } from './crawl/cover.ts';
+import { ANCESTOR_HIT, hitAt } from './crawl/cover.ts';
 import {
   failedAxeAudits, QUALITY_FACTS_FILE, QUALITY_SRC, QualityFactsStore, runInPageAxe, safeAxeError, sanitizeStateFacts, type StateQualityFacts,
 } from './crawl/quality-facts.ts';
@@ -4440,16 +4440,19 @@ export class Crawler {
       if (a.type === 'click') {
         // Dead-click counting: a control another element covers (an open panel, a backdrop) is not
         // pressed and not a failed action; a probe that cannot run says nothing, and the click goes on.
-        const cover = await this.bounded('action', () => coveredBy(el)).catch((e: unknown) => {
+        const cover = await this.bounded('action', () => hitAt(el)).catch((e: unknown) => {
           if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
           return null;
         });
-        if (cover !== null) {
+        if (cover !== null && cover !== ANCESTOR_HIT) {
           this.lastCovered = cover;
           this.lastError = `covered by ${cover}`;
           return false;
         }
-        await this.bounded('action', () => el.click({ timeout: 5000 }), this.ownTimeoutStepMs(5000));
+        // An ancestor drawn over the control (a tap-area wrapper) takes the tap a person makes: press at
+        // the control's centre without the actionability check that the wrapper fails (cover.ts).
+        const force = cover === ANCESTOR_HIT;
+        await this.bounded('action', () => el.click({ timeout: 5000, force }), this.ownTimeoutStepMs(5000));
       } else if (a.type === 'select') {
         await this.bounded('action', () => el.selectOption(a.value!, { timeout: 5000 }), this.ownTimeoutStepMs(5000));
       } else if (a.type === 'type') {

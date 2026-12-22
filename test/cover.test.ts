@@ -1,7 +1,8 @@
 // Dead-click counting (2026-12-22): a click on a control another element covers (an open panel, a
 // backdrop) is not pressed and not a failed action (stats.actionsCovered, never actionsFailed); a
 // failed action is listed (stats.failedActionLog); the summary lists both and the error screens the
-// crawl reached. Local pages only.
+// crawl reached. A wrapper that widens a control's tap area and forwards the tap is pressed through.
+// Local pages only.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -12,11 +13,14 @@ import { join } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { buildConfig } from '../src/config.ts';
 import { crawl } from '../src/crawler.ts';
-import { coveredBy } from '../src/crawl/cover.ts';
+import { ANCESTOR_HIT, coveredBy, hitAt } from '../src/crawl/cover.ts';
 import { errorScreenWhy, summarize, summaryMarkdown } from '../src/summary.ts';
 
-const PANEL_PAGE = `<!doctype html><html><head><title>Panel page</title></head><body>
+const PANEL_PAGE = `<!doctype html><html><head><title>Panel page</title>
+<style>.tap{position:relative;display:inline-flex}.tap::after{content:'';position:absolute;inset:50% auto auto 50%;min-width:60px;min-height:60px;transform:translate(-50%,-50%)}</style></head><body>
 <main><h1>Home</h1>
+<span class="tap" onclick="if (event.target === event.currentTarget) this.querySelector('button').click()"><button id="acct" onclick="document.getElementById('menu').hidden=false">Account</button></span>
+<ul id="menu" hidden><li><a href="#signed">Signed in as Test</a></li></ul>
 <button id="hi" onclick="document.getElementById('out').textContent='hi'">Say hi</button>
 <p id="out"></p>
 <button id="open" onclick="document.getElementById('panel').style.display='block'">Open panel</button>
@@ -67,6 +71,8 @@ test('coveredBy: null for a control a click reaches (itself, inside it, its labe
     assert.equal(await coveredBy((await page.$('#plain'))!), null);
     assert.equal(await coveredBy((await page.$('#inner'))!), null);
     assert.equal(await coveredBy((await page.$('#through'))!), null, 'an ancestor takes clicks the control lets through');
+    assert.equal(await hitAt((await page.$('#through'))!), ANCESTOR_HIT, 'and the crawler presses it without the actionability check');
+    assert.equal(await hitAt((await page.$('#plain'))!), null);
     const under = await coveredBy((await page.$('#under'))!);
     assert.equal(under, 'div#cover[role=dialog].sheet-backdrop "Progress"');
     // Off screen or without a box: not judged (the click is tried, as before).
@@ -103,6 +109,8 @@ test('a crawl counts a click under an open panel as covered, not failed; the sum
   const cov = st.coveredActionLog ?? [];
   assert.ok(cov.some((c) => /Say hi/.test(c.action) && /data-testid=side-panel/.test(c.coveredBy ?? '')), JSON.stringify(cov));
   assert.match(log, /~ .*Say hi.*covered by .*not a dead click/);
+  // A tap-area wrapper drawn over its button (flayr's avatar, 12/22) takes the tap a person makes: pressed.
+  assert.ok(graph.edges.some((e) => e.activated && /Account/.test(e.label)), `Account was pressed\n${log}`);
   // The panel-open state's own controls were pressed: the panel closes again.
   assert.ok(graph.edges.some((e) => e.activated && /Close panel/.test(e.label)), 'Close panel was pressed');
   const m = summarize(graph);
