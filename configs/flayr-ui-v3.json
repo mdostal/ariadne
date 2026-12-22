@@ -8,6 +8,9 @@
       "email": "ariadne-trial+clerk_test@flayr.social",
       "after": [],
       "maxAgeSec": 18000,
+      "allowedOrigins": [
+        "https://social-engine-git-ui-v3-firefly-events.vercel.app"
+      ],
       "noClerkPaths": [
         "^/$"
       ]
