@@ -40,6 +40,7 @@ export function makeSafety(cfg: SafetyConfig, startUrl: string): SafetyRules {
   const outbound = compile(cfg.outboundPatterns);
   const session = compile(cfg.sessionPatterns);
   const allow = compile(cfg.allowPatterns);
+  const linkAllow = compile(cfg.linkAllowPatterns ?? []);
 
   function isAllowedUrl(url: string): boolean {
     try {
@@ -81,8 +82,14 @@ export function makeSafety(cfg: SafetyConfig, startUrl: string): SafetyRules {
     // A same-origin GET link is judged by its leading words and its path ("Delete account" or
     // /settings/delete), not by every word of a long teaser ("Read the case study: ... publish ...").
     const destructiveText = navigatesSafely ? `${leadingWords(c.name, 3)} ${c.testId ?? ''} ${pathOf(c.href!)}` : label;
-    m = firstMatch(destructive, destructiveText);
-    if (m) return { kind: 'destructive', reason: `name matches destructive pattern /${m.source}/` };
+    if (navigatesSafely && linkAllow.length && firstMatch(linkAllow, label)) {
+      // linkAllowPatterns: the name is allowed on a link that only navigates; its path is still judged.
+      m = firstMatch(destructive, `${c.testId ?? ''} ${pathOf(c.href!)}`);
+      if (m) return { kind: 'destructive', reason: `link path matches destructive pattern /${m.source}/ (linkAllowPatterns allows the name only)` };
+    } else {
+      m = firstMatch(destructive, destructiveText);
+      if (m) return { kind: 'destructive', reason: `name matches destructive pattern /${m.source}/` };
+    }
 
     if (cfg.blockFormSubmit && c.isSubmit) return { kind: 'form-submit', reason: 'submit control inside a form' };
 
