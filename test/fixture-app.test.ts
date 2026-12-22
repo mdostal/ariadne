@@ -14,6 +14,7 @@ import { assetRoutes, crossOriginAssetRoutes, crossOriginRedirectRoutes, hangRou
 import { startExemplarSite } from './fixtures/exemplar-site.ts';
 import { ATLAS_LEAVES, ATLAS_PLACES, ATLAS_REGIONS } from './fixtures/pages/v2-atlas.ts';
 import { RELOAD_HOLD_MS, RELOAD_HOLD_PATH } from './fixtures/pages/v2-reload.ts';
+import { MOTION_LAB } from './fixtures/pages/v2-motion.ts';
 
 let fx: Fixture;
 const made: string[] = [];
@@ -142,6 +143,10 @@ const MARKERS: Record<string, string[]> = {
   '/v2/contrast/': ["localStorage.getItem('theme') || 'light'", '<nav aria-label="Themed">', '<label>Email <input name="email" required></label><button>Get started</button>', '>Open menu</button>'],
   '/v2/contrast/pricing': ['html.light .fine{color:#aaa}', 'html.dark .fine{color:#ddd}', '<p class="fine">Fine print: prices exclude tax</p>', 'role="tablist"', 'href="/v2/contrast/checkout">Checkout</a>'],
   '/v2/contrast/about': ['<h1>About</h1>', "localStorage.getItem('theme') || 'light'"],
+  // The motion lab (motion-lab-fixtures): each page's declared literals; test/motion-lab.test.ts proves them live.
+  '/v2/motion/': ['<nav aria-label="Motion lab">', ...MOTION_LAB.map((e) => `href="${e.route}"`)],
+  '/v2/motion/lab.css': ['.card { display: block;', 'height: 100px'],
+  ...Object.fromEntries(MOTION_LAB.map((e) => [e.route, ['<link rel="stylesheet" href="/v2/motion/lab.css">', ...e.declares]])),
   '/v2/reload/': ['<h1>Reload hub</h1>', 'href="/v2/reload/once">Once</a>', 'href="/v2/reload/steady">Steady</a>'],
   '/v2/reload/once': ['<h1>Once</h1>', 'href="/v2/reload/once/detail">Detail</a>', 'location.replace(location.href)', "'/v2/reload/hold?page='", 'seen.reads >= 2 && seen.reloads < 1;'],
   '/v2/reload/once/detail': ['<h1>Detail</h1>', 'href="/v2/reload/">Reload hub</a>'],
@@ -351,7 +356,7 @@ test('robots.txt: standard by default, and every option', async () => {
 
 // ---------- AC4: hits ----------
 
-test('every hit has method, path, search and at', async () => {
+test('every hit has method, path, search, dest and at', async () => {
   fx.hits.length = 0;
   const t0 = Date.now();
   await get(fx.url, '/v2/search?q=ok');
@@ -364,7 +369,8 @@ test('every hit has method, path, search and at', async () => {
     { method: 'POST', path: '/v2/api/mutate', search: '' },
   ]);
   for (const h of fx.hits) {
-    assert.deepEqual(Object.keys(h).sort(), ['at', 'method', 'path', 'search']);
+    assert.deepEqual(Object.keys(h).sort(), ['at', 'dest', 'method', 'path', 'search']);
+    assert.equal(h.dest, '', "Node's fetch sends no Sec-Fetch-Dest");
     assert.ok(Number.isInteger(h.at) && h.at >= t0 && h.at <= t1, `at ${h.at} in [${t0}, ${t1}]`);
   }
   fx.hits.length = 0;

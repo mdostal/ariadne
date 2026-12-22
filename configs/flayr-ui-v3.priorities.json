@@ -1,0 +1,13 @@
+{
+  "prioritiesVersion": 1,
+  "target": "flayr-ui-v3",
+  "rules": [
+    { "match": { "route": "/video-studio/*" }, "weight": 60 },
+    { "match": { "route": "/studio/video/projects*" }, "weight": 60 },
+    { "match": { "route": "/studio/video*" }, "weight": 30 },
+    { "match": { "route": "/studio/relay*" }, "weight": 30 },
+    { "match": { "route": "/settings/developers*" }, "weight": 20 },
+    { "match": { "route": "/help*" }, "weight": -40 },
+    { "match": { "route": "/docs*" }, "weight": -40 }
+  ]
+}

@@ -69,6 +69,7 @@ import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } fro
 import { encodeJsonWithin, JsonSizeError, MAX_JSON_CHARS, SIZE_CEILING_FRACTION, writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
 import { HostPauseClock } from './crawl/host-pause.ts';
+import { ANCESTOR_HIT, hitAt } from './crawl/cover.ts';
 import {
   failedAxeAudits, QUALITY_FACTS_FILE, QUALITY_SRC, QualityFactsStore, runInPageAxe, safeAxeError, sanitizeStateFacts, type StateQualityFacts,
 } from './crawl/quality-facts.ts';
@@ -318,6 +319,8 @@ const MAX_VERSION_PROBES_PER_SESSION = 20;
 export const MAX_RELOAD_RETRIES_PER_ACTION = 2;
 /** stats.pageReloadLog keeps the first this many reloads under the crawler (stats.pageReloads counts them all). */
 export const PAGE_RELOAD_LOG_MAX = 200;
+/** stats.failedActionLog and stats.coveredActionLog keep the first this many (the counters count them all). */
+export const ACTION_LOG_MAX = 200;
 
 /**
  * Dead-page triage (2026-12-03): a page call that has no timeout of its own (an evaluate, a handle
@@ -4384,6 +4387,8 @@ export class Crawler {
   private lastError = '';
   /** t-056 (review): the last perform() ended in liveRefusal: the element found was not pressed. */
   private refusedLive = false;
+  /** Dead-click counting: the last perform() found its control covered by this element (not pressed), else null. */
+  private lastCovered: string | null = null;
 
   /**
    * Performs an action. `stale`: its candidate was not collected on the page as loaded for this visit
@@ -4392,6 +4397,7 @@ export class Crawler {
    */
   private async perform(a: ActionRef, from?: State, stale = false): Promise<boolean> {
     this.refusedLive = false;
+    this.lastCovered = null;
     if (a.type === 'navigate') {
       try {
         await this.goto(a.value!);
@@ -4432,7 +4438,21 @@ export class Crawler {
         if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
       });
       if (a.type === 'click') {
-        await this.bounded('action', () => el.click({ timeout: 5000 }), this.ownTimeoutStepMs(5000));
+        // Dead-click counting: a control another element covers (an open panel, a backdrop) is not
+        // pressed and not a failed action; a probe that cannot run says nothing, and the click goes on.
+        const cover = await this.bounded('action', () => hitAt(el)).catch((e: unknown) => {
+          if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
+          return null;
+        });
+        if (cover !== null && cover !== ANCESTOR_HIT) {
+          this.lastCovered = cover;
+          this.lastError = `covered by ${cover}`;
+          return false;
+        }
+        // An ancestor drawn over the control (a tap-area wrapper) takes the tap a person makes: press at
+        // the control's centre without the actionability check that the wrapper fails (cover.ts).
+        const force = cover === ANCESTOR_HIT;
+        await this.bounded('action', () => el.click({ timeout: 5000, force }), this.ownTimeoutStepMs(5000));
       } else if (a.type === 'select') {
         await this.bounded('action', () => el.selectOption(a.value!, { timeout: 5000 }), this.ownTimeoutStepMs(5000));
       } else if (a.type === 'type') {
@@ -4750,7 +4770,18 @@ export class Crawler {
       // robots.txt (D11) is checked right after the action, and again once the page settled (a late pushState).
       let hit = this.robotsHit(st, action, label) ?? this.nonHtmlHit(st, action, label);
       if (!ok && !hit) {
+        const miss = { stateId: st.id, route: st.route, action: label, message: this.lastError.slice(0, 300), at: new Date().toISOString() };
+        if (this.lastCovered !== null) {
+          this.stats.actionsCovered = (this.stats.actionsCovered ?? 0) + 1;
+          const log = (this.stats.coveredActionLog ??= []);
+          if (log.length < ACTION_LOG_MAX) log.push({ ...miss, coveredBy: this.lastCovered });
+          this.log(`  ~ ${label}: ${this.lastError} (not pressed, not a dead click)`);
+          // Nothing was pressed: the page is as it was.
+          continue;
+        }
         this.stats.actionsFailed++;
+        const log = (this.stats.failedActionLog ??= []);
+        if (log.length < ACTION_LOG_MAX) log.push(miss);
         this.log(`  x ${label}: ${this.lastError}`);
         // A failed click can still have changed the page; re-check before the next action.
         onState = false;

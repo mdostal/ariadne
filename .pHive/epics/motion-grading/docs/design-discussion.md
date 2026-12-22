@@ -64,7 +64,7 @@ Ariadne has the slots:
 - SimMan's stored-image judge (`simman-pr5-judge-stored-image`, `simman-pr7-personas`) for grading images as a persona.
 
 The limits:
-- **The probe browser never clicks** and refuses signed-in configs (`src/config.ts:1079-1082`).
+- **The probe browser never clicks** and refuses signed-in configs (`signedInProbeRefusal`, `src/config.ts:1165-1168` after motion-d22-contracts; 1079-1082 on dev 0856b3c).
 - **`reach`, `perform` and `liveRefusal` are private** to the crawler and change the graph.
 - **The snapshot contract is frozen.** Schema v2 and `CrawlStats` are part of it.
 - **Seeking fires the page's own end events.**
