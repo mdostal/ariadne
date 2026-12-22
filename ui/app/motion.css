@@ -26,6 +26,15 @@
 :root {
   /* A light spring as linear(): a small overshoot that settles (the motion kit's --mk-spring). */
   --motion-spring: linear(0, 0.21 6%, 0.62 15%, 0.9 24%, 1.04 33%, 1.07 40%, 1.04 50%, 1.01 62%, 1);
+  /* The soft spring (damping 0.7, about 5 % overshoot) the docs site's viewer lands on (the kit's SPRING_SOFT). */
+  --motion-spring-soft: linear(0, 0.111 4%, 0.339 8%, 0.577 12%, 0.772 17%, 0.91 21%, 0.993 25%, 1.033 29%, 1.046 33%, 1.043 38%, 1.033 42%, 1.022 46%, 1.012 50%, 1.005 54%, 1.001 58%, 1);
+}
+
+/* The screenshot viewer opens on the owner's soft spring (the docs site's viewer, picked 2026-12-19): it
+   grows from 95 % and fades in, landing with a small overshoot. Closing is at once. */
+.viewer-dialog[open] { transition: transform 520ms var(--motion-spring-soft), opacity 160ms ease-out; }
+@starting-style {
+  .viewer-dialog[open] { transform: scale(0.95); opacity: 0; }
 }
 
 /* Rows: the thread draws down the leading edge. */
@@ -130,6 +139,7 @@
 @media (prefers-reduced-motion: reduce) {
   .row, .row::before, .thumb .thumb-frame, .thumb::after, .thumb .thumb-frame img, .btn, .btn::before, .btn-solid, .tab, .set-row-name a, a.item-title { transition: none; }
   :is(.sort-btn, .view-switch a, .card-link, .card-head a, summary, .goto-open, .card:has(a[href]), tbody tr:not(.card-band):has(a[href]), tbody tr:not(.card-band):has(a[href]) > th[scope="row"]):not(.btn, .tab) { transition: none; }
+  .viewer-dialog[open] { transition: none; }
   /* The same selectors as the rules that set a transition above, so none outranks this block: the
      outline button's fill sweep, the solid button's hop and shadow, the thumbnail's pan. */
   .btn:not(.btn-solid)::before, .btn-solid:hover:not([aria-disabled="true"]), .btn-solid:hover:active:not([aria-disabled="true"]), .btn-solid:active:not([aria-disabled="true"]), .thumb:hover .thumb-frame img { transition: none; }
