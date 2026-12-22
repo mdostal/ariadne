@@ -57,6 +57,10 @@
       {
         "name": "autumn:listProducts",
         "reason": "Reads the billing provider's product list for the pricing table: autumn.api().listProducts (apps/dashboard/convex/autumn.ts:226; @useautumn/convex 0.0.23 client/index.js:268-281) is GET /products_beta?customer_id= (autumn-js 0.1.85 sdk/index.js:369-388). Identity is read with runQuery only (identifyUser, autumn.ts:85-151); no runMutation, no track, no email."
+      },
+      {
+        "name": "autumn:createCustomer",
+        "reason": "Get-or-create of the caller's customer in the billing provider's SANDBOX (the ui-v3 preview's AUTUMN_SECRET_KEY is am_sk_test_, checked 12/22; POST /customers returns an existing customer unchanged, apps/dashboard/convex/autumn.ts). It only reads BECAUSE the crawler's customer already exists: the preview seed creates it (seed step 8, autumnSandboxSeed:ensureSandboxCustomer). No Convex write (runQuery only), no usage event, no email. Without it every page that waits on the tier (Voice, Video creator, Campaigns, ...) stays on its loading state: a harness artifact, not the app."
       }
     ],
     "clerkDevHandshake": {
