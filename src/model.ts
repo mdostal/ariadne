@@ -53,6 +53,10 @@ export interface StepMarkers {
   text: string | null;
   current: number | null;
   total: number | null;
+  /** A visible `role="progressbar"` or `<progress>` (PANT-3229). Absent in snapshots taken before it. */
+  progressbar?: boolean;
+  /** A visible list of steps: a list holding `aria-current="step"`, or one labelled "steps"/"progress" with 2+ items (PANT-3229). Absent in older snapshots. */
+  stepList?: boolean;
 }
 
 /** Computed style values on the screen. Each record maps a computed value to an element count. */

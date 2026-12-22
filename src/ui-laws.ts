@@ -11,6 +11,7 @@
 // clusters and action fills (pure, no browser), and the digest (src/digest.ts) judges them with
 // `measure.laws`. Definitions: docs/measures.md "UI laws". Keep the two in sync.
 import { inflateSync } from 'node:zlib';
+import type { UiLawsConfig } from './config.ts';
 import type { State, StepMarkers } from './model.ts';
 
 /** An RGBA image, row-major, 4 bytes a pixel. */
@@ -313,20 +314,6 @@ export const ACTION_BOXES_SCRIPT = `(() => {
 })()`;
 
 // ---------- judging (the digest) ----------
-
-/** `measure.laws` (src/config.ts): the thresholds the digest judges the three measures by. */
-export interface UiLawsConfig {
-  /** Von Restorff: primary-styled actions a screen should have (more is flagged). */
-  primaryActionsTarget: number;
-  /** An action is primary-styled when its fill reaches this WCAG ratio against its surround. */
-  primaryMinRatio: number;
-  /** 60-30-10: a cluster beyond the top two counts as accent when its chroma reaches this. */
-  accentMinChroma: number;
-  /** 60-30-10: the accent share above which a screen is flagged (about 10% is the rule). */
-  accentMaxShare: number;
-  /** Zeigarnik: a flow with more steps than this must show its progress on every step. */
-  progressMinSteps: number;
-}
 
 export interface PrimaryActions {
   /** Primary-styled actions in the first viewport. */

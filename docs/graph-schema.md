@@ -624,6 +624,8 @@ How a shot is taken (`src/crawl/screenshot.ts`):
 | `ariaCurrentStep` | `boolean` | An element with `aria-current="step"` is in the document. | `collector-structure-facts` (1b) |
 | `text` | `string \| null` | The first match of `/Step\s+(\d+)\s+of\s+(\d+)/i` in `document.body.innerText`, whitespace collapsed, e.g. `Step 2 of 3`; `null` when there is none. | `collector-structure-facts` (1b) |
 | `current`, `total` | `number \| null` | The two numbers of that match; `null` when there is none. | `collector-structure-facts` (1b) |
+| `progressbar` | `boolean`, optional | A visible element with `role="progressbar"`, or a visible `<progress>`. Absent in snapshots taken before PANT-3229. | PANT-3229 |
+| `stepList` | `boolean`, optional | A visible `ol`, `ul`, `role="list"` or `nav` that holds an `aria-current="step"` element, or whose `aria-label` (or first `aria-labelledby` target) matches `/\b(steps?\|progress)\b/i` and that has at least 2 `li`/`role="listitem"` items. Absent in older snapshots. | PANT-3229 |
 
 **StyleSample.** Each record maps a computed value to the number of elements that use it.
 
