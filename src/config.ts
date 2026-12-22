@@ -1135,6 +1135,8 @@ export function configHash(cfg: CrawlConfig): string {
     if (safety.webSocketBlock === undefined || (Array.isArray(safety.webSocketBlock) && safety.webSocketBlock.length === 0)) delete safety.webSocketBlock;
     if (safety.webSocketAllowActions === undefined || (Array.isArray(safety.webSocketAllowActions) && safety.webSocketAllowActions.length === 0)) delete safety.webSocketAllowActions;
     if (safety.clerkDevHandshake === undefined || safety.clerkDevHandshake === null) delete safety.clerkDevHandshake;
+    // safety.linkAllowPatterns, added later, is left out at its default ([]) for the same reason.
+    if (safety.linkAllowPatterns === undefined || (Array.isArray(safety.linkAllowPatterns) && safety.linkAllowPatterns.length === 0)) delete safety.linkAllowPatterns;
   }
   // Budget fields added after configHash existed are left out at their defaults, so older crawl sets keep their hashes.
   let budget: Partial<BudgetConfig> | undefined = fullBudget;
