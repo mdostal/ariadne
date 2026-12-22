@@ -33,7 +33,7 @@
     "actionDelayMs": 1000,
     "settleTimeoutMs": 6000,
     "navigationTimeoutMs": 30000,
-    "maxLoadAvg": 30,
+    "maxLoadAvg": 60,
     "loadWaitSec": 60
   },
   "safety": {
