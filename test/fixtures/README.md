@@ -227,6 +227,8 @@ or `<fixture>/v2/reload/swap/tray/`.
 | `/v2/contrast/` | html | themed home (a class on `<html>` from `localStorage.theme`, default `light`): nav "Themed", "Open menu", a GET form with a required Email field and "Get started" (never pressed); reachable only as startUrl `<fixture>/v2/contrast/` | contrast test (PANT-1388, merged from main) |
 | `/v2/contrast/pricing` | html | tabs Monthly/Yearly, fine print `.fine` (#aaa on #fff in light: fails WCAG AA; #ddd on #111 in dark: passes), risky "Checkout" link | contrast test |
 | `/v2/contrast/about` | html | themed page whose colours pass in both themes | contrast test |
+| `/v2/contrast/laws-one` | html | UI laws (PANT-3229), flat colours in every theme: one filled primary button (#1d4ed8 on white), two outlined ghost buttons, a text link | contrast test (primary actions = 1, no flag) |
+| `/v2/contrast/laws-many` | html | UI laws: three filled buttons (blue, red, green) on a grey band (44vh), an orange block (#f59e0b, 24vh), white below | contrast test (primary actions = 3, accent over 15%: both flagged) |
 
 Served by the second listener only (`fx.crossOriginUrl`):
 
