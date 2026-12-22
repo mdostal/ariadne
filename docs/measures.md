@@ -273,11 +273,85 @@ not use up the budget. It is read-only: it loads entry URLs and never clicks, ty
   report of another snapshot or another `contrastVersion` is not resumed: the pass starts a new
   one. `contrastVersion` is 2 since states are revisited by entry URL only.
 
+## UI laws
+
+Three measures for the "seven UI/UX laws" checklist (PANT-3229; code in `src/ui-laws.ts`, judged in
+`src/digest.ts`). They are reported, not scored: they add flags, never points. The thresholds are
+`measure.laws`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `primaryActionsTarget` | 1 | Primary actions per screen and theme before the screen is flagged |
+| `primaryMinRatio` | 3 | WCAG 2 ratio of an action's fill against its surround that makes it primary |
+| `accentMinChroma` | 0.06 | OKLCH chroma a colour needs to count as accent (greys never do) |
+| `accentMaxShare` | 0.15 | Accent share of the screenshot above which the screen is flagged |
+| `progressMinSteps` | 3 | A flow with more steps than this must show progress on each step |
+
+### Primary actions (Von Restorff) and colour share (60-30-10)
+
+Both come from the contrast pass. With `contrast.uiLaws` on (the default), after axe has run on a
+state in a theme, the pass takes one viewport screenshot (PNG, CSS pixels, animations stopped, no
+caret) and the boxes of the actions in the first viewport: visible, enabled buttons, links,
+`role=button|link`, button-type inputs and `summary`, at least 8 px, not nested in another action,
+not `aria-hidden` or `inert`. It decodes the screenshot in Node (`decodePng`) and keeps
+`ContrastResult.uiLaws` (`UiLawsSample`): the colour clusters and the action fills. Nothing is
+clicked and no request is sent. A failure to sample is recorded as `uiLawsError` and does not fail
+the audit. `contrast.uiLaws: false` takes no sample.
+
+- **Colour clusters.** Pixels are bucketed (4 bits a channel), then buckets within an OKLab
+  distance of 0.06 are merged, largest first. A cluster has its most common colour (`hex`), its
+  share of the pixels and its OKLCH chroma. At most 12 clusters of 0.5% or more are kept.
+- **Action fill.** The most common colour inside the action's box (inset by up to 3 px, away from
+  borders and rounded corners) is its fill; when it covers at least half of the box the action is
+  solid. The surround is the most common colour of a 6 px ring outside the box. Boxes taller than
+  120 px or larger than 15% of the viewport are cards or banners, not actions, and are skipped. The
+  ratio is WCAG 2 (fill against surround); APCA Lc is informational. A ghost or text button has the
+  page as its fill, so its ratio is about 1.
+- **Primary actions** (`screens[].uiLaws.primaryActions[theme]`): `count` of solid actions with a
+  ratio of `primaryMinRatio` or more, the `actions` themselves (name, fill, surround, ratio, APCA),
+  most prominent first, and `standout`: the top one's ratio and the next action's (the second
+  primary's, else the best other solid action's, else 1). A count above `primaryActionsTarget` adds
+  the flag `primary-actions <theme> <count> > <target>`. A count of 0 is reported, not flagged.
+- **Colour share** (`screens[].uiLaws.colourShare[theme]`): `top` (the three largest clusters),
+  `dominant` and `secondary` (the first two shares), and `accent`: the summed share of the coloured
+  clusters (chroma at least `accentMinChroma`) beyond the top two, with `accentColours`. An accent
+  above `accentMaxShare` adds the flag `accent <theme> <n>% > <max>%`.
+
+A theme whose result is not `ok`, has no sample, or comes from a report written before PANT-3229 is
+`null` and never flagged. Without a contrast report, both records are empty.
+
+### Progress on long flows (Zeigarnik)
+
+From the snapshot alone. The collector records on each state (`State.stepMarkers`, schema in
+[graph-schema.md](graph-schema.md)) whether it shows a visible `role="progressbar"` or `<progress>`
+(`progressbar`), and a visible step list (`stepList`): a list or `nav` that holds
+`aria-current="step"`, or one whose label (`aria-label`, `aria-labelledby`) says "step(s)" or
+"progress" and has two or more items. "Step N of M" text (`text`) and `aria-current="step"` were
+already recorded.
+
+For each found flow, `flows[].progress` checks the path's states after the start (the start itself
+for a flow of no steps): per state `indicators[id]` is `progressbar`, `step-list`, `step-text`,
+`null` (none) or `unknown` (a snapshot taken before these markers existed, with no step text).
+`required` is true when the flow has more than `progressMinSteps` steps; `flagged` when it is
+required and any checked state is `null` (`missing`). Unknown states are listed in `unknown`, never
+flagged. A flow whose path was not found has `progress: null`.
+
+### Where they show
+
+- `measures.json`: `screens[].uiLaws` (`primaryActions`, `colourShare`, `flags`) and
+  `flows[].progress`; `config.laws` holds the thresholds used.
+- Markdown: a summary line (screens flagged, long flows without progress), a Progress column in the
+  flows table (`not needed`, `shown`, `**missing** on n/m`, `unknown`), and a "UI laws" table (route,
+  screen, theme, primary actions, standout, top three colours, accent, flags) when the report has
+  contrast themes, flagged screens first.
+- SQLite: `screen_measures.ui_laws_json` and `ui_law_flags_json`; `flow_measures.progress_json`
+  and `progress_flagged` (see [graph-schema.md](graph-schema.md#measures-tables)).
+
 ## Outputs
 
-- `measures.json`: the `MeasuresReport` (`screens[]`, `flows[]`, `deadEnds[]`, and the config
-  used).
+- `measures.json`: the `MeasuresReport` (`screens[]` with their `uiLaws`, `flows[]` with their
+  `progress`, `deadEnds[]`, and the config used).
 - `graph.sqlite` gains `screen_measures`, `flow_measures` and `contrast_failures`
   (see [graph-schema.md](graph-schema.md#measures-tables)).
-- Markdown (`--md`): top screens by score with their contributors, the flows table, dead ends, and
-  the worst contrast failures.
+- Markdown (`--md`): top screens by score with their contributors, the flows table (with its
+  Progress column), the UI laws table, dead ends, and the worst contrast failures.
