@@ -47,7 +47,7 @@ function encodePng(img: Rgba, { alpha = false, filters = [0, 1, 2, 3, 4] }: { al
     return row;
   };
   const out: number[] = [];
-  let prev = new Uint8Array(stride);
+  let prev: Uint8Array = new Uint8Array(stride);
   for (let y = 0; y < img.height; y++) {
     const cur = raw(y);
     const f = filters[y % filters.length];

@@ -211,7 +211,7 @@ for (const [route, want] of Object.entries(EXPECTED)) {
 // ---------- PANT-3229: progress indicators (Zeigarnik) ----------
 
 test('PANT-3229: stepMarkers report a visible progress bar and a visible list of steps; hidden ones and plain lists do not count', async () => {
-  const markers = async (html: string) => (await collectHtml(html)).stepMarkers;
+  const markers = async (html: string) => (await collectHtml(html)).stepMarkers!;
   assert.deepEqual(await markers('<div role="progressbar" aria-valuenow="2" aria-valuemax="4" style="width:200px;height:8px;background:#ccc"></div>'),
     { ...NO_STEPS, progressbar: true });
   assert.equal((await markers('<progress value="2" max="4"></progress>')).progressbar, true);
