@@ -180,6 +180,17 @@ Crawl follow-ups (review A-1) add one more, absent until the process itself was 
 |---|---|---|
 | `hostPausedSec` | `number`, optional | Seconds the crawling process did not run at all, summed across sessions: the host's pause tool froze its cgroup, or a SIGSTOP stopped it. Seen as a timer that fires at least 30 s (`HOST_PAUSE_MIN_MS`) later than due, with the wall clock and the monotonic clock in step and almost no CPU used over the gap (`src/crawl/host-pause.ts`). Counted as paused time, like a wait for the host load: it is not crawl time (`elapsedSec`, the time budget, `chunk.usage.timeSec`), and a page step whose own timer ran out across it is not a page timeout: the step is tried again in a fresh page (`~ host paused: the <step> ran out of time after the process was paused for N s during it: not a page timeout; ...`). The session limit (`--session-limit`) stays wall time, as with a load wait. Logged as `~ the process was paused for N s (no timer ran from <time> to <time>): counted as paused time, not crawl time`. |
 
+Dead-click counting (2026-12-22) adds three more, absent until there is something to list:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `actionsCovered` | `number`, optional | Clicks not pressed because another element was on top of the control at the centre of its visible box (an open panel, a sheet's backdrop, a menu), summed across sessions. Checked just before the click (`src/crawl/cover.ts`); the control itself, an element inside it, its label and an ancestor it lets clicks through to do not count as covering. Never counted in `actionsFailed`: a person closes the panel first. Logged as `~ <action>: covered by <element> (not pressed, not a dead click)`. |
+| `coveredActionLog` | `ActionMiss[]`, optional | The first 200 (`ACTION_LOG_MAX`) of them, in order: `stateId`, `route`, `action`, `message`, `coveredBy`, `at`. |
+| `failedActionLog` | `ActionMiss[]`, optional | The first 200 actions counted in `actionsFailed` (dead clicks: the control was on top and the action still failed), in order. |
+
+`ariadne summarize` lists both, plus the states whose title or a heading reads as an error screen (404,
+500, an error boundary) with the performed actions that led there.
+
 At the end of every session the crawler logs what it has on images, timeouts and pauses (review F5),
 and the run queue logs the same for the member after each chunk:
 `captures: 31 states: 1 without an image, 2 with a viewport-height image only; 3 page timeouts; paused
