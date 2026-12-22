@@ -23,7 +23,6 @@ the CLI or the snapshot format; the change is listed here.
     table, a Progress column and a summary line) and SQLite (`screen_measures.ui_laws_json`,
     `ui_law_flags_json`, `flow_measures.progress_json`, `progress_flagged`). Old snapshots and
     contrast reports give `null` or `unknown`, never a flag.
-
 - **Result goals** for key flows (`measure.flows[].goal.result`): a flow can now end on a result
   that changes neither the route nor the page's structure, such as a camera preview starting, an
   `aria-live` status line, an `aria-pressed` toggle, a toast or a same-page `#quickstart` anchor.
