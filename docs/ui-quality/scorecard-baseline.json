@@ -1,0 +1,5243 @@
+{
+  "schema": 1,
+  "kind": "baseline",
+  "header": {
+    "build_shas": {
+      "current": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "baseline": [],
+      "reports": [
+        "8402e786661e5cbe5cd4b904ce95955cbf1138f0"
+      ]
+    },
+    "seed_ids": [
+      "88105fd51c50c4f3bea731cec38141bd0bb05b082609038afc00e3de7708891d"
+    ],
+    "simman_shas": {
+      "capture": [
+        "b260b746fdcb1cadb0e28fc562013bdc16deef53"
+      ],
+      "judge": [
+        "b260b746fdcb1cadb0e28fc562013bdc16deef53"
+      ]
+    },
+    "prompt_hashes": [
+      "2d3e0e020105d883553c7113848c0c0482a75ca59fded8e87a7a6a2ede08c186"
+    ],
+    "rubric_hashes": [
+      "0e741d2b1ec406e69dbdd0eb8b6c7e7a09f3fb6d6e4f41751f7b2693a2a35e28",
+      "11e447c279c07a950bed3bebd82ba2bed76da145c9e860f8e3bab0c2dae93cdc",
+      "1c1a72a02eb3a505ed99993b7662ebbf1d1ba8a699f4f5f7db674ead61051bbf",
+      "1c7a1d3fec2ce30019d629a7d77b8c4c43ac3b94d41820ed305f9255da576550",
+      "288a8a2ceec89ed39c33e5f218c2789bfbbc7d5e76f83db5368fb829f751c7ed",
+      "296c10b1dca9d43e6428acabd07d5e428a65ab46c140feac6f64835a0e0c90fd",
+      "3152616dcd976b41bdd5a869f78750efc5e894842c76f56010d3efa742b440a6",
+      "3b995a63d7bd43a86beb1bb245d8895dca58aa4625aca1a6a40339e481fea854",
+      "3c7404bcf04751e8ea0a053d4e4eb7309b53473f37f695dd62a9ca3e8d975012",
+      "40acae7191e5954ea8173f13cc5959d199c2992b54013a48a26f43556a399244",
+      "42a0b85bc780b6ccca34066a2ec28babb9ec88d4e83bbe2e4c7526d49b1c01b0",
+      "44754404b70a502d1bdd84436078733e4d0c6618a671ce80441a4a25e2e0ad1c",
+      "4b4b2a884f51ab7ad62e1193c4066ee5b4dd1c9cafa7643c10e4d3cb6c70e453",
+      "4b51c43cbbccc9238b6eb0540a86ad2bdf85cdb38056bd4ac840c55ce29a0c07",
+      "54685e5f73953cb55f52bc5953ef4d95c31705ef4879d23c04344a3db1cc6331",
+      "56e33c4d579241f8bb2f1fda08879a3654f4d44332e284facfe930b64ed1b85d",
+      "6a44dce4513d46b814f09a64103699dfae4fc5d5bf033a33223b099af7cf5552",
+      "6af64ec6719a2967916b376b4807cdac4f9f58882c6ed0b90c6b12ef54081027",
+      "6ea26d6bb873394a778f86e3772207b7f806e6df1c0b0551cc37fad9b002a724",
+      "7196de9195467d3d650df96b96972db3acc0253d64b4dfd2c293f557ac05151e",
+      "7275bce71163728807685441a6402360ccd0c015f07da7d5a73de51bb51bf5e1",
+      "7279b8f2f57331ec70d167f7f49cbf40e96773ce35a0b0a62dabc20a7afe35d4",
+      "767026586b1b5155b0b50dfb921a150e3d9508074e1033ece639a64579855fd8",
+      "78e94d9f1211d0d2c7212c3ba38bc7640813b3e5a3098d5e3d92cf67241a7eec",
+      "8fc496c8bcc3238d8113e49da3644a2c091d5611f047dfbacb5dd494a04eb095",
+      "92da35e39d6bc84cad81cce4721d73afa9d9b24bc8f2f46b194e748142cc665f",
+      "b18a1ef5524557e25db26c1aedff4cc28e1ae8167555a56d29526be18be8cf0d",
+      "b1a93fdd94205569887eff0687646c9dc296441f20b2be536d61b6620a70e278",
+      "b34de944179caf0ab74797a07111f69f4c24af31f6b7a0656751a0f02453b246",
+      "b3a5afaf5a911886a3e78173e1a646465ec64f3dcdca2d6f1b5a4758df74ce09",
+      "b980aec9d2fe83f96b799d3775ddd45621d1d25f737e803be81fbe0a1b42bc10",
+      "bcbec308587d41ac57e1632a9d81b45b80fbfefc588d52456efe520851f29b04",
+      "c3d6b0745a433fedd8fd42814131c3b7a93f2593ee72b5fb5c8b322b97799444",
+      "cff826cea6cbe3556c8e21026d251491af162eb8e2457edc59b706ee693164b2",
+      "d63b3f793248ebbb7e94113460457337d200dc4648945eca15cc85c7c80992fe",
+      "d7f4c1c3d5744a5a1233155a476f44419204bdedea2f975ffdea01c8d6775ae8",
+      "d8818b4b367daa29c771d53b31c014ca9ebd928a734c03951f3351e731ba45dc",
+      "dd34f712cd22bdac1674b5ec7af26f95eb968ba669235908ac1e2b7e6de43893",
+      "de089acea2ceb4a4dc753980fd1542a11083ba616f89755bc73b63cdc78eb79f",
+      "ec3b14906e30d5b9ce8b570989c0a549622e065f3ae92cbfbb4aec0fc9582d6f",
+      "f1cfb32f67f13a1be526b861f346b8919e26e8fc20107e47cf87b8f4cf43f428",
+      "f927f0df7a8885bffd8388669e9f4590221cd73a1b4f7b0871ed311e7d7c8de7",
+      "fc584ff733b832f3e790d304d2d316bdf9a335f6b3c2880200895620920ac5d7"
+    ],
+    "persona_hashes": [
+      {
+        "persona": "desktop-operator",
+        "hashes": [
+          "de9077f7d04d9bb0aeef81122679490274b446e31bd77722b30004f0c76231e6"
+        ]
+      },
+      {
+        "persona": "phone-check-in",
+        "hashes": [
+          "f754ae74564fab648118408299efd7397016ebad265b6b6ae1d263d670f57eed"
+        ]
+      }
+    ],
+    "model_reported": [
+      "gemini-4-hydrogen"
+    ],
+    "judge_settings": {
+      "judge": {
+        "provider": "google",
+        "model": "gemini-4-hydrogen",
+        "reported_version": "gemini-4-hydrogen"
+      },
+      "request": {
+        "temperature": null,
+        "thinking": "low",
+        "max_output_tokens": 2048,
+        "structured_output": true
+      },
+      "asks": 5,
+      "retries": 3,
+      "min_valid_asks": 3,
+      "rejudge_unscored_fraction": 0.05,
+      "change_rule": "medians differ and ranges do not overlap",
+      "usable_if": {
+        "min_caught_fraction": 0.8,
+        "min_caught_fraction_per_kind": 0.5,
+        "max_false_alarms": 2,
+        "of_clean_images": 22
+      },
+      "recal_tolerance": {
+        "max_status_changes": 3
+      },
+      "on_model_version_change": "stop-and-rejudge",
+      "prices": {
+        "as_of": "2026-12-03",
+        "input_usd_per_mtok": 1.5,
+        "output_usd_per_mtok": 7.5
+      },
+      "cost_per_image_usd": 0.055717
+    },
+    "suite_runs": [
+      {
+        "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+        "held": null,
+        "recorded": null,
+        "configs": []
+      }
+    ],
+    "sizes_tested": [
+      {
+        "id": "desktop",
+        "width": 1440,
+        "height": 900,
+        "scale": 1,
+        "touch": false
+      },
+      {
+        "id": "phone",
+        "width": 390,
+        "height": 844,
+        "scale": 2,
+        "touch": true
+      }
+    ],
+    "sizes_note": "emulation only",
+    "spend_to_date_usd": 35.703698,
+    "upstream_changes": [],
+    "calibration_rejudge": {
+      "session": "baseline-first-grade-20261222T005609Z-62995b8f",
+      "bar_holds": true,
+      "status_changes": 2,
+      "inside_tolerance": true
+    },
+    "cells": 170,
+    "unscored_cells": 0,
+    "not_asked_cells": 67,
+    "cells_with_an_unscored_stop": 0,
+    "findings_file": {
+      "path": null,
+      "records": 0
+    },
+    "draft_reports": {
+      "no_counted_findings": 0,
+      "null_stop": 0,
+      "null_build_sha": 0
+    }
+  },
+  "views": [
+    {
+      "view": "app-graph",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [
+        {
+          "id": "graph-second-visit-layout-runs",
+          "asserted": true,
+          "asserted_in": "ui/e2e/perf/graph-budget.spec.ts"
+        }
+      ],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "d5dde17a9a26e124c7cf738a1646d127b141430d51627d475d89f82417c59659",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "d5dde17a9a26e124c7cf738a1646d127b141430d51627d475d89f82417c59659",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              1,
+              2
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "afd1357710cf65122cde49d2383b141a3c21fea904286f192b9158f69c23a18b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "afd1357710cf65122cde49d2383b141a3c21fea904286f192b9158f69c23a18b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "afd1357710cf65122cde49d2383b141a3c21fea904286f192b9158f69c23a18b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "partial",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "21895fc3f5b93b1cfa938ce097d4bcf7ec53922ab50fbdd88b7afe1b317c8a8b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "partial",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "partial",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "21895fc3f5b93b1cfa938ce097d4bcf7ec53922ab50fbdd88b7afe1b317c8a8b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "partial",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "partial",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              2,
+              3
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "6394b49881fe0779d5386f758fa8750d71272c231b36a8b03c1f78b90a783480",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "partial",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "6394b49881fe0779d5386f758fa8750d71272c231b36a8b03c1f78b90a783480",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "partial",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              3,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "6394b49881fe0779d5386f758fa8750d71272c231b36a8b03c1f78b90a783480",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "partial",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "app-overview",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "f83c15c9a2758d689721ecb9649b45dbe302ed6343ef32620441cc2db479d6d9",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              3,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "f83c15c9a2758d689721ecb9649b45dbe302ed6343ef32620441cc2db479d6d9",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "defd548d0f7646b18026dfbcdffd07fececeea372dec5fc6d0e32d78ad80db4e",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "defd548d0f7646b18026dfbcdffd07fececeea372dec5fc6d0e32d78ad80db4e",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "defd548d0f7646b18026dfbcdffd07fececeea372dec5fc6d0e32d78ad80db4e",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "features",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "63af6f4f67a69362d14053018d4377e55513a4fbe88d8b041d75396f668264ea",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "63af6f4f67a69362d14053018d4377e55513a4fbe88d8b041d75396f668264ea",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "42bcbec891fae5f58fe07b28298711d5f52478659e3c3fa41e5cd82ab8a01841",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "42bcbec891fae5f58fe07b28298711d5f52478659e3c3fa41e5cd82ab8a01841",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "flow-detail",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "f375293d3f7dbb8897926bbe93979f7aa92db5c500077d9b1058a978cd9fb0ac",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "f375293d3f7dbb8897926bbe93979f7aa92db5c500077d9b1058a978cd9fb0ac",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "f375293d3f7dbb8897926bbe93979f7aa92db5c500077d9b1058a978cd9fb0ac",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "290bcd19c08f48e709b2e05e884d330c323f7a7e44d4360feb2b9c7019da99b1",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              2,
+              2
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "290bcd19c08f48e709b2e05e884d330c323f7a7e44d4360feb2b9c7019da99b1",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "290bcd19c08f48e709b2e05e884d330c323f7a7e44d4360feb2b9c7019da99b1",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "flows-table",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "760b8f8d8f78f496e49b3423859881e8f081bab0c737dc0043663c0849e9a603",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "760b8f8d8f78f496e49b3423859881e8f081bab0c737dc0043663c0849e9a603",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              4
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "760b8f8d8f78f496e49b3423859881e8f081bab0c737dc0043663c0849e9a603",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "6193ff313cba1801527cc52b7fa8a249e81ee1ff39831b4093d263bb2a51d835",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "6193ff313cba1801527cc52b7fa8a249e81ee1ff39831b4093d263bb2a51d835",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "6193ff313cba1801527cc52b7fa8a249e81ee1ff39831b4093d263bb2a51d835",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "guide-card",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "4a24cbb8424d24b05325b5a910db98c06fca80c839f869138b13197677182953",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              1,
+              2
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "4a24cbb8424d24b05325b5a910db98c06fca80c839f869138b13197677182953",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "91b58fde030f512b9a495c24dd8209e3d54d22b217a42c302e636df46be01d8d",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "91b58fde030f512b9a495c24dd8209e3d54d22b217a42c302e636df46be01d8d",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "home",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "08a3913e41ffcbf7a50a38afb8d8657c6408c9f2eab1ae87b0b5f717d46be218",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              4
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "08a3913e41ffcbf7a50a38afb8d8657c6408c9f2eab1ae87b0b5f717d46be218",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "job",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "8d3988fd57393baba710287930733da535dee8fe620e2de02e7249abbf69c5da",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "8d3988fd57393baba710287930733da535dee8fe620e2de02e7249abbf69c5da",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              2
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "0b8d32906c36ccc4b591a643bac27c938207436d9fb185d0e57746a9dd37da8a",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "0b8d32906c36ccc4b591a643bac27c938207436d9fb185d0e57746a9dd37da8a",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "not-found",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "9b2ed484bc6a8987fd64a9ff05c7e1b0653e86b6bc8900629bb559a901809814",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "9b2ed484bc6a8987fd64a9ff05c7e1b0653e86b6bc8900629bb559a901809814",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "9708f2bca223f883d74312464e5d019b4925a8472f3b74b3a6dd42bb4ca24f3b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "9708f2bca223f883d74312464e5d019b4925a8472f3b74b3a6dd42bb4ca24f3b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "priorities",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "745cc6b65a660b604eae6b24fcbbfb642223f5e14a0973ecd9d40d5812b9478d",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "745cc6b65a660b604eae6b24fcbbfb642223f5e14a0973ecd9d40d5812b9478d",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "aa417613c03560093a7ead7b493a4be3514d44597d6bd6ae8f6dd8bb737d62d4",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "aa417613c03560093a7ead7b493a4be3514d44597d6bd6ae8f6dd8bb737d62d4",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              2,
+              3
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "aa417613c03560093a7ead7b493a4be3514d44597d6bd6ae8f6dd8bb737d62d4",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "progress",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [
+        {
+          "id": "progress-polls-per-minute",
+          "asserted": false,
+          "asserted_in": null
+        }
+      ],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "b9158ee2d3d77cc5b71167a2d0f1a029bb17568bf24eddd7d2116e7111b2c0b0",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "b9158ee2d3d77cc5b71167a2d0f1a029bb17568bf24eddd7d2116e7111b2c0b0",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "41467607c7c01642ea4ada63457bf8550c770dbf8d6af9f1edac874a769d4515",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "41467607c7c01642ea4ada63457bf8550c770dbf8d6af9f1edac874a769d4515",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "41467607c7c01642ea4ada63457bf8550c770dbf8d6af9f1edac874a769d4515",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "set",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "1cd310f07e702399747577d896b78190faa3f194896629f3f1cc2b33a7be9b9b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "1cd310f07e702399747577d896b78190faa3f194896629f3f1cc2b33a7be9b9b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "537d2d0fde91df47dc681ac9728410d5503cf1b4e0bfee774a4afdbcb6bf0b2e",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              2,
+              2
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "537d2d0fde91df47dc681ac9728410d5503cf1b4e0bfee774a4afdbcb6bf0b2e",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "state-detail",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "4bd2e22815e64a83e051489c7d86d0887605bca55f56942cb558402695ebb71d",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "4bd2e22815e64a83e051489c7d86d0887605bca55f56942cb558402695ebb71d",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "4bd2e22815e64a83e051489c7d86d0887605bca55f56942cb558402695ebb71d",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "9e7302ee92af1ad96de175cf728f2b49e03bd66dcbe728ff440f4fa20702924c",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              2,
+              4
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "9e7302ee92af1ad96de175cf728f2b49e03bd66dcbe728ff440f4fa20702924c",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "9e7302ee92af1ad96de175cf728f2b49e03bd66dcbe728ff440f4fa20702924c",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "states-table",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [
+        {
+          "id": "states-html-bytes",
+          "asserted": true,
+          "asserted_in": "ui/e2e/perf/states-budget.spec.ts"
+        },
+        {
+          "id": "states-dom-nodes",
+          "asserted": true,
+          "asserted_in": "ui/e2e/perf/states-budget.spec.ts"
+        }
+      ],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              2,
+              3
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "296b2e6c14f2c2864a06a9f342687983cf5ab41f284ec5aace9f3cae1f800510",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              2,
+              2
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "296b2e6c14f2c2864a06a9f342687983cf5ab41f284ec5aace9f3cae1f800510",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "550e48f7c1d3845f6b78b006d46f35bb85360abd983359fc7c9890cd93cc2710",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "550e48f7c1d3845f6b78b006d46f35bb85360abd983359fc7c9890cd93cc2710",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              3,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "550e48f7c1d3845f6b78b006d46f35bb85360abd983359fc7c9890cd93cc2710",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "not-measured",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "352f5abcd5d4dc817ac652c2a72b423e4b82eb646d83677d476809df6d016f75",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "not-measured",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "352f5abcd5d4dc817ac652c2a72b423e4b82eb646d83677d476809df6d016f75",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "not-measured",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "not-measured",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "0d5b22941dd33c28221d631ea25cd392e93aaa83905965cb29db4aea45c04934",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "not-measured",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "0d5b22941dd33c28221d631ea25cd392e93aaa83905965cb29db4aea45c04934",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "not-measured",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "0d5b22941dd33c28221d631ea25cd392e93aaa83905965cb29db4aea45c04934",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "not-measured",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "stale",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "b9525e7efd2ad6d2de00bd3a9fd7b5f7cf199fedf4dc13411df85a0159ae3868",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "b9525e7efd2ad6d2de00bd3a9fd7b5f7cf199fedf4dc13411df85a0159ae3868",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "stale",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "c3c1ce51b8331d0e6ab0a9771c8c4326e76240a547f5d8cdc6a20c3d3e8516aa",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "phone-check-in",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "c3c1ce51b8331d0e6ab0a9771c8c4326e76240a547f5d8cdc6a20c3d3e8516aa",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "c3c1ce51b8331d0e6ab0a9771c8c4326e76240a547f5d8cdc6a20c3d3e8516aa",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "stale",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "suggestions",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "5d96e550a2ccd99231217aa74d8b9c809a5318cf121657ecef3116c30d284edc",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "5d96e550a2ccd99231217aa74d8b9c809a5318cf121657ecef3116c30d284edc",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "1f0a814940dcf41efeeb18a92b4d32ab6914fa15cffc508fc39ddc17c8b2643b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              2,
+              2
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "1f0a814940dcf41efeeb18a92b4d32ab6914fa15cffc508fc39ddc17c8b2643b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "1f0a814940dcf41efeeb18a92b4d32ab6914fa15cffc508fc39ddc17c8b2643b",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "viewer-graph",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "c5ca49939f92bf94555413fd6682e3726ff21b85146d5e10c79d1d883f1d4bac",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "c5ca49939f92bf94555413fd6682e3726ff21b85146d5e10c79d1d883f1d4bac",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              3,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "529e74b531fa8aefa47800b3e6640c5db0be80cd0a25f5017fcc1b912031a775",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              2,
+              3
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "529e74b531fa8aefa47800b3e6640c5db0be80cd0a25f5017fcc1b912031a775",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "viewer-table",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "5e41af637d94f687b698196a9bdbc0603112b5450202c54b1d68d6a2bbac344f",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              3
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "5e41af637d94f687b698196a9bdbc0603112b5450202c54b1d68d6a2bbac344f",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 1,
+            "range": [
+              1,
+              1
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "8e4dc5b291ce9bdb3eb04d5d43c76ae0d5fcb8df638b4bf54b95c8ec3de00fec",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 3,
+            "range": [
+              3,
+              4
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "8e4dc5b291ce9bdb3eb04d5d43c76ae0d5fcb8df638b4bf54b95c8ec3de00fec",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    },
+    {
+      "view": "viewport-compare",
+      "gate": "not-evaluated",
+      "failing": [],
+      "blocking_findings": [],
+      "reason": "no browser-suite record at 8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "budgets": [],
+      "cells": [
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              2,
+              3
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "c6f0bb2f935268fc4aa269a503432e9e8aebfc16668f5809a3f82839db54c593",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 4,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "c6f0bb2f935268fc4aa269a503432e9e8aebfc16668f5809a3f82839db54c593",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "f39cf5be50014f1e69b08f76ac60d31ea60aba3dcf0c08071341d12ad71b3fd4",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              2,
+              2
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "f39cf5be50014f1e69b08f76ac60d31ea60aba3dcf0c08071341d12ad71b3fd4",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "f39cf5be50014f1e69b08f76ac60d31ea60aba3dcf0c08071341d12ad71b3fd4",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "loaded",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "stale",
+          "persona": "desktop-operator",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              5,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "3af094320dbd784087eabf2f9f9d30294f8ab3186547d24b49dd44ea91a943b2",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "desktop-operator",
+          "criterion": "findability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "desktop-operator",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              4,
+              5
+            ],
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": "3af094320dbd784087eabf2f9f9d30294f8ab3186547d24b49dd44ea91a943b2",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "desktop-operator",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "desktop",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "stale",
+          "persona": "phone-check-in",
+          "criterion": "cleanliness",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              1,
+              4
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "caf36c36dc66e2b60bd58f237200fe76811e8d55ca6a25f9a3da5810ff3a56c7",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "phone-check-in",
+          "criterion": "hierarchy-density",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 2,
+            "range": [
+              2,
+              2
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "caf36c36dc66e2b60bd58f237200fe76811e8d55ca6a25f9a3da5810ff3a56c7",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": null
+        },
+        {
+          "page_state": "stale",
+          "persona": "phone-check-in",
+          "criterion": "readability",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "scored",
+            "median": 5,
+            "range": [
+              3,
+              5
+            ],
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": "caf36c36dc66e2b60bd58f237200fe76811e8d55ca6a25f9a3da5810ff3a56c7",
+            "unscored_stops": []
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        },
+        {
+          "page_state": "stale",
+          "persona": "phone-check-in",
+          "criterion": "touch-comfort",
+          "condition": "light",
+          "baseline": null,
+          "current": {
+            "status": "not-asked",
+            "median": null,
+            "range": null,
+            "stop": 0,
+            "size": "phone",
+            "image_sha256": null,
+            "unscored_stops": [],
+            "note": "not asked (decision 32)"
+          },
+          "changed": null,
+          "direction": null,
+          "measured": "not yet measured"
+        }
+      ]
+    }
+  ],
+  "findings": [],
+  "counted_findings": [
+    {
+      "view": "app-graph",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "d5dde17a9a26e124c7cf738a1646d127b141430d51627d475d89f82417c59659",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "upper half, navigation and filter controls",
+        "top half, header and filter bar",
+        "top half, header and filter controls",
+        "top half, header and filter panel",
+        "top half, header and filter control panel",
+        "left column, STATES (14) list"
+      ]
+    },
+    {
+      "view": "app-graph",
+      "page_state": "partial",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "21895fc3f5b93b1cfa938ce097d4bcf7ec53922ab50fbdd88b7afe1b317c8a8b",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top half, header, tabs, banner, and filter bar",
+        "left column, STATES list",
+        "top half of screen, above the graph",
+        "top half of screen, header through filter panel",
+        "top to middle, header and filter controls",
+        "left sidebar, states list",
+        "top half, header, warning banner, and filter controls"
+      ]
+    },
+    {
+      "view": "progress",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2
+      ],
+      "image_sha256": "b9158ee2d3d77cc5b71167a2d0f1a029bb17568bf24eddd7d2116e7111b2c0b0",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "RUNNING NOW card, middle",
+        "bottom right, START OR RESUME",
+        "top half, RUNNING NOW section",
+        "RUNNING NOW, metadata cards"
+      ]
+    },
+    {
+      "view": "state-detail",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "readability",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "4bd2e22815e64a83e051489c7d86d0887605bca55f56942cb558402695ebb71d",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "bottom right, ITEMS table, LINK TARGET column",
+        "bottom right, ITEMS table LINK TARGET column",
+        "top, breadcrumb and main heading",
+        "bottom right, ITEMS table",
+        "bottom right, ITEMS table, C3 LINK TARGET column"
+      ]
+    },
+    {
+      "view": "states-table",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "296b2e6c14f2c2864a06a9f342687983cf5ab41f284ec5aace9f3cae1f800510",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "upper half, filter and legend box",
+        "lower half, table rows",
+        "top half of screen, above the table",
+        "table rows, middle to bottom",
+        "top half of screen, controls and legend",
+        "bottom half, states table rows",
+        "top half of screen, controls and filter box",
+        "table rows, columns ITEMS through SCORES",
+        "table rows, metrics and scores columns"
+      ]
+    },
+    {
+      "view": "states-table",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "296b2e6c14f2c2864a06a9f342687983cf5ab41f284ec5aace9f3cae1f800510",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "bottom right, SCORES > LEVELS column",
+        "bottom left, ROUTE column",
+        "table, ROUTE column on the left",
+        "table, right edge (SCORES - LEVELS column) and filter legend",
+        "far right of table, LEVELS column",
+        "left side of table, ROUTE column",
+        "table right edge, SCORES LEVELS column",
+        "table left column, ROUTE",
+        "table, left ROUTE column",
+        "table, right edge under LEVELS"
+      ]
+    },
+    {
+      "view": "states-table",
+      "page_state": "stale",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "b9525e7efd2ad6d2de00bd3a9fd7b5f7cf199fedf4dc13411df85a0159ae3868",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top half of screen, header and filter panel",
+        "states table rows",
+        "top half, header and filter controls",
+        "lower half, table rows",
+        "top half of screen, above the table",
+        "table rows, items and groupings columns",
+        "top half of screen, above the states table",
+        "states table, item and grouping columns",
+        "upper half, above the table",
+        "table rows, ITEMS and GROUPINGS columns"
+      ]
+    },
+    {
+      "view": "states-table",
+      "page_state": "stale",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "b9525e7efd2ad6d2de00bd3a9fd7b5f7cf199fedf4dc13411df85a0159ae3868",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "table, route column",
+        "filter box, right-hand legend",
+        "states table, ROUTE column",
+        "table, ROUTE column on the left",
+        "filter box, legend area"
+      ]
+    },
+    {
+      "view": "viewer-table",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "5e41af637d94f687b698196a9bdbc0603112b5450202c54b1d68d6a2bbac344f",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "main table, all rows",
+        "table rows",
+        "top toolbar, rows 2-3",
+        "main table, rows",
+        "main table, data rows",
+        "center, data table rows",
+        "top, filter and action toolbars"
+      ]
+    },
+    {
+      "view": "viewport-compare",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "c6f0bb2f935268fc4aa269a503432e9e8aebfc16668f5809a3f82839db54c593",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "right edge, NARROW viewport column",
+        "right edge, table columns",
+        "right edge, fifth table column",
+        "right edge, NARROW column"
+      ]
+    },
+    {
+      "view": "app-graph",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "afd1357710cf65122cde49d2383b141a3c21fea904286f192b9158f69c23a18b",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "entire screen",
+        "entire viewport",
+        "entire first screen"
+      ]
+    },
+    {
+      "view": "app-graph",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "afd1357710cf65122cde49d2383b141a3c21fea904286f192b9158f69c23a18b",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "lower half, filter card",
+        "bottom, filter card right edge",
+        "lower half, filter container right edge",
+        "lower half, filter panel right edge",
+        "middle-right, filter panel"
+      ]
+    },
+    {
+      "view": "app-graph",
+      "page_state": "partial",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "6394b49881fe0779d5386f758fa8750d71272c231b36a8b03c1f78b90a783480",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "entire screen",
+        "entire first screen"
+      ]
+    },
+    {
+      "view": "app-graph",
+      "page_state": "partial",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "6394b49881fe0779d5386f758fa8750d71272c231b36a8b03c1f78b90a783480",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "bottom, filter controls",
+        "bottom, filter controls box",
+        "bottom, COLOUR BY dropdown",
+        "bottom, filter panel, COLOUR BY dropdown"
+      ]
+    },
+    {
+      "view": "app-overview",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "defd548d0f7646b18026dfbcdffd07fececeea372dec5fc6d0e32d78ad80db4e",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "entire first screen",
+        "entire screen"
+      ]
+    },
+    {
+      "view": "app-overview",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        0,
+        2,
+        3
+      ],
+      "image_sha256": "defd548d0f7646b18026dfbcdffd07fececeea372dec5fc6d0e32d78ad80db4e",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "bottom, viewport selector box",
+        "bottom box, viewport buttons",
+        "bottom filter box, viewport buttons"
+      ]
+    },
+    {
+      "view": "features",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "42bcbec891fae5f58fe07b28298711d5f52478659e3c3fa41e5cd82ab8a01841",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top to bottom, entire first screen",
+        "top to bottom, above table",
+        "top to lower third, header and control groups",
+        "top to bottom, above the table"
+      ]
+    },
+    {
+      "view": "features",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "42bcbec891fae5f58fe07b28298711d5f52478659e3c3fa41e5cd82ab8a01841",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "bottom, description above table",
+        "middle, viewport selector buttons",
+        "bottom right, description text above table",
+        "middle, viewport filter buttons",
+        "bottom, above table header",
+        "middle, viewport buttons and status text",
+        "bottom, subtitle above table",
+        "lower right, description above table"
+      ]
+    },
+    {
+      "view": "flow-detail",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "290bcd19c08f48e709b2e05e884d330c323f7a7e44d4360feb2b9c7019da99b1",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top three-quarters of the screen",
+        "top three-quarters of screen"
+      ]
+    },
+    {
+      "view": "flow-detail",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "290bcd19c08f48e709b2e05e884d330c323f7a7e44d4360feb2b9c7019da99b1",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "middle, viewport selector buttons",
+        "middle, viewport filter buttons",
+        "middle, viewport and view button groups"
+      ]
+    },
+    {
+      "view": "flows-table",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "6193ff313cba1801527cc52b7fa8a249e81ee1ff39831b4093d263bb2a51d835",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "entire first screen",
+        "entire screen"
+      ]
+    },
+    {
+      "view": "flows-table",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        0,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "6193ff313cba1801527cc52b7fa8a249e81ee1ff39831b4093d263bb2a51d835",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "lower filter box, quartile legend",
+        "filter box, bottom legend",
+        "bottom of filter box, viewport legend",
+        "bottom, legend inside filter box"
+      ]
+    },
+    {
+      "view": "flows-table",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "readability",
+      "severity": "major",
+      "asks": [
+        0,
+        2,
+        3
+      ],
+      "image_sha256": "6193ff313cba1801527cc52b7fa8a249e81ee1ff39831b4093d263bb2a51d835",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "middle, set identifier below tabs",
+        "middle, metadata line",
+        "middle, below navigation tabs"
+      ]
+    },
+    {
+      "view": "guide-card",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "91b58fde030f512b9a495c24dd8209e3d54d22b217a42c302e636df46be01d8d",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top half, entire visible content area",
+        "top half, below title",
+        "top half of screen, below title",
+        "top half of the screen",
+        "top half of screen"
+      ]
+    },
+    {
+      "view": "guide-card",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "91b58fde030f512b9a495c24dd8209e3d54d22b217a42c302e636df46be01d8d",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top left, around Open menu button and popover",
+        "top left, around 'Open menu' button",
+        "top left, around Open menu and below it",
+        "top left, onboarding tooltip and controls",
+        "top left, \"Open menu\" button and nav links",
+        "upper left, below Open menu",
+        "upper left, around Open menu"
+      ]
+    },
+    {
+      "view": "job",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "0b8d32906c36ccc4b591a643bac27c938207436d9fb185d0e57746a9dd37da8a",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top header and main content cards",
+        "middle, summary card and table",
+        "top, navigation and status chrome",
+        "top header above page title",
+        "middle summary card and bottom table"
+      ]
+    },
+    {
+      "view": "job",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "0b8d32906c36ccc4b591a643bac27c938207436d9fb185d0e57746a9dd37da8a",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "bottom right, table header",
+        "lower half, table right edge",
+        "bottom table, right edge"
+      ]
+    },
+    {
+      "view": "features",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        1,
+        3,
+        4
+      ],
+      "image_sha256": "63af6f4f67a69362d14053018d4377e55513a4fbe88d8b041d75396f668264ea",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top half, controls and table",
+        "table rows, all columns",
+        "top half, above the table",
+        "main table, feature rows",
+        "top half, navigation and viewport tabs"
+      ]
+    },
+    {
+      "view": "priorities",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "aa417613c03560093a7ead7b493a4be3514d44597d6bd6ae8f6dd8bb737d62d4",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "middle, table rows",
+        "middle, priorities table rows",
+        "top half and table rows",
+        "middle, priorities table"
+      ]
+    },
+    {
+      "view": "priorities",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "aa417613c03560093a7ead7b493a4be3514d44597d6bd6ae8f6dd8bb737d62d4",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "middle right, table rows",
+        "middle right, table row action controls",
+        "right edge of the table rows"
+      ]
+    },
+    {
+      "view": "priorities",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "readability",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "aa417613c03560093a7ead7b493a4be3514d44597d6bd6ae8f6dd8bb737d62d4",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "bottom center, second table row",
+        "middle right, SET AT column",
+        "lower center, second table row",
+        "bottom center, second table row pattern column",
+        "middle right, Set At column",
+        "second table row, pattern column",
+        "table rows, SET AT column"
+      ]
+    },
+    {
+      "view": "set",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "537d2d0fde91df47dc681ac9728410d5503cf1b4e0bfee774a4afdbcb6bf0b2e",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top 80% of screen, header, tabs, and metadata cards",
+        "top to middle, header, tabs, and metadata cards",
+        "top to bottom, above members table",
+        "top 80% of screen, header through metadata cards",
+        "top to lower-middle, header, tabs, and metadata cards",
+        "bottom, MEMBERS table first row"
+      ]
+    },
+    {
+      "view": "state-detail",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        1,
+        2,
+        3
+      ],
+      "image_sha256": "9e7302ee92af1ad96de175cf728f2b49e03bd66dcbe728ff440f4fa20702924c",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top half and bottom controls",
+        "entire screen",
+        "top half of the screen"
+      ]
+    },
+    {
+      "view": "state-detail",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "9e7302ee92af1ad96de175cf728f2b49e03bd66dcbe728ff440f4fa20702924c",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "upper middle, breadcrumb",
+        "middle-left, breadcrumb trail",
+        "upper middle, breadcrumb trail"
+      ]
+    },
+    {
+      "view": "state-detail",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "readability",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "9e7302ee92af1ad96de175cf728f2b49e03bd66dcbe728ff440f4fa20702924c",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "middle, main heading",
+        "center, main heading"
+      ]
+    },
+    {
+      "view": "states-table",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "550e48f7c1d3845f6b78b006d46f35bb85360abd983359fc7c9890cd93cc2710",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "entire screen"
+      ]
+    },
+    {
+      "view": "states-table",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "550e48f7c1d3845f6b78b006d46f35bb85360abd983359fc7c9890cd93cc2710",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "middle, viewport filter buttons",
+        "lower half, viewport filter box",
+        "lower half, viewport filter buttons"
+      ]
+    },
+    {
+      "view": "states-table",
+      "page_state": "stale",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "c3c1ce51b8331d0e6ab0a9771c8c4326e76240a547f5d8cdc6a20c3d3e8516aa",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "entire screen",
+        "entire first screen",
+        "Entire viewport"
+      ]
+    },
+    {
+      "view": "states-table",
+      "page_state": "not-measured",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "0d5b22941dd33c28221d631ea25cd392e93aaa83905965cb29db4aea45c04934",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "entire first screen"
+      ]
+    },
+    {
+      "view": "suggestions",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "1f0a814940dcf41efeeb18a92b4d32ab6914fa15cffc508fc39ddc17c8b2643b",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top to bottom, above the first card",
+        "top to lower third, header, navigation, and intro text",
+        "upper two-thirds of screen, header through explanatory text"
+      ]
+    },
+    {
+      "view": "viewer-graph",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "529e74b531fa8aefa47800b3e6640c5db0be80cd0a25f5017fcc1b912031a775",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "center, main canvas",
+        "center, main graph canvas",
+        "center canvas, below header",
+        "center canvas"
+      ]
+    },
+    {
+      "view": "flow-detail",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "f375293d3f7dbb8897926bbe93979f7aa92db5c500077d9b1058a978cd9fb0ac",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "upper two-thirds of the page, above the steps table",
+        "summary cards, right and second row",
+        "middle and bottom, summary cards and STEPS 4 table",
+        "upper half, summary cards and explanatory text",
+        "upper half, summary cards and steps table",
+        "bottom, STEPS table row 1"
+      ]
+    },
+    {
+      "view": "viewer-table",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        4
+      ],
+      "image_sha256": "8e4dc5b291ce9bdb3eb04d5d43c76ae0d5fcb8df638b4bf54b95c8ec3de00fec",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "table rows",
+        "main table rows",
+        "middle, data table rows"
+      ]
+    },
+    {
+      "view": "viewer-table",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "8e4dc5b291ce9bdb3eb04d5d43c76ae0d5fcb8df638b4bf54b95c8ec3de00fec",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "right edge of the table",
+        "top right of table",
+        "right edge of the table and header",
+        "middle right, table header and count"
+      ]
+    },
+    {
+      "view": "viewport-compare",
+      "page_state": "loaded",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "f39cf5be50014f1e69b08f76ac60d31ea60aba3dcf0c08071341d12ad71b3fd4",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top two-thirds of the screen, header and filter controls",
+        "top three-quarters, header chrome and filter controls",
+        "top three-quarters of screen",
+        "top and middle, header and filter box",
+        "top three-quarters of the screen"
+      ]
+    },
+    {
+      "view": "viewport-compare",
+      "page_state": "stale",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "caf36c36dc66e2b60bd58f237200fe76811e8d55ca6a25f9a3da5810ff3a56c7",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top three-quarters of the screen",
+        "top three-quarters of screen, header and filter controls",
+        "top three-quarters of screen, navigation and filter controls"
+      ]
+    },
+    {
+      "view": "viewport-compare",
+      "page_state": "stale",
+      "persona": "phone-check-in",
+      "size": "phone",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        3,
+        4
+      ],
+      "image_sha256": "caf36c36dc66e2b60bd58f237200fe76811e8d55ca6a25f9a3da5810ff3a56c7",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "bottom, comparison table header",
+        "bottom right, table header",
+        "bottom, viewport comparison table"
+      ]
+    },
+    {
+      "view": "flows-table",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "760b8f8d8f78f496e49b3423859881e8f081bab0c737dc0043663c0849e9a603",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top half of screen, above the table",
+        "flows table rows",
+        "top half, controls and legend",
+        "table rows",
+        "top half, filter and legend box",
+        "top half of screen, above table",
+        "table rows, desktop and half-window columns",
+        "main table rows",
+        "top filter and legend box"
+      ]
+    },
+    {
+      "view": "guide-card",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "hierarchy-density",
+      "severity": "major",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "4a24cbb8424d24b05325b5a910db98c06fca80c839f869138b13197677182953",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top left, main area",
+        "top left, controls and tooltip",
+        "top left, entire visible area",
+        "top left, entire visible content area",
+        "top left, below title"
+      ]
+    },
+    {
+      "view": "guide-card",
+      "page_state": "loaded",
+      "persona": "desktop-operator",
+      "size": "desktop",
+      "condition": "light",
+      "stop": 0,
+      "criterion": "cleanliness",
+      "severity": "blocker",
+      "asks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "image_sha256": "4a24cbb8424d24b05325b5a910db98c06fca80c839f869138b13197677182953",
+      "build_sha": "8402e786661e5cbe5cd4b904ce95955cbf1138f0",
+      "regions": [
+        "top left, navigation and form",
+        "top left, navigation links and email input",
+        "top left, tour highlight and popover",
+        "top left, below navigation links",
+        "top left, around Open menu button",
+        "top left, \"Open menu\" button and navigation",
+        "top left, below \"Open menu\" button"
+      ]
+    }
+  ],
+  "triage_ids": []
+}

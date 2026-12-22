@@ -1,7 +1,15 @@
 id: baseline-first-grade
 epic: ui-quality-passes
 title: Judge the stored baseline images as two personas in one session and commit the first scorecard
-status: partial
+status: done
+done:
+  date: "2026-12-21"
+  note: >-
+    Re-run after the disk outage, with the host quieted: session baseline-first-grade-20261222T005609Z-62995b8f
+    judged the calibration set and all 43 subject images of docs/ui-quality/scorecard-baseline.triage.json at build
+    8402e78 (98 reports, every call measured). recal: 2 status changes, inside the tolerance of 3, bar holds.
+    docs/ui-quality/scorecard-baseline.md and .json built by scorecard.ts. The stopped 2026-12-20 session was
+    repriced in the ledger (ledger.ts correct).
 partial:
   date: "2026-12-20"
   reason: >-
