@@ -49,9 +49,9 @@ const RAW_PAGE_KEYS = [
 const CONTROL_KEYS = [
   'key', 'role', 'name', 'tag', 'selector', 'box', 'visibility', 'disabled', 'inDialog', 'href', 'risk', 'riskReason',
   'required', 'groupId', 'landmark', 'navLandmark',
-  // PANT-3228 (optional: absent in older snapshots).
-  'primary',
 ] as const;
+/** PANT-3228: `primary` is optional on Control (absent in snapshots taken before the collector reported it). */
+const OPTIONAL_CONTROL_KEYS = ['primary'] as const;
 const STATE_KEYS = [
   'id', 'url', 'route', 'title', 'headings', 'dialogs', 'selectedTabs', 'depth', 'entryUrl', 'parent', 'via', 'textLength',
   'pageHeight', 'controls', 'discoveredAt', 'explored', 'actionsCapped',
@@ -111,7 +111,7 @@ export const C1_PARITY: {
   crawlStats: Same<Fields<CrawlStats, 'screenshotSec' | 'auditSec' | 'styleSec' | 'checkpointSec'>, { screenshotSec: number; auditSec: number | null; styleSec: number | null; checkpointSec: number }>;
   rawControlKeys: Same<keyof RawControl, (typeof RAW_CONTROL_KEYS)[number]>;
   rawPageKeys: Same<keyof RawPage, (typeof RAW_PAGE_KEYS)[number]>;
-  controlKeys: Same<keyof Control, (typeof CONTROL_KEYS)[number]>;
+  controlKeys: Same<keyof Control, (typeof CONTROL_KEYS)[number] | (typeof OPTIONAL_CONTROL_KEYS)[number]>;
   stateKeys: Same<keyof State, (typeof STATE_KEYS)[number] | (typeof OPTIONAL_STATE_KEYS)[number]>;
   optionalState: Same<Fields<State, 'wordCount' | 'sectionCount'>, { wordCount?: number; sectionCount?: number }>;
   rawPageCounts: Same<Fields<RawPage, 'wordCount' | 'sectionCount'>, { wordCount: number; sectionCount: number }>;
