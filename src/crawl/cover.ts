@@ -47,6 +47,7 @@ export const COVER_PROBE_SRC = `(el) => {
  * The cover probe run on `el`: null when a click at its centre reaches it (the control itself, an
  * element inside it, its label, or an ancestor it lets clicks through to), else the covering element's
  * name.
+ * unbounded-ok: the crawler calls it only inside bounded() (Crawler.perform), like the click after it.
  */
 export async function coveredBy(el: ElementHandle<Element>): Promise<string | null> {
   // A built function (not a string expression), so Playwright calls it with the element.
