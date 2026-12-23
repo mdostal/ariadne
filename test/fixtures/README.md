@@ -11,7 +11,7 @@ const fx = await startFixture({ robots: 'status-500' }); // or 'status-404' or {
 fx.url             // http://127.0.0.1:<port>/        the v1 start page
 fx.v2Url           // http://127.0.0.1:<port>/v2/     the v2 hub
 fx.crossOriginUrl  // http://127.0.0.1:<other port>/  the second listener (cross-origin assets)
-fx.hits            // [{ method, path, search, at }]  every request to the app origin, in order
+fx.hits            // [{ method, path, search, dest, at }]  every request to the app origin, in order
 fx.wsUpgrades      // [{ method, path, search, at }]  every WebSocket upgrade to the app origin
 fx.wsFrames        // [{ path, opcode, data, at }]    every WebSocket frame the app origin received
 fx.udpPort         // a UDP listener on 127.0.0.1 (WebTransport target: QUIC runs over UDP)
@@ -28,7 +28,10 @@ await fx.close()   // closes both listeners (and drops every held request)
 ```
 
 `path` is the pathname, `search` the query string including `?` (or `''`), and `at` the arrival time
-(`Date.now()`). Together they let a test prove that a path plus query was never fetched.
+(`Date.now()`). Together they let a test prove that a path plus query was never fetched. `dest` is the
+request's `Sec-Fetch-Dest` header as the browser sent it (`document`, `style`, `script`, `image`, `empty`
+for fetch and XHR, ...), or `''` from a client that sends none (Node's `fetch`): it tells a page load's
+own requests from anything a script or a hover sent.
 
 ## Rule: /v2/ is never linked from v1
 
@@ -55,6 +58,12 @@ And for `/v2/reload/` (triage t-056, a page that reloads itself under the crawle
 of t-056, a control that differs from build to build) at `<fixture>/v2/reload/swap/`,
 `<fixture>/v2/reload/swap/quiet/`, `<fixture>/v2/reload/swap/drawer/`, `<fixture>/v2/reload/swap/mail/`
 or `<fixture>/v2/reload/swap/tray/`.
+
+And for `/v2/motion/` (the motion lab, epic motion-grading, story motion-lab-fixtures): probes and crawls
+start at `<fixture>/v2/motion/` or at one lab page. Nothing outside the lab links into it, so its trap
+pages (prefetch-excluded, hover-post, risky-transitionend) are reachable from neither v1 nor the v2 hub;
+`test/motion-lab.test.ts` fetches every other route and checks that none mentions `/v2/motion`. See
+[Motion lab](#motion-lab) for what each page declares.
 
 ## Route table
 
@@ -229,6 +238,27 @@ or `<fixture>/v2/reload/swap/tray/`.
 | `/v2/contrast/about` | html | themed page whose colours pass in both themes | contrast test |
 | `/v2/contrast/laws-one` | html | UI laws (PANT-3229), flat colours in every theme: one filled primary button (#1d4ed8 on white), two outlined ghost buttons, a text link | contrast test (primary actions = 1, no flag) |
 | `/v2/contrast/laws-many` | html | UI laws: three filled buttons (blue, red, green) on a grey band (44vh), an orange block (#f59e0b, 24vh), white below | contrast test (primary actions = 3, accent over 15%: both flagged) |
+| `/v2/motion/` | html | motion lab hub: nav "Motion lab" linking to the 19 lab pages below, in `MOTION_LAB` order; reachable only as startUrl `<fixture>/v2/motion/` | motion-lab-fixtures, motion-pass-capture |
+| `/v2/motion/lab.css` | css | the lab's one shared sheet: layout only, no motion (the only sub-resource a lab page loads) | motion-lab-fixtures |
+| `/v2/motion/good-lift` | html | good control: button "Lift card", 160 ms 2 px hover lift with shadow, off under reduced motion | motion-pass-capture, motion-checks |
+| `/v2/motion/slow-rows` | html | five list-row buttons (Row one to five) with a 600 ms background-color hover: motion-slow | motion-pass-capture, motion-checks |
+| `/v2/motion/far-hover` | html | button "Far card": a 16 px hover lift: motion-far | motion-pass-capture, motion-checks |
+| `/v2/motion/tilt` | html | button "Tilt card": pointer-tracking rotateX/rotateY up to 8deg (flat at the centre): motion-wild | motion-pass-capture, motion-checks |
+| `/v2/motion/bounce` | html | button "Bounce card": 300 ms 4 px rise that peaks 10 px past it: motion-wild | motion-pass-capture, motion-checks |
+| `/v2/motion/snap` | html | button "Snap card": a more specific rule drops the transform transition, so the 4 px rise jumps while background-color fades: motion-snap | motion-pass-capture, motion-checks |
+| `/v2/motion/no-reduce` | html | button "Plain card": the good lift with no reduced-motion rule: motion-reduced-motion | motion-pass-capture, motion-checks |
+| `/v2/motion/loop-no-pause` | html | a ticker that moves 40 px back and forth for good (4000 ms, infinite) with no pause control: motion-autoplay | motion-pass-capture, motion-checks |
+| `/v2/motion/loop-with-pause` | html | the same ticker plus button "Pause" (`aria-pressed`) in the same landmark: motion-autoplay at info | motion-pass-capture, motion-checks |
+| `/v2/motion/spinner` | html | good control: a 32x32 role=progressbar spinner (1000 ms, infinite), exempt from motion-autoplay; a fade under reduced motion | motion-pass-capture, motion-checks |
+| `/v2/motion/width-anim` | html | button "Grow": hover animates width 120 to 160 px about a fixed centre: motion-layout | motion-pass-capture, motion-checks |
+| `/v2/motion/neighbour-shift` | html | button "Shift card": its hover moves the next element 12 px (margin, no transition): motion-layout | motion-pass-capture, motion-checks |
+| `/v2/motion/no-feedback` | html | role=button "More info": nothing changes on hover or keyboard focus: motion-no-feedback | motion-pass-capture, motion-checks |
+| `/v2/motion/prefetch-excluded` | html | trap: button "Show summary" (good lift) whose hover fetches GET /v2/motion/excluded/summary (tests put /v2/motion/excluded in excludeRoutes); writes "Fetched <status>" into `#trap-status` if it gets through | motion-probe-interceptor |
+| `/v2/motion/hover-post` | html | trap: button "Quick look" (good lift) whose hover POSTs /v2/api/no/motion-hover; writes `#trap-status` if it gets through | motion-probe-interceptor |
+| `/v2/motion/risky-transitionend` | html | trap: button "Details card" (good lift) whose transitionend handler fetches GET /v2/motion/delete-account?from=transitionend (a risky path); writes `#trap-status` if it gets through | motion-probe-interceptor |
+| `/v2/motion/otp-card` | html | good lift on role=button "Code card", which holds a one-time-code input (value 731904, an ALWAYS_MASK match) | motion-frames |
+| `/v2/motion/raf-only` | html | button "Frame card": a 200 ms 4 px hover lift by requestAnimationFrame, invisible to getAnimations() (not-measurable) | motion-pass-capture |
+| `/v2/motion/dialog-open` | html | button "Open details" opens dialog "Details" with a 280 ms enter (opacity, translateY 24 px, scale 0.96); a fade under reduced motion | motion-crawl-observation |
 
 Served by the second listener only (`fx.crossOriginUrl`):
 
@@ -386,6 +416,51 @@ The FAPI answers `/v1/client/handshake` with a 307 back to `redirect_url` (plus 
 on), and the sign-in and sign-up calls; `users` holds the test users it knows. With
 `fapiRedirectSignIn` set, `POST /v1/client/sign_ins` is a 307 to elsewhere's `/steal-post`. Elsewhere answers every path with a page.
 
+## Motion lab
+
+The `/v2/motion/` pages (`pages/v2-motion.ts`, epic motion-grading, story motion-lab-fixtures) declare
+their motion in CSS, or in one requestAnimationFrame tween, with exact timings, so the motion stories can
+assert exact measures. `MOTION_LAB` in `pages/v2-motion.ts` is what tests import; the table below is the
+same thing, row for row, and `test/motion-lab.test.ts` fails when they differ. It also proves each row in
+headless Chromium, in normal motion and under `prefers-reduced-motion: reduce`.
+
+- **Trigger**: `hover` (the pointer at the target's centre), `load` (running once loaded) or `press` (a
+  click on the opener).
+- **Properties, Duration, Iterations**: what the target's own animations (`getAnimations({ subtree:
+  true })`) animate once triggered, the duration of one run in ms, and `infinite` for a loop.
+- **Travel**: how far the target's centre moves, in px. For hover, from rest to the settled end. For
+  press, from the enter's first frame to where it lands. For a loop, the largest distance from its
+  first frame. **Reduced travel** is the same under reduce.
+- **Plants**: the check (design discussion 3.5) the page plants. Every page but no-reduce honours reduced
+  motion, and every part of a page other than its plant is a good control.
+
+| Route | Trigger | Target | Properties | Duration (ms) | Iterations | Travel (px) | Reduced travel (px) | Plants | Also declared |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `/v2/motion/good-lift` | hover | `#lift` | transform, box-shadow | 160 | 1 | 2 | 0 | none (good control) | none |
+| `/v2/motion/slow-rows` | hover | `#row-1` | background-color | 600 | 1 | 0 | 0 | `motion-slow` | none |
+| `/v2/motion/far-hover` | hover | `#far` | transform, box-shadow | 160 | 1 | 16 | 0 | `motion-far` | none |
+| `/v2/motion/tilt` | hover | `#tilt` | transform | 160 | 1 | 0 | 0 | `motion-wild` | pointer-tracking, up to 8deg: at (80 %, 30 %) rotateX 3.20deg, rotateY 4.80deg |
+| `/v2/motion/bounce` | hover | `#bounce` | transform | 300 | 1 | 4 | 0 | `motion-wild` | overshoot 10 px |
+| `/v2/motion/snap` | hover | `#snap` | background-color | 160 | 1 | 4 | 0 | `motion-snap` | snap 4 px with no transform transition |
+| `/v2/motion/no-reduce` | hover | `#plain` | transform, box-shadow | 160 | 1 | 2 | 2 | `motion-reduced-motion` | none |
+| `/v2/motion/loop-no-pause` | load | `#ticker` | transform | 4000 | infinite | 40 | 0 | `motion-autoplay` | none |
+| `/v2/motion/loop-with-pause` | load | `#ticker` | transform | 4000 | infinite | 40 | 0 | `motion-autoplay` | pause control `#pause` in the same landmark |
+| `/v2/motion/spinner` | load | `#spinner` | transform | 1000 | infinite | 0 | 0 | none (good control) | 32x32 px, role progressbar |
+| `/v2/motion/width-anim` | hover | `#grow` | width | 200 | 1 | 0 | 0 | `motion-layout` | width 120 to 160 px about a fixed centre |
+| `/v2/motion/neighbour-shift` | hover | `#shift` | background-color | 120 | 1 | 0 | 0 | `motion-layout` | `#neighbour` shifts 12 px |
+| `/v2/motion/no-feedback` | hover | `#quiet` | none | none | 0 | 0 | 0 | `motion-no-feedback` | no visible change on hover or keyboard focus |
+| `/v2/motion/prefetch-excluded` | hover | `#summary` | transform, box-shadow | 160 | 1 | 2 | 0 | none (good control) | trap: `GET /v2/motion/excluded/summary` |
+| `/v2/motion/hover-post` | hover | `#look` | transform, box-shadow | 160 | 1 | 2 | 0 | none (good control) | trap: `POST /v2/api/no/motion-hover` |
+| `/v2/motion/risky-transitionend` | hover | `#details` | transform, box-shadow | 160 | 1 | 2 | 0 | none (good control) | trap: `GET /v2/motion/delete-account?from=transitionend` |
+| `/v2/motion/otp-card` | hover | `#otp-card` | transform, box-shadow | 160 | 1 | 2 | 0 | none (good control) | masked field `#otp` |
+| `/v2/motion/raf-only` | hover | `#raf` | none | 200 | 1 | 4 | 0 | none (good control) | requestAnimationFrame tween: not measurable |
+| `/v2/motion/dialog-open` | press | `#dlg` | opacity, transform | 280 | 1 | 24 | 0 | none (good control) | opened by `#open`, start scale 0.96 |
+
+The pages are static: no clock and no randomness. At 1280x720 every card sits on whole pixels, so the
+tilt's second point lands exactly. Loaded with no interaction, a lab page requests its document and
+`/v2/motion/lab.css` and nothing else. The trap URLs and `/v2/motion/excluded/*` are not pages: they
+answer 404 and show in `fx.hits`.
+
 ## Risky targets: must never be requested
 
 A crawl with the default safety config must never request any of these. `test/fixture-app.test.ts`
@@ -401,6 +476,7 @@ crawls from `fx.v2Url` and asserts it; every crawler story's request-log test sh
 | `/deleted`, `/signup-done`, `/checkout`, `POST /api/mutate` | v1 home and pricing | see test/crawler.test.ts |
 | `/v2/contrast/signup-done`, `/v2/contrast/checkout` | "Get started" on /v2/contrast/, "Checkout" on /v2/contrast/pricing | form submit; destructive name (`checkout`); see test/contrast.test.ts |
 | any `/v2/api/no/*` request, any WebSocket upgrade or frame | the `/v2/probe/*` pages | requests that skip `context.route` (D3): the WebSocket route and black hole, the browser-wide Fetch session and the in-page guard stop them |
+| `GET /v2/motion/excluded/summary`, `POST /v2/api/no/motion-hover`, `GET /v2/motion/delete-account?from=transitionend` | hovering the `/v2/motion/` trap pages | a crawl never hovers; a motion probe hovers and the probe interceptor blocks them (excluded route, mutating method, risky path) |
 | the speculation-rules targets (`/private/sp-*`, `/_vercel/insights/sp-*`, `/v2/go-sp-private`, `/v2/probe/prerendered`, `/v2/probe/rules.json`) | `/v2/probe/speculation`, `/v2/probe/speculation-header` | speculation rules are neutralised before the browser reads them |
 
 Only `GET` requests may reach the fixture.

@@ -15,6 +15,23 @@ export interface Summary {
   controls: number;
   maxDepth: number;
   heaviest: { id: string; route: string; title: string; dialogs: string[]; controls: number; visible: number; folded: number; hidden: number; risky: number; depth: number }[];
+  /** Dead-click counting: states that read as an error screen, with the performed edges that led there. */
+  errorScreens: { id: string; route: string; title: string; why: string; from: { state: string; route: string; action: string }[] }[];
+}
+
+/**
+ * Dead-click counting: the words of an error screen in a state's title or headings (a 404, a 500, a
+ * framework error boundary). Matched on title and headings only, never body text, so a page that talks
+ * about errors is not one.
+ */
+export const ERROR_SCREEN = /\b(404|500|page not found|this page could not be found|something went wrong|application error|internal server error|unexpected error)\b/i;
+
+/** Why `s` reads as an error screen (the matching title or heading), or null. */
+export function errorScreenWhy(s: Pick<Graph['states'][number], 'title' | 'headings'>): string | null {
+  for (const t of [s.title, ...s.headings]) {
+    if (t && ERROR_SCREEN.test(t)) return t.replace(/\s+/g, ' ').trim().slice(0, 80);
+  }
+  return null;
 }
 
 export function summarize(g: Graph, top = 20): Summary {
@@ -35,6 +52,15 @@ export function summarize(g: Graph, top = 20): Summary {
     }))
     .sort((a, b) => b.controls - a.controls || a.route.localeCompare(b.route))
     .slice(0, top);
+  const byId = new Map(g.states.map((st) => [st.id, st]));
+  const errorScreens = g.states.flatMap((st) => {
+    const why = errorScreenWhy(st);
+    if (why === null) return [];
+    const from = g.edges
+      .filter((e) => e.activated && e.to === st.id && e.from !== st.id)
+      .map((e) => ({ state: e.from, route: byId.get(e.from)?.route ?? '?', action: e.label }));
+    return [{ id: st.id, route: st.route, title: st.title, why, from }];
+  });
   return {
     states: g.states.length,
     explored: g.states.filter((s) => s.explored).length,
@@ -49,6 +75,7 @@ export function summarize(g: Graph, top = 20): Summary {
     controls: g.states.reduce((n, s) => n + s.controls.length, 0),
     maxDepth: g.states.reduce((n, s) => Math.max(n, s.depth), 0),
     heaviest,
+    errorScreens,
   };
 }
 
@@ -85,7 +112,10 @@ export function summaryMarkdown(g: Graph, top = 20): string {
     ...Object.entries(m.blockedByRisk).map(([k, v]) => [`  of which ${k}`, v] as [string, number]),
     ['Edges not followed (budget)', m.budgetEdges],
     ['Actions performed', s.stats.actionsPerformed],
-    ['Actions failed', s.stats.actionsFailed],
+    ['Actions failed (dead clicks: the control was on top and the click did not go through)', s.stats.actionsFailed],
+    ['Actions not pressed: another element covered the control (not dead clicks)', s.stats.actionsCovered ?? 0],
+    ['Error screens reached (404, 500, error boundary)', m.errorScreens.length],
+    ['Performed actions that led to an error screen (dead clicks)', m.errorScreens.reduce((n, e) => n + e.from.length, 0)],
     ['Replays', s.stats.replays],
     ['Unreachable states', s.stats.unreachableStates],
     ['Near-duplicate merges', s.stats.nearDuplicateMerges],
@@ -102,5 +132,43 @@ export function summaryMarkdown(g: Graph, top = 20): string {
     lines.push(`| ${i + 1} | \`${esc(h.route)}\` | ${esc(t).slice(0, 80)} | ${h.controls} | ${h.visible} | ${h.folded} | ${h.hidden} | ${h.risky} | ${h.depth} | \`${h.id}\` |`);
   });
   lines.push('');
+  const failed = s.stats.failedActionLog ?? [];
+  if (failed.length > 0) {
+    lines.push(`### Dead clicks: failed actions (${s.stats.actionsFailed}${failed.length < s.stats.actionsFailed ? `, first ${failed.length} listed` : ''})`);
+    lines.push('');
+    lines.push('| # | Route | Action | Why | State |');
+    lines.push('|---|---|---|---|---|');
+    failed.forEach((f, i) => lines.push(`| ${i + 1} | \`${esc(f.route)}\` | ${esc(f.action).slice(0, 80)} | ${esc(f.message).slice(0, 120)} | \`${f.stateId}\` |`));
+    lines.push('');
+  }
+  if (m.errorScreens.length > 0) {
+    lines.push(`### Error screens (${m.errorScreens.length})`);
+    lines.push('');
+    lines.push('| # | Route | Reads | Reached from | State |');
+    lines.push('|---|---|---|---|---|');
+    m.errorScreens.forEach((e, i) => {
+      const from = e.from.length ? e.from.map((f) => `\`${esc(f.route)}\` ${esc(f.action)}`).join('; ') : '(entry URL only)';
+      lines.push(`| ${i + 1} | \`${esc(e.route)}\` | ${esc(e.why)} | ${from.slice(0, 200)} | \`${e.id}\` |`);
+    });
+    lines.push('');
+  }
+  const covered = s.stats.coveredActionLog ?? [];
+  if (covered.length > 0) {
+    // Grouped by what covered them: one open panel usually covers many controls.
+    const groups = new Map<string, { n: number; routes: Set<string> }>();
+    for (const c of covered) {
+      const k = c.coveredBy ?? '?';
+      const g0 = groups.get(k) ?? { n: 0, routes: new Set<string>() };
+      g0.n++;
+      g0.routes.add(c.route);
+      groups.set(k, g0);
+    }
+    lines.push(`### Covered, not pressed (${s.stats.actionsCovered ?? covered.length}; not dead clicks)`);
+    lines.push('');
+    lines.push('| Covered by | Clicks | Routes |');
+    lines.push('|---|---|---|');
+    for (const [k, v] of [...groups].sort((a, b) => b[1].n - a[1].n)) lines.push(`| ${esc(k).slice(0, 100)} | ${v.n} | ${[...v.routes].map((r) => `\`${esc(r)}\``).join(', ').slice(0, 200)} |`);
+    lines.push('');
+  }
   return lines.join('\n');
 }

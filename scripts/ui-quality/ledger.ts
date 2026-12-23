@@ -17,7 +17,7 @@
 // lies outside every git worktree, has mode 0600, is opened for append only and is written only here, under
 // a kernel lock (flock) on <host>.lock (see withLock). One JSON line per phase of a session or smoke run,
 // with exactly these keys, in this order:
-//   schema 1 · ts (ISO 8601 UTC) · session_id · phase (reserved | settled) · story · kind (smoke |
+//   schema 1 · ts (ISO 8601 UTC) · session_id · phase (reserved | settled | corrected) · story · kind (smoke |
 //   calibration | judge) · provider · model · calls · input_tokens · output_tokens · usd · estimated
 // Reserve, then settle: before its first vision call a run appends a `reserved` line; when it ends, however it
 // ends, it appends a `settled` line with the same session_id and the measured figures. The sum is every settled
@@ -25,6 +25,15 @@
 // stays counted. `estimated` is true when the token counts did not come from a provider's reply; a settled such
 // line's usd is calls x max_cost_per_call_usd, never 0 when calls is above 0. No line and no file stores a
 // cumulative figure.
+//
+// Correct (ledger-correction, owner's go-ahead 2026-12-21): a session settled whole at the worst case although its
+// session record holds the measured tokens of every finished invocation (a run cut short by a host pause, settled by
+// `settle` and not `settleSplit`) is repriced once by `correct`. Under one lock it appends a `corrected` line of the
+// session (estimated false, the settled line's tokens, calls = settled calls - worst calls, usd = priceOf those
+// tokens) and, when worst calls > 0, the `reserved` and `settled` lines of `<session_id>-worst` at calls x max, the
+// split settleSplit would have written. The sum then reads a corrected session's last `corrected` line instead of its
+// `settled` lines. A correction never raises a session's charge, needs a listed price, and is refused for a one-run
+// story (its chain readers count settled lines only).
 //
 // What a reservation holds (story ledger-reservation-rule, planner decision 32, ruling 4; calibration.md 10.5):
 //   - A judge session (judge-session.ts walk, set, view and tile mode) reserves
@@ -43,7 +52,8 @@
 // copy-not-in-host, over-ceiling, bad-line (also: an estimated settled line whose usd is not calls x max, an
 // estimated reserved line whose usd is 0 or above calls x max), bad-limits, lock-timeout, copy-not-empty (init),
 // no-measured-cost (a judge reservation without a positive cost_per_image_usd), one-run-story, one-run-superseded,
-// over-reservation (settleSplit: above the worst case of the calls a reservation names).
+// over-reservation (settleSplit: above the worst case of the calls a reservation names; correct: above the settled
+// usd), no-settlement, not-estimated, corrected-twice, no-price (correct).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
@@ -107,7 +117,7 @@ export function checkPriceValid(model: string, at: Date = new Date()): void {
 
 export interface Limits { schema: 1; ceiling_usd: number; max_cost_per_call_usd: number }
 export interface LedgerLine {
-  schema: 1; ts: string; session_id: string; phase: 'reserved' | 'settled'; story: string; kind: Kind;
+  schema: 1; ts: string; session_id: string; phase: 'reserved' | 'settled' | 'corrected'; story: string; kind: Kind;
   provider: string; model: string; calls: number; input_tokens: number; output_tokens: number; usd: number;
   estimated: boolean;
 }
@@ -164,7 +174,7 @@ export function parseLine(text: string): LedgerLine {
   }
   const ok = v.schema === 1 && typeof v.ts === 'string' && !Number.isNaN(Date.parse(v.ts))
     && typeof v.session_id === 'string' && v.session_id.length > 0
-    && (v.phase === 'reserved' || v.phase === 'settled') && typeof v.story === 'string'
+    && (v.phase === 'reserved' || v.phase === 'settled' || v.phase === 'corrected') && typeof v.story === 'string'
     && KINDS.includes(v.kind as Kind) && typeof v.provider === 'string' && typeof v.model === 'string'
     && isCount(v.calls) && isCount(v.input_tokens) && isCount(v.output_tokens)
     && typeof v.usd === 'number' && v.usd >= 0 && typeof v.estimated === 'boolean';
@@ -172,14 +182,21 @@ export function parseLine(text: string): LedgerLine {
   return v as unknown as LedgerLine;
 }
 
-/** The sum: settled lines, plus reserved lines with no settled line of their session. */
+/**
+ * The sum: settled lines, plus reserved lines with no settled line of their session. A session with a `corrected`
+ * line counts its last corrected line instead of its settled lines.
+ */
 export function sumLines(lines: readonly LedgerLine[], excludeSession?: string): number {
   const settled = new Set(lines.filter((l) => l.phase === 'settled').map((l) => l.session_id));
+  const corrected = new Map<string, LedgerLine>();
+  for (const l of lines) if (l.phase === 'corrected') corrected.set(l.session_id, l);
   let total = 0;
   for (const l of lines) {
     if (l.session_id === excludeSession) continue;
-    if (l.phase === 'settled' || !settled.has(l.session_id)) total += l.usd;
+    if (corrected.has(l.session_id)) continue;
+    if (l.phase === 'settled' || (l.phase === 'reserved' && !settled.has(l.session_id))) total += l.usd;
   }
+  for (const [id, l] of corrected) if (id !== excludeSession) total += l.usd;
   return round6(total);
 }
 
@@ -239,7 +256,14 @@ export function readHost(host: string, limits?: Limits): LedgerLine[] {
   checkHost(host);
   const lines = rawLines(host).map(parseLine);
   if (limits) {
-    for (const l of lines) {
+    for (const [i, l] of lines.entries()) {
+      if (l.phase === 'corrected') {
+        const prior = lines.slice(0, i).find((p) => p.session_id === l.session_id && p.phase === 'settled');
+        if (l.estimated || !prior || l.usd > prior.usd + 1e-9 || l.input_tokens !== prior.input_tokens || l.output_tokens !== prior.output_tokens) {
+          throw new LedgerError('bad-line', 'a corrected line must be measured, follow a settled line of its session with the same tokens, and not raise its usd');
+        }
+        continue;
+      }
       if (!l.estimated) continue;
       const worst = round6(l.calls * limits.max_cost_per_call_usd);
       const exact = Math.abs(l.usd - worst) <= 1e-9;
@@ -549,6 +573,45 @@ export function settleSplit(paths: LedgerPaths, sessionId: string, measured: Mea
   });
 }
 
+/**
+ * [ledger-correction] Reprice a session settled whole at the worst case from its measured tokens (see the header):
+ * `worstCalls` are the calls of invocations with no measured usage (charged at calls x max as `<sessionId>-worst`).
+ * Refused unless the session has exactly one settled line, estimated, with tokens, a listed price, no correction yet,
+ * and the repriced total does not pass the settled usd.
+ */
+export function correct(paths: LedgerPaths, sessionId: string, worstCalls: number): LedgerLine[] {
+  const limits = readLimits(paths.repoRoot);
+  if (!isCount(worstCalls)) throw new LedgerError('bad-line', 'worst-case calls are a whole number');
+  const ordered = (l: LedgerLine): LedgerLine => Object.fromEntries(LINE_KEYS.map((k) => [k, (l as unknown as Record<string, unknown>)[k]])) as unknown as LedgerLine;
+  return withLock(paths.host, () => {
+    const lines = readHost(paths.host, limits);
+    checkCopy(paths);
+    const settled = lines.filter((l) => l.session_id === sessionId && l.phase === 'settled');
+    if (settled.length !== 1) throw new LedgerError('no-settlement', `${sessionId} has ${settled.length} settled lines, not one`);
+    const s = settled[0]!;
+    if (ONE_RUN_STORIES.includes(s.story)) throw new LedgerError('one-run-story', `${s.story} is not corrected here: ${oneRunWords(s.story)}`);
+    if (!s.estimated) throw new LedgerError('not-estimated', `${sessionId} was settled at measured cost already`);
+    if (lines.some((l) => l.session_id === sessionId && l.phase === 'corrected') || lines.some((l) => l.session_id === `${sessionId}-worst`)) {
+      throw new LedgerError('corrected-twice', `${sessionId} is corrected already`);
+    }
+    if (worstCalls > s.calls || s.input_tokens < 1 || s.output_tokens < 1) throw new LedgerError('bad-line', `${sessionId}: no measured tokens, or more worst-case calls than it settled`);
+    const usd = priceOf(s.model, s.input_tokens, s.output_tokens, new Date(s.ts));
+    if (usd === null) throw new LedgerError('no-price', `${s.model} has no listed price`);
+    const worstUsd = round6(worstCalls * limits.max_cost_per_call_usd);
+    if (usd + worstUsd > s.usd + 1e-9) throw new LedgerError('over-reservation', `${sessionId}: the correction USD ${(usd + worstUsd).toFixed(6)} would raise its settled USD ${s.usd.toFixed(6)}`);
+    const ts = new Date().toISOString();
+    const base = { schema: 1 as const, ts, story: s.story, kind: s.kind, provider: s.provider, model: s.model };
+    const out: LedgerLine[] = [ordered({ ...base, session_id: sessionId, phase: 'corrected', calls: s.calls - worstCalls, input_tokens: s.input_tokens, output_tokens: s.output_tokens, usd, estimated: false })];
+    if (worstCalls > 0) {
+      for (const phase of ['reserved', 'settled'] as const) {
+        out.push(ordered({ ...base, session_id: `${sessionId}-worst`, phase, calls: worstCalls, input_tokens: 0, output_tokens: 0, usd: worstUsd, estimated: true }));
+      }
+    }
+    for (const l of out) appendLine(paths.host, l);
+    return out;
+  });
+}
+
 /** Write docs/ui-quality/spend-ledger.jsonl as a byte copy of the host file. */
 export function writeCopy(paths: LedgerPaths): void {
   withLock(paths.host, () => {
@@ -577,7 +640,20 @@ export function initHost(paths: LedgerPaths): void {
 }
 
 export function main(argv: readonly string[], paths: LedgerPaths = PRODUCTION): number {
-  const usage = 'usage: ledger.ts sum | check | copy | init';
+  const usage = 'usage: ledger.ts sum | check | copy | init | correct <session_id> <worst_calls>';
+  if (argv[0] === 'correct') {
+    if (argv.length !== 3 || !/^\d+$/.test(argv[2] ?? '')) {
+      console.error(usage);
+      return 2;
+    }
+    try {
+      for (const l of correct(paths, argv[1]!, Number(argv[2]))) console.log(JSON.stringify(l));
+      return 0;
+    } catch (e) {
+      console.error(e instanceof LedgerError ? e.message : `ledger: ${(e as Error).message}`);
+      return 1;
+    }
+  }
   if (argv.length !== 1) {
     console.error(usage);
     return 2;

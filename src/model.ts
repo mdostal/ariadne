@@ -517,6 +517,36 @@ export interface CrawlStats {
    * load: never in elapsedSec, never against a time budget or a page step's bound.
    */
   hostPausedSec?: number;
+  /**
+   * Dead-click counting (2026-12-22), optional: clicks not pressed because another element was on top
+   * of the control (an open panel, a sheet's backdrop, a menu), summed across sessions (absent: none).
+   * Never counted in actionsFailed: a person closes the panel first. Each is in coveredActionLog while
+   * it holds fewer than ACTION_LOG_MAX.
+   */
+  actionsCovered?: number;
+  /** The first ACTION_LOG_MAX (200) covered clicks, in order (absent: none). */
+  coveredActionLog?: ActionMiss[];
+  /**
+   * Dead-click counting (2026-12-22), optional: the first ACTION_LOG_MAX (200) actions counted in
+   * actionsFailed, in order (absent: none, or a snapshot taken before it).
+   */
+  failedActionLog?: ActionMiss[];
+}
+
+/** One action the crawler could not perform (stats.failedActionLog) or found covered (stats.coveredActionLog). */
+export interface ActionMiss {
+  /** The state the action was tried on. */
+  stateId: string;
+  /** Its route. */
+  route: string;
+  /** The edge's action label. */
+  action: string;
+  /** Why: the error's first line (at most 300 characters), or `covered by <element>`. */
+  message: string;
+  /** Covered clicks: the element on top. */
+  coveredBy?: string;
+  /** When (ISO). */
+  at: string;
 }
 
 /** One state the crawler gave up on after its attempts ended in page timeouts or reloads (t-042, t-056, CrawlStats.givenUpStates). */

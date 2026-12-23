@@ -2076,3 +2076,60 @@ new run with them afterwards ([forecast.md](forecast.md)).
   new run's screen is marked `looks empty` and left out of the average. The 13 December crawl of
   flayr captured four pages before they had loaded, and each would have passed as better.
 - **Only worse fails.** Exit 1 is for a screen above its range. Better than expected is reported.
+
+## D22. Motion grading, beta (2026-12-22, epic motion-grading)
+
+Ariadne measures the motion it can safely provoke or already sees, and flags motion that is too slow,
+too far, too wild, missing a reduced-motion fallback, moving layout, or absent where feedback is due.
+The plan, the grill and every owner decision are in `.pHive/epics/motion-grading/` (design discussion
+rev 3, sections 1, 3.1, 3.5, 3.6, 3.9 and 3.10).
+
+- **A beta, with a fixed boundary.** Motion grading is off by default and labelled beta wherever it
+  shows. It stays outside the complexity score, and outside `ariadne check`'s findings, triage and
+  quality gates: nothing it finds goes to `findings.json`, `triage.json` or a gate. It is
+  deterministic: no model runs in `src/` or CI, and every measure comes from declared timing and
+  seeking, never wall-clock frames. There is no exit bar. The label comes off only if the owner
+  decides so (story `motion-beta-exit`, parked).
+- **Two sources, no new presses.** `ariadne motion` is a post-crawl revisit modelled on `ariadne
+  contrast`. It is signed-out only, as the probe browser requires, and probes `load`, `hover` and
+  `focus` on states with an entry URL; it never clicks. `motion.observeCrawl` records what the
+  crawler's own presses start animating (declared timing, properties and keyframe extents) with no
+  playback-rate change, no frames and no new action, so it works signed-in too. Open, close and click
+  transitions come only from real crawl presses, never from replays.
+- **Its own artifacts, not the snapshot.** `motion.json` (contract Q5, `kind:
+  'ariadne-quality-motion'`, `schema: 1`) holds probes, measures, frame paths, findings, pass stats
+  and the not-reachable and not-measurable lists. `motion-edges.json` (contract Q6, `kind:
+  'ariadne-quality-motion-edges'`, `schema: 1`) holds one record per observed press. Both are written
+  atomically, mode 0600, and documented in [graph-schema.md](graph-schema.md#sibling-artifacts).
+  Readers refuse an unknown schema or kind. An absent file reads as "motion not measured". graph.json,
+  `SQL_SCHEMA`, `SCHEMA_VERSION` and `CrawlStats` do not change: pass and observation stats live in
+  the two files. Types and readers: `src/motion/contract.ts`.
+- **One config section, the beta switch, left out of `configHash`.** `motion: { enabled: false,
+  observeCrawl: false, maxProbesPerState: 12, maxStates: 200, settleCapMs: 3000, panel: { keyEnv:
+  'ANTHROPIC_API_KEY', maxUsd: null, judges: null, command: null } }`. Every key is checked, and an
+  unknown one is refused with the known ones named. `observeCrawl` needs `enabled`. Like `contrast`,
+  the whole section is left out of `configHash`: it says how a snapshot is read or observed, not what
+  is crawled, so turning it on never sets off the diff's or the crawl set's "config changed" warning.
+- **Checks have their own home and version.** Motion findings live in `motion.json`'s `findings[]`,
+  with `MOTION_RULES_VERSION` (semver) and thresholds in `scenarios/motion/thresholds.yaml` behind a
+  strict reader. The classes are `decisive` (rule-determined) and `advisory` (shown, needs a person);
+  there is no judge class. The checks are `motion-reduced-motion`, `motion-autoplay`, `motion-slow`,
+  `motion-far`, `motion-wild`, `motion-snap`, `motion-layout`, `motion-no-feedback` and, from crawl
+  observation, `motion-flight`. The known gaps (faint feedback under 3:1, no-op clicks, rAF and canvas
+  motion, reported `not-measurable` and never "no motion") are listed in the docs.
+- **The panel advises; it never sets a check.** The motion panel (`ariadne motion panel`) is
+  opt-in, separate from the pass, and never part of `npm test` or CI. It runs on the user's own API
+  key (the variable `motion.panel.keyEnv` names; the config holds only the name) and the user's own
+  spend limit (`motion.panel.maxUsd`, required to run, no default). Users may bring their own judges
+  (`motion.panel.judges`) or their own panel program (`motion.panel.command`, an argv array). Ariadne
+  ships no key and spends nothing of its own. Its output, `motion-panel.json`, sits beside the
+  findings and never changes one.
+- **Thresholds change only by an owner decision recorded here.** The thresholds are set by this
+  decision. The calibration report (`docs/motion/calibration.md`, re-measured by the product at the
+  pass commits, with a fresh numbers-free panel) is evidence for such a decision. It informs and gates
+  nothing, and panel agreement is not a target.
+- **People choose; the panel advises (owner, 2026-12-19).** A person's pick is a named preference beside
+  the panel's view. Story `motion-human-preference` amends this decision with the preference file. A
+  preference may stand in for a threshold for what it names, and is reported as class `preference`. It
+  never does so for accessibility (`motion-reduced-motion`, `motion-layout`, focus parity). Until that
+  story lands there are no preferences.

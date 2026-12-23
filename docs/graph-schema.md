@@ -180,6 +180,17 @@ Crawl follow-ups (review A-1) add one more, absent until the process itself was 
 |---|---|---|
 | `hostPausedSec` | `number`, optional | Seconds the crawling process did not run at all, summed across sessions: the host's pause tool froze its cgroup, or a SIGSTOP stopped it. Seen as a timer that fires at least 30 s (`HOST_PAUSE_MIN_MS`) later than due, with the wall clock and the monotonic clock in step and almost no CPU used over the gap (`src/crawl/host-pause.ts`). Counted as paused time, like a wait for the host load: it is not crawl time (`elapsedSec`, the time budget, `chunk.usage.timeSec`), and a page step whose own timer ran out across it is not a page timeout: the step is tried again in a fresh page (`~ host paused: the <step> ran out of time after the process was paused for N s during it: not a page timeout; ...`). The session limit (`--session-limit`) stays wall time, as with a load wait. Logged as `~ the process was paused for N s (no timer ran from <time> to <time>): counted as paused time, not crawl time`. |
 
+Dead-click counting (2026-12-22) adds three more, absent until there is something to list:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `actionsCovered` | `number`, optional | Clicks not pressed because another element was on top of the control at the centre of its visible box (an open panel, a sheet's backdrop, a menu), summed across sessions. Checked just before the click (`src/crawl/cover.ts`); the control itself, an element inside it, its label and an ancestor it lets clicks through to do not count as covering. Never counted in `actionsFailed`: a person closes the panel first. Logged as `~ <action>: covered by <element> (not pressed, not a dead click)`. |
+| `coveredActionLog` | `ActionMiss[]`, optional | The first 200 (`ACTION_LOG_MAX`) of them, in order: `stateId`, `route`, `action`, `message`, `coveredBy`, `at`. |
+| `failedActionLog` | `ActionMiss[]`, optional | The first 200 actions counted in `actionsFailed` (dead clicks: the control was on top and the action still failed), in order. |
+
+`ariadne summarize` lists both, plus the states whose title or a heading reads as an error screen (404,
+500, an error boundary) with the performed actions that led there.
+
 At the end of every session the crawler logs what it has on images, timeouts and pauses (review F5),
 and the run queue logs the same for the member after each chunk:
 `captures: 31 states: 1 without an image, 2 with a viewport-height image only; 3 page timeouts; paused
@@ -999,7 +1010,7 @@ SELECT route, score, heavy_reasons_json, terms_json FROM screen_measures
 ## Sibling artifacts
 
 Files derived from a finished `graph.json` and written next to it in `runs/<snapshot-id>/`
-(`suggestions.json` is kept current during the crawl too). Each has its own format version; readers
+(`suggestions.json`, `quality-facts.json` and `motion-edges.json` are kept current during the crawl too). Each has its own format version; readers
 reject other versions. None changes graph.json or SQL_SCHEMA (`ariadne digest` adds its own tables
 to `graph.sqlite`, see [Measures tables](#measures-tables)).
 
@@ -1011,6 +1022,8 @@ to `graph.sqlite`, see [Measures tables](#measures-tables)).
 | `suggestions.json` | the crawler only (the flow suggester), while the crawl runs and at the end of every session; never the CLI or the UI | below (C6) |
 | `quality-facts.json` (`schema` 1, Q2) | the crawler only, atomically at each checkpoint and at the end of every session; preserved across `--resume` | below (Q2) |
 | `measures.json` (`measuresVersion` 1) | `ariadne digest` (PANT-1388, D13; `ariadne measure` on main before the merge) | `MeasuresReport` in `src/digest.ts`: per-screen measures and score terms, per-flow measures, dead ends. [measures.md](measures.md). It also adds the [Measures tables](#measures-tables) to `graph.sqlite` |
+| `motion.json` (`schema` 1, Q5; beta, D22) | `ariadne motion` only (the motion pass, off by default: `motion.enabled`), atomically; it resumes from the file | below (Q5) |
+| `motion-edges.json` (`schema` 1, Q6; beta, D22) | the crawler only, when `motion.observeCrawl` is on, atomically at checkpoints and at the end of every session; preserved across `--resume` | below (Q6) |
 | `contrast.json` (`contrastVersion` 2, mode 0600) | `ariadne contrast` (D13): a read-only revisit of each state's entry URL inside the crawl safety layers | `ContrastReport` in `src/contrast.ts`: `skipped` (states per skip reason), `blockedRequests`, and `states[stateId][theme]` = status (`ok`, `skipped` with its `skip` reason, `unreachable`, `theme-not-applied`, `error`), failure count and failing elements with box, colours, WCAG ratio and APCA Lc. [measures.md](measures.md#contrast-pass) |
 
 The guide (`ariadne guide`, [guide.md](guide.md), D15) reads `graph.json` only. Its drift reports go
@@ -1176,6 +1189,8 @@ in-page probe's diagnostic `sig()` text (which does read labels) is never persis
   state or issue network requests; it stays sandbox-only outside the crawler.
 - **Motion / animations and layout shift (CLS):** Cut from this plan; measuring motion or CLS
   requires multi-frame observation across interactions rather than a single read-only DOM snapshot.
+  The motion grading beta (D22) measures motion in its own files, `motion.json` and
+  `motion-edges.json` (below), never here.
 - **Page weight / network transfer sizes:** Cut from this plan; requires network response-size
   instrumentation outside the DOM collect step.
 - **ARIA snapshots:** Not recorded; they embed page text content (privacy risk on signed-in crawls)
@@ -1183,6 +1198,117 @@ in-page probe's diagnostic `sig()` text (which does read labels) is never persis
 - **Raw axe output (`audits/<stateId>.axe.json`) and IBM engine:** Raw axe results embed DOM HTML
   snippets and text content that could leak signed-in data, so `rawPath` is always `null` and no
   `audits/` folder is created. IBM accessibility-checker-engine is not run (`engines.ibm: null`).
+
+### motion.json (`schema` 1, Q5) and motion-edges.json (`schema` 1, Q6): motion grading, beta
+
+Motion grading is a beta ([D22](decisions.md#d22-motion-grading-beta-2026-12-22-epic-motion-grading)):
+off by default (the `motion` config section, left out of `configHash`), outside the complexity
+score, and outside `ariadne check`'s findings, triage and gates. Neither file changes graph.json,
+`SQL_SCHEMA`, `SCHEMA_VERSION` or `CrawlStats`; pass and observation stats live in the files. Types,
+strict readers (`parseMotionFile`, `parseMotionEdgesFile`, `readMotionFile`, `readMotionEdgesFile`)
+and writers (`writeMotionFile`, `writeMotionEdgesFile`): `src/motion/contract.ts`.
+
+```ts
+type MotionProbeType = 'load' | 'hover' | 'focus';
+type MotionCheckId = 'motion-reduced-motion' | 'motion-autoplay' | 'motion-slow' | 'motion-far' | 'motion-wild'
+  | 'motion-snap' | 'motion-layout' | 'motion-no-feedback' | 'motion-flight';
+
+interface DeclaredAnimation {              // getTiming()/getKeyframes(): declared, never wall-clock
+  type: 'css-transition' | 'css-animation' | 'web-animation';
+  name: string | null;                     // animation name, transition property or WAAPI id
+  properties: string[]; duration_ms: number; delay_ms: number;
+  iterations: number | null;               // null = infinite
+  easing: string;
+  finished: boolean;                       // finished when read (load lists those by declared timing, never rewound)
+  extents: { translate_px: number | null; scale: [number, number] | null;
+             opacity: [number, number] | null; rotate_deg: number | null };   // null = not animated
+  element: { role: string | null; box: Box | null; busy: boolean; pause_control: boolean } | null;
+}
+
+interface MotionFile {                     // runs/<id>/motion.json; single writer: ariadne motion
+  schema: 1;
+  kind: 'ariadne-quality-motion';
+  run: string;                             // snapshotId
+  crawler: string;                         // ariadneVersion
+  rules_version: string | null;            // MOTION_RULES_VERSION (semver); null before any check ran
+  stats: {                                 // pass stats: never in CrawlStats
+    started_at: string; updated_at: string; complete: boolean; sessions: number;
+    states_total: number; states_measured: number; probes: number; frames: number;
+    settle_ms: number; settle_capped: number; blocked_requests: number;
+    limits: { max_states: number; max_probes_per_state: number; settle_cap_ms: number };
+  };
+  probes: MotionProbe[];
+  findings: MotionFinding[];
+  not_reachable: { state: string; reason: string }[];                 // no entry URL, over maxStates
+  not_measurable: { state: string; probe: string; reason: string }[]; // rAF, canvas, no :focus-visible
+}
+interface MotionProbe {
+  id: string;                              // 'load', or 'hover-'/'focus-' + 12 hex of the control key
+  state: string;
+  type: MotionProbeType;
+  control: string | null;                  // sanitised Control.key; null for load
+  frequency_class: 'once' | 'frequent' | 'occasional';   // load is always once
+  enter: MotionPhase;
+  exit: MotionPhase | null;                // null for load
+  reduce: MotionPhase | null;              // enter under prefers-reduced-motion: reduce
+  frames: { phase: 'enter' | 'exit'; at_ms: number; path: string }[];   // motion/<state>/<probe id>/<name>.png|webp
+}
+interface MotionPhase { declared: DeclaredAnimation[]; measures: MotionMeasures }
+interface MotionMeasures {                 // px, ms; scale and opacity relative to rest
+  total_ms: number; properties: string[]; easings: string[]; iterations: number; infinite: boolean;
+  travel_px: number; snap_px: number; overshoot_px: number;
+  scale_range: [number, number]; opacity_range: [number, number];
+  rotate_deg: number; skew_deg: number; transform_3d: boolean;
+  pointer_tracking: boolean | null;        // hover only
+  animates_layout: boolean; neighbour_shift_px: number;
+  feedback: boolean | null;                // hover and focus only
+}
+interface MotionFinding {
+  id: string;                              // 'm-' + 12 hex
+  check: MotionCheckId;
+  class: 'decisive' | 'advisory' | 'preference';   // no judge class; preference: a named owner pick (D22)
+  severity: 'major' | 'minor' | 'info';
+  state: string;
+  probe: string | null;                    // the probe; null only for motion-flight
+  edge: string | null;                     // the Q6 record id; motion-flight only
+  evidence: string;                        // at most 300 characters
+}
+
+interface MotionEdgesFile {                // runs/<id>/motion-edges.json; single writer: the crawler
+  schema: 1;
+  kind: 'ariadne-quality-motion-edges';
+  run: string; crawler: string;
+  signed_in: boolean;                      // observation works signed in; it records no images
+  stats: { started_at: string; updated_at: string; sessions: number;
+           presses_observed: number; animations: number; observe_ms: number };
+  edges: {
+    id: string;                            // 'e-' + 12 hex of from, action, control, to
+    from: string; to: string | null;
+    action: 'click' | 'select' | 'type' | 'navigate';
+    control: string | null;                // sanitised Control.key; null for navigate only
+    started: DeclaredAnimation[];          // what the press started: declared timing, no frames
+  }[];
+}
+```
+
+**Version rule:** a reader refuses an unknown `schema` (anything other than `1`) or `kind` with
+`UnsupportedMotionError` (Q5) or `UnsupportedMotionEdgesError` (Q6), naming the file. A field added
+later is optional with a default, so a reader ignores fields it does not know. The writers check the
+file with their own reader first and write nothing it would refuse, then write atomically
+(`writePrivateAtomic`, mode 0600). An absent file reads as "motion not measured" (`null`), never as an
+error.
+
+**Checked by the readers:** state ids are signatures; a probe id fits its type (`load` has no control,
+no exit and is always `once`); probe ids are unique per state; a frame path is
+`motion/<state>/<probe id>/<name>.png|webp`, so it can never point outside its probe's folder; every
+finding but `motion-flight` names a probe, and `motion-flight` names a Q6 record; ranges are
+`[min, max]`; every number is finite.
+
+**Privacy:** the only free strings are CSS names and easings, roles, sanitised control keys
+(`sanitizeQualityControlKey`, as in Q2), reasons and evidence. Each is bounded, carries no control or
+format character, and is refused when it holds an e-mail address, query text, a cookie name or a
+credential. No page text, input value, URL query or image is in either file. Frames are image files
+under `motion/`, taken with the state screenshot's masks (story motion-frames).
 
 ## Checkpoint v2 (`checkpoint.json`, C8)
 

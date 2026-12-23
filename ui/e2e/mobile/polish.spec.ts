@@ -224,7 +224,13 @@ assertion("polish.hover-portunus", HOVER, async (page, size) => {
   const soft = await tokenColour(page, "--verdigris-soft");
   const verdigris = await tokenColour(page, "--verdigris");
 
-  // A table row that links somewhere: the soft verdigris fill (a card at 720 px: the verdigris border), instant.
+  // A table row that links somewhere: the soft verdigris fill (a card at 720 px: the verdigris border), instant (the
+  // mobile shell stays still, shell.all.no-motion). A card's border fades in within the motion budget (motion.css,
+  // the owner's motion decision of 2026-12-19).
+  const fades = async (l: Locator, what: string): Promise<void> => {
+    const d = (await style(l, "transition-duration")).split(",").map((x) => parseFloat(x));
+    expect(d.length > 0 && d.every((x) => x > 0 && x <= 0.32), `${what} fades within the motion budget (${d.join(", ")} s)`).toBe(true);
+  };
   const row = page.locator("#states-table tbody tr:has(a[href])").first();
   const cell = row.locator('td[data-col="title"]');
   await rest(page);
@@ -232,16 +238,16 @@ assertion("polish.hover-portunus", HOVER, async (page, size) => {
   const before = { bg: await style(row, "background-color"), border: await style(row, "border-top-color") };
   await cell.hover();
   if (cards) {
-    expect(await style(row, "border-top-color"), "a hovered card takes the verdigris border").toBe(verdigris);
+    await expect.poll(() => style(row, "border-top-color"), { message: "a hovered card takes the verdigris border" }).toBe(verdigris);
     expect(before.border).not.toBe(verdigris);
   } else {
-    expect(await style(row, "background-color"), "a hovered row takes the soft verdigris fill").toBe(soft);
-    expect(await style(row.locator('th[scope="row"]'), "background-color"), "its sticky state cell too").toBe(soft);
+    await expect.poll(() => style(row, "background-color"), { message: "a hovered row takes the soft verdigris fill" }).toBe(soft);
+    await expect.poll(() => style(row.locator('th[scope="row"]'), "background-color"), { message: "its sticky state cell too" }).toBe(soft);
     expect(before.bg).not.toBe(soft);
   }
   expect(await style(row, "transition-duration"), "the row's change is instant").toBe("0s");
 
-  // A card (the first view's busiest cards): the verdigris border, instant.
+  // A card (the first view's busiest cards): the verdigris border, faded in.
   await open(page, pathOf("states-table"));
   const card = await firstVisible(page.locator(".card:has(a[href]):has(.card-rank)"));
   await rest(page);
@@ -249,8 +255,8 @@ assertion("polish.hover-portunus", HOVER, async (page, size) => {
   const cardBefore = await style(card, "border-top-color");
   await card.locator(".card-rank").hover();
   expect(cardBefore).not.toBe(verdigris);
-  expect(await style(card, "border-top-color"), "a hovered card takes the verdigris border").toBe(verdigris);
-  expect(await style(card, "transition-duration")).toBe("0s");
+  await expect.poll(() => style(card, "border-top-color"), { message: "a hovered card takes the verdigris border" }).toBe(verdigris);
+  await fades(card, "the card's change");
 
   // A plain link: it changes colour (the text-safe brass), instant.
   await open(page, pathOf("set"));
@@ -360,7 +366,7 @@ for (const p of PRESSABLE) {
         await expect.poll(() => style(target, "color"), { message: `${p.what}: pressed, paper text` }).toBe(paperRaised);
       } else {
         await expect.poll(() => style(target, "background-color"), { message: `${p.what}: pressed, the soft verdigris fill` }).toBe(soft);
-        expect(await style(target, "border-top-color"), `${p.what}: pressed, the ink border`).toBe(ink);
+        await expect.poll(() => style(target, "border-top-color"), { message: `${p.what}: pressed, the ink border` }).toBe(ink);
         expect(await style(target, "color"), `${p.what}: pressed, the text colour unchanged`).toBe(text);
       }
     });

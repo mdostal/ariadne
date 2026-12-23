@@ -71,6 +71,21 @@ the CLI or the snapshot format; the change is listed here.
 - **Checks**: every known-failure file is cleared; phone and tablet full-page captures keep touch
   emulation; check 9 understands fixed chrome with reserved room; the guide-card axe check scans
   the card only.
+- **Motion on the new pieces** (2026-12-21): the hover and pressed colours the polish pass added
+  (linked cards, the go-to button, sort buttons, view switches, card links, explain toggles) fade over
+  120 ms where a fine pointer hovers instead of jumping, and a solid button's ink press fades with its
+  squash (measured as snaps with a frozen-clock probe). The mobile shell (card-table rows, View
+  options) stays still, as the mobile addendum says. The State detail viewer opens on the owner's soft
+  spring (its picture grows from 95 % over 520 ms; buttons keep their size); reduced motion opens it
+  at once.
+- **The judged grade, finished**: both builds judged at the same keys on desktop and phone. Phone: 18
+  cells better, 2 worse, 36 the same (counted findings 35 to 23, blockers 14 to 5); desktop: 4 better,
+  2 worse, 41 the same. `docs/ui-quality/grade-before-after.md`, `scorecard-final.md`; the remaining
+  findings are triage items t-063 to t-069.
+- **Spend ledger**: `ledger.ts correct <session> <worst calls>` reprices a session that was settled
+  whole at the worst case from its measured tokens (a `corrected` line, plus the cut-off calls at the
+  worst case as `<session>-worst`). The two grade sessions cut short by a host pause went from USD
+  46.20 to 10.48 on the ledger.
 
 ### Motion (pass 1 of 3, picked with a 30-persona motion panel)
 
