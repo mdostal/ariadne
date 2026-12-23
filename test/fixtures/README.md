@@ -236,6 +236,8 @@ pages (prefetch-excluded, hover-post, risky-transitionend) are reachable from ne
 | `/v2/contrast/` | html | themed home (a class on `<html>` from `localStorage.theme`, default `light`): nav "Themed", "Open menu", a GET form with a required Email field and "Get started" (never pressed); reachable only as startUrl `<fixture>/v2/contrast/` | contrast test (PANT-1388, merged from main) |
 | `/v2/contrast/pricing` | html | tabs Monthly/Yearly, fine print `.fine` (#aaa on #fff in light: fails WCAG AA; #ddd on #111 in dark: passes), risky "Checkout" link | contrast test |
 | `/v2/contrast/about` | html | themed page whose colours pass in both themes | contrast test |
+| `/v2/contrast/laws-one` | html | UI laws (PANT-3229), flat colours in every theme: one filled primary button (#1d4ed8 on white), two outlined ghost buttons, a text link | contrast test (primary actions = 1, no flag) |
+| `/v2/contrast/laws-many` | html | UI laws: three filled buttons (blue, red, green) on a grey band (44vh), an orange block (#f59e0b, 24vh), white below | contrast test (primary actions = 3, accent over 15%: both flagged) |
 | `/v2/motion/` | html | motion lab hub: nav "Motion lab" linking to the 19 lab pages below, in `MOTION_LAB` order; reachable only as startUrl `<fixture>/v2/motion/` | motion-lab-fixtures, motion-pass-capture |
 | `/v2/motion/lab.css` | css | the lab's one shared sheet: layout only, no motion (the only sub-resource a lab page loads) | motion-lab-fixtures |
 | `/v2/motion/good-lift` | html | good control: button "Lift card", 160 ms 2 px hover lift with shadow, off under reduced motion | motion-pass-capture, motion-checks |

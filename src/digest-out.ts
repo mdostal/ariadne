@@ -28,6 +28,9 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
     L.push(`- Result goals: ${withResult.length}; reached: ${withResult.length - unmeasured.length}; not measurable: **${unmeasured.length}**${unmeasured.length ? ` (${unmeasured.map((f) => `${esc(f.name)}: ${f.result!.status}`).join(', ')})` : ''}`);
   }
   L.push(`- Dead ends: ${r.deadEnds.length}`);
+  const lawFlagged = r.screens.filter((s) => s.uiLaws?.flags.length);
+  const progressFlagged = r.flows.filter((f) => f.progress?.flagged);
+  L.push(`- UI laws: screens flagged **${lawFlagged.length}**; long flows without progress shown: **${progressFlagged.length}** (reported, not scored)`);
   L.push(`- Contrast themes: ${r.contrastThemes.length ? r.contrastThemes.join(', ') : 'not audited (score leaves contrast out)'}`);
   L.push(`- Weights: ${Object.entries(r.config.weights).map(([k, v]) => `${k}=${v}`).join(', ')}`);
   L.push('');
@@ -50,13 +53,41 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
   if (r.flows.length) {
     L.push('### Flows');
     L.push('');
-    L.push('| Flow | Found | Steps | Clicks | Typing fields | Screens | Branches | Dead ends | Long | Path |');
-    L.push('|---|---|---|---|---|---|---|---|---|---|');
+    L.push('| Flow | Found | Steps | Clicks | Typing fields | Screens | Branches | Dead ends | Long | Progress | Path |');
+    L.push('|---|---|---|---|---|---|---|---|---|---|---|');
     for (const f of r.flows) {
       const path = f.found ? f.path.map((p) => `${esc(p.label)}${p.activated ? '' : ' (not pressed)'}`).join(' → ') : esc(f.reason ?? '');
-      L.push(`| ${esc(f.name)} | ${f.found ? 'yes' : 'no'} | ${f.steps} | ${f.clicks} | ${f.typingFields} | ${f.screens} | ${f.branches} | ${f.deadEnds} | ${f.long ? `**yes**: ${esc(f.longReasons.join('; '))}` : ''} | ${path.slice(0, 200)} |`);
+      L.push(`| ${esc(f.name)} | ${f.found ? 'yes' : 'no'} | ${f.steps} | ${f.clicks} | ${f.typingFields} | ${f.screens} | ${f.branches} | ${f.deadEnds} | ${f.long ? `**yes**: ${esc(f.longReasons.join('; '))}` : ''} | ${progressCell(f)} | ${path.slice(0, 200)} |`);
     }
     L.push('');
+  }
+
+  if (r.contrastThemes.length) {
+    const lawThemes = r.contrastThemes;
+    const sampled = r.screens.filter((s) => lawThemes.some((t) => s.uiLaws?.colourShare[t]));
+    L.push('### UI laws');
+    L.push('');
+    const c = r.config.laws;
+    L.push(`Reported, not scored. Primary actions: filled actions in the first viewport at WCAG ${c.primaryMinRatio}:1 or more against their surround (target ${c.primaryActionsTarget}); standout: the top one's ratio vs the next action's. Colours: the top three of the first viewport; accent: coloured clusters beyond the top two (flagged over ${pct(c.accentMaxShare)}). docs/measures.md "UI laws".`);
+    L.push('');
+    if (!sampled.length) {
+      L.push('No UI-law samples in the contrast report (re-run `ariadne contrast` with contrast.uiLaws on).');
+      L.push('');
+    } else {
+      const order = [...sampled].sort((a, b) => (b.uiLaws.flags.length - a.uiLaws.flags.length) || (b.score - a.score)).slice(0, top);
+      L.push('| Route | Title / dialog | Theme | Primary actions | Standout | Top 3 colours | Accent | Flags |');
+      L.push('|---|---|---|---|---|---|---|---|');
+      for (const s of order) {
+        for (const t of lawThemes) {
+          const pa = s.uiLaws.primaryActions[t];
+          const cs = s.uiLaws.colourShare[t];
+          if (!pa && !cs) continue;
+          const flags = s.uiLaws.flags.filter((x) => x.split(' ')[1] === t);
+          L.push(`| \`${esc(s.route)}\` | ${screenName(s)} | ${t} | ${pa ? `${pa.count}${pa.actions.length ? `: ${pa.actions.slice(0, 3).map((a) => esc(a.name).slice(0, 30)).join(', ')}` : ''}` : 'n/a'} | ${pa?.standout ? `${pa.standout.ratio} vs ${pa.standout.nextRatio}` : ''} | ${cs ? cs.top.map((x) => `${x.hex} ${pct(x.share)}`).join(', ') : 'n/a'} | ${cs ? pct(cs.accent) : 'n/a'} | ${flags.length ? `**${esc(flags.join('; '))}**` : ''} |`);
+        }
+      }
+      L.push('');
+    }
   }
 
   if (withResult.length) {
@@ -112,6 +143,19 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
   return L.join('\n');
 }
 
+function pct(share: number): string {
+  return `${Math.round(share * 100)}%`;
+}
+
+function progressCell(f: MeasuresReport['flows'][number]): string {
+  const p = f.progress;
+  if (!p) return '';
+  if (!p.required) return `not needed (<= ${p.minSteps} steps)`;
+  if (p.flagged) return `**missing** on ${p.missing.length}/${p.checked.length}`;
+  if (p.unknown.length) return `unknown on ${p.unknown.length}/${p.checked.length} (old snapshot)`;
+  return `shown (${p.checked.length}/${p.checked.length})`;
+}
+
 const MEASURES_SQL = `
 DROP TABLE IF EXISTS screen_measures;
 DROP TABLE IF EXISTS flow_measures;
@@ -121,12 +165,12 @@ CREATE TABLE screen_measures (
   heavy_reasons_json TEXT, controls INTEGER, controls_above_fold INTEGER, controls_hidden INTEGER, words INTEGER,
   words_estimated INTEGER, sections INTEGER, fields INTEGER, required_fields INTEGER, optional_fields INTEGER,
   depth INTEGER, modals INTEGER, links_out INTEGER, contrast_json TEXT, contrast_failures INTEGER, dead_end INTEGER,
-  terms_json TEXT, PRIMARY KEY (snapshot_id, state_id)
+  terms_json TEXT, ui_laws_json TEXT, ui_law_flags_json TEXT, PRIMARY KEY (snapshot_id, state_id)
 );
 CREATE TABLE flow_measures (
   snapshot_id TEXT NOT NULL, name TEXT NOT NULL, found INTEGER NOT NULL, reason TEXT, steps INTEGER, clicks INTEGER,
   typing_fields INTEGER, screens INTEGER, branches INTEGER, dead_ends INTEGER, long INTEGER, long_reasons_json TEXT,
-  path_json TEXT, result_status TEXT, result_ms INTEGER, time_to_result_ms INTEGER, result_json TEXT, PRIMARY KEY (snapshot_id, name)
+  path_json TEXT, result_status TEXT, result_ms INTEGER, time_to_result_ms INTEGER, result_json TEXT, progress_json TEXT, progress_flagged INTEGER, PRIMARY KEY (snapshot_id, name)
 );
 CREATE TABLE contrast_failures (
   snapshot_id TEXT NOT NULL, state_id TEXT NOT NULL, theme TEXT NOT NULL, target TEXT, html TEXT,
@@ -140,21 +184,22 @@ export function writeMeasuresSqlite(r: MeasuresReport, path: string, contrast?: 
   try {
     db.exec(MEASURES_SQL);
     db.exec('BEGIN');
-    const s = db.prepare(`INSERT INTO screen_measures VALUES (${Array(22).fill('?').join(',')})`);
+    const s = db.prepare(`INSERT INTO screen_measures VALUES (${Array(24).fill('?').join(',')})`);
     for (const m of r.screens) {
       s.run(
         r.snapshotId, m.stateId, m.route, m.score, m.heavy ? 1 : 0, JSON.stringify(m.heavyReasons), m.controls,
         m.controlsAboveFold, m.controlsHidden, m.words, m.wordsEstimated ? 1 : 0, m.sections, m.fields, m.requiredFields,
         m.optionalFields, m.depth, m.modals, m.linksOut, JSON.stringify(m.contrast), m.contrastFailures,
-        m.deadEnd ? 1 : 0, JSON.stringify(m.terms),
+        m.deadEnd ? 1 : 0, JSON.stringify(m.terms), m.uiLaws ? JSON.stringify(m.uiLaws) : null, JSON.stringify(m.uiLaws?.flags ?? []),
       );
     }
-    const f = db.prepare(`INSERT INTO flow_measures VALUES (${Array(17).fill('?').join(',')})`);
+    const f = db.prepare(`INSERT INTO flow_measures VALUES (${Array(19).fill('?').join(',')})`);
     for (const m of r.flows) {
       f.run(
         r.snapshotId, m.name, m.found ? 1 : 0, m.reason, m.steps, m.clicks, m.typingFields, m.screens, m.branches,
         m.deadEnds, m.long ? 1 : 0, JSON.stringify(m.longReasons), JSON.stringify(m.path),
         m.resultStatus ?? 'route-only', m.result?.resultMs ?? null, m.result?.timeToResultMs ?? null, m.result ? JSON.stringify(m.result) : null,
+        m.progress ? JSON.stringify(m.progress) : null, m.progress ? (m.progress.flagged ? 1 : 0) : null,
       );
     }
     if (contrast) {

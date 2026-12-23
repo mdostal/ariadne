@@ -7,6 +7,22 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **UI-law measures** (PANT-3229) for the "seven UI/UX laws" checklist, reported in `ariadne
+  digest`, not scored. Thresholds are `measure.laws`. Rules: docs/measures.md "UI laws".
+  - Primary-action count (Von Restorff): the contrast pass now takes one viewport screenshot per
+    state and theme (`contrast.uiLaws`, default true) and the boxes of the actions in it. An action
+    whose solid fill is at least `primaryMinRatio` (3:1) against its surround is primary. Each
+    screen gets the count and how far the top one stands out. More than `primaryActionsTarget` (1)
+    is flagged.
+  - Colour share (60-30-10): the top three colours of the same screenshot with their shares, and
+    the accent share (coloured clusters beyond the top two). Over `accentMaxShare` (15%) is flagged.
+  - Progress on long flows (Zeigarnik): the collector records a visible progress bar
+    (`stepMarkers.progressbar`) and step list (`stepMarkers.stepList`). A flow with more than
+    `progressMinSteps` (3) steps is flagged when a step shows neither, nor "step N of M" text.
+  - Shown in `measures.json` (`screens[].uiLaws`, `flows[].progress`), `measures.md` (a UI laws
+    table, a Progress column and a summary line) and SQLite (`screen_measures.ui_laws_json`,
+    `ui_law_flags_json`, `flow_measures.progress_json`, `progress_flagged`). Old snapshots and
+    contrast reports give `null` or `unknown`, never a flag.
 - **Result goals** for key flows (`measure.flows[].goal.result`): a flow can now end on a result
   that changes neither the route nor the page's structure, such as a camera preview starting, an
   `aria-live` status line, an `aria-pressed` toggle, a toast or a same-page `#quickstart` anchor.

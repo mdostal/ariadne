@@ -71,7 +71,7 @@ type FactFields = Pick<RawControl, 'key' | 'required' | 'groupId' | 'landmark' |
 const factsOf = (raw: { controls: FactFields[] }): Fact[] =>
   raw.controls.map((c) => [c.key, c.required, c.groupId, c.landmark, c.navLandmark]);
 
-const NO_STEPS: StepMarkers = { ariaCurrentStep: false, text: null, current: null, total: null };
+const NO_STEPS: StepMarkers = { ariaCurrentStep: false, text: null, current: null, total: null, progressbar: false, stepList: false };
 
 // The header link sits in the banner (landmark 0) and in no group.
 const HEADER: Fact[] = [['link|Fixture v2|0', null, null, 0, null]];
@@ -150,7 +150,7 @@ const EXPECTED: Record<string, Expected> = {
       ['link|Next|0', null, null, 1, null],
       ['link|Exit wizard|0', null, null, 1, null],
     ],
-    stepMarkers: { ariaCurrentStep: true, text: 'Step 2 of 3', current: 2, total: 3 },
+    stepMarkers: { ariaCurrentStep: true, text: 'Step 2 of 3', current: 2, total: 3, progressbar: false, stepList: true },
   },
   '/v2/audience': {
     landmarks: [BANNER, MAIN_NAV, MAIN],
@@ -207,6 +207,22 @@ for (const [route, want] of Object.entries(EXPECTED)) {
     assert.deepEqual(raw.stepMarkers, want.stepMarkers, 'stepMarkers');
   });
 }
+
+// ---------- PANT-3229: progress indicators (Zeigarnik) ----------
+
+test('PANT-3229: stepMarkers report a visible progress bar and a visible list of steps; hidden ones and plain lists do not count', async () => {
+  const markers = async (html: string) => (await collectHtml(html)).stepMarkers!;
+  assert.deepEqual(await markers('<div role="progressbar" aria-valuenow="2" aria-valuemax="4" style="width:200px;height:8px;background:#ccc"></div>'),
+    { ...NO_STEPS, progressbar: true });
+  assert.equal((await markers('<progress value="2" max="4"></progress>')).progressbar, true);
+  assert.equal((await markers('<progress hidden value="2" max="4"></progress><div role="progressbar" style="display:none"></div>')).progressbar, false);
+  assert.equal((await markers('<ol aria-label="Checkout steps"><li>Cart</li><li>Address</li><li>Pay</li></ol>')).stepList, true);
+  assert.equal((await markers('<span id="pl">Your progress</span><ul aria-labelledby="pl"><li>One</li><li>Two</li></ul>')).stepList, true);
+  assert.equal((await markers('<nav><a href="#a">Cart</a> <a href="#b" aria-current="step">Pay</a></nav>')).stepList, true);
+  assert.equal((await markers('<ol aria-label="Steps"><li>Only one</li></ol>')).stepList, false, 'one item is no list of steps');
+  assert.equal((await markers('<ul aria-label="Features"><li>Fast</li><li>Small</li></ul>')).stepList, false, 'a list not about steps');
+  assert.equal((await markers('<ol aria-label="Steps" style="display:none"><li>A</li><li>B</li></ol>')).stepList, false, 'hidden');
+});
 
 // ---------- AC2: required ----------
 
@@ -329,15 +345,15 @@ test('AC4: scoped header/footer, unnamed form/section, other roles and hidden la
 
 test('AC5: wizard step 2 has step markers; the dead end has none and no landmarks', async () => {
   const step = await collectOn('/v2/campaigns/new/step-2');
-  assert.deepEqual(step.stepMarkers, { ariaCurrentStep: true, text: 'Step 2 of 3', current: 2, total: 3 });
+  assert.deepEqual(step.stepMarkers, { ariaCurrentStep: true, text: 'Step 2 of 3', current: 2, total: 3, progressbar: false, stepList: true });
   const dead = await collectOn('/v2/dead-end');
-  assert.deepEqual(dead.stepMarkers, { ariaCurrentStep: false, text: null, current: null, total: null });
+  assert.deepEqual(dead.stepMarkers, { ariaCurrentStep: false, text: null, current: null, total: null, progressbar: false, stepList: false });
   assert.deepEqual(dead.landmarks, []);
 });
 
 test('AC5: the first "Step n of m" match wins, case-insensitive, whitespace collapsed', async () => {
   const raw = await collectHtml('<p>step  4\n of 9</p><p>Step 1 of 2</p>');
-  assert.deepEqual(raw.stepMarkers, { ariaCurrentStep: false, text: 'step 4 of 9', current: 4, total: 9 });
+  assert.deepEqual(raw.stepMarkers, { ariaCurrentStep: false, text: 'step 4 of 9', current: 4, total: 9, progressbar: false, stepList: false });
 });
 
 // ---------- AC7: read-only collector ----------

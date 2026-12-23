@@ -635,6 +635,8 @@ How a shot is taken (`src/crawl/screenshot.ts`):
 | `ariaCurrentStep` | `boolean` | An element with `aria-current="step"` is in the document. | `collector-structure-facts` (1b) |
 | `text` | `string \| null` | The first match of `/Step\s+(\d+)\s+of\s+(\d+)/i` in `document.body.innerText`, whitespace collapsed, e.g. `Step 2 of 3`; `null` when there is none. | `collector-structure-facts` (1b) |
 | `current`, `total` | `number \| null` | The two numbers of that match; `null` when there is none. | `collector-structure-facts` (1b) |
+| `progressbar` | `boolean`, optional | A visible element with `role="progressbar"`, or a visible `<progress>`. Absent in snapshots taken before PANT-3229. | PANT-3229 |
+| `stepList` | `boolean`, optional | A visible `ol`, `ul`, `role="list"` or `nav` that holds an `aria-current="step"` element, or whose `aria-label` (or first `aria-labelledby` target) matches `/\b(steps?\|progress)\b/i` and that has at least 2 `li`/`role="listitem"` items. Absent in older snapshots. | PANT-3229 |
 
 **StyleSample.** Each record maps a computed value to the number of elements that use it.
 
@@ -988,10 +990,11 @@ directory, or `--contrast <file>`), and is empty when there is none.
 screen_measures(snapshot_id, state_id, route, score, heavy, heavy_reasons_json, controls,
                 controls_above_fold, controls_hidden, words, words_estimated, sections, fields,
                 required_fields, optional_fields, depth, modals, links_out, contrast_json,
-                contrast_failures, dead_end, terms_json,  PK(snapshot_id, state_id))
+                contrast_failures, dead_end, terms_json, ui_laws_json, ui_law_flags_json,
+                PK(snapshot_id, state_id))
 flow_measures(snapshot_id, name, found, reason, steps, clicks, typing_fields, screens, branches,
               dead_ends, long, long_reasons_json, path_json, result_status, result_ms,
-              time_to_result_ms, result_json,  PK(snapshot_id, name))
+              time_to_result_ms, result_json, progress_json, progress_flagged,  PK(snapshot_id, name))
               -- result_status: 'route-only' or the result goal's status (docs/measures.md "Result goals")
 contrast_failures(snapshot_id, state_id, theme, target, html, x, y, width, height, fg, bg, ratio,
                   required, apca)

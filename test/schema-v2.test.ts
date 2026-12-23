@@ -82,7 +82,7 @@ export const C1_PARITY: {
   crawlMode: Same<CrawlMode, 'bounded' | 'full' | 'flows'>;
   screenshot: Same<Screenshot, { path: string; kind: 'full-page' | 'viewport'; format: 'webp' | 'png'; width: number; height: number; scrollX: number; scrollY: number }>;
   landmark: Same<Landmark, { role: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search' | 'form' | 'region'; name: string | null; box: Box }>;
-  stepMarkers: Same<StepMarkers, { ariaCurrentStep: boolean; text: string | null; current: number | null; total: number | null }>;
+  stepMarkers: Same<StepMarkers, { ariaCurrentStep: boolean; text: string | null; current: number | null; total: number | null; progressbar?: boolean; stepList?: boolean }>;
   styleSample: Same<StyleSample, { sampled: number; fontSizes: Record<string, number>; fontFamilies: Record<string, number>; textColors: Record<string, number>; spacing: Record<string, number> }>;
   contrastSample: Same<ContrastSample, { fg: string; bg: string; fontSizePx: number; fontWeight: number; box: Box; controlKey: string | null }>;
   auditViolation: Same<AuditViolation, { rule: string; impact: 'minor' | 'moderate' | 'serious' | 'critical' | null; count: number; boxes: Box[] }>;
