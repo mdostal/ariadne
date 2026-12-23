@@ -311,7 +311,26 @@ export interface DigestConfig {
     flow: Partial<Record<FlowMeasureKey | ResultMeasureKey, number>>;
   };
   flows: FlowSpec[];
+  /** Generic CTA labels (PANT-3228; docs/measures.md "Generic CTA labels"). Not part of the score. */
+  genericCtas: GenericCtaConfig;
 }
+
+/**
+ * Which button and link labels count as generic. The list is `labels` plus `add`, minus `drop`; a
+ * product that wants its own list replaces `labels`, one that wants a tweak uses `add` and `drop`.
+ * Matching ignores case, repeated spaces and trailing punctuation (src/digest.ts normalizeCtaLabel).
+ */
+export interface GenericCtaConfig {
+  labels: string[];
+  add: string[];
+  drop: string[];
+}
+
+/** The default generic CTA labels (PANT-3228). Plain in-app verbs (Save, Next, Cancel, Close) are not on it. */
+export const DEFAULT_GENERIC_CTA_LABELS = [
+  'Get started', 'Learn more', 'Sign up', 'Submit', 'Click here', 'Contact us', 'Book a call', 'Join now',
+  'View pricing', 'Read more', 'Continue',
+];
 
 export interface ThemeConfig {
   name: string;
@@ -636,6 +655,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
       flow: { steps: 10, clicks: 10, typingFields: 8, screens: 6, resultMs: 3000 },
     },
     flows: [],
+    genericCtas: { labels: DEFAULT_GENERIC_CTA_LABELS, add: [], drop: [] },
   },
   contrast: {
     themes: [
@@ -739,6 +759,21 @@ function motionConfigErrors(m: unknown): string[] {
   return errs;
 }
 
+const GENERIC_CTA_KEYS = ['labels', 'add', 'drop'];
+
+/** Errors in `measure.genericCtas` (PANT-3228). */
+function genericCtaErrors(g: unknown): string[] {
+  if (!isPlainObject(g)) return ['measure.genericCtas must be an object'];
+  const errs = Object.keys(g).filter((k) => !GENERIC_CTA_KEYS.includes(k)).map((k) => `measure.genericCtas.${k}: unknown key`);
+  for (const k of GENERIC_CTA_KEYS) {
+    const v = g[k];
+    if (!Array.isArray(v) || !v.every((x) => typeof x === 'string' && x.trim().length > 0)) {
+      errs.push(`measure.genericCtas.${k} must be a list of non-empty strings`);
+    }
+  }
+  return errs;
+}
+
 /** Errors in the `diff` section (PANT-1392). */
 function diffConfigErrors(d: unknown): string[] {
   if (!isPlainObject(d)) return ['diff must be an object'];
@@ -813,6 +848,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   for (const k of Object.keys(cfg.measure.weights)) if (!(SCREEN_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.weights.${k}: unknown measure`);
   for (const k of Object.keys(cfg.measure.thresholds.screen)) if (k !== 'score' && !(SCREEN_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.thresholds.screen.${k}: unknown measure`);
   for (const k of Object.keys(cfg.measure.thresholds.flow)) if (![...FLOW_MEASURE_KEYS, ...RESULT_MEASURE_KEYS].includes(k as FlowMeasureKey)) errs.push(`measure.thresholds.flow.${k}: unknown measure`);
+  errs.push(...genericCtaErrors(cfg.measure.genericCtas));
   const flowNames = new Set<string>();
   for (const f of cfg.measure.flows) {
     if (!f.name) errs.push('measure.flows: every flow needs a name');

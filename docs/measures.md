@@ -42,6 +42,7 @@ each one is measured on its own.
 | `linksOut` | Rendered controls that leave the app: risk `outbound`, or an http(s) link to an origin other than the start URL and `safety.allowedOrigins`. |
 | `contrast` / `contrastFailures` | Failing elements per theme from the contrast pass (axe `color-contrast`, WCAG 2 AA). The score uses the sum over the audited themes. `null` when no theme was audited for the state, and then left out of the score. |
 | `deadEnd` | See Dead ends below. Reported, not scored. |
+| `genericCtas` | Visible buttons and links whose whole label is a generic call to action ("Learn more", "Get started"). Each comes with its selector, whether it looks primary, and a suggested direction. See Generic CTA labels below. Reported, not scored. |
 
 ### Complexity score
 
@@ -203,6 +204,65 @@ config rather than read it as a stopwatch. Both are in ms, polled every 50 ms. B
 `measure.thresholds.flow` (`resultMs`, `timeToResultMs`), so a slow result makes a flow long like a
 long route does.
 
+### Generic CTA labels
+
+`genericCtas` counts the buttons and links on a screen whose whole visible label is a generic call
+to action, such as "Learn more" or "Get started". A label like that does not tell a person what the
+action does or what they get. Each one is listed with a suggested direction: name the outcome,
+for example "Create your free account". The count is reported and is not part of the score.
+
+**What is checked.** Controls with role `button` or `link`, plus any `<button>` or `<a>` element,
+whatever role it was given. Other controls (fields, tabs, menu items) are not checked.
+
+**Matching.** The control's accessible name must match a list entry as a whole: "Get started" is
+flagged, "Get started with a template" is not. Case, repeated spaces and trailing punctuation or
+symbols are ignored, so "SIGN UP!", "Learn more →" and "Continue…" match. Leading punctuation is
+kept. Plain in-app verbs (Save, Next, Cancel, Close) are not in the list and are not flagged.
+
+Default list: Get started, Learn more, Sign up, Submit, Click here, Contact us, Book a call,
+Join now, View pricing, Read more, Continue.
+
+**Hidden and offscreen controls are ignored.** A control is skipped when its `visibility` is
+`hidden` (not rendered, `display:none`, `visibility:hidden`, `aria-hidden`), or when its box is
+offscreen: 1px wide or high or less (a visually-hidden link), entirely left of or above the page
+(a skip link parked at `left: -9999px`), or starting right of the viewport width (a slide parked
+outside the carousel). A control below the fold still counts, because a person scrolls to it.
+
+**Looks primary.** Each flag says whether the control is styled as the screen's main action. The
+collector decides this in the page (`Control.primary`, buttons and links only). A control is
+primary when any of these holds:
+
+- a class, `data-variant` or `data-type` token is `primary` or `cta`, optionally with a
+  `btn-`, `button-`, `bg-`, `is-` or `variant-` prefix or a `-btn`/`-button` suffix
+  (`btn-primary`, `bg-primary`, `cta-button`). `text-primary` and `border-primary` only colour text
+  or a border and do not count;
+- its background is a gradient;
+- its background is a mostly opaque colour that stands out from the background behind it: the
+  summed RGB difference from the nearest opaque ancestor background (white when there is none) is at
+  least 60. The browser's default grey button face is below that.
+
+Snapshots taken before this field existed have no `primary`, and their flags say `null` ("not
+known") instead of guessing.
+
+**Configuring the list.** `measure.genericCtas` in the crawl config (the same file the digest
+reads with `--config`) changes the list for a run. `labels` replaces the default list, `add`
+adds labels to it and `drop` removes labels from it. Entries are matched with the same rules as
+labels, so `"continue"` drops "Continue". Like the rest of `measure`, it is not part of
+`configHash`.
+
+```json
+{ "measure": { "genericCtas": { "add": ["Try it free", "Discover"], "drop": ["Continue"] } } }
+```
+
+**Outputs.** Per screen, `measures.json` has `genericCtas` (the count) and `genericCtaFlags`. Each
+flag carries `label` (the name as shown), `role`, `key` (the control key), `selector` (the control's CSS
+path; `key` gives its role and name), `primary` (`true`, `false` or `null`) and `suggestion`.
+The run total is `genericCtas` at the top of the report: `{ total, primary, screens, byLabel }`.
+`byLabel` counts the flags by normalised label. `measures.md` shows the run total in its summary,
+adds a "Generic CTAs" column to the top screens table, and lists the flags in a "Generic CTA labels"
+table with the ones that look primary first. In `graph.sqlite`, `screen_measures` has
+`generic_ctas` and `generic_ctas_json` (the flags).
+
 ### Dead ends
 
 A state is a dead end when its coverage is complete (explored, no capped actions, not cut off by
@@ -279,5 +339,5 @@ not use up the budget. It is read-only: it loads entry URLs and never clicks, ty
   used).
 - `graph.sqlite` gains `screen_measures`, `flow_measures` and `contrast_failures`
   (see [graph-schema.md](graph-schema.md#measures-tables)).
-- Markdown (`--md`): top screens by score with their contributors, the flows table, dead ends, and
-  the worst contrast failures.
+- Markdown (`--md`): top screens by score with their contributors, the flows table, dead ends,
+  generic CTA labels, and the worst contrast failures.

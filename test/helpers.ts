@@ -52,7 +52,7 @@ export function rawControl(over: Partial<RawControl> = {}): RawControl {
     target: null, download: false, testId: null, css: 'body > button', inForm: false, isSubmit: false,
     disabled: false, expanded: null, selected: false, options: null, inDialog: false, ignored: false,
     box: { x: 0, y: 0, width: 10, height: 10 }, visibility: 'visible',
-    required: null, groupId: null, landmark: null, navLandmark: null,
+    required: null, groupId: null, landmark: null, navLandmark: null, primary: false,
     ...over,
   };
 }

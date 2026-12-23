@@ -125,6 +125,36 @@
     return false;
   }
 
+  // PANT-3228: does a button or link look like the screen's main action? Either its class or
+  // data-variant names it (primary, cta), or it is a filled button: an opaque background (or a
+  // gradient) that stands out from the background behind it. Computed only for visible buttons and
+  // links; docs/graph-schema.md ("primary") has the rule.
+  // A class token such as primary, btn-primary, button--primary, bg-primary or cta; not text-primary
+  // or border-primary, which colour a plain link.
+  var PRIMARY_TOKEN = /^(?:(?:btn|button|bg|is|variant)[-_]+)?(?:primary|cta)(?:[-_]+(?:btn|button))?$/;
+  function rgbaOf(v) {
+    var m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(v || '');
+    if (!m) return null;
+    var a = m[4] === undefined ? 1 : m[4].slice(-1) === '%' ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    return [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]), a];
+  }
+  function looksPrimary(el) {
+    var hint = (typeof el.className === 'string' ? el.className : (el.getAttribute('class') || '')) + ' ' +
+      (el.getAttribute('data-variant') || '') + ' ' + (el.getAttribute('data-type') || '');
+    if (hint.toLowerCase().split(/\s+/).some(function (t) { return PRIMARY_TOKEN.test(t); })) return true;
+    var cs = getComputedStyle(el);
+    var fill = rgbaOf(cs.backgroundColor);
+    var gradient = /gradient\(/.test(cs.backgroundImage || '');
+    if (gradient) return true;
+    if (!fill || fill[3] < 0.5) return false;
+    var behind = [255, 255, 255];
+    for (var p = el.parentElement; p; p = p.parentElement) {
+      var b = rgbaOf(getComputedStyle(p).backgroundColor);
+      if (b && b[3] >= 0.5) { behind = b; break; }
+    }
+    return Math.abs(fill[0] - behind[0]) + Math.abs(fill[1] - behind[1]) + Math.abs(fill[2] - behind[2]) >= 60;
+  }
+
   function cssPath(el) {
     var parts = [];
     var cur = el;
@@ -331,7 +361,8 @@
       required: requiredOf(el, r, tag),
       groupId: groupId,
       landmark: landmark,
-      navLandmark: navLandmark
+      navLandmark: navLandmark,
+      primary: !hidden && (r === 'button' || r === 'link') ? looksPrimary(el) : false
     });
   });
 

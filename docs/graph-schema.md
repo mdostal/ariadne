@@ -701,6 +701,7 @@ failed is told by `audits.contrast.failing[].sample`, never by the sample itself
 | `groupId` | `string \| null`: the innermost repeating container the control sits in, `list:n`, `table:n` or `grid:n` (n per kind, document order); `null` when it is in none. | `collector-structure-facts` (1b) |
 | `landmark` | `number \| null`: index into `State.landmarks` of the innermost landmark that contains the control; `null` when none does. | `collector-structure-facts` (1b) |
 | `navLandmark` | `number \| null`: index into `State.landmarks` of the nearest enclosing `navigation` landmark; `null` when there is none. | `collector-structure-facts` (1b) |
+| `primary` | `boolean`, optional: for a button or link, true when it is styled as the main action (a `primary`/`cta` class or variant token, a gradient, or a fill that stands out from the background behind it; rule in docs/measures.md "Generic CTA labels"). False for every other control. Absent in older snapshots. | PANT-3228 |
 
 **Fold rule (one rule, pinned).** Fold facts are never captured or stored. Measure derives every
 fold-scope leaf from the stored boxes and the snapshot's viewport. A control is in the fold when
@@ -806,7 +807,8 @@ A `RawControl` has the Control facts (`key`, `role`, `name`, `nth`, `tag`, `href
 `type` (input type), `target` and `download` (link attributes), `inForm`, `isSubmit`, `expanded`,
 `selected`, `options` (`{ value, label }[]` of a select) and `ignored` (inside a
 `signature.ignoreSelectors` region). In version 2 it also has `required`, `groupId`, `landmark`
-and `navLandmark`, copied to the Control fields of the same name.
+and `navLandmark`, copied to the Control fields of the same name. Since PANT-3228 it also has `primary`,
+copied to `Control.primary`.
 
 Since `collector-structure-facts` (1b) the collector reports `landmarks` (always an array),
 `stepMarkers` (always an object) and the four control facts, and the crawler copies them as they
@@ -988,7 +990,9 @@ directory, or `--contrast <file>`), and is empty when there is none.
 screen_measures(snapshot_id, state_id, route, score, heavy, heavy_reasons_json, controls,
                 controls_above_fold, controls_hidden, words, words_estimated, sections, fields,
                 required_fields, optional_fields, depth, modals, links_out, contrast_json,
-                contrast_failures, dead_end, terms_json,  PK(snapshot_id, state_id))
+                contrast_failures, dead_end, terms_json, generic_ctas, generic_ctas_json,
+                PK(snapshot_id, state_id))
+                -- generic_ctas_json: the flags (docs/measures.md "Generic CTA labels")
 flow_measures(snapshot_id, name, found, reason, steps, clicks, typing_fields, screens, branches,
               dead_ends, long, long_reasons_json, path_json, result_status, result_ms,
               time_to_result_ms, result_json,  PK(snapshot_id, name))

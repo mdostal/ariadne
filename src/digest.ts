@@ -64,6 +64,9 @@ export interface ScreenMeasures {
   contrast: Record<string, number | null>;
   /** Sum over audited themes, or null when no theme was audited. */
   contrastFailures: number | null;
+  /** Visible buttons and links whose whole label is generic (docs/measures.md "Generic CTA labels"). Not scored. */
+  genericCtas: number;
+  genericCtaFlags: GenericCtaFlag[];
   score: number;
   terms: ScoreTerm[];
   heavy: boolean;
@@ -123,6 +126,31 @@ export interface FlowResult {
   blockedRequests: string[];
 }
 
+/** One button or link with a generic label (PANT-3228). */
+export interface GenericCtaFlag {
+  /** The label as the screen shows it. */
+  label: string;
+  role: string;
+  /** The control's key (role|name|nth) and its CSS path. */
+  key: string;
+  selector: string;
+  /** Styled as the main action (filled, or a primary/cta class); null in snapshots taken before the collector reported it. */
+  primary: boolean | null;
+  suggestion: string;
+}
+
+/** Run totals of the generic CTA measure, for the scorecard. */
+export interface GenericCtaTotals {
+  /** Flags summed over screens (a control on several states counts once per state). */
+  total: number;
+  /** Of those, the ones that look primary. */
+  primary: number;
+  /** Screens with at least one flag. */
+  screens: number;
+  /** Flags per normalized label, most first. */
+  byLabel: Record<string, number>;
+}
+
 export interface MeasuresReport {
   measuresVersion: number;
   snapshotId: string;
@@ -134,6 +162,7 @@ export interface MeasuresReport {
   screens: ScreenMeasures[];
   flows: FlowMeasures[];
   deadEnds: string[];
+  genericCtas: GenericCtaTotals;
 }
 
 // ---------- helpers ----------
@@ -192,6 +221,66 @@ function isField(c: Control): boolean {
   return FIELD_ROLES.has(c.role) && c.visibility !== 'hidden';
 }
 
+// ---------- generic CTA labels (PANT-3228) ----------
+
+export const GENERIC_CTA_SUGGESTION = "Name the outcome, for example 'Create your free account'.";
+const CTA_ROLES = new Set(['button', 'link']);
+const CTA_TAGS = new Set(['button', 'a']);
+
+/** A label as the generic list compares it: lower case, spaces collapsed, trailing punctuation and arrows dropped. */
+export function normalizeCtaLabel(s: string): string {
+  return s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s\p{P}\p{S}]+$/u, '').trim();
+}
+
+/** The configured generic labels, normalized: labels plus add, minus drop. */
+export function genericCtaLabels(cfg: DigestConfig): Set<string> {
+  const g = cfg.genericCtas ?? { labels: [], add: [], drop: [] };
+  const drop = new Set(g.drop.map(normalizeCtaLabel));
+  return new Set([...g.labels, ...g.add].map(normalizeCtaLabel).filter((l) => l && !drop.has(l)));
+}
+
+/**
+ * A control a person cannot see though the collector did not call it hidden: a box of 1px or less
+ * (the visually-hidden pattern), or one wholly off the page (left of it, above it, or right of the
+ * viewport, as a skip link parked at -9999px or a carousel slide out of view).
+ */
+export function isOffscreen(c: Control, viewportWidth: number): boolean {
+  const b = c.box;
+  if (b.width <= 1 || b.height <= 1) return true;
+  return b.x + b.width <= 0 || b.y + b.height <= 0 || (viewportWidth > 0 && b.x >= viewportWidth);
+}
+
+/** The visible buttons and links on a state whose whole label is on the generic list. */
+export function genericCtaFlags(s: State, labels: Set<string>, viewportWidth: number): GenericCtaFlag[] {
+  const out: GenericCtaFlag[] = [];
+  for (const c of s.controls) {
+    if (!CTA_ROLES.has(c.role) && !CTA_TAGS.has(c.tag)) continue;
+    if (c.visibility === 'hidden' || isOffscreen(c, viewportWidth)) continue;
+    if (!labels.has(normalizeCtaLabel(c.name))) continue;
+    out.push({
+      label: c.name, role: c.role, key: c.key, selector: c.selector.css,
+      primary: typeof c.primary === 'boolean' ? c.primary : null, suggestion: GENERIC_CTA_SUGGESTION,
+    });
+  }
+  return out;
+}
+
+export function genericCtaTotals(screens: ScreenMeasures[]): GenericCtaTotals {
+  const byLabel = new Map<string, number>();
+  let total = 0, primary = 0, withFlags = 0;
+  for (const s of screens) {
+    if (s.genericCtaFlags.length) withFlags++;
+    for (const f of s.genericCtaFlags) {
+      total++;
+      if (f.primary) primary++;
+      const l = normalizeCtaLabel(f.label);
+      byLabel.set(l, (byLabel.get(l) ?? 0) + 1);
+    }
+  }
+  const sorted = [...byLabel].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return { total, primary, screens: withFlags, byLabel: Object.fromEntries(sorted) };
+}
+
 // ---------- screens ----------
 
 export function scoreTerms(values: Partial<Record<ScreenMeasureKey, number | null>>, cfg: DigestConfig): { score: number; terms: ScoreTerm[] } {
@@ -224,6 +313,8 @@ export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastR
   const origins = new Set([originOf(g.snapshot.startUrl), ...allowedOrigins.map(originOf)].filter(Boolean));
   const dead = deadEnds(g);
   const themes = contrast?.themes ?? [];
+  const ctaLabels = genericCtaLabels(cfg);
+  const vw = g.snapshot.viewport?.width ?? 0;
   return g.states.map((s) => {
     const shown = s.controls.filter((c) => c.visibility !== 'hidden');
     const fields = s.controls.filter(isField);
@@ -257,6 +348,7 @@ export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastR
     };
     const { score, terms } = scoreTerms(values, cfg);
     const heavyReasons = heavyFor(values, score, cfg);
+    const ctaFlags = genericCtaFlags(s, ctaLabels, vw);
     return {
       stateId: s.id,
       route: s.route,
@@ -278,6 +370,8 @@ export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastR
       linksOut,
       contrast: perTheme,
       contrastFailures,
+      genericCtas: ctaFlags.length,
+      genericCtaFlags: ctaFlags,
       score,
       terms,
       heavy: heavyReasons.length > 0,
@@ -466,6 +560,7 @@ export function measure(g: Graph, cfg: DigestConfig, contrast?: ContrastReport |
     throw new Error(`contrast report is for ${contrast.snapshotId}, not ${g.snapshot.id}`);
   }
   const dead = deadEnds(g);
+  const screens = measureScreens(g, cfg, contrast, allowedOrigins);
   return {
     measuresVersion: MEASURES_VERSION,
     snapshotId: g.snapshot.id,
@@ -474,8 +569,9 @@ export function measure(g: Graph, cfg: DigestConfig, contrast?: ContrastReport |
     viewport: g.snapshot.viewport.name,
     contrastThemes: contrast?.themes ?? [],
     config: cfg,
-    screens: measureScreens(g, cfg, contrast, allowedOrigins),
+    screens,
     flows: cfg.flows.map((f) => measureFlow(g, f, cfg, dead, results)),
     deadEnds: [...dead],
+    genericCtas: genericCtaTotals(screens),
   };
 }
