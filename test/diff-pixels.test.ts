@@ -187,9 +187,9 @@ test('diffCommand: diff.json carries the pixel report; --no-pixels and diff.pixe
 test('config: diff.pixels defaults and validation', () => {
   assert.deepEqual(DEFAULTS.diff.pixels, { enabled: true, scope: 'changed', threshold: 0.1, minPercent: 0.05 });
   const base = { target: 't', startUrl: 'https://x.test/' };
-  assert.throws(() => buildConfig({ ...base, diff: { pixels: { scope: 'some' } } }), /diff\.pixels\.scope must be 'changed' or 'all'/);
+  assert.throws(() => buildConfig({ ...base, diff: { pixels: { scope: 'some' } } as never }), /diff\.pixels\.scope must be 'changed' or 'all'/);
   assert.throws(() => buildConfig({ ...base, diff: { pixels: { threshold: 2 } } }), /diff\.pixels\.threshold must be a number from 0 to 1/);
   assert.throws(() => buildConfig({ ...base, diff: { pixels: { minPercent: -1 } } }), /diff\.pixels\.minPercent must be a number from 0 to 100/);
-  assert.throws(() => buildConfig({ ...base, diff: { pixels: { masks: [] } } }), /diff\.pixels\.masks is not a setting/);
+  assert.throws(() => buildConfig({ ...base, diff: { pixels: { masks: [] } } as never }), /diff\.pixels\.masks is not a setting/);
   assert.equal(buildConfig({ ...base, diff: { pixels: { scope: 'all' } } }).diff.pixels.scope, 'all');
 });
