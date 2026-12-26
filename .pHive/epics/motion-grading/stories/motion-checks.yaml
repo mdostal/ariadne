@@ -1,7 +1,7 @@
 id: motion-checks
 epic: motion-grading
 title: >-
-  Motion checks in motion.json: eight rules, MOTION_RULES_VERSION, scenarios/motion/thresholds.yaml with its own
+  Motion checks in motion.json: nine rules, MOTION_RULES_VERSION, scenarios/motion/thresholds.yaml with its own
   strict reader, decisive and advisory classes
 status: backlog
 complexity: medium
@@ -26,7 +26,12 @@ description: >-
   Design discussion 3.5. Add src/motion/rules.ts: pure rules over motion.json measures for motion-reduced-motion,
   motion-autoplay (exemptions: role progressbar or status, aria-busy, 48x48 or smaller; a pause control downgrades
   to info), motion-slow (200/400/500 ms by frequency class; infinite excluded), motion-far (hover or focus travel
-  over 8 px), motion-wild, motion-snap, motion-layout and motion-no-feedback. Classes are decisive and advisory;
+  over 8 px), motion-wild, motion-snap, motion-layout, motion-no-feedback and motion-transition-all (PANT-3585:
+  decisive, from a hover or focus probe's computed_transitions, flagged when one entry is `all` with duration_ms
+  over 0; `all 0s` is the CSS initial value and never flags; evidence is the control key and the computed
+  transition; source the Vercel Web Interface Guidelines, MIT, Animations "Never `transition: all`.", recorded in
+  THIRD_PARTY_NOTICES.md; its threshold entry is in thresholds.yaml and the MOTION_RULES_VERSION that first ships
+  rules includes it; the owner records the threshold in decisions.md D22). Classes are decisive and advisory;
   there is no judge class. Thresholds live in scenarios/motion/thresholds.yaml with a strict reader (unknown keys
   refused) and are pinned by a test. MOTION_RULES_VERSION is semver. Findings go into motion.json's findings[] only:
   nothing is written to findings.json, triage or any gate while in beta. The evidence text for motion-reduced-motion
@@ -45,6 +50,9 @@ acceptance_criteria:
 - >-
   Given a run with motion.json, when ariadne check runs, then findings.json, triage and the quality gates are unchanged
 - Given scenarios/motion/thresholds.yaml with an unknown key, when read, then it is refused
+- >-
+  Given /v2/motion/transition-all and /v2/motion/transition-explicit, when the checks run, then
+  motion-transition-all fires on transition-all only, and a control computing `all 0s` never fires it
 steps:
 - id: research
   description: >-
@@ -92,7 +100,9 @@ context:
     purpose: Strict thresholds reader precedent (unknown keys refused at 76-77)
 cross_cutting:
 - concern: documentation
-  action: docs/motion.md checks table, thresholds, gaps, WCAG references
+  action: >-
+    docs/motion.md checks table, thresholds, gaps, WCAG references; motion-transition-all lists the Vercel Web
+    Interface Guidelines (MIT) as its source
 references:
 - path: .pHive/epics/motion-grading/docs/design-discussion.md
   relevant_excerpt: >-

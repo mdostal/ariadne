@@ -7,6 +7,11 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- Motion grading (beta, D22): the Q5 check id `motion-transition-all` and the optional probe field
+  `computed_transitions` (computed `transition-property` paired with `transition-duration`), plus
+  the lab pages `/v2/motion/transition-all` and `/v2/motion/transition-explicit`. The rule flags a
+  hover or focus control that transitions `all`; its source is the Vercel Web Interface Guidelines
+  (MIT). It stays outside the score, `findings.json`, triage and gates. Rules: docs/graph-schema.md.
 - **Looks different** in `ariadne diff` (PANT-3584, D19 amended): for screens in both snapshots
   that got more complex or simpler (or every matched screen with `diff.pixels.scope: "all"`), the
   diff compares the two runs' own stored screenshots with odiff and reports the changed-pixel
