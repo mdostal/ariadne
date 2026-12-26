@@ -7,6 +7,11 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- Motion grading (beta, D22): the Q5 check id `motion-transition-all` and the optional probe field
+  `computed_transitions` (computed `transition-property` paired with `transition-duration`), plus
+  the lab pages `/v2/motion/transition-all` and `/v2/motion/transition-explicit`. The rule flags a
+  hover or focus control that transitions `all`; its source is the Vercel Web Interface Guidelines
+  (MIT). It stays outside the score, `findings.json`, triage and gates. Rules: docs/graph-schema.md.
 - **Result goals** for key flows (`measure.flows[].goal.result`): a flow can now end on a result
   that changes neither the route nor the page's structure, such as a camera preview starting, an
   `aria-live` status line, an `aria-pressed` toggle, a toast or a same-page `#quickstart` anchor.

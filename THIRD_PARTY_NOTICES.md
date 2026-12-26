@@ -98,6 +98,39 @@ Upstream's notice, from its `LICENSE` file:
 - **Use:** computes the APCA Lc of a failing element's colours in the contrast pass
   (`src/contrast.ts`), in Node only. Nothing of it is served or copied.
 
+## Vercel Web Interface Guidelines
+
+- Project: Web Interface Guidelines, <https://github.com/vercel-labs/web-interface-guidelines>
+- Copyright (c) 2025 Vercel Labs
+- Licence: MIT,
+  <https://github.com/vercel-labs/web-interface-guidelines/blob/434b7f91364665f2f733b310ec54809bf8f37937/LICENSE>
+- Commit: `434b7f91364665f2f733b310ec54809bf8f37937`
+
+**What Ariadne uses.** The beta motion check `motion-transition-all` (docs/graph-schema.md, Q5) is
+built on one guideline from the README's Animations section, quoted in its docs and evidence text:
+"Never `transition: all`." The check itself is Ariadne's own code; no Vercel code is included or run.
+
+Upstream's licence:
+
+> MIT License
+>
+> Copyright (c) 2025 Vercel Labs
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+> associated documentation files (the "Software"), to deal in the Software without restriction,
+> including without limitation the rights to use, copy, modify, merge, publish, distribute,
+> sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+> NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+> NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+> DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+> OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## Jost, Source Sans 3 and Source Code Pro (fonts)
 
 - **Version:** @fontsource-variable/jost 5.3.1, @fontsource-variable/source-sans-3 5.3.2 and

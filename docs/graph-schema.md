@@ -1208,7 +1208,7 @@ and writers (`writeMotionFile`, `writeMotionEdgesFile`): `src/motion/contract.ts
 ```ts
 type MotionProbeType = 'load' | 'hover' | 'focus';
 type MotionCheckId = 'motion-reduced-motion' | 'motion-autoplay' | 'motion-slow' | 'motion-far' | 'motion-wild'
-  | 'motion-snap' | 'motion-layout' | 'motion-no-feedback' | 'motion-flight';
+  | 'motion-snap' | 'motion-layout' | 'motion-no-feedback' | 'motion-flight' | 'motion-transition-all';
 
 interface DeclaredAnimation {              // getTiming()/getKeyframes(): declared, never wall-clock
   type: 'css-transition' | 'css-animation' | 'web-animation';
@@ -1249,6 +1249,11 @@ interface MotionProbe {
   exit: MotionPhase | null;                // null for load
   reduce: MotionPhase | null;              // enter under prefers-reduced-motion: reduce
   frames: { phase: 'enter' | 'exit'; at_ms: number; path: string }[];   // motion/<state>/<probe id>/<name>.png|webp
+  computed_transitions: ComputedTransition[] | null;   // hover/focus control at rest; null for load or not read
+}
+interface ComputedTransition {             // getComputedStyle transition-property paired with transition-duration
+  property: string;                        // a longhand, or 'all'; the duration list repeats as CSS repeats it
+  duration_ms: number;                     // 'all' with 0 is the CSS initial value, not a declared transition
 }
 interface MotionPhase { declared: DeclaredAnimation[]; measures: MotionMeasures }
 interface MotionMeasures {                 // px, ms; scale and opacity relative to rest
@@ -1288,6 +1293,16 @@ interface MotionEdgesFile {                // runs/<id>/motion-edges.json; singl
 }
 ```
 
+**`motion-transition-all` (PANT-3585):** a decisive probe check that flags a hover or focus control
+whose `computed_transitions` holds `all` with a duration over 0. Its evidence is the control key and
+the computed transition, read by the same probe that records declared timing, so it needs no press of
+its own. A control with no transition computes `all 0s` (the CSS initial value) and is not flagged.
+`getAnimations()` cannot show it: each running transition names one expanded longhand. Source: the
+[Vercel Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines) (MIT),
+Animations: "Never `transition: all`." (THIRD_PARTY_NOTICES.md). Like every motion check it is beta:
+in `motion.json` only, never in the score, `findings.json`, triage or gates. Lab pages:
+`/v2/motion/transition-all` (flagged) and `/v2/motion/transition-explicit` (its good twin).
+
 **Version rule:** a reader refuses an unknown `schema` (anything other than `1`) or `kind` with
 `UnsupportedMotionError` (Q5) or `UnsupportedMotionEdgesError` (Q6), naming the file. A field added
 later is optional with a default, so a reader ignores fields it does not know. The writers check the
@@ -1296,12 +1311,13 @@ file with their own reader first and write nothing it would refuse, then write a
 error.
 
 **Checked by the readers:** state ids are signatures; a probe id fits its type (`load` has no control,
-no exit and is always `once`); probe ids are unique per state; a frame path is
+no exit, no computed transitions and is always `once`); probe ids are unique per state; a frame path is
 `motion/<state>/<probe id>/<name>.png|webp`, so it can never point outside its probe's folder; every
 finding but `motion-flight` names a probe, and `motion-flight` names a Q6 record; ranges are
 `[min, max]`; every number is finite.
 
-**Privacy:** the only free strings are CSS names and easings, roles, sanitised control keys
+**Privacy:** the only free strings are CSS names (computed transition properties at most 64
+characters) and easings, roles, sanitised control keys
 (`sanitizeQualityControlKey`, as in Q2), reasons and evidence. Each is bounded, carries no control or
 format character, and is refused when it holds an e-mail address, query text, a cookie name or a
 credential. No page text, input value, URL query or image is in either file. Frames are image files
