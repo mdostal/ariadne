@@ -7,6 +7,14 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **Looks different** in `ariadne diff` (PANT-3584, D19 amended): for screens in both snapshots
+  that got more complex or simpler (or every matched screen with `diff.pixels.scope: "all"`), the
+  diff compares the two runs' own stored screenshots with odiff and reports the changed-pixel
+  percentage per screen in a "Looks different" table, with a diff image in the new run's
+  `pixel-diff/` (mode 0600). Viewport, width or capture-kind mismatches are reported as not
+  comparable and height changes as resized. Report only: not in the score, the headline or
+  `--fail-on-notable`. New config `diff.pixels` (`enabled`, `scope`, `threshold`, `minPercent`) and
+  flag `--no-pixels`. New dependency `odiff-bin` 4.5.1 (MIT). Rules: docs/diff.md "Looks different".
 - **Result goals** for key flows (`measure.flows[].goal.result`): a flow can now end on a result
   that changes neither the route nor the page's structure, such as a camera preview starting, an
   `aria-live` status line, an `aria-pressed` toggle, a toast or a same-page `#quickstart` anchor.

@@ -98,6 +98,36 @@ Upstream's notice, from its `LICENSE` file:
 - **Use:** computes the APCA Lc of a failing element's colours in the contrast pass
   (`src/contrast.ts`), in Node only. Nothing of it is served or copied.
 
+## odiff-bin
+
+- **Version:** 4.5.1 (root `package.json`)
+- **Licence:** MIT. Copyright (c) 2021 Dmitriy Kovalenko. The published package carries no licence
+  file; the text is upstream's `LICENSE`
+  (<https://github.com/dmtrKovalenko/odiff/blob/main/LICENSE>), reproduced below.
+- **URL:** https://github.com/dmtrKovalenko/odiff
+- **Use:** `ariadne diff` runs its prebuilt binary through the package's Node API to count changed
+  pixels between the two runs' own screenshots of a matched screen and to write the diff image
+  (`src/diff-pixels.ts`, PANT-3584). Nothing from it is bundled into the UI or a chart site.
+
+> MIT License
+>
+> Copyright (c) 2021 Dmitriy Kovalenko
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+> associated documentation files (the "Software"), to deal in the Software without restriction,
+> including without limitation the rights to use, copy, modify, merge, publish, distribute,
+> sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+> NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+> NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+> OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+> CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## Jost, Source Sans 3 and Source Code Pro (fonts)
 
 - **Version:** @fontsource-variable/jost 5.3.1, @fontsource-variable/source-sans-3 5.3.2 and
