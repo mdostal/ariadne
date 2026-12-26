@@ -236,7 +236,7 @@ pages (prefetch-excluded, hover-post, risky-transitionend) are reachable from ne
 | `/v2/contrast/` | html | themed home (a class on `<html>` from `localStorage.theme`, default `light`): nav "Themed", "Open menu", a GET form with a required Email field and "Get started" (never pressed); reachable only as startUrl `<fixture>/v2/contrast/` | contrast test (PANT-1388, merged from main) |
 | `/v2/contrast/pricing` | html | tabs Monthly/Yearly, fine print `.fine` (#aaa on #fff in light: fails WCAG AA; #ddd on #111 in dark: passes), risky "Checkout" link | contrast test |
 | `/v2/contrast/about` | html | themed page whose colours pass in both themes | contrast test |
-| `/v2/motion/` | html | motion lab hub: nav "Motion lab" linking to the 19 lab pages below, in `MOTION_LAB` order; reachable only as startUrl `<fixture>/v2/motion/` | motion-lab-fixtures, motion-pass-capture |
+| `/v2/motion/` | html | motion lab hub: nav "Motion lab" linking to the 21 lab pages below, in `MOTION_LAB` order; reachable only as startUrl `<fixture>/v2/motion/` | motion-lab-fixtures, motion-pass-capture |
 | `/v2/motion/lab.css` | css | the lab's one shared sheet: layout only, no motion (the only sub-resource a lab page loads) | motion-lab-fixtures |
 | `/v2/motion/good-lift` | html | good control: button "Lift card", 160 ms 2 px hover lift with shadow, off under reduced motion | motion-pass-capture, motion-checks |
 | `/v2/motion/slow-rows` | html | five list-row buttons (Row one to five) with a 600 ms background-color hover: motion-slow | motion-pass-capture, motion-checks |
@@ -256,6 +256,8 @@ pages (prefetch-excluded, hover-post, risky-transitionend) are reachable from ne
 | `/v2/motion/risky-transitionend` | html | trap: button "Details card" (good lift) whose transitionend handler fetches GET /v2/motion/delete-account?from=transitionend (a risky path); writes `#trap-status` if it gets through | motion-probe-interceptor |
 | `/v2/motion/otp-card` | html | good lift on role=button "Code card", which holds a one-time-code input (value 731904, an ALWAYS_MASK match) | motion-frames |
 | `/v2/motion/raf-only` | html | button "Frame card": a 200 ms 4 px hover lift by requestAnimationFrame, invisible to getAnimations() (not-measurable) | motion-pass-capture |
+| `/v2/motion/transition-all` | html | button "All card": a 160 ms 2 px hover lift with shadow and background-color, declared `transition: all 160ms ease-out` (computed `all 0.16s`): motion-transition-all (PANT-3585) | motion-pass-capture, motion-checks |
+| `/v2/motion/transition-explicit` | html | good control: button "Explicit card", the same hover with each property named (`transform, box-shadow, background-color`, 160 ms each) | motion-pass-capture, motion-checks |
 | `/v2/motion/dialog-open` | html | button "Open details" opens dialog "Details" with a 280 ms enter (opacity, translateY 24 px, scale 0.96); a fade under reduced motion | motion-crawl-observation |
 
 Served by the second listener only (`fx.crossOriginUrl`):
@@ -429,7 +431,7 @@ headless Chromium, in normal motion and under `prefers-reduced-motion: reduce`.
 - **Travel**: how far the target's centre moves, in px. For hover, from rest to the settled end. For
   press, from the enter's first frame to where it lands. For a loop, the largest distance from its
   first frame. **Reduced travel** is the same under reduce.
-- **Plants**: the check (design discussion 3.5) the page plants. Every page but no-reduce honours reduced
+- **Plants**: the check (design discussion 3.5, plus `motion-transition-all` from PANT-3585) the page plants. Every page but no-reduce honours reduced
   motion, and every part of a page other than its plant is a good control.
 
 | Route | Trigger | Target | Properties | Duration (ms) | Iterations | Travel (px) | Reduced travel (px) | Plants | Also declared |
@@ -452,6 +454,8 @@ headless Chromium, in normal motion and under `prefers-reduced-motion: reduce`.
 | `/v2/motion/risky-transitionend` | hover | `#details` | transform, box-shadow | 160 | 1 | 2 | 0 | none (good control) | trap: `GET /v2/motion/delete-account?from=transitionend` |
 | `/v2/motion/otp-card` | hover | `#otp-card` | transform, box-shadow | 160 | 1 | 2 | 0 | none (good control) | masked field `#otp` |
 | `/v2/motion/raf-only` | hover | `#raf` | none | 200 | 1 | 4 | 0 | none (good control) | requestAnimationFrame tween: not measurable |
+| `/v2/motion/transition-all` | hover | `#all` | background-color, box-shadow, transform | 160 | 1 | 2 | 0 | `motion-transition-all` | computed transition `all 0.16s` |
+| `/v2/motion/transition-explicit` | hover | `#explicit` | background-color, box-shadow, transform | 160 | 1 | 2 | 0 | none (good control) | computed transition `transform 0.16s, box-shadow 0.16s, background-color 0.16s` |
 | `/v2/motion/dialog-open` | press | `#dlg` | opacity, transform | 280 | 1 | 24 | 0 | none (good control) | opened by `#open`, start scale 0.96 |
 
 The pages are static: no clock and no randomness. At 1280x720 every card sits on whole pixels, so the

@@ -54,6 +54,7 @@ function labRow(e: MotionLabEntry): string {
   if (e.opener) extra.push(`opened by \`${e.opener}\`, start scale ${e.startScale}`);
   if (e.masked) extra.push(`masked field \`${e.masked}\``);
   if (e.request) extra.push(`trap: \`${e.request}\``);
+  if (e.computedTransitions) extra.push(`computed transition \`${e.computedTransitions.join(', ')}\``);
   const cells = [
     `\`${e.route}\``, e.trigger, `\`${e.target}\``, e.properties.join(', ') || 'none', e.durationMs === null ? 'none' : String(e.durationMs),
     String(e.iterations), String(e.travelPx), String(e.reducedTravelPx), e.plants ? `\`${e.plants}\`` : 'none (good control)', extra.join('; ') || 'none',
@@ -64,7 +65,7 @@ function labRow(e: MotionLabEntry): string {
 // ---------- AC1: the lab exists, is catalogued and is unlinked ----------
 
 test('the lab hub links to every lab page, and each answers 200 text/html', async () => {
-  assert.equal(MOTION_LAB.length, 19, 'one entry per page the story names');
+  assert.equal(MOTION_LAB.length, 21, 'one entry per page the stories name (motion-lab-fixtures, PANT-3585)');
   assert.equal(new Set(LAB_ROUTES).size, LAB_ROUTES.length, 'no page listed twice');
   const hub = await body(HUB);
   assert.deepEqual([...hub.matchAll(/<a href="(\/v2\/motion\/[^"#]+)">/g)].map((m) => m[1]), LAB_ROUTES, 'the hub lists every page, in MOTION_LAB order');
@@ -308,6 +309,42 @@ test('in a browser, every page moves exactly as declared, in normal and reduced 
         await page.close();
       }
     }
+  }
+});
+
+// ---------- PANT-3585: motion-transition-all ----------
+
+/** The target's computed transitions at rest, as "<property> <duration>" pairs (durations repeat as CSS repeats them). */
+function computedTransitions(page: Page, sel: string): Promise<string[]> {
+  return page.evaluate((s) => {
+    const cs = getComputedStyle(document.querySelector(s)!);
+    const props = cs.transitionProperty.split(',').map((x) => x.trim());
+    const durs = cs.transitionDuration.split(',').map((x) => x.trim());
+    return props.map((p, i) => `${p} ${durs[i % durs.length]}`);
+  }, sel);
+}
+
+test('only transition-all computes transition-property all with a duration; its explicit twin and every other page do not', async () => {
+  const flagged: string[] = [];
+  for (const e of MOTION_LAB) {
+    const page = await open(e.route, false);
+    try {
+      const got = await computedTransitions(page, e.target);
+      if (e.computedTransitions) assert.deepEqual(got, e.computedTransitions, `${e.route}: computed transitions`);
+      if (got.some((t) => t.startsWith('all ') && parseFloat(t.slice(4)) > 0)) flagged.push(e.route);
+    } finally {
+      await page.close();
+    }
+  }
+  assert.deepEqual(flagged, ['/v2/motion/transition-all']);
+  assert.deepEqual(MOTION_LAB.filter((e) => e.plants === 'motion-transition-all').map((e) => e.route), flagged);
+  // `all 0s` is the initial value: a control with no transition computes it, and must not count.
+  const quiet = MOTION_LAB.find((e) => e.feedback === false)!;
+  const page = await open(quiet.route, false);
+  try {
+    assert.deepEqual(await computedTransitions(page, quiet.target), ['all 0s'], `${quiet.route}: the initial value`);
+  } finally {
+    await page.close();
   }
 });
 
