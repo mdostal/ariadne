@@ -28,10 +28,14 @@ export const MOTION_EDGES_FILE = 'motion-edges.json';
 export const MOTION_EDGES_SCHEMA = 1;
 export const MOTION_EDGES_KIND = 'ariadne-quality-motion-edges';
 
-/** The motion checks of D22 (design discussion 3.5). `motion-flight` comes from crawl observation (Q6). */
+/**
+ * The motion checks of D22 (design discussion 3.5). `motion-flight` comes from crawl observation (Q6).
+ * `motion-transition-all` (PANT-3585) flags a hover or focus control whose computed `transition-property`
+ * is `all`; its source is the Vercel Web Interface Guidelines (MIT), Animations: "Never `transition: all`."
+ */
 export const MOTION_CHECKS = [
   'motion-reduced-motion', 'motion-autoplay', 'motion-slow', 'motion-far', 'motion-wild', 'motion-snap',
-  'motion-layout', 'motion-no-feedback', 'motion-flight',
+  'motion-layout', 'motion-no-feedback', 'motion-flight', 'motion-transition-all',
 ] as const;
 export type MotionCheckId = (typeof MOTION_CHECKS)[number];
 
@@ -168,6 +172,13 @@ export interface MotionProbe {
   reduce: MotionPhase | null;
   /** Empty when the probe did not move (frames are taken only for probes that moved). */
   frames: MotionFrame[];
+  /**
+   * The control's computed `transition-property` at rest (getComputedStyle), as the browser serialises it,
+   * e.g. `all` or `transform, box-shadow`; read by the same probe that records declared timing, for
+   * `motion-transition-all`. The declared CSSTransitions cannot show it: each names one expanded longhand.
+   * null for `load`, or when the probe did not read it. Added after schema 1 shipped, so absent reads as null.
+   */
+  transition_property: string | null;
 }
 
 export interface MotionFinding {
@@ -514,12 +525,15 @@ function probe(c: Check, v: unknown, field: string): MotionProbe {
       path,
     };
   });
+  const transition_property = o.transition_property === undefined ? null : c.textOrNull(o.transition_property, `${field}.transition_property`);
+  if (type === 'load' && transition_property !== null) c.fail(`${field}.transition_property`, 'must be null for a load probe (it has no control)');
   return {
     id, state, type, control, frequency_class,
     enter: c.phase(o.enter, `${field}.enter`, type),
     exit,
     reduce: o.reduce === null ? null : c.phase(o.reduce, `${field}.reduce`, type),
     frames,
+    transition_property,
   };
 }
 

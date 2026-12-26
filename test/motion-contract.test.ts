@@ -77,6 +77,7 @@ function q5(): MotionFile {
         exit: null,
         reduce: null,
         frames: [],
+        transition_property: null,
       },
       {
         id: HOVER, state: S1, type: 'hover', control: CARD, frequency_class: 'occasional',
@@ -84,6 +85,7 @@ function q5(): MotionFile {
         exit: { declared: [declared()], measures: measures({ pointer_tracking: false }) },
         reduce: { declared: [], measures: measures({ total_ms: 0, properties: [], easings: [], iterations: 0, travel_px: 0 }) },
         frames: [0, 19, 39, 63, 95, 159].map((at, i) => ({ phase: 'enter' as const, at_ms: at, path: `motion/${S1}/${HOVER}/f${i}.webp` })),
+        transition_property: 'all',
       },
       {
         id: FOCUS, state: S1, type: 'focus', control: CARD, frequency_class: 'occasional',
@@ -91,12 +93,17 @@ function q5(): MotionFile {
         exit: { declared: [], measures: measures({ total_ms: 0, properties: [], easings: [], iterations: 0, travel_px: 0, pointer_tracking: null, feedback: false }) },
         reduce: null,
         frames: [],
+        transition_property: 'transform, box-shadow',
       },
     ],
     findings: [
       {
         id: motionFindingId(RUN, S1, HOVER, 'motion-far'), check: 'motion-far', class: 'advisory', severity: 'minor', state: S1,
         probe: HOVER, edge: null, evidence: 'hover travel 12 px (over 8 px)',
+      },
+      {
+        id: motionFindingId(RUN, S1, HOVER, 'motion-transition-all'), check: 'motion-transition-all', class: 'decisive', severity: 'minor', state: S1,
+        probe: HOVER, edge: null, evidence: 'link|Open the card|0: transition-property all (Vercel guidelines: never transition: all)',
       },
       {
         id: motionFindingId(RUN, S1, motionEdgeId(S1, 'click', 'button|Open|0', S2), 'motion-flight'), check: 'motion-flight', class: 'advisory',
@@ -230,8 +237,9 @@ test('Q5 frame paths stay inside motion/<state>/<probe>/', () => {
 test('Q5 findings point at a probe, except motion-flight, which points at a Q6 edge', () => {
   refusedQ5((f) => { f.findings[0].probe = null; }, /findings\[0\]\.probe must be a probe id for motion-far/);
   refusedQ5((f) => { f.findings[0].edge = f.findings[1].edge; }, /findings\[0\]\.edge must be null for motion-far/);
-  refusedQ5((f) => { f.findings[1].edge = null; }, /findings\[1\]\.edge must be a Q6 edge record id/);
-  refusedQ5((f) => { f.findings[1].probe = HOVER; }, /findings\[1\]\.probe must be null for motion-flight/);
+  refusedQ5((f) => { f.findings[2].edge = null; }, /findings\[2\]\.edge must be a Q6 edge record id/);
+  refusedQ5((f) => { f.findings[2].probe = HOVER; }, /findings\[2\]\.probe must be null for motion-flight/);
+  refusedQ5((f) => { f.findings[1].probe = null; }, /findings\[1\]\.probe must be a probe id for motion-transition-all/);
 });
 
 test('free text holding private data or control characters is refused, and the writer then writes nothing', () => {
@@ -263,6 +271,30 @@ test('Q6 refuses a press without its control, a repeated record and a bad state 
 test('fields a later revision adds are ignored (version rule), so a newer minor file still reads', () => {
   const f = { ...q5(), extra: { later: 1 }, probes: q5().probes.map((p) => ({ ...p, later: true })) };
   assert.deepEqual(parseMotionFile(JSON.stringify(f)), q5());
+});
+
+// ---------- PANT-3585: the computed transition-property a probe reads for motion-transition-all ----------
+
+test('a probe carries the control\'s computed transition-property; a file written before it was added reads it as null', () => {
+  const read = parseMotionFile(JSON.stringify(q5()));
+  assert.deepEqual(read.probes.map((p) => p.transition_property), [null, 'all', 'transform, box-shadow']);
+  const older = { ...q5(), probes: q5().probes.map(({ transition_property: _, ...p }) => p) };
+  assert.deepEqual(parseMotionFile(JSON.stringify(older)).probes.map((p) => p.transition_property), [null, null, null]);
+});
+
+test('Q5 refuses a transition-property on a load probe, and one that is empty, too long or holds a control character', () => {
+  refusedQ5((f) => { f.probes[0].transition_property = 'all'; }, /probes\[0\]\.transition_property must be null for a load probe/);
+  refusedQ5((f) => { f.probes[1].transition_property = ''; }, /probes\[1\]\.transition_property must be a non-empty string/);
+  refusedQ5((f) => { f.probes[1].transition_property = 'a'.repeat(301); }, /transition_property is longer than 300 characters/);
+  refusedQ5((f) => { f.probes[1].transition_property = 'all\u202e'; }, /transition_property contains a control, format or line-separator character/);
+});
+
+test('motion-transition-all is a probe check: its finding names a hover or focus probe and no edge', () => {
+  const f = parseMotionFile(JSON.stringify(q5()));
+  const hit = f.findings.find((x) => x.check === 'motion-transition-all')!;
+  assert.equal(hit.probe, HOVER);
+  assert.equal(hit.edge, null);
+  refusedQ5((g) => { g.findings[1].edge = g.findings[2].edge; }, /findings\[1\]\.edge must be null for motion-transition-all/);
 });
 
 test('probe and edge ids are stable and safe as path segments', () => {
