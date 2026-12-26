@@ -37,7 +37,7 @@ export interface PixelScreen {
   route: string;
   title: string;
   status: PixelStatus;
-  /** Share of changed pixels in the whole image, 0-100 (odiff's diffPercentage, rounded to 3 decimals); null unless compared. */
+  /** Share of changed pixels in the whole image, 0-100 (odiff's diff count over the image area, rounded to 3 decimals); null unless compared. */
   percent: number | null;
   changedPixels: number | null;
   /** The diff image relative to the new run directory (pixel-diff/<stateId>.png), when one was written. */
@@ -181,8 +181,11 @@ async function compareOne(base: PixelScreen, oldFile: string, newFile: string, r
     rmSync(out, { force: true });
     return { ...base, status: 'no-image', note: `missing: ${r.file}` };
   }
-  const percent = Math.round(r.diffPercentage * 1000) / 1000;
-  const different = r.diffPercentage >= cfg.minPercent;
+  // odiff rounds diffPercentage to 2 decimals; the count and the image size give the exact share.
+  const area = base.new!.width * base.new!.height;
+  const exact = area > 0 ? (r.diffCount / area) * 100 : r.diffPercentage;
+  const percent = Math.round(exact * 1000) / 1000;
+  const different = exact >= cfg.minPercent;
   let diffImage: string | null = null;
   if (different && existsSync(out)) {
     chmodSync(out, 0o600);

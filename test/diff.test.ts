@@ -226,13 +226,13 @@ test('markdown: headline, table, sections, escaping, and the maxListed cap', () 
 
 test('diff config: defaults, validation, and left out of configHash', () => {
   const base = { target: 't', startUrl: 'https://x.test/' };
-  assert.deepEqual(buildConfig(base).diff, { minScoreDelta: 2, minControlsDelta: 5, minStepsDelta: 1, maxListed: 50, expectRoutes: [] });
+  assert.deepEqual(buildConfig(base).diff, { minScoreDelta: 2, minControlsDelta: 5, minStepsDelta: 1, maxListed: 50, expectRoutes: [], pixels: { enabled: true, scope: 'changed', threshold: 0.1, minPercent: 0.05 } });
   assert.equal(buildConfig({ ...base, diff: { minStepsDelta: 2 } }).diff.minStepsDelta, 2);
   assert.throws(() => buildConfig({ ...base, diff: { minScoreDelta: 0 } }), /diff\.minScoreDelta/);
   assert.throws(() => buildConfig({ ...base, diff: { maxListed: 1.5 } }), /diff\.maxListed/);
   assert.throws(() => buildConfig({ ...base, diff: { expectRoutes: ['('] } }), /diff\.expectRoutes/);
   assert.throws(() => buildConfig({ ...base, diff: { nope: 1 } as never }), /diff/);
-  assert.equal(configHash(buildConfig({ ...base, diff: { minStepsDelta: 3, expectRoutes: ['^/x'] } })), configHash(buildConfig(base)));
+  assert.equal(configHash(buildConfig({ ...base, diff: { minStepsDelta: 3, expectRoutes: ['^/x'], pixels: { scope: 'all' } } })), configHash(buildConfig(base)));
 });
 
 // ---------- CLI ----------
