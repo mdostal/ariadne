@@ -45,6 +45,7 @@ is gone.
 | Actions added / removed / retargeted | Edges from screens present in both snapshots, keyed by source screen, action type, label and value. An edge from a new screen is not listed: the screen is. Retargeted means the same action now leads to another screen (both activated). |
 | New dead ends / dead ends gone | The digest's dead ends (no way onward). |
 | Expected routes | Each `diff.expectRoutes` pattern, and whether some screen of the new snapshot reaches it. |
+| Looks different | Screens in both snapshots whose stored screenshots differ by at least `diff.pixels.minPercent` of their pixels. See [Looks different](#looks-different). Not in the headline and not notable. |
 
 The headline reads:
 `screens +A −R; complexity U up, D down; main flows L longer, S shorter; new contrast failures E on K screens`.
@@ -72,6 +73,39 @@ The report says so, above the table, when:
   the config and not the release;
 - only one side has a contrast report.
 
+### Looks different
+
+Every run stores one screenshot per state (`screens/<stateId>.webp`). For the screens the diff lists
+as more complex or simpler (`diff.pixels.scope: "changed"`, the default), or for every screen in both
+snapshots (`"all"`), the diff compares the old run's image with the new run's using
+[odiff](https://github.com/dmtrKovalenko/odiff) and reports the share of changed pixels. There is no
+baseline store: the two runs' own images are the only inputs (D19, amended by PANT-3584).
+
+Each compared screen gets a status:
+
+| Status | Meaning |
+|---|---|
+| `different` | Same size; at least `minPercent` of the pixels changed. The diff image (changed pixels in red over the old image) is written to `<new run>/pixel-diff/<stateId>.png`, mode 0600, in a 0700 dir. |
+| `same` | Same size; fewer than `minPercent` of the pixels changed. No image is kept. |
+| `resized` | Same width, different height (a full-page shot of a page that grew or shrank). Listed as looking different, with no percentage. |
+| `not-comparable` | The snapshots differ in target, role or viewport, or the images differ in width or kind (full page vs viewport). |
+| `no-image` | Either side has no screenshot, or the stored path is missing or outside its run dir. |
+
+The markdown gets a "Looks different" table (screen, changed pixels, diff image), one summary line,
+and a "Screenshots not compared" table with the reason for each skipped screen. diff.json carries
+the whole report under `pixels` (`null` when pixels were not compared).
+
+**Masking happens at capture.** Clocks, avatars and other moving regions are listed in
+`screenshots.maskSelectors` (and `signature.ignoreSelectors`); the crawler paints them a flat colour
+in both runs' images before storing them (D8), so the diff compares masked images. The diff reads
+files only and cannot resolve selectors, so a selector added after a run does not mask that run's
+images: re-crawl both sides to apply it.
+
+**Not a gate.** Like motion (D22), this is a report: it does not change a score, the headline,
+"notable" or the exit code of `--fail-on-notable`. Pass `--no-pixels` (or set
+`diff.pixels.enabled: false`) to skip it. The comparison runs odiff's prebuilt binary on the two
+files; it starts no browser.
+
 ## Config
 
 The `diff` key. Like the other post-crawl keys it is left out of `configHash`.
@@ -83,6 +117,10 @@ The `diff` key. Like the other post-crawl keys it is left out of `configHash`.
 | `minStepsDelta` | 1 | Steps that make a main flow longer or shorter. |
 | `maxListed` | 50 | Rows per section in the markdown. diff.json always has every row. |
 | `expectRoutes` | `[]` | Route regexes the new snapshot must reach, e.g. `["^/pricing", "^/sign-up"]`. |
+| `pixels.enabled` | true | Compare the two runs' screenshots ("Looks different"). |
+| `pixels.scope` | `"changed"` | `"changed"`: only screens listed as more complex or simpler. `"all"`: every screen in both snapshots. |
+| `pixels.threshold` | 0.1 | odiff's colour-difference threshold per pixel, 0-1 (lower is stricter). Anti-aliased pixels are ignored. |
+| `pixels.minPercent` | 0.05 | Changed pixels, in percent of the image, below which a screen counts as the same. |
 
 ```json
 { "diff": { "minScoreDelta": 3, "expectRoutes": ["^/pricing"] } }
