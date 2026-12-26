@@ -173,12 +173,21 @@ export interface MotionProbe {
   /** Empty when the probe did not move (frames are taken only for probes that moved). */
   frames: MotionFrame[];
   /**
-   * The control's computed `transition-property` at rest (getComputedStyle), as the browser serialises it,
-   * e.g. `all` or `transform, box-shadow`; read by the same probe that records declared timing, for
-   * `motion-transition-all`. The declared CSSTransitions cannot show it: each names one expanded longhand.
+   * The control's computed transitions at rest (getComputedStyle `transition-property` paired with
+   * `transition-duration`, the duration list repeated as CSS repeats it), in declared order; read by the same
+   * probe that records declared timing, for `motion-transition-all`. The declared CSSTransitions cannot show
+   * `all`: each names one expanded longhand. `all` is also the initial value, so a control with no transition
+   * computes [{ property: 'all', duration_ms: 0 }]: only `all` with a duration above 0 is a transition on all.
    * null for `load`, or when the probe did not read it. Added after schema 1 shipped, so absent reads as null.
    */
-  transition_property: string | null;
+  computed_transitions: ComputedTransition[] | null;
+}
+
+/** One entry of a control's computed transition list. */
+export interface ComputedTransition {
+  /** A CSS property name or `all`, as the browser serialises it. */
+  property: string;
+  duration_ms: number;
 }
 
 export interface MotionFinding {
@@ -525,15 +534,22 @@ function probe(c: Check, v: unknown, field: string): MotionProbe {
       path,
     };
   });
-  const transition_property = o.transition_property === undefined ? null : c.textOrNull(o.transition_property, `${field}.transition_property`);
-  if (type === 'load' && transition_property !== null) c.fail(`${field}.transition_property`, 'must be null for a load probe (it has no control)');
+  const computed_transitions = o.computed_transitions === undefined || o.computed_transitions === null ? null
+    : c.arr(o.computed_transitions, `${field}.computed_transitions`).map((t, i): ComputedTransition => {
+      const tt = c.obj(t, `${field}.computed_transitions[${i}]`);
+      return {
+        property: c.text(tt.property, `${field}.computed_transitions[${i}].property`, 64),
+        duration_ms: c.num(tt.duration_ms, `${field}.computed_transitions[${i}].duration_ms`),
+      };
+    });
+  if (type === 'load' && computed_transitions !== null) c.fail(`${field}.computed_transitions`, 'must be null for a load probe (it has no control)');
   return {
     id, state, type, control, frequency_class,
     enter: c.phase(o.enter, `${field}.enter`, type),
     exit,
     reduce: o.reduce === null ? null : c.phase(o.reduce, `${field}.reduce`, type),
     frames,
-    transition_property,
+    computed_transitions,
   };
 }
 

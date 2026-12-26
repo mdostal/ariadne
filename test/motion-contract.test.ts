@@ -77,7 +77,7 @@ function q5(): MotionFile {
         exit: null,
         reduce: null,
         frames: [],
-        transition_property: null,
+        computed_transitions: null,
       },
       {
         id: HOVER, state: S1, type: 'hover', control: CARD, frequency_class: 'occasional',
@@ -85,7 +85,7 @@ function q5(): MotionFile {
         exit: { declared: [declared()], measures: measures({ pointer_tracking: false }) },
         reduce: { declared: [], measures: measures({ total_ms: 0, properties: [], easings: [], iterations: 0, travel_px: 0 }) },
         frames: [0, 19, 39, 63, 95, 159].map((at, i) => ({ phase: 'enter' as const, at_ms: at, path: `motion/${S1}/${HOVER}/f${i}.webp` })),
-        transition_property: 'all',
+        computed_transitions: [{ property: 'all', duration_ms: 160 }],
       },
       {
         id: FOCUS, state: S1, type: 'focus', control: CARD, frequency_class: 'occasional',
@@ -93,7 +93,7 @@ function q5(): MotionFile {
         exit: { declared: [], measures: measures({ total_ms: 0, properties: [], easings: [], iterations: 0, travel_px: 0, pointer_tracking: null, feedback: false }) },
         reduce: null,
         frames: [],
-        transition_property: 'transform, box-shadow',
+        computed_transitions: [{ property: 'transform', duration_ms: 160 }, { property: 'box-shadow', duration_ms: 160 }],
       },
     ],
     findings: [
@@ -103,7 +103,7 @@ function q5(): MotionFile {
       },
       {
         id: motionFindingId(RUN, S1, HOVER, 'motion-transition-all'), check: 'motion-transition-all', class: 'decisive', severity: 'minor', state: S1,
-        probe: HOVER, edge: null, evidence: 'link|Open the card|0: transition-property all (Vercel guidelines: never transition: all)',
+        probe: HOVER, edge: null, evidence: 'link|Open the card|0: transition all 160ms (Vercel guidelines: never transition: all)',
       },
       {
         id: motionFindingId(RUN, S1, motionEdgeId(S1, 'click', 'button|Open|0', S2), 'motion-flight'), check: 'motion-flight', class: 'advisory',
@@ -275,18 +275,22 @@ test('fields a later revision adds are ignored (version rule), so a newer minor 
 
 // ---------- PANT-3585: the computed transition-property a probe reads for motion-transition-all ----------
 
-test('a probe carries the control\'s computed transition-property; a file written before it was added reads it as null', () => {
+test('a probe carries the control\'s computed transitions; a file written before they were added reads them as null', () => {
   const read = parseMotionFile(JSON.stringify(q5()));
-  assert.deepEqual(read.probes.map((p) => p.transition_property), [null, 'all', 'transform, box-shadow']);
-  const older = { ...q5(), probes: q5().probes.map(({ transition_property: _, ...p }) => p) };
-  assert.deepEqual(parseMotionFile(JSON.stringify(older)).probes.map((p) => p.transition_property), [null, null, null]);
+  assert.deepEqual(read.probes.map((p) => p.computed_transitions), [
+    null, [{ property: 'all', duration_ms: 160 }], [{ property: 'transform', duration_ms: 160 }, { property: 'box-shadow', duration_ms: 160 }],
+  ]);
+  const older = { ...q5(), probes: q5().probes.map(({ computed_transitions: _, ...p }) => p) };
+  assert.deepEqual(parseMotionFile(JSON.stringify(older)).probes.map((p) => p.computed_transitions), [null, null, null]);
 });
 
-test('Q5 refuses a transition-property on a load probe, and one that is empty, too long or holds a control character', () => {
-  refusedQ5((f) => { f.probes[0].transition_property = 'all'; }, /probes\[0\]\.transition_property must be null for a load probe/);
-  refusedQ5((f) => { f.probes[1].transition_property = ''; }, /probes\[1\]\.transition_property must be a non-empty string/);
-  refusedQ5((f) => { f.probes[1].transition_property = 'a'.repeat(301); }, /transition_property is longer than 300 characters/);
-  refusedQ5((f) => { f.probes[1].transition_property = 'all\u202e'; }, /transition_property contains a control, format or line-separator character/);
+test('Q5 refuses computed transitions on a load probe, and entries with no property, a long one or a negative duration', () => {
+  refusedQ5((f) => { f.probes[0].computed_transitions = [{ property: 'all', duration_ms: 0 }]; }, /probes\[0\]\.computed_transitions must be null for a load probe/);
+  refusedQ5((f) => { (f.probes[1] as { computed_transitions: unknown }).computed_transitions = 'all'; }, /probes\[1\]\.computed_transitions must be an array/);
+  refusedQ5((f) => { f.probes[1].computed_transitions![0].property = ''; }, /computed_transitions\[0\]\.property must be a non-empty string/);
+  refusedQ5((f) => { f.probes[1].computed_transitions![0].property = 'a'.repeat(65); }, /computed_transitions\[0\]\.property is longer than 64 characters/);
+  refusedQ5((f) => { f.probes[1].computed_transitions![0].property = 'all\u202e'; }, /property contains a control, format or line-separator character/);
+  refusedQ5((f) => { f.probes[1].computed_transitions![0].duration_ms = -1; }, /computed_transitions\[0\]\.duration_ms must be a finite number >= 0/);
 });
 
 test('motion-transition-all is a probe check: its finding names a hover or focus probe and no edge', () => {
