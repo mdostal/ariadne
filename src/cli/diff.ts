@@ -10,7 +10,8 @@ import { loadConfig, validate, type CrawlConfig } from '../config.ts';
 import { readContrast } from '../contrast.ts';
 import { isSetId } from '../crawl/crawl-set-types.ts';
 import { measure } from '../digest.ts';
-import { diffHeadline, diffIsNotable, diffMarkdown, diffSnapshots, type DiffSide, type GraphDiff } from '../diff.ts';
+import { comparePixels, pixelTargets } from '../diff-pixels.ts';
+import { diffHeadline, diffIsNotable, diffMarkdown, diffSnapshots, looksDifferent, type DiffSide, type GraphDiff } from '../diff.ts';
 import type { Graph } from '../model.ts';
 import { runsRoot } from '../paths.ts';
 import { readCrawlSetManifest } from '../read/sets.ts';
@@ -18,12 +19,12 @@ import { readGraphJson, writeFileAtomic } from '../store.ts';
 import { graphPaths } from './run-paths.ts';
 
 export const DIFF_USAGE =
-  `  ariadne diff --config <file> <old runDir|graph.json> <new runDir|graph.json> [--out <diff.json>] [--md <diff.md>] [--title T] [--fail-on-notable]
-  ariadne diff --config <file> --previous <new runDir|set dir|set id>... [--runs <dir>] [--md <diff.md>] [--title T] [--fail-on-notable]
+  `  ariadne diff --config <file> <old runDir|graph.json> <new runDir|graph.json> [--out <diff.json>] [--md <diff.md>] [--title T] [--fail-on-notable] [--no-pixels]
+  ariadne diff --config <file> --previous <new runDir|set dir|set id>... [--runs <dir>] [--md <diff.md>] [--title T] [--fail-on-notable] [--no-pixels]
                 (release diff: screens added/removed, complexity up/down, main flows longer/shorter, new contrast
                  failures: docs/diff.md; --previous pairs each new snapshot with the last earlier one of its
                  target, role and viewport; diff.json lands next to each new graph.json; exit 3 when notable
-                 with --fail-on-notable)`;
+                 with --fail-on-notable; "Looks different" compares the runs' own screenshots, report only)`;
 
 interface Run {
   graph: Graph;
@@ -84,7 +85,7 @@ export function previousRun(g: Graph, root: string): string | null {
 }
 
 /** Exit codes: 0 written; 2 usage; 3 notable with --fail-on-notable; 4 --previous found no earlier snapshot for a member. */
-export function diffCommand(rest: string[]): number {
+export async function diffCommand(rest: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: true,
@@ -96,6 +97,7 @@ export function diffCommand(rest: string[]): number {
       md: { type: 'string' },
       title: { type: 'string' },
       'fail-on-notable': { type: 'boolean', default: false },
+      'no-pixels': { type: 'boolean', default: false },
     },
   });
   const pairsWanted = values.previous ? positionals.length >= 1 : positionals.length === 2;
@@ -126,6 +128,13 @@ export function diffCommand(rest: string[]): number {
   const diffs: GraphDiff[] = [];
   for (const [a, b] of pairs) {
     const d = diffSnapshots(side(a, cfg), side(b, cfg), cfg.diff);
+    const px = cfg.diff.pixels;
+    if (px.enabled && !values['no-pixels']) {
+      const changed = [...d.complexityUp, ...d.complexityDown].map((c) => c.id);
+      d.pixels = await comparePixels(a, b, pixelTargets(a.graph, b.graph, px.scope, changed), px);
+      const n = looksDifferent(d).length;
+      if (n) console.error(`${d.viewport}: ${n} screen(s) look different (${join(b.runDir, 'pixel-diff')})`);
+    }
     const out = values.out ?? join(b.runDir, 'diff.json');
     writeFileAtomic(out, JSON.stringify(d, null, 2));
     console.error(`${d.viewport}: ${diffHeadline(d)} (${out})`);

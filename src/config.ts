@@ -390,6 +390,19 @@ export interface DiffConfig {
   maxListed: number;
   /** Route patterns (regex source against the route without its query) the new snapshot must reach. */
   expectRoutes: string[];
+  /** Pixel change per screen from the two runs' own screenshots (PANT-3584, D19 amendment). Report only: never scored or gated. */
+  pixels: DiffPixelsConfig;
+}
+
+/** `diff.pixels`: compare the stored screenshots of screens present in both snapshots with odiff. */
+export interface DiffPixelsConfig {
+  enabled: boolean;
+  /** 'changed': only the screens listed as more complex or simpler; 'all': every screen in both snapshots. */
+  scope: 'changed' | 'all';
+  /** odiff's colour difference threshold, 0-1 (smaller is stricter). */
+  threshold: number;
+  /** A screen looks different when at least this share of its pixels (0-100) changed. */
+  minPercent: number;
 }
 
 /** A named thing a person may ask how to do ("connect an ad account"). Read by the guide (PANT-1391). */
@@ -664,6 +677,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     minStepsDelta: 1,
     maxListed: 50,
     expectRoutes: [],
+    pixels: { enabled: true, scope: 'changed', threshold: 0.1, minPercent: 0.05 },
   },
   motion: {
     enabled: false,
@@ -703,7 +717,8 @@ const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
 const FRONTIER_SETTINGS = [...FRONTIER_KEYS, 'plateau'];
 const SUGGEST_KEYS = ['enabled', 'betweennessEvery'];
 const QUALITY_KEYS = ['facts', 'axe'];
-const DIFF_KEYS = ['minScoreDelta', 'minControlsDelta', 'minStepsDelta', 'maxListed', 'expectRoutes'];
+const DIFF_KEYS = ['minScoreDelta', 'minControlsDelta', 'minStepsDelta', 'maxListed', 'expectRoutes', 'pixels'];
+const DIFF_PIXELS_KEYS = ['enabled', 'scope', 'threshold', 'minPercent'];
 const MOTION_KEYS = ['enabled', 'observeCrawl', 'maxProbesPerState', 'maxStates', 'settleCapMs', 'panel'];
 const MOTION_PANEL_KEYS = ['keyEnv', 'maxUsd', 'judges', 'command'];
 /** An environment variable name, as motion.panel.keyEnv must give it. */
@@ -756,6 +771,15 @@ function diffConfigErrors(d: unknown): string[] {
     } catch {
       errs.push(`diff.expectRoutes: invalid regex: ${p}`);
     }
+  }
+  const px = d.pixels;
+  if (!isPlainObject(px)) errs.push('diff.pixels must be an object');
+  else {
+    for (const k of Object.keys(px)) if (!DIFF_PIXELS_KEYS.includes(k)) errs.push(`diff.pixels.${k} is not a setting (known: ${DIFF_PIXELS_KEYS.join(', ')})`);
+    if (typeof px.enabled !== 'boolean') errs.push('diff.pixels.enabled must be true or false');
+    if (px.scope !== 'changed' && px.scope !== 'all') errs.push("diff.pixels.scope must be 'changed' or 'all'");
+    if (typeof px.threshold !== 'number' || !(px.threshold >= 0 && px.threshold <= 1)) errs.push('diff.pixels.threshold must be a number from 0 to 1');
+    if (typeof px.minPercent !== 'number' || !(px.minPercent >= 0 && px.minPercent <= 100)) errs.push('diff.pixels.minPercent must be a number from 0 to 100');
   }
   return errs;
 }

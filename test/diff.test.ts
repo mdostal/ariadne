@@ -260,7 +260,7 @@ test('previousRun: the latest earlier snapshot of the same target, role and view
   assert.equal(previousRun(snap(runId('20261101T000000Z')), root), null, 'the first snapshot is the baseline');
 });
 
-test('diffCommand: --previous writes diff.json next to the new graph and markdown to --md; usage errors exit 2', () => {
+test('diffCommand: --previous writes diff.json next to the new graph and markdown to --md; usage errors exit 2', async () => {
   const root = join(tmp, 'cli');
   const cfgFile = join(tmp, 'cli.json');
   writeFileSync(cfgFile, JSON.stringify({ target: 't', startUrl: 'https://x.test/', safety: { allowedOrigins: ['https://x.test'] }, diff: { expectRoutes: ['^/'] } }));
@@ -274,11 +274,11 @@ test('diffCommand: --previous writes diff.json next to the new graph and markdow
   const origErr = console.error;
   console.error = (...a: unknown[]) => void errs.push(a.join(' '));
   try {
-    assert.equal(diffCommand(['--config', cfgFile, '--runs', root, '--previous', nextDir, '--md', md, '--title', 'flayr v9']), 0);
-    assert.equal(diffCommand(['--config', cfgFile, '--runs', root, '--previous', nextDir, '--md', md, '--fail-on-notable']), 3);
-    assert.equal(diffCommand(['--config', cfgFile, nextDir]), 2);
-    assert.equal(diffCommand(['--config', cfgFile, '--previous', nextDir, '--out', 'x.json']), 2);
-    assert.equal(diffCommand(['--config', cfgFile, '--runs', root, '--previous', join(root, old.snapshot.id), '--md', join(tmp, 'none.md')]), 4);
+    assert.equal(await diffCommand(['--config', cfgFile, '--runs', root, '--previous', nextDir, '--md', md, '--title', 'flayr v9']), 0);
+    assert.equal(await diffCommand(['--config', cfgFile, '--runs', root, '--previous', nextDir, '--md', md, '--fail-on-notable']), 3);
+    assert.equal(await diffCommand(['--config', cfgFile, nextDir]), 2);
+    assert.equal(await diffCommand(['--config', cfgFile, '--previous', nextDir, '--out', 'x.json']), 2);
+    assert.equal(await diffCommand(['--config', cfgFile, '--runs', root, '--previous', join(root, old.snapshot.id), '--md', join(tmp, 'none.md')]), 4);
   } finally {
     console.error = origErr;
   }
@@ -292,7 +292,7 @@ test('diffCommand: --previous writes diff.json next to the new graph and markdow
   assert.ok(errs.some((e) => e.includes('is the baseline')));
 });
 
-test('diffCommand: an explicit pair, and --out', () => {
+test('diffCommand: an explicit pair, and --out', async () => {
   const root = join(tmp, 'pair');
   const cfgFile = join(tmp, 'pair.json');
   writeFileSync(cfgFile, JSON.stringify({ target: 't', startUrl: 'https://x.test/' }));
@@ -305,7 +305,7 @@ test('diffCommand: an explicit pair, and --out', () => {
   process.stdout.write = ((s: string) => ((printed += s), true)) as typeof process.stdout.write;
   console.error = () => {};
   try {
-    assert.equal(diffCommand(['--config', cfgFile, join(a, 'graph.json'), b, '--out', out]), 0);
+    assert.equal(await diffCommand(['--config', cfgFile, join(a, 'graph.json'), b, '--out', out]), 0);
   } finally {
     process.stdout.write = origOut;
     console.error = origErr;
