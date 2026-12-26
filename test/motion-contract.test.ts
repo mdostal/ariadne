@@ -236,7 +236,7 @@ test('Q5 frame paths stay inside motion/<state>/<probe>/', () => {
 
 test('Q5 findings point at a probe, except motion-flight, which points at a Q6 edge', () => {
   refusedQ5((f) => { f.findings[0].probe = null; }, /findings\[0\]\.probe must be a probe id for motion-far/);
-  refusedQ5((f) => { f.findings[0].edge = f.findings[1].edge; }, /findings\[0\]\.edge must be null for motion-far/);
+  refusedQ5((f) => { f.findings[0].edge = f.findings[2].edge; }, /findings\[0\]\.edge must be null for motion-far/);
   refusedQ5((f) => { f.findings[2].edge = null; }, /findings\[2\]\.edge must be a Q6 edge record id/);
   refusedQ5((f) => { f.findings[2].probe = HOVER; }, /findings\[2\]\.probe must be null for motion-flight/);
   refusedQ5((f) => { f.findings[1].probe = null; }, /findings\[1\]\.probe must be a probe id for motion-transition-all/);
