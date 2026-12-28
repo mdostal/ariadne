@@ -26,6 +26,7 @@ import { uaDeviceFor } from './crawler.ts';
 import { signatureOf, signatureParts } from './signature.ts';
 import { waitForLoad } from './lock.ts';
 import { writeFileAtomic } from './store.ts';
+import { ACTION_BOXES_SCRIPT, actionFills, colourClusters, decodePng, type ActionBox, type UiLawsSample } from './ui-laws.ts';
 
 /** 2: states are revisited by entry URL only (`skipped`, `skip`, the report's `skipped` and `blockedRequests`). */
 export const CONTRAST_VERSION = 2;
@@ -78,6 +79,13 @@ export interface ContrastResult {
   nodes: ContrastNode[];
   error: string | null;
   checkedAt: string;
+  /**
+   * The state's look in this theme, for the UI-law measures (PANT-3229): colour clusters of one
+   * viewport screenshot and the fills of the actions in it. Null when contrast.uiLaws is off, the
+   * status is not `ok`, or reading it failed (`uiLawsError`). Absent in reports written before it.
+   */
+  uiLaws?: UiLawsSample | null;
+  uiLawsError?: string | null;
 }
 
 export interface ContrastReport {
@@ -325,6 +333,16 @@ export class ContrastPass {
           fontWeight: (data.fontWeight as string) ?? null,
         });
       }
+      if (this.cfg.contrast.uiLaws) {
+        // A failure here never fails the audit: the colour share and primary actions are reported as unknown.
+        try {
+          res.uiLaws = await this.uiLawsSample(page);
+          res.uiLawsError = null;
+        } catch (e) {
+          res.uiLaws = null;
+          res.uiLawsError = (e as Error).message.split('\n')[0];
+        }
+      }
       return res;
     } catch (e) {
       if (e instanceof ProbeRefusedError) return refused(e);
@@ -336,6 +354,18 @@ export class ContrastPass {
       await this.closeProbe();
       return { ...res, status: 'error', error: (e as Error).message.split('\n')[0] };
     }
+  }
+
+  /**
+   * One viewport screenshot (in memory, never written) and the action boxes of the first viewport,
+   * read at the audit's scroll position. Read-only, like the rest of the pass.
+   */
+  private async uiLawsSample(page: Page): Promise<UiLawsSample> {
+    const boxes = (await page.evaluate(ACTION_BOXES_SCRIPT)) as ActionBox[];
+    const png = await page.screenshot({ type: 'png', scale: 'css', animations: 'disabled', caret: 'hide' });
+    const img = decodePng(png);
+    const actions = actionFills(img, boxes).map((a) => ({ ...a, apca: apcaLc(a.fill, a.surround) }));
+    return { viewport: { width: img.width, height: img.height }, colours: colourClusters(img), actions, actionsSeen: boxes.length };
   }
 
   private async boxOf(page: Page, selector: string): Promise<Box | null> {

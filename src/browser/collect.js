@@ -375,6 +375,24 @@
 
   // Step markers: any aria-current="step", and the first "Step n of m" in the rendered text.
   var step = /Step\s+(\d+)\s+of\s+(\d+)/i.exec(bodyText);
+  // Progress indicators (PANT-3229, Zeigarnik): a visible progress bar, or a visible list of steps.
+  function hasProgressbar() {
+    return Array.prototype.some.call(document.querySelectorAll('[role="progressbar"],progress'), function (el) { return !isHidden(el); });
+  }
+  function hasStepList() {
+    return Array.prototype.some.call(document.querySelectorAll('ol,ul,[role="list"],nav'), function (el) {
+      if (isHidden(el)) return false;
+      if (el.querySelector('[aria-current="step"]')) return true;
+      var label = el.getAttribute('aria-label') || '';
+      var by = el.getAttribute('aria-labelledby');
+      if (by) {
+        var ref = document.getElementById(by.split(/\s+/)[0]);
+        if (ref) label += ' ' + (ref.textContent || '');
+      }
+      if (!/\b(steps?|progress)\b/i.test(label)) return false;
+      return el.querySelectorAll('li,[role="listitem"]').length >= 2;
+    });
+  }
 
   var snapshot = {
     url: location.href,
@@ -392,7 +410,9 @@
       ariaCurrentStep: !!document.querySelector('[aria-current="step"]'),
       text: step ? clean(step[0]) : null,
       current: step ? parseInt(step[1], 10) : null,
-      total: step ? parseInt(step[2], 10) : null
+      total: step ? parseInt(step[2], 10) : null,
+      progressbar: hasProgressbar(),
+      stepList: hasStepList()
     }
   };
   if (opts.quality && quality && typeof quality.collectFacts === 'function') {

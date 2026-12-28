@@ -14,6 +14,7 @@ import type { Control, Edge, Graph, State } from './model.ts';
 import type { ContrastReport } from './contrast.ts';
 import { stateCoverage } from './measure/coverage.ts';
 import { isTraversable } from './measure/graph.ts';
+import { colourShareOf, primaryActionsOf, progressIndicatorOf, type ColourShare, type PrimaryActions, type ProgressKind } from './ui-laws.ts';
 
 export const MEASURES_VERSION = 1;
 
@@ -69,6 +70,34 @@ export interface ScreenMeasures {
   heavy: boolean;
   heavyReasons: string[];
   deadEnd: boolean;
+  /** The UI-law measures of the screen (docs/measures.md "UI laws"). Reported, not scored. */
+  uiLaws: ScreenUiLaws;
+}
+
+/** Per theme of the contrast report; a theme is null when the pass has no UI-law sample of the state in it. */
+export interface ScreenUiLaws {
+  /** Von Restorff: primary-styled actions in the first viewport, and how far the top one stands out. */
+  primaryActions: Record<string, PrimaryActions | null>;
+  /** 60-30-10: the top three colours of the first viewport and the accent share. */
+  colourShare: Record<string, ColourShare | null>;
+  /** e.g. `primary-actions light 3 > 1`, `accent dark 22% > 15%`. Empty when nothing is flagged. */
+  flags: string[];
+}
+
+/** Zeigarnik: does each step of a long flow show the user's progress? */
+export interface FlowProgress {
+  /** True when the flow has more steps than measure.laws.progressMinSteps. */
+  required: boolean;
+  minSteps: number;
+  /** The screens checked: the path's states after the start (the start alone for a flow of no steps). */
+  checked: string[];
+  /** Per checked state: how it shows progress, null for not at all, 'unknown' when its snapshot did not record it. */
+  indicators: Record<string, ProgressKind | null | 'unknown'>;
+  /** Checked states with no indicator, and those whose snapshot predates the check. */
+  missing: string[];
+  unknown: string[];
+  /** Required and at least one checked state has no indicator. */
+  flagged: boolean;
 }
 
 export interface FlowStep {
@@ -105,6 +134,8 @@ export interface FlowMeasures {
   resultStatus: ResultStatus;
   /** The result probe's outcome, for a flow with a result goal; null for a route-only flow. */
   result: FlowResult | null;
+  /** Progress indicators on the flow's steps (docs/measures.md "UI laws"); null when the flow's path was not found. */
+  progress: FlowProgress | null;
 }
 
 /** What the digest reports of a result goal (from results.json, src/result-goal.ts). */
@@ -242,6 +273,17 @@ export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastR
     }
     const audited = Object.values(perTheme).filter((v): v is number => v !== null);
     const contrastFailures = audited.length ? audited.reduce((a, b) => a + b, 0) : null;
+    const uiLaws: ScreenUiLaws = { primaryActions: {}, colourShare: {}, flags: [] };
+    for (const t of themes) {
+      const r = contrast?.states[s.id]?.[t];
+      const sample = r && r.status === 'ok' ? r.uiLaws ?? null : null;
+      const pa = sample ? primaryActionsOf(sample, cfg.laws) : null;
+      const cs = sample ? colourShareOf(sample, cfg.laws) : null;
+      uiLaws.primaryActions[t] = pa;
+      uiLaws.colourShare[t] = cs;
+      if (pa && pa.count > cfg.laws.primaryActionsTarget) uiLaws.flags.push(`primary-actions ${t} ${pa.count} > ${cfg.laws.primaryActionsTarget}`);
+      if (cs && cs.accent > cfg.laws.accentMaxShare) uiLaws.flags.push(`accent ${t} ${pct(cs.accent)} > ${pct(cfg.laws.accentMaxShare)}`);
+    }
     const words = s.wordCount ?? Math.round(s.textLength / 6);
     const values: Record<ScreenMeasureKey, number | null> = {
       controls: shown.length,
@@ -283,8 +325,30 @@ export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastR
       heavy: heavyReasons.length > 0,
       heavyReasons,
       deadEnd: dead.has(s.id),
+      uiLaws,
     };
   });
+}
+
+function pct(share: number): string {
+  return `${Math.round(share * 100)}%`;
+}
+
+/** Zeigarnik check of a found flow: `states` is the path's states, start first; `steps` its step count. */
+export function flowProgress(g: Graph, states: string[], steps: number, cfg: DigestConfig): FlowProgress {
+  const byId = new Map(g.states.map((s) => [s.id, s]));
+  const checked = [...new Set(states.length > 1 ? states.slice(1) : states)];
+  const indicators: FlowProgress['indicators'] = {};
+  for (const id of checked) {
+    const st = byId.get(id);
+    const k = st ? progressIndicatorOf(st) : undefined;
+    indicators[id] = k === undefined ? 'unknown' : k;
+  }
+  const missing = checked.filter((id) => indicators[id] === null);
+  const unknown = checked.filter((id) => indicators[id] === 'unknown');
+  const minSteps = cfg.laws.progressMinSteps;
+  const required = steps > minSteps;
+  return { required, minSteps, checked, indicators, missing, unknown, flagged: required && missing.length > 0 };
 }
 
 // ---------- flows ----------
@@ -373,7 +437,7 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = 
   const base: FlowMeasures = {
     name: spec.name, description: spec.description ?? null, found: false, reason: null, path: [], states: [],
     steps: 0, clicks: 0, typingFields: 0, screens: 0, branches: 0, deadEnds: 0, deadEndStates: [], long: false, longReasons: [],
-    resultStatus: 'route-only', result: null,
+    resultStatus: 'route-only', result: null, progress: null,
   };
   const r = findPath(g, spec, fwd);
   if ('error' in r) {
@@ -444,7 +508,8 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = 
     const limit = cfg.thresholds.flow[k];
     if (limit !== undefined && m[k] >= limit) longReasons.push(`${k} ${m[k]} >= ${limit}`);
   }
-  if (result === null) return { ...base, found: true, path: steps, states, ...m, deadEndStates, long: longReasons.length > 0, longReasons };
+  const progress = flowProgress(g, states, m.steps, cfg);
+  if (result === null) return { ...base, found: true, path: steps, states, ...m, deadEndStates, long: longReasons.length > 0, longReasons, progress };
   // A result flow is found only when its result appeared; otherwise it stays listed, with why.
   const reached = result.status === 'reached';
   if (reached) {
@@ -456,7 +521,7 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = 
   }
   return {
     ...base, found: reached, reason: reached ? null : `result ${result.status}${result.reason ? `: ${result.reason}` : ''}`, path: steps, states, ...m,
-    deadEndStates, long: longReasons.length > 0, longReasons, resultStatus: result.status, result,
+    deadEndStates, long: longReasons.length > 0, longReasons, resultStatus: result.status, result, progress,
   };
 }
 

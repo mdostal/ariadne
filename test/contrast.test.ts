@@ -222,6 +222,46 @@ test('budget: maxStates goes to states with an entry URL first; states that can 
   assert.deepEqual(four.r.skipped, { ...NO_SKIPS, 'no-entry-url': 1 });
 });
 
+test('UI laws (PANT-3229): the pass samples primary actions and colour share; the digest counts them and flags the screen that breaks them', async () => {
+  const graph = graphOf({ one: `${fx.url}v2/contrast/laws-one`, many: `${fx.url}v2/contrast/laws-many` });
+  const cfg = oneTheme();
+  const { r, outFile } = await passOver(cfg, graph);
+  for (const id of ['one', 'many']) assert.equal(r.states[id].light.status, 'ok', r.states[id].light.error ?? '');
+  const one = r.states.one.light.uiLaws!;
+  assert.ok(one, r.states.one.light.uiLawsError ?? 'sampled');
+  assert.deepEqual(one.viewport, { width: 1280, height: 800 });
+  assert.ok(one.actionsSeen >= 4, 'three buttons and a link were seen');
+  assert.deepEqual(nonGet(fx.hits), [], 'sampling sends nothing');
+
+  const m = measure(graph, cfg.measure, readContrast(outFile));
+  const lawsOf = (id: string) => m.screens.find((s) => s.stateId === id)!.uiLaws;
+  const a = lawsOf('one');
+  assert.equal(a.primaryActions.light!.count, 1);
+  assert.equal(a.primaryActions.light!.actions[0].name, 'Create campaign');
+  assert.equal(a.primaryActions.light!.actions[0].fill, '#1d4ed8');
+  assert.ok(a.primaryActions.light!.actions[0].ratio > 6, 'the blue fill stands out from the white page');
+  assert.ok(a.primaryActions.light!.standout!.nextRatio < 1.2, 'the ghost buttons do not compete');
+  assert.ok(a.colourShare.light!.dominant > 0.8, 'mostly white');
+  assert.deepEqual(a.flags, []);
+
+  const b = lawsOf('many');
+  assert.equal(b.primaryActions.light!.count, 3);
+  assert.deepEqual(b.primaryActions.light!.actions.map((x) => x.name).sort(), ['Buy now', 'Delete all', 'Upgrade']);
+  const share = b.colourShare.light!;
+  assert.equal(share.top.length, 3);
+  assert.ok(share.accentColours.some((h) => Math.abs(parseInt(h.slice(1, 3), 16) - 0xf5) < 12), `orange is the accent: ${share.accentColours.join(' ')}`);
+  assert.ok(share.accent > 0.15 && share.accent < 0.35, `accent share ${share.accent}`);
+  assert.ok(b.flags.includes('primary-actions light 3 > 1'), b.flags.join(', '));
+  assert.ok(b.flags.some((f) => /^accent light \d+% > 15%$/.test(f)), b.flags.join(', '));
+
+  // Switched off, the pass takes no sample and the digest has nothing to flag.
+  const off = await passOver(oneTheme({ contrast: { themes: [{ name: 'light', colorScheme: 'light' }], uiLaws: false } }), graph);
+  assert.equal(off.r.states.many.light.uiLaws ?? null, null);
+  const mo = measure(graph, cfg.measure, readContrast(off.outFile));
+  assert.deepEqual(mo.screens.find((s) => s.stateId === 'many')!.uiLaws.flags, []);
+  assert.equal(mo.screens.find((s) => s.stateId === 'many')!.uiLaws.primaryActions.light, null);
+});
+
 test('safety: a path robots.txt disallows is not fetched, as an entry URL or as a redirect hop', async () => {
   const { r } = await passOver(oneTheme(), graphOf({
     ok: `${fx.url}v2/dead-end`, priv: `${fx.url}private/report`, hop: `${fx.url}v2/go-private`, note: `${fx.url}private/public-note`,

@@ -143,6 +143,8 @@ const MARKERS: Record<string, string[]> = {
   '/v2/contrast/': ["localStorage.getItem('theme') || 'light'", '<nav aria-label="Themed">', '<label>Email <input name="email" required></label><button>Get started</button>', '>Open menu</button>'],
   '/v2/contrast/pricing': ['html.light .fine{color:#aaa}', 'html.dark .fine{color:#ddd}', '<p class="fine">Fine print: prices exclude tax</p>', 'role="tablist"', 'href="/v2/contrast/checkout">Checkout</a>'],
   '/v2/contrast/about': ['<h1>About</h1>', "localStorage.getItem('theme') || 'light'"],
+  '/v2/contrast/laws-one': ['<button class="primary">Create campaign</button>', '<button class="ghost">Import</button>', '<button class="ghost">Help</button>'],
+  '/v2/contrast/laws-many': ['<button class="primary">Buy now</button>', '<button class="danger">Delete all</button>', '<button class="go">Upgrade</button>', '.orange{background:#f59e0b', '<div class="orange"></div>'],
   // The motion lab (motion-lab-fixtures): each page's declared literals; test/motion-lab.test.ts proves them live.
   '/v2/motion/': ['<nav aria-label="Motion lab">', ...MOTION_LAB.map((e) => `href="${e.route}"`)],
   '/v2/motion/lab.css': ['.card { display: block;', 'height: 100px'],
