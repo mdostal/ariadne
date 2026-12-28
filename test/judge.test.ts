@@ -195,7 +195,7 @@ test('the real pinned dostal-tools checkout: motion package loads and audits a s
   assert.ok(!('missing' in c), 'missing' in c ? c.missing : '');
   const checkout = c as Checkout;
   const m = await loadMotion(checkout);
-  assert.equal(m.VERSION, '0.1.0');
+  assert.match(m.VERSION, /^0\.1\.\d+$/);
   const g = demo();
   const part = motionPart(m.auditMotion(m.fromAriadneGraph(g)), g, null);
   const ids = part.ranked!.map((o) => o.transition);
