@@ -2148,3 +2148,26 @@ rev 3, sections 1, 3.1, 3.5, 3.6, 3.9 and 3.10).
   preference may stand in for a threshold for what it names, and is reported as class `preference`. It
   never does so for accessibility (`motion-reduced-motion`, `motion-layout`, focus parity). Until that
   story lands there are no preferences.
+
+## D23. The dostal-tools UI judge (2026-12-28)
+
+The owner's order (12/28): UI tools are built in dostal-tools first, then wired into Ariadne as a UI-judge check
+and as motion options, and only then used by apps. `ariadne judge` ([judge.md](judge.md)) is that wiring.
+
+- **A dependency, not a copy.** `configs/dostal-tools.json` pins mdostal/dostal-tools-internal by full commit
+  SHA. `scripts/dostal-tools.sh` fetches it into `<ARIADNE_HOME>/deps/`, or `ARIADNE_DOSTAL_TOOLS_DIR` names a
+  checkout. Ariadne imports the motion package's built ESM and runs the compliance script from there. The repo
+  is private, so a missing checkout skips the part with its reason. Nothing in `npm test` or CI needs it: one
+  test runs against it only when `ARIADNE_DOSTAL_TOOLS_DIR` is set.
+- **Its own file, outside the score.** `tools-judge.json` (contract J1) sits beside `graph.json`. It is not
+  `findings.json`, triage, a gate or part of the score, and it changes no other file. `ariadne summarize` shows it
+  after the dead clicks.
+- **Motion options are suggestions.** They come from the package's detector specs over the stored graph. They are
+  ranked by impact × confidence, and presence is `not-checked` because stored data cannot show a class or a
+  computed transition. They complement D22's motion grading, which measures motion that exists; these options
+  name motion that is missing.
+- **Compliance runs outside the crawl safety layers, and only when asked.** No crawl or default path runs it:
+  only the explicit `ariadne judge` verb does, and `--no-compliance` turns it off. It renders the site signed out
+  in its own headless Chromium. It sends GETs only, never fills or submits, never renders social platforms, and
+  follows the site's legal links across domains. These are the tool's own rules (its SKILL.md). It is not legal
+  advice.

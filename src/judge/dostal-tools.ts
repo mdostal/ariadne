@@ -1,0 +1,130 @@
+// The dostal-tools dependency of `ariadne judge` (docs/judge.md): a pinned checkout of mdostal/dostal-tools-internal.
+// Ariadne holds no copy of its code. configs/dostal-tools.json names the repo and the commit; the checkout lives in
+// <ARIADNE_HOME>/deps/dostal-tools-internal/<ref> (scripts/dostal-tools.sh fetches it), or wherever
+// ARIADNE_DOSTAL_TOOLS_DIR points. The repo is private, so a checkout may be missing: callers then report the
+// part as skipped with the reason, never as a finding.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { homePath } from '../paths.ts';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const PIN_FILE = join(REPO_ROOT, 'configs', 'dostal-tools.json');
+
+export interface DostalToolsPin {
+  repo: string;
+  ref: string;
+  tag?: string;
+  /** Path of the motion package inside the checkout. */
+  motion: string;
+  /** Path of the compliance check script inside the checkout. */
+  compliance: string;
+}
+
+export class DostalToolsError extends Error {}
+
+export function readPin(file = PIN_FILE): DostalToolsPin {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new DostalToolsError(`${file} cannot be read: ${(e as Error).message}`);
+  }
+  const p = raw as Partial<DostalToolsPin>;
+  if (typeof p.repo !== 'string' || typeof p.ref !== 'string' || !/^[0-9a-f]{40}$/.test(p.ref)
+    || typeof p.motion !== 'string' || typeof p.compliance !== 'string') {
+    throw new DostalToolsError(`${file}: needs repo, ref (a full commit SHA), motion and compliance`);
+  }
+  for (const rel of [p.motion, p.compliance]) {
+    if (rel.startsWith('/') || rel.split('/').includes('..')) throw new DostalToolsError(`${file}: ${rel} must be a path inside the checkout`);
+  }
+  return p as DostalToolsPin;
+}
+
+export interface Checkout {
+  dir: string;
+  pin: DostalToolsPin;
+  /** The commit the checkout is at (git rev-parse HEAD), or null when it is not a git checkout. */
+  head: string | null;
+  /** True when head equals the pinned ref. */
+  pinned: boolean;
+}
+
+/** The checkout to use, or a reason it cannot be used. Never fetches anything. */
+export function findCheckout(pin: DostalToolsPin = readPin()): Checkout | { missing: string } {
+  const dir = process.env.ARIADNE_DOSTAL_TOOLS_DIR ? resolve(process.env.ARIADNE_DOSTAL_TOOLS_DIR) : homePath('deps', 'dostal-tools-internal', pin.ref);
+  if (!existsSync(join(dir, pin.motion, 'package.json')) && !existsSync(join(dir, pin.compliance))) {
+    return { missing: `no dostal-tools-internal checkout at ${dir} (run scripts/dostal-tools.sh, which needs access to the private repo, or set ARIADNE_DOSTAL_TOOLS_DIR)` };
+  }
+  const r = spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  const head = r.status === 0 ? r.stdout.trim() : null;
+  return { dir, pin, head, pinned: head === pin.ref };
+}
+
+/** The parts of @dostal/motion-transitions the judge calls (the package's own types stay in its repo). */
+export interface MotionModule {
+  VERSION: string;
+  DETECTORS_VERSION: string;
+  auditMotion(pages: unknown[]): MotionAuditLike;
+  fromAriadneGraph(g: unknown): unknown[];
+}
+
+export interface MotionOptionLike {
+  transition: string;
+  name: string;
+  screen: string;
+  route?: string;
+  impact: number;
+  confidence: 'high' | 'medium' | 'low';
+  score: number;
+  presence: 'present' | 'missing' | 'not-checked';
+  controls: { key?: string; role: string; name: string }[];
+  matched: number;
+  why: string;
+  use: string;
+}
+
+export interface MotionAuditLike {
+  schema: number;
+  kind: string;
+  version: string;
+  detectors_version: string;
+  facts: 'stored' | 'live';
+  screens: { screen: string; route?: string; title?: string; options: MotionOptionLike[]; present: string[] }[];
+  ranked: MotionOptionLike[];
+  totals: Record<string, { screens: number; controls: number; present: number }>;
+}
+
+/** Imports the motion package from the checkout (its built dist/, plain ESM). */
+export async function loadMotion(c: Checkout): Promise<MotionModule> {
+  const entry = join(c.dir, c.pin.motion, 'dist', 'index.js');
+  if (!existsSync(entry)) throw new DostalToolsError(`${entry} not found`);
+  const m = (await import(pathToFileURL(entry).href)) as Partial<MotionModule> & { CATALOG?: unknown };
+  const cat = (await import(pathToFileURL(join(c.dir, c.pin.motion, 'dist', 'catalog.js')).href)) as { VERSION?: string; DETECTORS_VERSION?: string };
+  if (typeof m.auditMotion !== 'function' || typeof m.fromAriadneGraph !== 'function') {
+    throw new DostalToolsError(`${entry} does not export auditMotion and fromAriadneGraph`);
+  }
+  return { auditMotion: m.auditMotion, fromAriadneGraph: m.fromAriadneGraph, VERSION: String(cat.VERSION), DETECTORS_VERSION: String(cat.DETECTORS_VERSION) };
+}
+
+/**
+ * Runs prelaunch_check.py --format result-v1 for one URL (a headless Chromium render on the host; read only: it
+ * never signs in, fills or submits). Returns the parsed result. `python` defaults to ARIADNE_PYTHON or python3.
+ */
+export function runCompliance(c: Checkout, url: string, profile: string[], opts: { python?: string; timeoutMs?: number; noBrowser?: boolean } = {}): unknown {
+  const script = join(c.dir, c.pin.compliance);
+  if (!existsSync(script)) throw new DostalToolsError(`${script} not found`);
+  const args = [script, url, '--format', 'result-v1'];
+  if (profile.length) args.push('--profile', profile.join(','));
+  if (opts.noBrowser) args.push('--no-browser');
+  const python = opts.python ?? process.env.ARIADNE_PYTHON ?? 'python3';
+  const r = spawnSync(python, args, { encoding: 'utf8', timeout: opts.timeoutMs ?? 15 * 60_000, maxBuffer: 64 * 1024 * 1024, cwd: dirname(script) });
+  if (r.error) throw new DostalToolsError(`compliance check could not run: ${r.error.message}`);
+  if (r.status !== 0) throw new DostalToolsError(`compliance check exited ${r.status}: ${(r.stderr || '').slice(-300)}`);
+  try {
+    return JSON.parse(r.stdout);
+  } catch (e) {
+    throw new DostalToolsError(`compliance check output is not JSON: ${(e as Error).message}`);
+  }
+}

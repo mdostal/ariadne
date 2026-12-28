@@ -1,0 +1,7 @@
+{
+  "repo": "https://github.com/mdostal/dostal-tools-internal.git",
+  "ref": "7a2202c69e509168b9b6f5a89f31c73bc09a786a",
+  "tag": "motion-transitions-v0.1.0",
+  "motion": "packages/motion-transitions",
+  "compliance": "scripts/compliance/prelaunch_check.py"
+}

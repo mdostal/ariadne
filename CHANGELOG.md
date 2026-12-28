@@ -7,6 +7,13 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **`ariadne judge`** (D23, docs/judge.md): the dostal-tools UI judge. It runs dostal-tools'
+  prelaunch-compliance-check (the R1-R20 and E1-E10 legal items plus axe accessibility, from its stable
+  `result-v1` JSON) and the `@dostal/motion-transitions` motion audit over the stored graph. The audit gives the
+  missing high-craft transitions per screen, ranked by impact; they are options, not failures. Both are written to
+  `tools-judge.json` (J1), and `ariadne summarize` shows them after the dead clicks. dostal-tools-internal is pinned
+  by commit in `configs/dostal-tools.json` and fetched by `scripts/dostal-tools.sh`. No code is copied in, and a
+  missing checkout skips the part. `ariadne summarize` also accepts a run folder now.
 - **UI-law measures** (PANT-3229) for the "seven UI/UX laws" checklist, reported in `ariadne
   digest`, not scored. Thresholds are `measure.laws`. Rules: docs/measures.md "UI laws".
   - Primary-action count (Von Restorff): the contrast pass now takes one viewport screenshot per
