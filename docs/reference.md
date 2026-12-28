@@ -324,6 +324,17 @@ the probe browser's (`src/crawl/probe-browser.ts`). It obeys the config like a c
 and never clicks: a state without an entry URL is skipped and counted
 ([docs/measures.md](measures.md#contrast-pass)).
 
+### dostal-tools UI judge
+
+```sh
+# Compliance (legal items + axe) and motion options from the pinned dostal-tools checkout; writes runs/<id>/tools-judge.json.
+scripts/env.sh scripts/dostal-tools.sh
+npx tsx src/cli.ts judge runs/<snapshot-id> [--compliance-url https://site/] [--profile sells,email,ai]
+npx tsx src/cli.ts summarize runs/<snapshot-id>   # the report then has "Compliance" and "Motion options" after the dead clicks
+```
+
+Rules, the file format (J1) and what it touches: [docs/judge.md](judge.md) (D23).
+
 ### Release diff
 
 ```sh
