@@ -8,6 +8,7 @@
 // Ported from PR #7's src/diff.ts (pant-1574-flayr-signed-in-crawls) onto the dev model and digest.
 import type { DiffConfig } from './config.ts';
 import type { ContrastReport, ContrastResult } from './contrast.ts';
+import type { PixelReport, PixelScreen } from './diff-pixels.ts';
 import type { FlowMeasures, MeasuresReport, ScreenMeasures } from './digest.ts';
 import type { Edge, Graph, State } from './model.ts';
 
@@ -134,6 +135,12 @@ export interface GraphDiff {
   deadEndsAdded: { id: string; route: string; title: string }[];
   deadEndsRemoved: { id: string; route: string; title: string }[];
   coverage: RouteCoverage[];
+  /**
+   * Pixel change of screens in both snapshots, from the two runs' own screenshots (PANT-3584, D19
+   * amendment; src/diff-pixels.ts). Filled in by `ariadne diff` after diffSnapshots (which leaves it
+   * null); null when diff.pixels is off. Report only: not in the headline, the score or diffIsNotable.
+   */
+  pixels: PixelReport | null;
   config: DiffConfig;
 }
 
@@ -353,6 +360,7 @@ export function diffSnapshots(a: DiffSide, b: DiffSide, cfg: DiffConfig): GraphD
     deadEndsAdded: both ? sorted([...db].filter((d) => !da.has(d))).map((id) => where(ib, id)) : [],
     deadEndsRemoved: both ? sorted([...da].filter((d) => !db.has(d))).map((id) => where(ia.has(id) ? ia : ib, id)) : [],
     coverage: routeCoverage(b.graph, cfg.expectRoutes),
+    pixels: null,
     config: cfg,
   };
 }
@@ -379,7 +387,13 @@ export function diffIsNotable(d: GraphDiff): boolean {
 
 function isEmpty(d: GraphDiff): boolean {
   return !diffIsNotable(d) && !d.routesAdded.length && !d.screensAdded.length && !d.edgesAdded.length && !d.edgesRemoved.length
-    && !d.edgesRetargeted.length && !d.complexityDown.length && !d.flows.some((f) => f.change !== 'same') && !d.contrastFixed.length && !d.deadEndsRemoved.length;
+    && !d.edgesRetargeted.length && !d.complexityDown.length && !d.flows.some((f) => f.change !== 'same') && !d.contrastFixed.length && !d.deadEndsRemoved.length
+    && !looksDifferent(d).length;
+}
+
+/** Screens whose images changed (different or resized). Never part of diffIsNotable. */
+export function looksDifferent(d: GraphDiff): PixelScreen[] {
+  return (d.pixels?.screens ?? []).filter((s) => s.status === 'different' || s.status === 'resized');
 }
 
 // ---------- markdown ----------
@@ -456,6 +470,35 @@ export function diffMarkdown(d: GraphDiff, title = `Release diff: ${d.target} ${
   list('Actions that now lead elsewhere', d.edgesRetargeted.map((e) => `${eb(e)} (${e.oldTo ?? 'nowhere'} → ${e.to ?? 'nowhere'})`));
   list('New dead ends', d.deadEndsAdded.map(screen));
   list('Dead ends gone', d.deadEndsRemoved.map(screen));
+  pixelsMarkdown(d, L, table, screen);
   if (isEmpty(d)) L.push('No changes.', '');
   return L.join('\n');
+}
+
+/** The "Looks different" section: pixel change from the stored screenshots. Report only, never a gate. */
+function pixelsMarkdown(
+  d: GraphDiff,
+  L: string[],
+  table: (h: string, cols: string[], rows: string[][]) => void,
+  screen: (s: { route: string; title: string }) => string,
+): void {
+  const p = d.pixels;
+  if (!p) return;
+  const scope = p.scope === 'all' ? 'every screen in both snapshots' : 'the screens listed as more complex or simpler';
+  if (p.notComparable) {
+    L.push(`### Looks different`, '', `Screenshots not comparable: ${md(p.notComparable)}. No screen is counted as changed.`, '');
+    return;
+  }
+  const diff = looksDifferent(d);
+  const rest = p.screens.filter((s) => s.status === 'not-comparable' || s.status === 'no-image');
+  const same = p.screens.filter((s) => s.status === 'same').length;
+  if (!p.screens.length) {
+    L.push(`Looks different: no screens to compare (${scope}).`, '');
+    return;
+  }
+  const cell = (s: PixelScreen): string => (s.status === 'resized' ? `resized (${md(s.note ?? '')})` : `${s.percent}% (${s.changedPixels} px)`);
+  table('Looks different', ['screen', 'changed pixels', 'diff image'], diff.map((s) => [screen(s), cell(s), s.diffImage ? code(s.diffImage) : '—']));
+  if (diff.length || rest.length) L.push(`Pixels compared on ${scope}: ${diff.length} look different, ${same} the same. Not in the score and not a gate.`, '');
+  else L.push(`Looks different: none (${same} compared on ${scope}).`, '');
+  table('Screenshots not compared', ['screen', 'why'], rest.map((s) => [screen(s), md(s.note ?? s.status)]));
 }

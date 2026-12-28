@@ -28,10 +28,14 @@ export const MOTION_EDGES_FILE = 'motion-edges.json';
 export const MOTION_EDGES_SCHEMA = 1;
 export const MOTION_EDGES_KIND = 'ariadne-quality-motion-edges';
 
-/** The motion checks of D22 (design discussion 3.5). `motion-flight` comes from crawl observation (Q6). */
+/**
+ * The motion checks of D22 (design discussion 3.5). `motion-flight` comes from crawl observation (Q6).
+ * `motion-transition-all` (PANT-3585) flags a hover or focus control whose computed `transition-property`
+ * is `all`; its source is the Vercel Web Interface Guidelines (MIT), Animations: "Never `transition: all`."
+ */
 export const MOTION_CHECKS = [
   'motion-reduced-motion', 'motion-autoplay', 'motion-slow', 'motion-far', 'motion-wild', 'motion-snap',
-  'motion-layout', 'motion-no-feedback', 'motion-flight',
+  'motion-layout', 'motion-no-feedback', 'motion-flight', 'motion-transition-all',
 ] as const;
 export type MotionCheckId = (typeof MOTION_CHECKS)[number];
 
@@ -168,6 +172,22 @@ export interface MotionProbe {
   reduce: MotionPhase | null;
   /** Empty when the probe did not move (frames are taken only for probes that moved). */
   frames: MotionFrame[];
+  /**
+   * The control's computed transitions at rest (getComputedStyle `transition-property` paired with
+   * `transition-duration`, the duration list repeated as CSS repeats it), in declared order; read by the same
+   * probe that records declared timing, for `motion-transition-all`. The declared CSSTransitions cannot show
+   * `all`: each names one expanded longhand. `all` is also the initial value, so a control with no transition
+   * computes [{ property: 'all', duration_ms: 0 }]: only `all` with a duration above 0 is a transition on all.
+   * null for `load`, or when the probe did not read it. Added after schema 1 shipped, so absent reads as null.
+   */
+  computed_transitions: ComputedTransition[] | null;
+}
+
+/** One entry of a control's computed transition list. */
+export interface ComputedTransition {
+  /** A CSS property name or `all`, as the browser serialises it. */
+  property: string;
+  duration_ms: number;
 }
 
 export interface MotionFinding {
@@ -514,12 +534,22 @@ function probe(c: Check, v: unknown, field: string): MotionProbe {
       path,
     };
   });
+  const computed_transitions = o.computed_transitions === undefined || o.computed_transitions === null ? null
+    : c.arr(o.computed_transitions, `${field}.computed_transitions`).map((t, i): ComputedTransition => {
+      const tt = c.obj(t, `${field}.computed_transitions[${i}]`);
+      return {
+        property: c.text(tt.property, `${field}.computed_transitions[${i}].property`, 64),
+        duration_ms: c.num(tt.duration_ms, `${field}.computed_transitions[${i}].duration_ms`),
+      };
+    });
+  if (type === 'load' && computed_transitions !== null) c.fail(`${field}.computed_transitions`, 'must be null for a load probe (it has no control)');
   return {
     id, state, type, control, frequency_class,
     enter: c.phase(o.enter, `${field}.enter`, type),
     exit,
     reduce: o.reduce === null ? null : c.phase(o.reduce, `${field}.reduce`, type),
     frames,
+    computed_transitions,
   };
 }
 

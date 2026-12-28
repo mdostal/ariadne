@@ -2034,6 +2034,21 @@ and B-1 to B-7), fixed so a 12-hour unattended signed-in job is not ended early 
 - **No new baselines of our own for pixels or aria.** Playwright `toHaveScreenshot` /
   `toMatchAriaSnapshot` and IBM checker baselines stay the wrap option for per-screen detail when a
   release diff points at a screen. Argos is optional. Lost Pixel and Applitools are avoided (D0).
+  - **Amended 2026-12-26 (PANT-3584): pixel change between the two runs' own screenshots.** Every
+    run already stores one screenshot per state (`screens/<stateId>.webp`), so comparing the old
+    run's image of a matched screen with the new run's needs no baseline store, and none is added.
+    `ariadne diff` counts changed pixels with odiff (`odiff-bin`, MIT, SIMD; pixelmatch was the
+    alternative) on the states the diff lists as more complex or simpler (`diff.pixels.scope`
+    `changed`), or on every matched state (`all`). It writes the diff image into the new run's
+    `pixel-diff/` (dir 0700, files 0600) and reports a "Looks different" section in the markdown.
+    It is a report only, like motion (D22): not in the score, the headline, "notable" or
+    `--fail-on-notable`. Masking stays at capture (D8): `screenshots.maskSelectors`,
+    `signature.ignoreSelectors` and the always-masked fields are painted over in both runs' images
+    before they are stored, so clocks and avatars are already masked; a files-only diff cannot
+    resolve selectors and masks nothing itself. Snapshots with a different target, role or
+    viewport, or images of different width or kind (full page vs viewport), are reported as not
+    comparable; a height change on a full-page shot is reported as resized. Playwright and IBM
+    baselines stay the per-screen wrap option as above.
 - **Scheduling is a board ticket per release, run by a Pantheon agent on dragon, never a cron.**
   How flayr announces a release is not settled (no GitHub releases or tags on 2026-12-05). An
   autopilot that opens the ticket is the operator's call; until then the ticket is opened from the
