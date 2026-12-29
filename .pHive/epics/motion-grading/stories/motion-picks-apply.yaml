@@ -24,22 +24,28 @@ metric:
   owner: tester
 description: >-
   Revised in rev 4.1. `ariadne motion apply <motion-picks.json> --out <dir>` writes a patch for a person to apply; it never
-  pushes and never edits another repository. The patch holds one motion stylesheet and script built from the catalogue for
-  each pick (solid-buttons, outline-buttons, images-viewer and so on), the class map for the selectors the offer found, a
+  pushes and never edits another repository. The patch holds one motion stylesheet and script built from the public catalogue
+  for each public pick (a private motion-transitions pick is written only as the package import and class names, never its
+  code, D24) (solid-buttons, outline-buttons, images-viewer and so on), the class map for the selectors the offer found, a
   reduced-motion block, a copy of the budget guard with each outsideBudget pick listed as a named preference (role, date,
   the panel's view), and a change-log note of whose pick each effect was. Checks before writing: the guard copy passes on
-  the patch's CSS. Given a build of the patched site, it re-runs ariadne judge (and, once S2 has landed, ariadne motion) and
-  reports before and after.
+  the patch's CSS. `apply --check <url>` loads a build of the patched site in headless Chromium (GETs only) and, for each
+  pick, confirms the class is on the sampled elements, the computed transition matches the option's spec, the reduced-motion
+  end state holds with nothing over 1 ms, a hover has its focus twin, and nothing outside the element's container moves; motion
+  measures from S2 join when motion.json exists.
 acceptance_criteria:
 - >-
   Given picks for solid-buttons, cards and images-viewer, when apply runs, then the patch holds one stylesheet and script,
-  the class map, a reduced-motion block and the guard copy, and nothing else
+  the class map, a reduced-motion block, the guard copy and the change-log note, and nothing else
+- >-
+  Given a private motion-transitions pick, when apply runs, then the patch holds its import line and class names and none
+  of its code
 - >-
   Given an outsideBudget pick, when the guard copy is written, then it names that pick as a preference with the panel's view
   and passes on the patch's CSS
 - >-
-  Given a build of the patched site, when apply --check runs, then the judge's before and after are reported side by side;
-  motion measures are included only when motion.json exists
+  Given the patched /v2/motion lab build, when apply --check runs, then each pick is reported present with its measured transition,
+  and no reduced-motion, focus or layout failure is reported
 steps:
 - id: research
   description: >-

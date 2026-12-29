@@ -31,7 +31,8 @@ description: >-
   rows-lists. Ideas to start from: skeleton shimmer and handoff, button-to-progress (public build), determinate bar, navigation
   line, pulse without a spinner; row insert, delete collapse, drag lift, first-paint stagger only, swipe reveal. Every option
   keeps the accessibility floor: a reduced-motion end state, a focus twin for every hover, a touch path (a tap leaves no stuck
-  hover), no layout shift (sibling boxes measured before and after the demo are equal). Its budget label is honest against
+  hover), no layout shift outside the demo's own container (boxes of elements outside it measured before and after are equal;
+  an option with layout "changes" may resize its container, never anything outside it). Its budget label is honest against
   motion-kit/budget.json. It cites what it took from where (motion-vocabulary, Emil Kowalski's skills (MIT), Vercel's interface
   guidelines (MIT)). Never copy code or text from dostal-tools-internal or from non-MIT sources. Spread liveliness: in each
   kind at least three calm options and at least one lively and one playful. Commit only the story's own source files; do not

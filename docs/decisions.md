@@ -2196,10 +2196,15 @@ motion pieces on any product, with new options where a kind has few. Plan: desig
 - **Contracts.** Q7 `motion-picks.json` (kind `ariadne-motion-picks`) and Q8 `motion-offer.json` (kind
   `ariadne-motion-offer`), schema 1, strict readers, in `src/motion/`. An out-of-budget pick is marked
   `outsideBudget`; it becomes a named preference only when `motion-human-preference` (S6) lands. Until then D22's
-  "there are no preferences" holds.
+  "there are no preferences" holds. `ariadne motion apply` writes public catalogue code only; a private pick is
+  written as its package import and class names, never its code.
 - **The offer does not wait for S2 to S6.** It needs a snapshot and the pinned catalogue. Motion measures
   (`motion.json`) and the panel are shown when present. Kinds the stored graph cannot show (cards, thumbnails,
-  images, reveals, theme, toasts) are offered when the person names them.
+  images, reveals, theme, toasts) are offered when the person names them. The live-only detectors (odometer, toast
+  stack, checkmark draw, avatar fan) reach people through `motion-audit --url` in dostal-tools-internal; `ariadne
+  judge` reads stored data and does not see them until it gains a live mode.
+- **The house budget is the strict one.** The catalogue's labels use Ariadne's UI guard limits (320 ms, 4 px, no
+  keyframes). motion-vocabulary keeps its wider advice for marketing pages and marks the difference.
 - **The offer page's demos run outside the guarded UI.** The review UI's own chrome stays inside the UI motion
   guard. The demos play in a sandboxed frame served by a route outside `ui/` from the pinned catalogue, with one
   named exception in `test/ui-guard-exceptions.ts`.

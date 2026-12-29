@@ -16,7 +16,7 @@ Scale: medium (design discussion rev 2, §8). This plan combines the horizontal 
 | Dev tooling | SimMan fit spike; motion panel on the user's own key and limit, with their own judges or command | motion-panel-simman-fit, motion-panel |
 | Calibration and docs | Re-measure at the pass commits, report, docs, public skills | motion-calibration-corpus, motion-docs-skill |
 | Preferences (rev 3) | Named owner picks beside the panel's view; accessibility never a preference | motion-human-preference |
-| Catalogue (dostal-tools) | At least ten options per kind across twelve kinds, tested | motion-option-catalogue |
+| Catalogue (dostal-tools) | At least ten options for each of fifteen core kinds (rev 4.1), tested | motion-option-catalogue and the S9 catalogue stories |
 | Offer and apply (rev 3) | `ariadne motion offer` (option sets, live demos, picks, house defaults), `ariadne motion apply` (a patch) | motion-options-offer, motion-picks-apply |
 
 ## Vertical slices

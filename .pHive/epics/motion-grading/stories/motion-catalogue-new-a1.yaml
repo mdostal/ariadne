@@ -31,11 +31,13 @@ description: >-
   tabs-navigation. Ideas to start from: underline draw from left, from centre and from the pointer side, thread underline,
   colour-only tint, arrow nudge; tab indicator slide, pill glide (public build), fade swap, active underline grow, sticky
   nav shadow on scroll. Every option keeps the accessibility floor: a reduced-motion end state, a focus twin for every hover,
-  a touch path (a tap leaves no stuck hover), no layout shift (sibling boxes measured before and after the demo are equal).
-  Its budget label is honest against motion-kit/budget.json. It cites what it took from where (motion-vocabulary, Emil Kowalski's
-  skills (MIT), Vercel's interface guidelines (MIT)). Never copy code or text from dostal-tools-internal or from non-MIT sources.
-  Spread liveliness: in each kind at least three calm options and at least one lively and one playful. Commit only the story's
-  own source files; do not commit catalogue.json or catalogue.html (built at release). Write what was built and why into motion-kit/catalogue/new/motion-catalogue-new-a1.md.
+  a touch path (a tap leaves no stuck hover), no layout shift outside the demo's own container (boxes of elements outside
+  it measured before and after are equal; an option with layout "changes" may resize its container, never anything outside
+  it). Its budget label is honest against motion-kit/budget.json. It cites what it took from where (motion-vocabulary, Emil
+  Kowalski's skills (MIT), Vercel's interface guidelines (MIT)). Never copy code or text from dostal-tools-internal or from
+  non-MIT sources. Spread liveliness: in each kind at least three calm options and at least one lively and one playful. Commit
+  only the story's own source files; do not commit catalogue.json or catalogue.html (built at release). Write what was built
+  and why into motion-kit/catalogue/new/motion-catalogue-new-a1.md.
 acceptance_criteria:
 - >-
   Given each of the story's kinds, when `node motion-kit/catalogue/validate.mjs --min-per-kind 10 --kinds <its kinds>` runs,

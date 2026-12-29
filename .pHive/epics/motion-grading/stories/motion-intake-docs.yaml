@@ -17,16 +17,17 @@ metric:
     Documentation.
 description: >-
   PR #16 is already merged (5146d8b). One PR per repo. dostal-tools: skills/motion-vocabulary (point to motion-kit/catalogue,
-  reconcile its budget lines with budget.json), skills/ariadne-ui-overhaul (step 2 runs ariadne judge and ariadne motion offer
-  instead of hand-built options pages; the CTA check names the judge part), REGISTRY.yaml. dostal-tools-internal: skills/web-ui/motion-transitions
-  (the public catalogue holds the option sets; this package holds the reel ten plus press feedback, eleven private transitions),
-  skills/web-ui/cta-check, REGISTRY.yaml entries for both tools. Ariadne: CHANGELOG.md and README's feature list. Nothing
-  is copied from the vendor skills.
+  name budget.json as the house budget behind the labels and keep its wider marketing advice marked as such), skills/ariadne-ui-overhaul
+  (step 2 runs ariadne judge and ariadne motion offer instead of hand-built options pages; the CTA check names the judge part),
+  REGISTRY.yaml. dostal-tools-internal: skills/web-ui/motion-transitions (the public catalogue holds the option sets; this
+  package holds the reel ten plus press feedback, eleven private transitions), skills/web-ui/cta-check, REGISTRY.yaml entries
+  for both tools. Ariadne: CHANGELOG.md and README's feature list. Nothing is copied from the vendor skills.
 acceptance_criteria:
 - >-
   Given the three skills, when read, then each names the catalogue path, ariadne motion offer and ariadne judge's CTA part
 - >-
-  Given motion-vocabulary, when read, then its budget lines equal budget.json
+  Given motion-vocabulary, when read, then it names budget.json as the house budget the catalogue labels use and says where
+  its wider advice for marketing pages differs
 - >-
   Given both REGISTRY.yaml files, when the repo tests run, then they pass
 steps:
@@ -77,7 +78,7 @@ context:
     purpose: Catalogue pointer, budget lines
 cross_cutting:
 - concern: documentation
-  action: motion-kit/README.md and docs/motion.md where the story changes behaviour
+  action: motion-kit/catalogue/README.md (dostal-tools) or docs/motion-offer.md (Ariadne) where the story changes behaviour
 references:
 - path: .pHive/epics/motion-grading/docs/design-discussion.md
   relevant_excerpt: >-

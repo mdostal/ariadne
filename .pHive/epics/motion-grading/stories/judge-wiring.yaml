@@ -24,11 +24,12 @@ metric:
     Wiring and a pin; correctness is the tests, not a moving number.
 description: >-
   Bump configs/dostal-tools.json to the commit that has both. In tools-judge.json (J1, schema stays 1, added optional fields):
-  catalogueKind on each motion Option; a cta part { status, reason?, screens?: [ { state, path, actions: [ { name, hint }
-  ] } ] } from the CTA tool, under J1's privacy rules; with no checkout the part is skipped with the reason, as the others
-  are. parseJudge accepts old files without cta. --no-cta. ariadne summarize adds 'Calls to action (suggestions)' after Motion
-  options and, when measures.json is present, cites its primary-actions counts (PANT-3229) instead of re-measuring. Update
-  docs/judge.md (three tools, J1). Name the real-package test and run it with ARIADNE_DOSTAL_TOOLS_DIR.
+  catalogueKind on each motion Option; a cta part (the tool run in graph mode, with --primary built from contrast.json's ActionFill
+  when it exists) { status, reason?, screens?: [ { state, path, actions: [ { name, hint } ] } ] } from the CTA tool, under
+  J1's privacy rules; with no checkout the part is skipped with the reason, as the others are. parseJudge accepts old files
+  without cta. --no-cta. ariadne summarize adds 'Calls to action (suggestions)' after Motion options and, when measures.json
+  is present, cites its primary-actions counts (PANT-3229) instead of re-measuring. Update docs/judge.md (three tools, J1).
+  Name the real-package test and run it with ARIADNE_DOSTAL_TOOLS_DIR.
 acceptance_criteria:
 - >-
   Given the new pin and a checkout at it, when ariadne judge runs on the judge fixture, then tools-judge.json has dostal_tools.pinned

@@ -25,9 +25,11 @@ metric:
 description: >-
   configs/motion-catalogue.json (repo, tag, commit); scripts/motion-catalogue.sh fetches the catalogue directory into <ARIADNE_HOME>/deps/motion-catalogue/<commit>;
   a vendored copy of catalogue.json and budget.json in test/fixtures for tests (public, MIT, with its notice in THIRD_PARTY_NOTICES.md).
-  A test that budget.json equals the limits in test/ui-motion-guard.test.ts, and that running motionBudget over every option's
-  CSS trips exactly the rules its budget.trips names. src/motion/catalogue.ts: a strict reader (kind dostal-motion-catalogue,
-  schema 1).
+  Refactor motionBudget (test/ui-motion-guard.test.ts) to return { rule, message } items with rule ids equal to budget.json's,
+  and export its limits; Ariadne's own guard keeps its messages and its MOTION_PREFERENCES. A test that budget.json equals
+  those limits, and that motionBudget with no preferences, over each option's CSS joined with the catalogue's shared reduced-motion
+  block (catalogue.css), trips exactly the rule ids its budget.trips names. src/motion/catalogue.ts: a strict reader (kind
+  dostal-motion-catalogue, schema 1).
 acceptance_criteria:
 - >-
   Given the vendored catalogue, when the reader loads it, then it is accepted; another kind or schema is refused
@@ -86,7 +88,7 @@ context:
     purpose: Reader style (Q5, Q6)
 cross_cutting:
 - concern: documentation
-  action: motion-kit/README.md and docs/motion.md where the story changes behaviour
+  action: motion-kit/catalogue/README.md (dostal-tools) or docs/motion-offer.md (Ariadne) where the story changes behaviour
 references:
 - path: .pHive/epics/motion-grading/docs/design-discussion.md
   relevant_excerpt: >-

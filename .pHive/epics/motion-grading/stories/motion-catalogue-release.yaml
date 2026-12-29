@@ -28,9 +28,9 @@ metric:
   verify_at: test
   owner: tester
 description: >-
-  After the six content stories merge: file each hand-off (catalogue/harvest/handoff*.json) into the right kind as a harvest
-  entry or merge it into an existing option; set validate's default --min-per-kind to 10 for the core kinds; build catalogue.json
-  and catalogue.html into motion-kit/ and the Pages copy in docs/motion-kit/; tag motion-catalogue-v1.
+  After the six content stories merge: file each hand-off (catalogue/harvest/handoff-a.json and handoff-b.json) into the right
+  kind as a harvest entry or merge it into an existing option; set validate's default --min-per-kind to 10 for the core kinds;
+  build catalogue.json and catalogue.html into motion-kit/ and the Pages copy in docs/motion-kit/; tag motion-catalogue-v1.
 acceptance_criteria:
 - >-
   Given the merged sources, when validate runs with its defaults, then all fifteen core kinds have at least ten options with
@@ -87,7 +87,7 @@ context:
     purpose: The Pages copy
 cross_cutting:
 - concern: documentation
-  action: motion-kit/README.md and docs/motion.md where the story changes behaviour
+  action: motion-kit/catalogue/README.md (dostal-tools) or docs/motion-offer.md (Ariadne) where the story changes behaviour
 references:
 - path: .pHive/epics/motion-grading/docs/design-discussion.md
   relevant_excerpt: >-
