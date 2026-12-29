@@ -12,6 +12,7 @@ parallel_allowed: true
 parallel_rationale: bounded-slice
 files_to_modify:
 - motion-kit/catalogue/new/{toasts-notices,toggles-switches,search}.{json,css,js}
+- motion-kit/catalogue/new/demo/{toasts-notices,toggles-switches,search}-*
 - motion-kit/catalogue/new/motion-catalogue-new-b2.md
 metric:
   applies: true
@@ -35,8 +36,10 @@ description: >-
   an option with layout "changes" may resize its container, never anything outside it). Its budget label is honest against
   motion-kit/budget.json. It cites what it took from where (motion-vocabulary, Emil Kowalski's skills (MIT), Vercel's interface
   guidelines (MIT)). Never copy code or text from dostal-tools-internal or from non-MIT sources. Spread liveliness: in each
-  kind at least three calm options and at least one lively and one playful. Commit only the story's own source files; do not
-  commit catalogue.json or catalogue.html (built at release). Write what was built and why into motion-kit/catalogue/new/motion-catalogue-new-b2.md.
+  kind at least three calm options and at least one lively and one playful. A demo picture goes in motion-kit/catalogue/<tier>/demo/
+  with a name that starts with its kind (cards-harbour.svg), so two lanes never pick the same file name; neutral, no site's
+  brand. Commit only the story's own source files; do not commit catalogue.json or catalogue.html (built at release). Write
+  what was built and why into motion-kit/catalogue/new/motion-catalogue-new-b2.md.
 acceptance_criteria:
 - >-
   Given each of the story's kinds, when `node motion-kit/catalogue/validate.mjs --min-per-kind 10 --kinds <its kinds>` runs,

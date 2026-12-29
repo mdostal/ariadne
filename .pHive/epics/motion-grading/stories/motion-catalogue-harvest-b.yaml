@@ -13,6 +13,7 @@ parallel_allowed: true
 parallel_rationale: bounded-slice
 files_to_modify:
 - motion-kit/catalogue/harvest/{page-changes,images-viewer,theme-switch,scroll-reveals}.{json,css,js}
+- motion-kit/catalogue/harvest/demo/{page-changes,images-viewer,theme-switch,scroll-reveals}-*
 - motion-kit/catalogue/harvest/report-motion-catalogue-harvest-b.md
 - motion-kit/catalogue/harvest/handoff-b.json
 - motion-kit/catalogue/harvest/history-b.json
@@ -50,8 +51,9 @@ description: >-
   its container, never anything outside it). Its budget label is honest against motion-kit/budget.json. It cites what it took
   from where (motion-vocabulary, Emil Kowalski's skills (MIT), Vercel's interface guidelines (MIT)). Never copy code or text
   from dostal-tools-internal or from non-MIT sources. Spread liveliness: in each kind at least three calm options and at least
-  one lively and one playful. Commit only the story's own source files; do not commit catalogue.json or catalogue.html (built
-  at release).
+  one lively and one playful. A demo picture goes in motion-kit/catalogue/<tier>/demo/ with a name that starts with its kind
+  (cards-harbour.svg), so two lanes never pick the same file name; neutral, no site's brand. Commit only the story's own source
+  files; do not commit catalogue.json or catalogue.html (built at release).
 acceptance_criteria:
 - >-
   Given the source pages, when the harvest runs, then every radio for its kinds is in exactly one bucket of motion-kit/catalogue/harvest/report-motion-catalogue-harvest-b.md

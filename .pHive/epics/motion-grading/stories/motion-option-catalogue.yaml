@@ -3,7 +3,7 @@ epic: motion-grading
 title: >-
   The catalogue format: source layout, budget.json, validator, build script, browser test, catalogue.html; seeded with the
   kit's own pieces
-status: backlog
+status: done
 complexity: medium
 methodology: bdd
 slice: S8

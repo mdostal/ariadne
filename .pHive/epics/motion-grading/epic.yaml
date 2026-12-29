@@ -223,7 +223,7 @@ stories:
     The catalogue format: source layout, budget.json, validator, build script, browser test, catalogue.html; seeded with the kit's own pieces
   slice: S8
   complexity: medium
-  status: backlog
+  status: done  # dostal-tools PR #21, merge efcff92 (2026-12-28)
   depends_on: []
 - id: motion-catalogue-harvest-a
   title: >-
