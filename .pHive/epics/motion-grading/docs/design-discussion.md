@@ -1,4 +1,4 @@
-# Design Discussion: motion-grading (rev 3: rev 2 after grill round 1, plus the owner decision of 2026-12-19)
+# Design Discussion: motion-grading (rev 4: rev 3 plus the dostal-tools intake of 2026-12-28, §3.12)
 
 Inputs:
 - the research brief (`docs/research-brief.md`);
@@ -293,6 +293,56 @@ When a site feels flat or asks for a motion improvement, Ariadne offers choices 
   It then reports before and after measures. It never pushes or edits another repository. Story: `motion-picks-apply`.
 
 The 2026-12-19 options page (`/pantheon/scratch/ariadne/motion-passes/options/`) is the prototype: sections, live demos, ratings, pick and note per set.
+
+### 3.12 Intake from dostal-tools, 2026-12-28 (rev 4)
+
+The owner asked (2026-12-28) to pull in the new motion and UI-judging work in dostal-tools, so Ariadne can suggest
+good motion pieces on any product, and to plan, build and ship it. What is there:
+
+| Source | Repo (visibility) | What it gives Ariadne |
+|---|---|---|
+| `@dostal/motion-transitions` 0.1.4: the ten reel transitions plus press feedback, `detectors.json` (21 catalogue entries, 15 with detectors) | dostal-tools-internal (private) | Already used by `ariadne judge` (D23), pinned at 0d9bfc4 (0.1.1). Six entries have no detector: odometer, toast stack, checkmark draw, swipe actions, avatar fan, text decode. |
+| motion-kit: the 10 other named transitions and the page pieces (bounce, fill sweep, spring zoom, scroll peek, title morph, thread edge and underline, door, navigation line, image viewer) | dostal-tools (public) | Built and tested demos, no catalogue file yet. |
+| motion-vocabulary skill: budget, library choices, "people choose; the panel advises" | dostal-tools (public) | The rules the catalogue labels follow. |
+| PR #16 (open, docs only): reference shelves, CTA check, seven UI/UX laws mapped to Ariadne measures | dostal-tools (public) | The CTA check is not in Ariadne; the laws are (PANT-3229). |
+| The options pages of 2026-12-19 (Ariadne, 25 options) and 2026-12-22 (tools hub 34, audit 39, mdostal.com 52 motion options), each with panel scores and the owner's picks | scratch, picks artifact | About 150 built option demos in 8 kinds, plus the record of what people picked and what the panel said. |
+| ui-qa-oss, impact-choreography, vendor motion skills | dostal-tools-internal | Nothing new to build: Ariadne already covers pixel diff and axe; impact choreography is for video; the vendor skills are third-party and may not be copied into a public repo. |
+
+What changes:
+
+- **One public catalogue, fed by everything above.** `motion-kit/catalogue/` in public dostal-tools: one JSON
+  file per kind plus its demo CSS, built into `catalogue.json` (kind `dostal-motion-catalogue`, schema 1) and shown
+  on `catalogue.html`. Fifteen kinds: cards, solid buttons, outline buttons, text links, images and the viewer,
+  page changes, thumbnails, scroll reveals, theme switch, loading and progress, rows and lists, tabs and
+  navigation, dialogs and menus, form feedback, toasts and notices. (Rev 3 said twelve; buttons split into solid
+  and outline as on every options page, and reveals and theme switch were asked about on real sites.)
+- **Each kind has at least ten options with a public demo.** The harvest gives most of them for the first eight
+  kinds; the other seven need new options. Those are the "new ones" the owner asked for.
+- **Private transitions are named, never copied.** An entry may point to `@dostal/motion-transitions` (`source:
+  motion-transitions`). It carries the name, spec and when/when-not, and no code. Its demo shows only where the
+  private package is present (as `ariadne judge` does). Such entries do not count toward the ten.
+- **History travels with each option.** `history[]`: where it was offered (site, date), the panel's mean and
+  flags, and whether a person picked it. `houseDefault` marks the option the owner keeps picking across sites.
+  The offer ranks with these: house default first, then options people picked, then the panel's scores, then
+  liveliness. The panel's history ranks; it never removes an option.
+- **The offer no longer waits for slices S2 to S6.** `ariadne motion offer` needs only a snapshot and the pinned
+  catalogue. Motion measures (`motion.json`) and the panel are shown when present and skipped when not. An
+  out-of-budget pick is written to `preferences.yaml` in the S6 format; S6's strict reader validates it later.
+- **The judge feeds the offer.** `ariadne judge`'s motion options (per control, from the private detectors) carry
+  the catalogue kind, so the offer can say "spotted here: 3 destructive buttons" beside the dialogs-and-menus or
+  form-feedback set.
+- **Detectors for the six.** In dostal-tools-internal, released as motion-transitions 0.1.5; Ariadne bumps its pin.
+- **CTA check in the judge.** Generic labels ("Learn more", "Click here", "Submit", repeated "Get started") with a
+  rewrite hint toward the outcome, and more than one primary-styled action per screen. Advice, like the motion
+  options; never a finding of `ariadne check`.
+- **Docs.** PR #16 is reviewed and merged. motion-vocabulary, ariadne-ui-overhaul and motion-transitions' skill
+  point to the catalogue, the offer and apply. D24 records the catalogue and the re-slice.
+
+Stories (slice S9 and a revised S8): `motion-option-catalogue` (schema, validator, page; revised),
+`motion-catalogue-harvest`, `motion-catalogue-new-a`, `motion-catalogue-new-b`, `motion-detectors-gap`,
+`judge-pin-and-kinds`, `judge-cta-check`, `motion-options-offer` (revised), `motion-picks-apply`,
+`motion-intake-docs`. Task tracking: Multica was unreachable on 2026-12-28 (hermes-multica connection closed), so
+the stories here are the record.
 
 ## 4. What Could Go Wrong
 

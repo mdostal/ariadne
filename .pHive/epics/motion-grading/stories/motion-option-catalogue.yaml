@@ -1,22 +1,20 @@
 id: motion-option-catalogue
 epic: motion-grading
 title: >-
-  A catalogue of motion options in the dostal-tools motion kit: at least ten per kind across twelve kinds, each
-  built, tested and described
+  The catalogue format: motion-kit/catalogue/ (one file per kind), its validator, the built catalogue.json and catalogue.html,
+  seeded with the kit's own built pieces
 status: backlog
-complexity: high
+complexity: medium
 methodology: bdd
 slice: S8
 depends_on: []
-parallel_allowed: true
-parallel_rationale: bounded-slice
 metric:
   applies: true
-  name: motion.catalogue.options_per_kind
+  name: motion.catalogue.valid_options
   direction: up
-  unit: options (minimum over kinds)
-  baseline: 5
-  target: at least 10 for each of 12 kinds
+  unit: options
+  baseline: 0
+  target: every kit export catalogued; validator green
   window: story test step
   source:
     kind: test
@@ -24,95 +22,101 @@ metric:
   verify_at: test
   owner: tester
 description: >-
-  Design discussion 3.11. In dostal-tools motion-kit (public, MIT) add catalogue.json and the code behind it: options
-  for cards, buttons, text links, images and the viewer, page changes, thumbnails, loading and progress, rows and
-  lists, tabs and navigation, dialogs and menus, form feedback, and toasts and notices. Each option has an id, kind,
-  name, what the user sees, spec (duration, easing, travel, scale), liveliness (calm, lively or playful), budget
-  fit (inside the default budget, or outside it and which check it trips), its reduced-motion behaviour, the class
-  or call, and a live demo on catalogue.html. Seeds: the 25 options of the 2026-12-19 options page and the kit's
-  built pieces (bounce, fill sweep, spring zoom, scroll peek, title morph, thread edge, door, navigation line).
-  Every option keeps the accessibility floor (a reduced-motion end state, a focus twin for every hover, a touch
-  path, no layout shift), proven by the kit's tests. Ariadne pins a copy.
+  Revised in rev 4 (was: the whole catalogue in one story). In public dostal-tools, add motion-kit/catalogue/<kind>.json and
+  <kind>.css for the fifteen kinds (cards, solid-buttons, outline-buttons, text-links, images-viewer, page-changes, thumbnails,
+  scroll-reveals, theme-switch, loading-progress, rows-lists, tabs-navigation, dialogs-menus, form-feedback, toasts-notices),
+  scripts that build catalogue.json and catalogue.html from them, and a validator test. catalogue.json: { schema: 1, kind:
+  'dostal-motion-catalogue', version, kinds: [ { id, name, sample } ], options: [ Option ] }. Option: { id, kind, name, sees
+  (what the user sees), spec: { durationMs, easing, travelPx, scale: [min,max] | null, properties: [] }, liveliness: calm
+  | lively | playful, budget: { fits: bool, trips: [check ids] }, reducedMotion (what shows instead), hoverTwin? (focus-visible
+  twin of a hover), touch (what a tap does), source: motion-kit | motion-transitions, use: { css?, js?, react? }, demo (selector
+  on catalogue.html) | null, history: [ { site, date, offeredAs?, panelMean?, flags?, picked: bool, pickedBy? } ], houseDefault:
+  bool, sources: [ { title, url, licence, took } ] }. Seed it with what the kit already builds (the ten named transitions
+  and the page pieces: bounce, fill sweep, spring zoom, scroll peek, title morph, thread edge and underline, door, lift and
+  label, navigation line, image viewer) and with reference entries (source motion-transitions, no code, no public demo) for
+  the eleven in @dostal/motion-transitions. The validator does not yet require ten per kind (the harvest and the two new-kind
+  stories fill them); it has a --min-per-kind flag, default 0, that the last of those stories turns on at 10. catalogue.html
+  shows every option live with its spec, liveliness, budget fit and reduced-motion end state, grouped by kind, and passes
+  the kit's existing accessibility tests.
 acceptance_criteria:
 - >-
-  Given catalogue.json, when validated, then each of the twelve kinds has at least ten options and every option
-  has every field
+  Given a kind file with an option missing a required field, when the validator runs, then it fails and names the option and
+  the field
 - >-
-  Given any option, when its demo runs under reduced motion, then nothing runs and its end state is shown
+  Given two options with the same id, when catalogue.json is built, then the build fails
 - >-
-  Given any hover option, when its demo is tapped on a touch device, then nothing stays in a hover state and its
-  focus twin shows on Tab
+  Given an option with source motion-transitions, when validated, then it must have no use.css/use.js code and demo null,
+  and it does not count toward --min-per-kind
 - >-
-  Given an option marked outside the budget, when Ariadne's motionBudget checks its CSS, then the named check trips,
-  so the label is true; an option marked inside trips none
+  Given any option with a demo, when catalogue.html runs under reduced motion, then nothing animates and its end state is
+  shown
+- >-
+  Given any hover option, when the page is driven by keyboard, then its focus twin shows on Tab; on a touch emulation a tap
+  leaves no stuck hover
+- >-
+  Given the seeded catalogue, when built, then every piece the kit already exports appears in exactly one kind
 steps:
 - id: research
   description: >-
-    Re-read the design discussion (rev 2) sections this story names and re-pin every cited line number on the current
-    dev.
+    Read the sources this story names and re-pin every cited line on the current base.
   agent: researcher
 - id: behavior-spec
   description: >-
-    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code.
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
   agent: tester
   depends_on:
   - research
+- id: ui-design
+  description: >-
+    Wireframe the page; it must pass Ariadne's UI motion guard and the accessibility floor.
+  agent: ui-designer
+  depends_on:
+  - behavior-spec
 - id: implement
   description: Implement to satisfy the behavior spec.
   agent: developer
   depends_on:
-  - behavior-spec
+  - ui-design
 - id: test
-  description: Derive node:test cases from the spec; run them and the guards through scripts/env.sh.
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
   agent: tester
   depends_on:
   - implement
 - id: review
-  description: Review the implementation, spec and tests against D22 and the cross-cutting concerns.
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
   agent: reviewer
   depends_on:
   - test
 - id: integrate
-  description: Commit and push to the epic branch.
+  description: Commit, push, open the PR to the repo's working branch.
   agent: developer
   depends_on:
   - review
 context:
-  codebase: /pantheon/code/dostal-tools
-  base: dev after feat/motion-passes merges
+  codebase: /pantheon/code/dostal-tools (public, MIT)
+  base: main (dostal-tools has no dev branch; PRs target main)
+  worktree: /pantheon/code/worktrees/dostal-tools/<branch>
   tech_stack:
-    language: TypeScript
-    runtime: Node 24
-    browser: Playwright Chromium (CDP)
-    ui: Next.js review UI under ui/
+    language: plain ES modules + CSS
+    tests: node --test motion-kit/test, pytest tests
   key_files:
-  - path: /pantheon/code/dostal-tools/motion-kit
-    purpose: 'The kit: pieces, demo page and Playwright tests'
-  - path: /pantheon/scratch/ariadne/motion-passes/options/options.js
-    purpose: The 25 option demos of 2026-12-19 (springLinear, flip, the nav demos)
-  - path: /pantheon/code/dostal-tools/skills/motion-vocabulary/SKILL.md
-    purpose: '"People choose; the panel advises" and the page-pieces table'
-files_to_modify:
-- file: motion-kit/catalogue.json
-  change: see description
-- file: motion-kit/motion-kit.js
-  change: see description
-- file: motion-kit/motion-kit.css
-  change: see description
-- file: motion-kit/catalogue.html
-  change: see description
-- file: motion-kit/test/catalogue.test.mjs
-  change: see description
+  - path: motion-kit/motion-kit.js
+    purpose: The built pieces the seed entries point to
+  - path: motion-kit/test/motion-kit.test.mjs
+    purpose: Existing test style and the accessibility checks to reuse
+  - path: skills/motion-vocabulary/SKILL.md
+    purpose: The motion budget and liveliness words the labels use
+  - path: dostal-tools-internal packages/motion-transitions/detectors.json
+    purpose: Names, specs and when/when-not of the private transitions (copy text only)
 cross_cutting:
 - concern: documentation
-  action: 'motion-vocabulary gains the catalogue: kinds, liveliness, when to offer which'
-- concern: public-vs-internal
-  action: The catalogue is public (dostal-tools); nothing Ariadne-internal in it
+  action: motion-kit/README.md and docs/motion.md where the story changes behaviour
 references:
 - path: .pHive/epics/motion-grading/docs/design-discussion.md
   relevant_excerpt: >-
-    Decision D22: motion grading (beta). Off by default, labelled beta, outside the complexity score and outside
-    ariadne check findings, triage and gates while in beta. Deterministic; the motion panel is advisory and never
-    sets a check.
-- path: .pHive/epics/motion-grading/docs/vertical-plan.md
-  relevant_excerpt: Slice S8; depends_on []
+    Section 3.12 (rev 4, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/, fifteen kinds, at least
+    ten options with a public demo per kind, private transitions named never copied, history and houseDefault per option,
+    the offer no longer waits for S2-S6, the judge feeds the offer.

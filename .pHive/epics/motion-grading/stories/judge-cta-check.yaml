@@ -1,0 +1,113 @@
+id: judge-cta-check
+epic: motion-grading
+title: >-
+  ariadne judge: a CTA part that flags generic action labels with an outcome rewrite hint and screens with more than one primary
+  action
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S9
+depends_on: []
+parallel_allowed: true
+parallel_rationale: bounded-slice
+files_to_modify:
+- src/judge/cta.ts
+- src/judge/cli.ts
+- src/judge/tools-judge.ts
+- src/judge/usage.ts
+- docs/judge.md
+- test/judge-cta.test.ts
+- test/fixtures/judge-cta/**
+metric:
+  applies: true
+  name: judge.cta.fixture_recall
+  direction: up
+  unit: expected CTA findings found on the fixture
+  baseline: 0
+  target: all, with no false positive on the control screen
+  window: story test step
+  source:
+    kind: test
+    ref: test/judge-cta.test.ts
+  verify_at: test
+  owner: tester
+description: >-
+  From dostal-tools PR #16's CTA check, as Ariadne code (public, ours). From the stored graph only (no browser): actions whose
+  visible name is generic (Learn more, Click here, Read more, Submit, Continue, OK, Go, Get started when it appears more than
+  once on a screen, More, Details), each with a hint to name the outcome ('Learn more' beside 'Pricing' -> 'See pricing');
+  and screens with more than one primary-styled action, where primary comes from the probe's accent/action markers that PANT-3229
+  already records. A cta part in tools-judge.json (optional; schema stays 1) and a 'Calls to action (suggestions)' section
+  in ariadne summarize after Motion options. Advice, not a finding of ariadne check, not scored. Word list and thresholds
+  in config (judge.cta) with these defaults. Privacy rules of J1 apply to every label.
+acceptance_criteria:
+- >-
+  Given the CTA fixture with 'Learn more', 'Click here' and a single 'Get started', when judge runs, then the first two are
+  listed with hints and 'Get started' is not
+- >-
+  Given a screen with two primary-styled actions, when judge runs, then the screen is listed once with both labels
+- >-
+  Given --no-cta, when judge runs, then the cta part is skipped with the reason
+- >-
+  Given a label holding an e-mail address, when written, then it is <redacted> and the file passes the writer's privacy check
+- >-
+  Given ariadne check on the same run, when run, then its findings and exit code are unchanged
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne (public)
+  base: dev
+  worktree: /pantheon/code/worktrees/ariadne/<branch>
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium
+    ui: Next.js review UI under ui/
+    tests: scripts/env.sh npm test; npm run typecheck; npm run lint; npm run build; npm run ui:build if ui/ changes
+  key_files:
+  - path: src/judge/tools-judge.ts
+    purpose: Where parts are assembled and scrubbed
+  - path: src/ui-laws.ts
+    purpose: Accent and action markers (PANT-3229)
+  - path: docs/judge.md
+    purpose: J1
+cross_cutting:
+- concern: documentation
+  action: motion-kit/README.md and docs/motion.md where the story changes behaviour
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/, fifteen kinds, at least
+    ten options with a public demo per kind, private transitions named never copied, history and houseDefault per option,
+    the offer no longer waits for S2-S6, the judge feeds the offer.

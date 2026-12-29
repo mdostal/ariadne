@@ -1,0 +1,87 @@
+id: judge-pin-and-kinds
+epic: motion-grading
+title: >-
+  ariadne judge: pin motion-transitions 0.1.5 and carry each option's catalogue kind into tools-judge.json
+status: backlog
+complexity: low
+methodology: bdd
+slice: S9
+depends_on:
+- motion-detectors-gap
+metric:
+  applies: false
+  justification: >-
+    A pin bump and an optional field; correctness is the tests, not a moving number.
+description: >-
+  Bump configs/dostal-tools.json to the motion-transitions-v0.1.5 commit. Add an optional kind field to each motion Option
+  in tools-judge.json (J1; an added optional field, so schema stays 1) and to the summary table. Run test/judge.test.ts against
+  the real package with ARIADNE_DOSTAL_TOOLS_DIR set, as docs/judge.md says.
+acceptance_criteria:
+- >-
+  Given the new pin and a checkout at it, when ariadne judge runs on the judge fixture, then tools-judge.json has dostal_tools.pinned
+  true and every motion option has a kind
+- >-
+  Given an old tools-judge.json without kind, when read, then it is accepted
+- >-
+  Given the real package test (ARIADNE_DOSTAL_TOOLS_DIR set), when npm test runs, then the last test of test/judge.test.ts
+  passes
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne (public)
+  base: dev
+  worktree: /pantheon/code/worktrees/ariadne/<branch>
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium
+    ui: Next.js review UI under ui/
+    tests: scripts/env.sh npm test; npm run typecheck; npm run lint; npm run build; npm run ui:build if ui/ changes
+  key_files:
+  - path: configs/dostal-tools.json
+    purpose: The pin
+  - path: src/judge/tools-judge.ts
+    purpose: J1 writer
+  - path: docs/judge.md
+    purpose: Contract J1 text
+cross_cutting:
+- concern: documentation
+  action: motion-kit/README.md and docs/motion.md where the story changes behaviour
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/, fifteen kinds, at least
+    ten options with a public demo per kind, private transitions named never copied, history and houseDefault per option,
+    the offer no longer waits for S2-S6, the judge feeds the offer.

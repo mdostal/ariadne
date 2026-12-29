@@ -1,0 +1,103 @@
+id: motion-catalogue-new-a
+epic: motion-grading
+title: >-
+  New options for the interaction kinds: text links, tabs and navigation, dialogs and menus, form feedback (ten each)
+status: backlog
+complexity: high
+methodology: bdd
+slice: S9
+depends_on:
+- motion-option-catalogue
+parallel_allowed: true
+parallel_rationale: bounded-slice
+files_to_modify:
+- motion-kit/catalogue/{text-links,tabs-navigation,dialogs-menus,form-feedback}.{json,css,js}
+metric:
+  applies: true
+  name: motion.catalogue.new_a_kinds_full
+  direction: up
+  unit: kinds with >=10 public options
+  baseline: 0
+  target: 4 of 4
+  window: story test step
+  source:
+    kind: test
+    ref: motion-kit/test/catalogue.test.mjs
+  verify_at: test
+  owner: tester
+description: >-
+  The owner asked for new pieces to suggest. Build at least ten options with a public demo for each of text-links, tabs-navigation,
+  dialogs-menus and form-feedback. Ideas to start from: underline draw directions and thread underline, pill glide and indicator
+  slide for tabs, origin-aware scale and fade for menus and popovers, dialog rise and scrim fade, field focus rings, inline
+  error shake replaced by a calm nudge, success checkmark draw, character counters with odometer. Every new option is built
+  (CSS, and the smallest JS where CSS cannot do it), has a live demo, keeps the accessibility floor (a reduced-motion end
+  state, a focus twin for every hover, a touch path, no layout shift), labels its budget fit honestly, and cites what it took
+  from where (motion-vocabulary, Emil Kowalski's skills (MIT), Vercel's interface guidelines (MIT), our motion-transitions
+  by name only). Spread liveliness: each kind has calm, lively and playful options, and at least three calm ones. No option
+  may copy code from a non-MIT source or from the private package.
+acceptance_criteria:
+- >-
+  Given each of the four kinds, when the validator runs with --min-per-kind 10 for them, then it passes
+- >-
+  Given each kind, when its options are listed, then at least three are calm and at least one each is lively and playful
+- >-
+  Given any option marked inside the budget, when its CSS is checked with Ariadne's motionBudget (a copy of the rules in the
+  test), then no check trips; given one marked outside, the named check trips
+- >-
+  Given any new demo under reduced motion, keyboard only and touch emulation, then the floor holds (end state shown, focus
+  twin, no stuck hover, no layout shift)
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/dostal-tools (public, MIT)
+  base: main (dostal-tools has no dev branch; PRs target main)
+  worktree: /pantheon/code/worktrees/dostal-tools/<branch>
+  tech_stack:
+    language: plain ES modules + CSS
+    tests: node --test motion-kit/test, pytest tests
+  key_files:
+  - path: motion-kit/catalogue/
+    purpose: Format and the seed entries
+  - path: skills/motion-vocabulary/SKILL.md
+    purpose: Budget and rules
+cross_cutting:
+- concern: documentation
+  action: motion-kit/README.md and docs/motion.md where the story changes behaviour
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/, fifteen kinds, at least
+    ten options with a public demo per kind, private transitions named never copied, history and houseDefault per option,
+    the offer no longer waits for S2-S6, the judge feeds the offer.

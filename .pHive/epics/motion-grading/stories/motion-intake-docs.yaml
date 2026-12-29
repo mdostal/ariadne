@@ -1,0 +1,88 @@
+id: motion-intake-docs
+epic: motion-grading
+title: >-
+  Docs: merge dostal-tools PR #16, point motion-vocabulary, ariadne-ui-overhaul and motion-transitions' skill at the catalogue,
+  offer and apply; D24
+status: backlog
+complexity: low
+methodology: bdd
+slice: S9
+depends_on:
+- motion-catalogue-new-b
+- judge-cta-check
+- judge-pin-and-kinds
+- motion-options-offer
+metric:
+  applies: false
+  justification: >-
+    Documentation.
+description: >-
+  Review dostal-tools PR #16 (reference shelves, CTA check, seven UI/UX laws), run its tests, merge it, then update: skills/motion-vocabulary
+  (the catalogue and how to read it), skills/ariadne-ui-overhaul (step 2 uses ariadne judge and ariadne motion offer instead
+  of hand-built options pages; the CTA check names the judge part), REGISTRY.yaml in both repos, and the motion-transitions
+  skill in dostal-tools-internal (the public catalogue holds the option sets; this package holds the private ten). Ariadne:
+  D24 (the catalogue is public and pinned; private transitions named, never copied; the offer re-slice) and CHANGELOG.
+acceptance_criteria:
+- >-
+  Given PR #16, when merged, then pytest tests passes on main
+- >-
+  Given the three skills, when read, then each names the catalogue path, ariadne motion offer and ariadne judge's CTA part,
+  and none copies text from the vendor skills
+- >-
+  Given docs/decisions.md, when read, then D24 states the catalogue location, the counting rule for private entries and why
+  the offer no longer waits for S2-S6
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/dostal-tools (public, MIT)
+  base: main (dostal-tools has no dev branch; PRs target main)
+  worktree: /pantheon/code/worktrees/dostal-tools/<branch>
+  tech_stack:
+    language: plain ES modules + CSS
+    tests: node --test motion-kit/test, pytest tests
+  key_files:
+  - path: skills/ariadne-ui-overhaul/SKILL.md
+    purpose: Step 2 and 3 now use judge and offer
+  - path: skills/motion-vocabulary/SKILL.md
+    purpose: Catalogue pointer
+cross_cutting:
+- concern: documentation
+  action: motion-kit/README.md and docs/motion.md where the story changes behaviour
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/, fifteen kinds, at least
+    ten options with a public demo per kind, private transitions named never copied, history and houseDefault per option,
+    the offer no longer waits for S2-S6, the judge feeds the offer.
