@@ -13,10 +13,12 @@ parallel_allowed: true
 parallel_rationale: bounded-slice
 files_to_modify:
 - motion-kit/catalogue/harvest/{solid-buttons,outline-buttons,cards,thumbnails}.{json,css,js}
+- motion-kit/catalogue/harvest/demo/{solid-buttons,outline-buttons,cards,thumbnails}-*
 - motion-kit/catalogue/harvest/report-motion-catalogue-harvest-a.md
 - motion-kit/catalogue/harvest/handoff-a.json
 - motion-kit/catalogue/harvest/history-a.json
 - motion-kit/catalogue/harvest/ia-menus.md
+- motion-kit/test/catalogue.test.mjs (SITE_COLOURS only)
 metric:
   applies: true
   name: motion.catalogue.harvest-a_kinds_full
@@ -36,7 +38,10 @@ description: >-
   has it, add the sightings to this story's history file) and keep every sighting in history[] with the panel's mean and flags
   and whether it was picked. Re-express each demo in kit tokens and neutral content (no site colours, fonts, logos or images).
   The mdostal.com menu-structure set (pick-nav) is information architecture, not motion: note it in catalogue/harvest/ia-menus.md,
-  not as options. Fill each owned kind to at least ten options with a public demo. Sources (snapshot them into /pantheon/scratch/ariadne/motion-intake-1228/harvest-src/
+  not as options. This story alone (so the two harvest lanes never edit the same line) adds the brand colours of the three
+  source sites, tools.mdostal.com, audit.mdostal.com and mdostal.com, light and dark, to SITE_COLOURS in motion-kit/test/catalogue.test.mjs,
+  with a comment naming where each came from; plain greys stay allowed. Harvest-b's options are checked against them once
+  both merge. Fill each owned kind to at least ten options with a public demo. Sources (snapshot them into /pantheon/scratch/ariadne/motion-intake-1228/harvest-src/
   first; picks.json there already holds the picks and the owner's words, dated): /pantheon/scratch/ariadne/motion-passes/options/
   (2026-12-19, Ariadne, 25 options, panel.json); /pantheon/scratch/ariadne/picks-hub/{tools,audit,mdostal}/index.html (2026-12-22)
   with each site's panel results under /pantheon/scratch/ariadne/site-audit-1222/<site>/v2/options/ and v2/panel*. Buckets
@@ -51,8 +56,9 @@ description: >-
   its container, never anything outside it). Its budget label is honest against motion-kit/budget.json. It cites what it took
   from where (motion-vocabulary, Emil Kowalski's skills (MIT), Vercel's interface guidelines (MIT)). Never copy code or text
   from dostal-tools-internal or from non-MIT sources. Spread liveliness: in each kind at least three calm options and at least
-  one lively and one playful. Commit only the story's own source files; do not commit catalogue.json or catalogue.html (built
-  at release).
+  one lively and one playful. A demo picture goes in motion-kit/catalogue/<tier>/demo/ with a name that starts with its kind
+  (cards-harbour.svg), so two lanes never pick the same file name; neutral, no site's brand. Commit only the story's own source
+  files; do not commit catalogue.json or catalogue.html (built at release).
 acceptance_criteria:
 - >-
   Given the source pages, when the harvest runs, then every radio for its kinds is in exactly one bucket of motion-kit/catalogue/harvest/report-motion-catalogue-harvest-a.md

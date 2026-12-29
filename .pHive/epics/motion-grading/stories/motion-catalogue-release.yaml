@@ -31,6 +31,8 @@ description: >-
   After the six content stories merge: file each hand-off (catalogue/harvest/handoff-a.json and handoff-b.json) into the right
   kind as a harvest entry or merge it into an existing option; set validate's default --min-per-kind to 10 for the core kinds;
   build catalogue.json and catalogue.html into motion-kit/ and the Pages copy in docs/motion-kit/; tag motion-catalogue-v1.
+  The browser test loads the whole page for each option (about 10 s each, near 27 minutes at 160 options): make it load one
+  option at a time, or run options in parallel, so the full run takes under 10 minutes on this host.
 acceptance_criteria:
 - >-
   Given the merged sources, when validate runs with its defaults, then all fifteen core kinds have at least ten options with
@@ -39,6 +41,8 @@ acceptance_criteria:
   Given the hand-off files, when the release is built, then each hand-off is an entry or merged and the files are empty
 - >-
   Given the built catalogue.html in the browser test, then every option passes the floor
+- >-
+  Given the full catalogue, when npm test runs on dragon, then it finishes in under 10 minutes
 steps:
 - id: research
   description: >-
