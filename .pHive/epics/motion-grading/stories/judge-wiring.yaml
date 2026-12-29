@@ -1,0 +1,108 @@
+id: judge-wiring
+epic: motion-grading
+title: >-
+  ariadne judge: pin dostal-tools-internal at motion-transitions 0.1.5 plus the CTA check; catalogueKind on each motion option;
+  a cta part and its summary section
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S9
+depends_on:
+- motion-detectors-gap
+- cta-check-tool
+parallel_allowed: true
+parallel_rationale: bounded-slice
+files_to_modify:
+- configs/dostal-tools.json
+- src/judge/**
+- docs/judge.md
+- test/judge*.test.ts
+- test/fixtures/judge*/**
+metric:
+  applies: false
+  justification: >-
+    Wiring and a pin; correctness is the tests, not a moving number.
+description: >-
+  Bump configs/dostal-tools.json to the commit that has both. In tools-judge.json (J1, schema stays 1, added optional fields):
+  catalogueKind on each motion Option; a cta part { status, reason?, screens?: [ { state, path, actions: [ { name, hint }
+  ] } ] } from the CTA tool, under J1's privacy rules; with no checkout the part is skipped with the reason, as the others
+  are. parseJudge accepts old files without cta. --no-cta. ariadne summarize adds 'Calls to action (suggestions)' after Motion
+  options and, when measures.json is present, cites its primary-actions counts (PANT-3229) instead of re-measuring. Update
+  docs/judge.md (three tools, J1). Name the real-package test and run it with ARIADNE_DOSTAL_TOOLS_DIR.
+acceptance_criteria:
+- >-
+  Given the new pin and a checkout at it, when ariadne judge runs on the judge fixture, then tools-judge.json has dostal_tools.pinned
+  true, every motion option has a catalogueKind and the cta part is checked
+- >-
+  Given an old tools-judge.json without cta or catalogueKind, when read, then it is accepted
+- >-
+  Given no checkout, when judge runs, then all three parts are skipped with the reason and it exits 0
+- >-
+  Given --no-cta, when judge runs, then the cta part is skipped with the reason
+- >-
+  Given ariadne check on the same run, when run, then its findings and exit code are unchanged
+- >-
+  Given ARIADNE_DOSTAL_TOOLS_DIR set, when the named real-package test runs, then it passes
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne (public)
+  base: dev
+  worktree: /pantheon/code/worktrees/ariadne/<branch>
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium
+    ui: Next.js review UI under ui/
+    tests: scripts/env.sh npm test; npm run typecheck; npm run lint; npm run build; npm run ui:build if ui/ changes
+  key_files:
+  - path: configs/dostal-tools.json
+    purpose: The pin
+  - path: src/judge/tools-judge.ts
+    purpose: J1 writer and parseJudge
+  - path: src/judge/dostal-tools.ts
+    purpose: How a tool is found and run
+  - path: docs/judge.md
+    purpose: J1
+cross_cutting:
+- concern: documentation
+  action: docs/judge.md and CHANGELOG.md
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.

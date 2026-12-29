@@ -1,8 +1,8 @@
 id: motion-detectors-gap
 epic: motion-grading
 title: >-
-  Detectors for the six catalogued transitions that have none, and a catalogue kind on every detector; release motion-transitions
-  0.1.5
+  Detectors for the catalogued transitions without one (swipe actions from stored data; odometer, toast stack, checkmark draw,
+  avatar fan live only; text decode recorded as decoration) and catalogueKind on every transition; motion-transitions 0.1.5
 status: backlog
 complexity: medium
 methodology: bdd
@@ -27,25 +27,30 @@ metric:
   verify_at: test
   owner: tester
 description: >-
-  In private dostal-tools-internal packages/motion-transitions: add detectors for number-odometer (numeric stats and counters
-  that change), toast-stack (aria-live or role status/alert regions), checkmark-draw (a submit whose result is a success state),
-  swipe-actions (rows with their own action buttons on a phone-width crawl), avatar-fan (groups of three or more avatar images),
-  and text-decode (explicitly 'no detector': it is decoration; record why). Add kind (one of the fifteen catalogue kinds)
-  to every transition so Ariadne can file each option under a kind. Keep the rule: options, never failures; presence from
-  stored data is not-checked. Bump detectors_version to 1.2.0 and the package to 0.1.5, tag motion-transitions-v0.1.5, and
-  update the skill's catalogue table.
+  In private dostal-tools-internal packages/motion-transitions. fromAriadneGraph sees only the viewport and each state's controls,
+  so: swipe-actions gets a stored-data detector (rows with their own action buttons at a phone width, from groupId and role);
+  number-odometer, toast-stack, checkmark-draw and avatar-fan get live-only detectors (liveOnly, like press-feedback) that
+  collectPageModel can evaluate through `motion-audit --url`, extending collectPageModel with the facts they need (numeric
+  text that changes, aria-live/status/alert regions, a success state after submit, groups of three or more avatar images);
+  text-decode is recorded as decoration with no detector and why. Add catalogueKind (one of the catalogue's core or extra
+  kinds) to every transition. dostal-motion-audit and dostal-motion-detectors stay schema 1 (added optional fields only).
+  Bump detectors_version to 1.2.0 and the package to 0.1.5, tag motion-transitions-v0.1.5, and update the skill's catalogue
+  table. Leave REGISTRY.yaml to motion-intake-docs.
 acceptance_criteria:
 - >-
-  Given a stored crawl fixture with a stats row, a live region, a form with a success state, phone-width rows with row buttons
-  and an avatar group, when auditMotion runs, then each of the five new transitions is a candidate on the right screen
+  Given a stored crawl fixture with phone-width rows that each have their own action buttons, when auditMotion(fromAriadneGraph(...))
+  runs, then swipe-actions is a candidate on that screen; on a desktop-width fixture it is not
 - >-
-  Given a screen with none of those, when audited, then none of the five is a candidate
+  Given a stored fixture, when audited, then no live-only transition is a candidate and none is reported missing
 - >-
-  Given detectors.json, when the catalogue test runs, then every transition has a kind from the fifteen and text-decode records
-  why it has no detector
+  Given a demo page with a changing stat, a live region, a form that shows success and an avatar group, when `motion-audit
+  --url` runs in headless Chromium, then each of the four live-only transitions is a candidate; on a page without them none
+  is
 - >-
-  Given npm test in packages/motion-transitions, when run, then it passes, including the browser demo test where Playwright
-  is present
+  Given detectors.json, when the catalogue test runs, then every transition has a catalogueKind from the catalogue's kinds
+  and text-decode records why it has no detector
+- >-
+  Given npm test in packages/motion-transitions, when run, then it passes, including the browser demo test
 steps:
 - id: research
   description: >-
@@ -93,13 +98,16 @@ context:
   - path: packages/motion-transitions/src/detect.ts
     purpose: How specs are evaluated
   - path: packages/motion-transitions/src/adapters.ts
-    purpose: 'fromAriadneGraph: which graph fields a detector can use'
+    purpose: 'fromAriadneGraph: only viewport and controls'
+  - path: packages/motion-transitions/src/collect.ts
+    purpose: 'collectPageModel: live DOM facts'
 cross_cutting:
 - concern: documentation
-  action: skills/web-ui/motion-transitions/SKILL.md table and REGISTRY.yaml version
+  action: skills/web-ui/motion-transitions/SKILL.md table
 references:
 - path: .pHive/epics/motion-grading/docs/design-discussion.md
   relevant_excerpt: >-
-    Section 3.12 (rev 4, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/, fifteen kinds, at least
-    ten options with a public demo per kind, private transitions named never copied, history and houseDefault per option,
-    the offer no longer waits for S2-S6, the judge feeds the offer.
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.

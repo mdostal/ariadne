@@ -1,0 +1,123 @@
+id: motion-catalogue-harvest-b
+epic: motion-grading
+title: >-
+  Harvest the options built and judged on the options pages for page-changes, images-viewer, theme-switch, scroll-reveals,
+  with panel scores and picks as history
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S9
+depends_on:
+- motion-option-catalogue
+parallel_allowed: true
+parallel_rationale: bounded-slice
+files_to_modify:
+- motion-kit/catalogue/harvest/{page-changes,images-viewer,theme-switch,scroll-reveals}.{json,css,js}
+- motion-kit/catalogue/harvest/report-motion-catalogue-harvest-b.md
+- motion-kit/catalogue/harvest/handoff-b.json
+metric:
+  applies: true
+  name: motion.catalogue.harvest-b_kinds_full
+  direction: up
+  unit: kinds with >=10 public options
+  baseline: 0
+  target: 4 of 4
+  window: story test step
+  source:
+    kind: test
+    ref: motion-kit/test/catalogue.test.mjs
+  verify_at: test
+  owner: tester
+description: >-
+  Turn the options of the 2026-12-19 and 2026-12-22 options pages into catalogue entries for page-changes, images-viewer,
+  theme-switch, scroll-reveals. Merge the same idea seen on several sites into one option (bounce appears on three) and keep
+  every sighting in history[] with the panel's mean and flags and whether it was picked. Re-express each demo in kit tokens
+  and neutral content (no site colours, fonts, logos or images). The viewer (3 options on tools hub), theme switch (3) and
+  reveals (6) need new options to reach ten; build them here, for these kinds only. Fill each owned kind to at least ten options
+  with a public demo. Sources (snapshot them into /pantheon/scratch/ariadne/motion-intake-1228/harvest-src/ first; picks.json
+  there already holds the picks and the owner's words, dated): /pantheon/scratch/ariadne/motion-passes/options/ (2026-12-19,
+  Ariadne, 25 options, panel.json); /pantheon/scratch/ariadne/picks-hub/{tools,audit,mdostal}/index.html (2026-12-22) with
+  each site's panel results under /pantheon/scratch/ariadne/site-audit-1222/<site>/v2/options/ and v2/panel*. Buckets for
+  every radio on those pages: option (an entry), merged (into which id), baseline (`*-live`, `*-none`: what the site had,
+  not an option; a baseline that describes real motion, such as mdostal r-live 'rise 20 px', becomes an option named for what
+  it does), and handed-off (an option of a kind this story does not own: written to catalogue/harvest/handoff.json for the
+  release story to file). pickedBy is a role ('owner'), never a name. Every option keeps the accessibility floor: a reduced-motion
+  end state, a focus twin for every hover, a touch path (a tap leaves no stuck hover), no layout shift (sibling boxes measured
+  before and after the demo are equal). Its budget label is honest against motion-kit/budget.json. It cites what it took from
+  where (motion-vocabulary, Emil Kowalski's skills (MIT), Vercel's interface guidelines (MIT)). Never copy code or text from
+  dostal-tools-internal or from non-MIT sources. Spread liveliness: in each kind at least three calm options and at least
+  one lively and one playful. Commit only the story's own source files; do not commit catalogue.json or catalogue.html (built
+  at release).
+acceptance_criteria:
+- >-
+  Given the source pages, when the harvest runs, then every radio for its kinds is in exactly one bucket of harvest-report-motion-catalogue-harvest-b.md
+  (option, merged, baseline, handed-off) and the counts add up
+- >-
+  Given an idea seen on several sites, when catalogued, then there is one entry whose history has one sighting per site, each
+  with its panel mean (or 'not judged') and picked true or false
+- >-
+  Given picks.json, when catalogued, then every pick there appears as picked: true, pickedBy 'owner', on the right entry
+- >-
+  Given each of the story's kinds, when `node motion-kit/catalogue/validate.mjs --min-per-kind 10 --kinds <its kinds>` runs,
+  then it passes
+- >-
+  Given each of its kinds, when listed, then at least three options are calm and at least one each is lively and playful
+- >-
+  Given every option of the story, when the catalogue browser test runs (reduced motion, keyboard, touch emulation, box measure),
+  then the floor holds and the budget label matches budget.json's rules
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/dostal-tools (public, MIT)
+  base: main (dostal-tools has no dev branch; PRs target main)
+  worktree: /pantheon/code/worktrees/dostal-tools/<branch>
+  tech_stack:
+    language: plain ES modules + CSS
+    tests: node --test motion-kit/test, pytest tests
+  key_files:
+  - path: /pantheon/scratch/ariadne/picks-hub/
+    purpose: One copy of each 12/22 options page
+  - path: /pantheon/scratch/ariadne/motion-intake-1228/harvest-src/picks.json
+    purpose: The picks and the owner's words, dated
+cross_cutting:
+- concern: documentation
+  action: motion-kit/README.md and docs/motion.md where the story changes behaviour
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.

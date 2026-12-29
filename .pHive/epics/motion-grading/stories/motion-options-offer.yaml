@@ -1,20 +1,21 @@
 id: motion-options-offer
 epic: motion-grading
 title: >-
-  ariadne motion offer: option sets per kind the site has (ten by default) from the pinned public catalogue, ranked by house
-  defaults, picks and panel history; people pick on a live page
+  ariadne motion offer (CLI): which kinds the site has, option sets per kind from the pinned catalogue (plus private entries
+  when the judge's checkout is there), ranked by the user's defaults, picks elsewhere, panel history and liveliness; Q8 offer
+  and Q7 picks contracts
 status: backlog
 complexity: high
 methodology: bdd
 slice: S8
 depends_on:
-- motion-option-catalogue
-- motion-catalogue-harvest
+- motion-catalogue-pin
+- judge-wiring
 metric:
   applies: true
-  name: motion.offer.kinds_with_full_set
+  name: motion.offer.detected_kinds_with_full_set
   direction: up
-  unit: fraction of detected kinds
+  unit: fraction of stored-data-detected kinds
   baseline: 0
   target: 1.0 on the /v2/motion lab
   window: story test step
@@ -24,38 +25,37 @@ metric:
   verify_at: test
   owner: tester
 description: >-
-  Revised in rev 4: no longer waits for motion-human-preference or motion-pass-capture. `ariadne motion offer <config|run>
-  [--kinds ...] [--per-kind N] [--use-defaults] [--panel]` (beta). Ariadne pins a copy of the public catalogue (configs/motion-catalogue.json:
-  repo, commit; scripts/motion-catalogue.sh fetches; a vendored copy under test/fixtures for tests). From the latest snapshot
-  it finds which kinds the site has (controls, roles, repeated groups, images, page links, forms, live regions) with a sample
-  of each, and joins tools-judge.json's motion options when present ('spotted here' with counts). Per kind it takes N options
-  (default 10): house defaults first (from <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml, seeded from the catalogue's
-  houseDefault), then options people picked elsewhere, then panel means, then liveliness. The review UI serves it at /motion/offer/<id>
-  (beta label): each option runs live on a neutral sample shaped like the site's element (the site's screenshot beside it;
-  cloning site markup is out of scope), with what it does, spec, liveliness, budget fit and history. People rate 1-5, pick
-  one per kind, note, and mark 'my default'. Picks go to motion-picks.json (Q7: kind ariadne-motion-picks, schema 1, with
-  the panel's view and history beside each); an out-of-budget pick is also written to preferences.yaml in the S6 format. motion.json
-  measures and the panel show when present; without --panel there is no key and no network call. Private (motion-transitions)
-  entries show only when the judge's pinned checkout is present.
+  Revised in rev 4.1 (CLI only; the page is motion-offer-page). `ariadne motion offer <run|set> [--kinds ...] [--per-kind
+  N]` (beta). Kinds from stored data, each from a named field: buttons (role button; solid vs outline from contrast.json's
+  ActionFill when the contrast pass ran, else both button kinds are offered), text-links (role link outside nav), tabs-navigation
+  (role tab, tablist, nav landmark), dialogs-menus (role menu, menuitem, dialog, inDialog), form-feedback (textbox plus a
+  form-submit risk action), rows-lists (repeating groupId of 6+), page-changes (more than one screen), and catalogueKind from
+  tools-judge.json. Kinds that need facts the graph lacks (cards, thumbnails, images-viewer, scroll-reveals, theme-switch,
+  toasts-notices, extra kinds) are offered only when --kinds names them; the offer lists them as 'ask the person'. Per kind
+  it takes N options (default 10): options in the user's own <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml first, then
+  options picked elsewhere (history picked: true), then panel means, then liveliness; private entries (motion-transitions,
+  from the judge's pinned checkout) are listed with 'spotted here: n' from tools-judge.json and do not count toward N. Writes
+  motion-offer.json (Q8: kind ariadne-motion-offer, schema 1) beside graph.json. Defines Q7 (kind ariadne-motion-picks, schema
+  1) types and its strict reader for the page story; an out-of-budget pick is marked outsideBudget: true and becomes a preference
+  only when S6 lands (D22, D24). Add lab fixture pages to /v2/motion for any kind the offer test needs and the lab lacks.
 acceptance_criteria:
 - >-
-  Given a snapshot with cards, solid buttons and image links, when offer runs with no flags, then the page shows those three
-  kinds with ten options each and omits kinds the site does not have
+  Given the /v2/motion lab snapshot, when offer runs with no flags, then every kind detected from stored data has ten options
+  and kinds it cannot detect are listed as 'ask the person'
 - >-
-  Given --kinds solid-buttons --per-kind 5, when offer runs, then only solid buttons are offered, five options
+  Given --kinds cards --per-kind 5, when offer runs, then cards are offered with five options even though they cannot be detected
 - >-
-  Given house defaults, when the page opens, then each kind's default is first and preselected, and choosing another replaces
-  it
+  Given a house-defaults.yaml naming an option, when offer runs, then that option is first in its kind; with no file, ordering
+  uses history then panel then liveliness
 - >-
-  Given tools-judge.json with three hold-to-confirm candidates, when offer runs, then the dialogs-menus or form-feedback set
-  says 'spotted here: 3' with the controls' names
+  Given tools-judge.json with three hold-to-confirm candidates and the private checkout, when offer runs, then the matching
+  kind lists hold-to-confirm with 'spotted here: 3' outside the ten
 - >-
-  Given ratings, a pick and a note per kind, when saved, then motion-picks.json holds them with history beside each pick,
-  and an out-of-budget pick is also in preferences.yaml
+  Given no private checkout, when offer runs, then it completes with public options only and says why
 - >-
-  Given no key and no --panel, when offer runs, then it completes and makes no network call
+  Given a Q7 file of another kind or schema, when read, then it is refused
 - >-
-  Given reduced motion in the browser, when a demo shows, then it shows its reduced-motion end state and says so
+  Given offer runs, then it makes no network call
 steps:
 - id: research
   description: >-
@@ -68,17 +68,11 @@ steps:
   agent: tester
   depends_on:
   - research
-- id: ui-design
-  description: >-
-    Wireframe the page; it must pass Ariadne's UI motion guard and the accessibility floor.
-  agent: ui-designer
-  depends_on:
-  - behavior-spec
 - id: implement
   description: Implement to satisfy the behavior spec.
   agent: developer
   depends_on:
-  - ui-design
+  - behavior-spec
 - id: test
   description: >-
     Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
@@ -108,19 +102,20 @@ context:
     tests: scripts/env.sh npm test; npm run typecheck; npm run lint; npm run build; npm run ui:build if ui/ changes
   key_files:
   - path: src/motion/
-    purpose: Motion contracts and config (D22)
+    purpose: Contracts and config (D22)
   - path: src/judge/tools-judge.ts
-    purpose: J1 reader for spotted-here
-  - path: ui/
-    purpose: Review UI; the page must pass test/ui-motion-guard.test.ts
-  - path: /pantheon/scratch/ariadne/motion-passes/options/
-    purpose: 'The 12/19 options page: the prototype of the offer page'
+    purpose: J1 reader
+  - path: src/model.ts
+    purpose: Control fields the kind detection may use
+  - path: test/fixtures/pages/v2-motion.ts
+    purpose: The lab
 cross_cutting:
 - concern: documentation
-  action: docs/motion.md 'Offering options'; D24 in docs/decisions.md
+  action: docs/motion-offer.md (new) and CHANGELOG.md
 references:
 - path: .pHive/epics/motion-grading/docs/design-discussion.md
   relevant_excerpt: >-
-    Section 3.12 (rev 4, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/, fifteen kinds, at least
-    ten options with a public demo per kind, private transitions named never copied, history and houseDefault per option,
-    the offer no longer waits for S2-S6, the judge feeds the offer.
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.

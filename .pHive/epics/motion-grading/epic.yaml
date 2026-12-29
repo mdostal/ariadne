@@ -220,80 +220,113 @@ stories:
   - motion-panel
 - id: motion-option-catalogue
   title: >-
-    A catalogue of motion options in the dostal-tools motion kit: at least ten per kind across twelve kinds, each
-    built, tested and described
-  slice: S8
-  complexity: high
-  status: backlog
-  depends_on: []
-- id: motion-options-offer
-  title: >-
-    ariadne motion offer: when a site asks for motion improvement, option sets per element kind (ten by default),
-    judged live by people, with measures and the panel as advice
-  slice: S8
-  complexity: high
-  status: backlog
-  depends_on:
-  - motion-option-catalogue
-  - motion-catalogue-harvest
-- id: motion-picks-apply
-  title: >-
-    Apply the picks: a patch for the target site from the catalogue, with its reduced-motion block, a budget guard
-    naming the preferences, and a before/after measure
+    The catalogue format: source layout, budget.json, validator, build script, browser test, catalogue.html; seeded with the kit's own pieces
   slice: S8
   complexity: medium
   status: backlog
-  depends_on:
-  - motion-options-offer
-- id: motion-catalogue-harvest
+  depends_on: []
+- id: motion-catalogue-harvest-a
   title: >-
-    Harvest the options built and judged on four options pages, with panel scores and picks as history
+    Harvest the options built and judged on the options pages for solid-buttons, outline-buttons, cards, thumbnails, with panel scores and picks as history
   slice: S9
-  complexity: high
+  complexity: medium
   status: backlog
-  depends_on:
-  - motion-option-catalogue
-- id: motion-catalogue-new-a
+  depends_on: [motion-option-catalogue]
+- id: motion-catalogue-harvest-b
   title: >-
-    New options: text links, tabs and navigation, dialogs and menus, form feedback (ten each)
+    Harvest the options built and judged on the options pages for page-changes, images-viewer, theme-switch, scroll-reveals, with panel scores and picks as history
   slice: S9
-  complexity: high
+  complexity: medium
   status: backlog
-  depends_on:
-  - motion-option-catalogue
-- id: motion-catalogue-new-b
+  depends_on: [motion-option-catalogue]
+- id: motion-catalogue-new-a1
   title: >-
-    New options: loading and progress, rows and lists, toasts and notices (ten each); ten-per-kind rule on
+    New options: text links and tabs and navigation (ten each)
   slice: S9
-  complexity: high
+  complexity: medium
   status: backlog
-  depends_on:
-  - motion-option-catalogue
+  depends_on: [motion-option-catalogue]
+- id: motion-catalogue-new-a2
+  title: >-
+    New options: dialogs and menus and form feedback (ten each)
+  slice: S9
+  complexity: medium
+  status: backlog
+  depends_on: [motion-option-catalogue]
+- id: motion-catalogue-new-b1
+  title: >-
+    New options: loading and progress and rows and lists (ten each)
+  slice: S9
+  complexity: medium
+  status: backlog
+  depends_on: [motion-option-catalogue]
+- id: motion-catalogue-new-b2
+  title: >-
+    New options: toasts and notices (ten), plus a first option for each extra kind that has none
+  slice: S9
+  complexity: medium
+  status: backlog
+  depends_on: [motion-option-catalogue]
+- id: motion-catalogue-release
+  title: >-
+    Release the catalogue: file the harvest hand-offs, turn the ten-per-kind rule on, build catalogue.json and catalogue.html, publish to docs/, tag motion-catalogue-v1
+  slice: S9
+  complexity: low
+  status: backlog
+  depends_on: [motion-catalogue-harvest-a, motion-catalogue-harvest-b, motion-catalogue-new-a1, motion-catalogue-new-a2, motion-catalogue-new-b1, motion-catalogue-new-b2]
 - id: motion-detectors-gap
   title: >-
-    Detectors for the six catalogued transitions without one; a kind on every detector; motion-transitions 0.1.5
+    Detectors for the catalogued transitions without one (swipe actions from stored data; odometer, toast stack, checkmark draw, avatar fan live only; text decode recorded as decoration) and catalogueKind on every transition; motion-transitions 0.1.5
   slice: S9
   complexity: medium
   status: backlog
   depends_on: []
-- id: judge-pin-and-kinds
+- id: cta-check-tool
   title: >-
-    ariadne judge: pin motion-transitions 0.1.5, carry the catalogue kind per option
+    A CTA check in dostal-tools-internal: generic primary-action labels from PR #16's list, with an outcome rewrite hint, over an Ariadne graph or a URL
   slice: S9
+  complexity: medium
+  status: backlog
+  depends_on: []
+- id: judge-wiring
+  title: >-
+    ariadne judge: pin dostal-tools-internal at motion-transitions 0.1.5 plus the CTA check; catalogueKind on each motion option; a cta part and its summary section
+  slice: S9
+  complexity: medium
+  status: backlog
+  depends_on: [motion-detectors-gap, cta-check-tool]
+- id: motion-catalogue-pin
+  title: >-
+    Ariadne pins the public catalogue (motion-catalogue-v1) and checks that every option's budget label and budget.json match its own UI motion guard
+  slice: S8
   complexity: low
   status: backlog
-  depends_on: [motion-detectors-gap]
-- id: judge-cta-check
+  depends_on: [motion-catalogue-release]
+- id: motion-options-offer
   title: >-
-    ariadne judge: CTA part (generic labels with outcome hints, more than one primary action)
-  slice: S9
+    ariadne motion offer (CLI): which kinds the site has, option sets per kind from the pinned catalogue (plus private entries when the judge's checkout is there), ranked by the user's defaults, picks elsewhere, panel history and liveliness; Q8 offer and Q7 picks contracts
+  slice: S8
+  complexity: high
+  status: backlog
+  depends_on: [motion-catalogue-pin, judge-wiring]
+- id: motion-offer-page
+  title: >-
+    The offer page in the review UI: live demos in a sandboxed frame served from the pinned catalogue, ratings, one pick and a note per kind, 'my default'; picks saved as Q7
+  slice: S8
+  complexity: high
+  status: backlog
+  depends_on: [motion-options-offer]
+- id: motion-picks-apply
+  title: >-
+    ariadne motion apply: a patch from the picks (stylesheet and script from the catalogue, class map, reduced-motion block, guard copy naming out-of-budget picks), checked by the budget guard and the judge
+  slice: S8
   complexity: medium
   status: backlog
-  depends_on: []
+  depends_on: [motion-offer-page]
 - id: motion-intake-docs
   title: >-
-    Docs: merge dostal-tools PR #16; skills point at catalogue, offer and apply; D24
+    Docs across the three repos: motion-vocabulary (catalogue, one budget), ariadne-ui-overhaul (judge and offer replace hand-built options pages), motion-transitions skill (public catalogue pointer), registries, Ariadne CHANGELOG
   slice: S9
   complexity: low
   status: backlog
-  depends_on: [motion-catalogue-new-b, judge-cta-check, judge-pin-and-kinds, motion-options-offer]
+  depends_on: [motion-catalogue-release, judge-wiring, motion-picks-apply]

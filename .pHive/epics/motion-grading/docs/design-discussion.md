@@ -1,4 +1,4 @@
-# Design Discussion: motion-grading (rev 4: rev 3 plus the dostal-tools intake of 2026-12-28, §3.12)
+# Design Discussion: motion-grading (rev 4.1: rev 3 plus the dostal-tools intake of 2026-12-28, §3.12, after grill round 1)
 
 Inputs:
 - the research brief (`docs/research-brief.md`);
@@ -304,45 +304,40 @@ good motion pieces on any product, and to plan, build and ship it. What is there
 | `@dostal/motion-transitions` 0.1.4: the ten reel transitions plus press feedback, `detectors.json` (21 catalogue entries, 15 with detectors) | dostal-tools-internal (private) | Already used by `ariadne judge` (D23), pinned at 0d9bfc4 (0.1.1). Six entries have no detector: odometer, toast stack, checkmark draw, swipe actions, avatar fan, text decode. |
 | motion-kit: the 10 other named transitions and the page pieces (bounce, fill sweep, spring zoom, scroll peek, title morph, thread edge and underline, door, navigation line, image viewer) | dostal-tools (public) | Built and tested demos, no catalogue file yet. |
 | motion-vocabulary skill: budget, library choices, "people choose; the panel advises" | dostal-tools (public) | The rules the catalogue labels follow. |
-| PR #16 (open, docs only): reference shelves, CTA check, seven UI/UX laws mapped to Ariadne measures | dostal-tools (public) | The CTA check is not in Ariadne; the laws are (PANT-3229). |
+| PR #16 (merged 5146d8b, docs only): reference shelves, CTA check, seven UI/UX laws mapped to Ariadne measures | dostal-tools (public) | The CTA check is not in Ariadne; the laws are (PANT-3229). |
 | The options pages of 2026-12-19 (Ariadne, 25 options) and 2026-12-22 (tools hub 34, audit 39, mdostal.com 52 motion options), each with panel scores and the owner's picks | scratch, picks artifact | About 150 built option demos in 8 kinds, plus the record of what people picked and what the panel said. |
 | ui-qa-oss, impact-choreography, vendor motion skills | dostal-tools-internal | Nothing new to build: Ariadne already covers pixel diff and axe; impact choreography is for video; the vendor skills are third-party and may not be copied into a public repo. |
 
-What changes:
+What changes (rev 4.1, after grill round 1: /pantheon/scratch/ariadne/motion-intake-1228/grill-record.md; decision D24):
 
-- **One public catalogue, fed by everything above.** `motion-kit/catalogue/` in public dostal-tools: one JSON
-  file per kind plus its demo CSS, built into `catalogue.json` (kind `dostal-motion-catalogue`, schema 1) and shown
-  on `catalogue.html`. Fifteen kinds: cards, solid buttons, outline buttons, text links, images and the viewer,
-  page changes, thumbnails, scroll reveals, theme switch, loading and progress, rows and lists, tabs and
-  navigation, dialogs and menus, form feedback, toasts and notices. (Rev 3 said twelve; buttons split into solid
-  and outline as on every options page, and reveals and theme switch were asked about on real sites.)
-- **Each kind has at least ten options with a public demo.** The harvest gives most of them for the first eight
-  kinds; the other seven need new options. Those are the "new ones" the owner asked for.
-- **Private transitions are named, never copied.** An entry may point to `@dostal/motion-transitions` (`source:
-  motion-transitions`). It carries the name, spec and when/when-not, and no code. Its demo shows only where the
-  private package is present (as `ariadne judge` does). Such entries do not count toward the ten.
-- **History travels with each option.** `history[]`: where it was offered (site, date), the panel's mean and
-  flags, and whether a person picked it. `houseDefault` marks the option the owner keeps picking across sites.
-  The offer ranks with these: house default first, then options people picked, then the panel's scores, then
-  liveliness. The panel's history ranks; it never removes an option.
-- **The offer no longer waits for slices S2 to S6.** `ariadne motion offer` needs only a snapshot and the pinned
-  catalogue. Motion measures (`motion.json`) and the panel are shown when present and skipped when not. An
-  out-of-budget pick is written to `preferences.yaml` in the S6 format; S6's strict reader validates it later.
-- **The judge feeds the offer.** `ariadne judge`'s motion options (per control, from the private detectors) carry
-  the catalogue kind, so the offer can say "spotted here: 3 destructive buttons" beside the dialogs-and-menus or
-  form-feedback set.
-- **Detectors for the six.** In dostal-tools-internal, released as motion-transitions 0.1.5; Ariadne bumps its pin.
-- **CTA check in the judge.** Generic labels ("Learn more", "Click here", "Submit", repeated "Get started") with a
-  rewrite hint toward the outcome, and more than one primary-styled action per screen. Advice, like the motion
-  options; never a finding of `ariadne check`.
-- **Docs.** PR #16 is reviewed and merged. motion-vocabulary, ariadne-ui-overhaul and motion-transitions' skill
-  point to the catalogue, the offer and apply. D24 records the catalogue and the re-slice.
+- **One public catalogue.** Sources in `motion-kit/catalogue/{seed,harvest,new}/<kind>.json` (+ CSS, JS), so parallel
+  stories never edit the same file; `catalogue.json` and `catalogue.html` are built and committed only at release
+  (tag `motion-catalogue-v1`). Fifteen core kinds with at least ten options with a public demo each; extra kinds
+  (toggles-switches, search, counters, avatars-groups, carousels, text-effects) with no minimum. `alsoFits` for an
+  option that suits two kinds. `trigger` decides what the floor requires (a hover needs a focus twin).
+- **No private entries in it.** The eleven motion-transitions transitions are merged at runtime from the judge's
+  pinned checkout, neither code nor text published (D24).
+- **One budget** as data: `motion-kit/budget.json`, equal to Ariadne's UI motion guard, with a rule id per rule;
+  Ariadne tests the limits and every label.
+- **History ranks, the person decides.** `pickedBy` is a role. Only the user's own house defaults are preselected.
+- **The offer needs only a snapshot and the catalogue.** Each kind names the stored field it comes from; kinds the
+  graph cannot show are offered when the person names them. Q7 and Q8 are defined in `src/motion/`; an
+  out-of-budget pick is marked and becomes a preference only when S6 lands.
+- **The offer page's demos run in a sandboxed frame** served from the pinned catalogue outside `ui/`, with one
+  named guard exception; the page's own chrome stays inside the guard.
+- **Detectors where data allows.** Swipe actions from stored data; odometer, toast stack, checkmark draw and avatar
+  fan live only (`motion-audit --url`); text decode is decoration. `catalogueKind` on every transition and on J1's
+  motion options (the field `kind` is the contract id).
+- **CTA check per D23's order:** built in dostal-tools-internal, wired into `ariadne judge` as a third part. PR #16's
+  word list (it merged as 5146d8b). "More than one primary action" is cited from `measures.json`, not re-measured.
+- **Apply** no longer needs S2: its check is the budget guard on the patch and a judge re-run; motion measures join
+  when `motion.json` exists.
 
-Stories (slice S9 and a revised S8): `motion-option-catalogue` (schema, validator, page; revised),
-`motion-catalogue-harvest`, `motion-catalogue-new-a`, `motion-catalogue-new-b`, `motion-detectors-gap`,
-`judge-pin-and-kinds`, `judge-cta-check`, `motion-options-offer` (revised), `motion-picks-apply`,
-`motion-intake-docs`. Task tracking: Multica was unreachable on 2026-12-28 (hermes-multica connection closed), so
-the stories here are the record.
+Stories (16): S8 `motion-option-catalogue`, `motion-catalogue-pin`, `motion-options-offer`, `motion-offer-page`,
+`motion-picks-apply`; S9 `motion-catalogue-harvest-a`, `-harvest-b`, `motion-catalogue-new-a1`, `-new-a2`, `-new-b1`,
+`-new-b2`, `motion-catalogue-release`, `motion-detectors-gap`, `cta-check-tool`, `judge-wiring`, `motion-intake-docs`.
+Task tracking: Multica was unreachable on 2026-12-28 (hermes-multica connection closed), so the stories here are
+the record.
 
 ## 4. What Could Go Wrong
 
