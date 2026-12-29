@@ -27,8 +27,8 @@ description: >-
   a vendored copy of catalogue.json and budget.json in test/fixtures for tests (public, MIT, with its notice in THIRD_PARTY_NOTICES.md).
   Refactor motionBudget (test/ui-motion-guard.test.ts) to return { rule, message } items with rule ids equal to budget.json's,
   and export its limits; Ariadne's own guard keeps its messages and its MOTION_PREFERENCES. A test that budget.json equals
-  those limits, and that motionBudget with no preferences, over each option's CSS joined with the catalogue's shared reduced-motion
-  block (catalogue.css), finds rule ids that are all in its budget.trips (trips may add rules from the option's spec, for
+  those limits, and that motionBudget with no preferences, over each option's CSS as published (each option carries its own
+  reduced-motion block), finds rule ids that are all in its budget.trips (trips may add rules from the option's spec, for
   motion a script drives that CSS cannot show: owner decision 2026-12-28, after review of dostal-tools PR #21). src/motion/catalogue.ts:
   a strict reader (kind dostal-motion-catalogue, schema 1).
 acceptance_criteria:
