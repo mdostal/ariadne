@@ -632,16 +632,10 @@
      "note": "30 personas, 1 to 10, mean of 3 panels"
     },
     {
-     "label": "Mean screen complexity, app, desktop",
+     "label": "Mean screen complexity, app",
      "before": "r02.app.desktop.meanComplexity.p1",
      "after": "r02.app.desktop.meanComplexity.final",
-     "note": "0 to 100, lower is calmer"
-    },
-    {
-     "label": "Mean screen complexity, app, phone",
-     "before": "r02.app.mobile.meanComplexity.p1",
-     "after": "r02.app.mobile.meanComplexity.final",
-     "note": "390 px"
+     "note": "desktop; the phone went from 21.9 to 19.7"
     },
     {
      "label": "Accessibility group, app",
@@ -671,7 +665,7 @@
     },
     {
      "label": "Full report",
-     "href": "https://github.com/mdostal/human-review/blob/brand/full-look/.pHive/audits/ariadne/2026-12-29/report.md"
+     "href": "https://github.com/mdostal/human-review/blob/1b27a0a3e1e558df53f5c0823726d59d690d34ca/.pHive/audits/ariadne/2026-12-29/report.md"
     },
     {
      "label": "Repository",
