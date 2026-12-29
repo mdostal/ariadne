@@ -1,6 +1,6 @@
 {
- "about": "Every figure the Human Review case uses, with its source. Paths are relative to the case studies folder of this site (cases/<id>/ holds metrics.jsonl and the panel scores). Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
- "generated": "2026-12-18",
+ "about": "Every figure the Human Review case uses, with its source. Figures with ids starting r02. are from release 0.2.0 (2026-12-29): they come from the summary report in the human-review repository, because the raw panel files of that run are not kept. The other figures are from the first case (2026-12-18); their paths are relative to the case studies folder of this site. Panel figures are SIMULATED: 30 invented personas role-played by a model; directional, not user research.",
+ "generated": "2026-12-29",
  "figures": [
   {
    "id": "pages.p1.desktop.states",
@@ -446,6 +446,346 @@
    "id": "panel.pages.improved",
    "value": 30,
    "source": "cases/human-review/panel/pages-p1 vs p3, paired Wilcoxon signed-rank (SIMULATED panel)"
+  },
+  {
+   "id": "r02.panel.app.p1.first.mean",
+   "value": 6.49,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, First-time evaluators, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.final.first.mean",
+   "value": 6.7,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, First-time evaluators, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.p1.first.lowest",
+   "value": 5.89,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, First-time evaluators, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.app.final.first.lowest",
+   "value": 6.44,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, First-time evaluators, lowest person, final"
+  },
+  {
+   "id": "r02.panel.app.p1.power.mean",
+   "value": 5.62,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Daily power users, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.final.power.mean",
+   "value": 5.58,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Daily power users, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.p1.power.lowest",
+   "value": 4.61,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Daily power users, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.app.final.power.lowest",
+   "value": 4.67,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Daily power users, lowest person, final"
+  },
+  {
+   "id": "r02.panel.app.p1.a11y.mean",
+   "value": 6.82,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Accessibility, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.final.a11y.mean",
+   "value": 6.78,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Accessibility, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.p1.a11y.lowest",
+   "value": 5.72,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Accessibility, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.app.final.a11y.lowest",
+   "value": 5.78,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Accessibility, lowest person, final"
+  },
+  {
+   "id": "r02.panel.app.p1.mobile.mean",
+   "value": 6.13,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Mobile, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.final.mobile.mean",
+   "value": 6.49,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Mobile, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.p1.mobile.lowest",
+   "value": 5.39,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Mobile, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.app.final.mobile.lowest",
+   "value": 5.67,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Mobile, lowest person, final"
+  },
+  {
+   "id": "r02.panel.app.p1.design.mean",
+   "value": 6.2,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Design and motion, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.final.design.mean",
+   "value": 6.48,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Design and motion, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.p1.design.lowest",
+   "value": 5.72,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Design and motion, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.app.final.design.lowest",
+   "value": 6.0,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Design and motion, lowest person, final"
+  },
+  {
+   "id": "r02.panel.app.p1.deciders.mean",
+   "value": 6.24,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Decision makers, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.final.deciders.mean",
+   "value": 6.42,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Decision makers, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.app.p1.deciders.lowest",
+   "value": 5.83,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Decision makers, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.app.final.deciders.lowest",
+   "value": 5.72,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, Decision makers, lowest person, final"
+  },
+  {
+   "id": "r02.panel.site.p1.first.mean",
+   "value": 6.94,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, First-time evaluators, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.final.first.mean",
+   "value": 7.08,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, First-time evaluators, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.p1.first.lowest",
+   "value": 6.39,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, First-time evaluators, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.site.final.first.lowest",
+   "value": 6.39,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, First-time evaluators, lowest person, final"
+  },
+  {
+   "id": "r02.panel.site.p1.power.mean",
+   "value": 6.06,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Daily power users, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.final.power.mean",
+   "value": 6.24,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Daily power users, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.p1.power.lowest",
+   "value": 5.17,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Daily power users, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.site.final.power.lowest",
+   "value": 5.33,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Daily power users, lowest person, final"
+  },
+  {
+   "id": "r02.panel.site.p1.a11y.mean",
+   "value": 6.72,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Accessibility, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.final.a11y.mean",
+   "value": 7.04,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Accessibility, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.p1.a11y.lowest",
+   "value": 5.83,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Accessibility, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.site.final.a11y.lowest",
+   "value": 6.11,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Accessibility, lowest person, final"
+  },
+  {
+   "id": "r02.panel.site.p1.mobile.mean",
+   "value": 6.53,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Mobile, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.final.mobile.mean",
+   "value": 6.69,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Mobile, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.p1.mobile.lowest",
+   "value": 5.94,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Mobile, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.site.final.mobile.lowest",
+   "value": 6.11,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Mobile, lowest person, final"
+  },
+  {
+   "id": "r02.panel.site.p1.design.mean",
+   "value": 6.54,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Design and motion, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.final.design.mean",
+   "value": 6.8,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Design and motion, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.p1.design.lowest",
+   "value": 6.17,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Design and motion, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.site.final.design.lowest",
+   "value": 6.17,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Design and motion, lowest person, final"
+  },
+  {
+   "id": "r02.panel.site.p1.deciders.mean",
+   "value": 6.76,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Decision makers, pass 1 (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.final.deciders.mean",
+   "value": 6.66,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Decision makers, final (3 panels)"
+  },
+  {
+   "id": "r02.panel.site.p1.deciders.lowest",
+   "value": 5.72,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Decision makers, lowest person, pass 1"
+  },
+  {
+   "id": "r02.panel.site.final.deciders.lowest",
+   "value": 5.61,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, Decision makers, lowest person, final"
+  },
+  {
+   "id": "r02.panel.app.p1.mean",
+   "value": 6.25,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, All thirty, pass 1"
+  },
+  {
+   "id": "r02.panel.app.final.mean",
+   "value": 6.41,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, app, All thirty, final"
+  },
+  {
+   "id": "r02.panel.site.p1.mean",
+   "value": 6.59,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, All thirty, pass 1"
+  },
+  {
+   "id": "r02.panel.site.final.mean",
+   "value": 6.75,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Scores, site, All thirty, final"
+  },
+  {
+   "id": "r02.app.desktop.meanComplexity.p1",
+   "value": 24.3,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, App, desktop: mean complexity, pass 1"
+  },
+  {
+   "id": "r02.app.desktop.meanComplexity.p2",
+   "value": 22.9,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, App, desktop: mean complexity, pass 2"
+  },
+  {
+   "id": "r02.app.desktop.meanComplexity.p3",
+   "value": 22.4,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, App, desktop: mean complexity, pass 3"
+  },
+  {
+   "id": "r02.app.desktop.meanComplexity.final",
+   "value": 22.4,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, App, desktop: mean complexity, final"
+  },
+  {
+   "id": "r02.app.mobile.meanComplexity.p1",
+   "value": 21.9,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, App, phone: mean complexity, pass 1"
+  },
+  {
+   "id": "r02.app.mobile.meanComplexity.p2",
+   "value": 20.5,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, App, phone: mean complexity, pass 2"
+  },
+  {
+   "id": "r02.app.mobile.meanComplexity.p3",
+   "value": 19.7,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, App, phone: mean complexity, pass 3"
+  },
+  {
+   "id": "r02.app.mobile.meanComplexity.final",
+   "value": 19.7,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, App, phone: mean complexity, final"
+  },
+  {
+   "id": "r02.site.meanComplexity.p1",
+   "value": 23.6,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, Site: complexity, pass 1"
+  },
+  {
+   "id": "r02.site.meanComplexity.p2",
+   "value": 23.5,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, Site: complexity, pass 2"
+  },
+  {
+   "id": "r02.site.meanComplexity.p3",
+   "value": 23.8,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, Site: complexity, pass 3"
+  },
+  {
+   "id": "r02.site.meanComplexity.final",
+   "value": 23.5,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, Site: complexity, final"
+  },
+  {
+   "id": "r02.contrastFails.p1",
+   "value": 0,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, Contrast failures, light and dark, pass 1"
+  },
+  {
+   "id": "r02.contrastFails.p2",
+   "value": 0,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, Contrast failures, light and dark, pass 2"
+  },
+  {
+   "id": "r02.contrastFails.p3",
+   "value": 0,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, Contrast failures, light and dark, pass 3"
+  },
+  {
+   "id": "r02.contrastFails.final",
+   "value": 0,
+   "source": "mdostal/human-review .pHive/audits/ariadne/2026-12-29/report.md (release 0.2.0, PR #25 at 1b27a0a): Measured by Ariadne, Contrast failures, light and dark, final"
   }
  ]
 }

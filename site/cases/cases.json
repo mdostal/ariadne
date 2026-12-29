@@ -613,48 +613,65 @@
    "id": "human-review",
    "status": "published",
    "name": "Human Review",
-   "what": "Approval-queue review dashboard (scaffold; Pages site)",
-   "date": "2026-12-18",
+   "what": "Approves the exact text an agent wants to send (release 0.2.0)",
+   "date": "2026-12-29",
    "repo": "https://github.com/mdostal/human-review",
    "numbers": "cases/human-review/numbers.json",
-   "summary": "Ariadne crawled Human Review on desktop and phone, three measured passes each for the app and its GitHub Pages site, with a simulated 30-persona panel after every pass.",
+   "summary": "Release 0.2.0 gave the approval app and its site a new look. Ariadne measured both three times, on desktop and phone, in light and dark, and 30 simulated judges scored each round. The mean went up 0.16 for the app and for the site, and the app's screens got simpler. Three groups scored lower than in the first round, so the release missed its own goal.",
    "metrics": [
     {
-     "label": "Pages contrast failures, desktop",
-     "before": "pages.p1.desktop.contrastFails",
-     "after": "pages.p3.desktop.contrastFails",
-     "note": "light + dark, GitHub Pages site"
+     "label": "Simulated panel score, app",
+     "before": "r02.panel.app.p1.mean",
+     "after": "r02.panel.app.final.mean",
+     "note": "30 personas, 1 to 10, mean of 3 panels"
     },
     {
-     "label": "Pages mean complexity, desktop",
-     "before": "pages.p1.desktop.meanComplexity",
-     "after": "pages.p3.desktop.meanComplexity",
+     "label": "Simulated panel score, site",
+     "before": "r02.panel.site.p1.mean",
+     "after": "r02.panel.site.final.mean",
+     "note": "30 personas, 1 to 10, mean of 3 panels"
+    },
+    {
+     "label": "Mean screen complexity, app, desktop",
+     "before": "r02.app.desktop.meanComplexity.p1",
+     "after": "r02.app.desktop.meanComplexity.final",
      "note": "0 to 100, lower is calmer"
     },
     {
-     "label": "Pages heaviest screen, phone",
-     "before": "pages.p1.mobile.maxComplexity",
-     "after": "pages.p3.mobile.maxComplexity",
-     "note": "max complexity, 390 px"
+     "label": "Mean screen complexity, app, phone",
+     "before": "r02.app.mobile.meanComplexity.p1",
+     "after": "r02.app.mobile.meanComplexity.final",
+     "note": "390 px"
     },
     {
-     "label": "Simulated panel score, Pages",
-     "before": "panel.pages.p1.mean",
-     "after": "panel.pages.p3.mean",
-     "note": "30 personas, 1 to 10"
+     "label": "Accessibility group, app",
+     "before": "r02.panel.app.p1.a11y.mean",
+     "after": "r02.panel.app.final.a11y.mean",
+     "note": "lower: the goal was at least 6.83"
+    },
+    {
+     "label": "Decision makers, site",
+     "before": "r02.panel.site.p1.deciders.mean",
+     "after": "r02.panel.site.final.deciders.mean",
+     "note": "lower than in the first round"
     }
    ],
    "changed": [
-    "Contrast failures on the Pages site went from 25 light / 35 dark to 0 / 0 through W3C design tokens wired into the real CSS variables.",
-    "Mean screen complexity dropped from 33.1 to 25.4, and the quickstart flow became reachable in 1 step (it was not reachable before).",
-    "The page now has an interactive concept preview with fictional records, a two-step confirm guard and an undo, so the approval flow can be tried without a backend.",
-    "The repo had no logo; a hand-redrawn SVG mark now ships as logo, favicon (SVG, 32 and 192 PNG) and apple-touch icon."
+    "A new look for the app and the site: a logo of two hands that make an eye, new colours, the typeface Atkinson Hyperlegible, light and dark, and three small movements. A check fails if a pair of colours is hard to read; there were no contrast failures before or after.",
+    "Approving despite a warning takes a second press, \"Approve anyway\", instead of a tick box. An unanswered message is quoted whole in its warning, so you see what you are still waiting for.",
+    "Only the keys j and k are left, to move between requests. The judges voted out the keys that approved or refused, because speech input can press a single key by accident.",
+    "Mean complexity on the app went from 24.3 to 22.4 on desktop and from 21.9 to 19.7 on the phone. The site stayed at 23.5 (23.6 before). A request, the history and the settings are each one step from the start.",
+    "Gains by group, app: mobile +0.36, design and motion +0.28, first-time evaluators +0.21, decision makers +0.18. Site: accessibility +0.32, design and motion +0.26, power users +0.19, mobile +0.16, first-time evaluators +0.13."
    ],
-   "caveat": "The panel was 30 invented personas role-played by a model: directional, not user research. Crawls ran on a sandbox with fictional data. There is no app UI yet (the repo is a scaffold), so only the Pages site was measured, and its page count rose from 1 to 2 states between P1 and P3. Most of the panel gain came between P1 and P2; P2 to P3 added about 0.2. The top remaining friction is jargon (Level 2, capture record, quorum) and the scaffold banner competing with the hero.",
+   "caveat": "The 30 judges are invented personas role-played by a model: directional, not user research. Single panels differ by up to 0.12 for the same pictures, so the first and the last round were each judged by three panels. Three groups scored lower: on the app, daily power users (5.62 to 5.58) and accessibility (6.82 to 6.78, short of the 6.83 goal), and on the site, decision makers (6.76 to 6.66). The lowest single decision maker fell by 0.11 on both. What they still asked for (answering many requests at once, filters, the changed lines of a pull request, a setup checklist) is new features and was left for later. All screenshots use made-up people and data.",
    "links": [
     {
      "label": "Pull request",
-     "href": "https://github.com/mdostal/human-review/pull/2"
+     "href": "https://github.com/mdostal/human-review/pull/25"
+    },
+    {
+     "label": "Full report",
+     "href": "https://github.com/mdostal/human-review/blob/brand/full-look/.pHive/audits/ariadne/2026-12-29/report.md"
     },
     {
      "label": "Repository",
@@ -663,14 +680,19 @@
    ],
    "images": [
     {
-     "name": "pages-desktop-light",
+     "name": "app-request-desktop",
      "kind": "desktop",
-     "caption": "Pages site, desktop"
+     "caption": "A request with two warnings"
     },
     {
-     "name": "pages-mobile-light",
+     "name": "site-desktop",
+     "kind": "desktop",
+     "caption": "Site, desktop"
+    },
+    {
+     "name": "site-phone",
      "kind": "phone",
-     "caption": "Pages site, phone"
+     "caption": "Site, phone"
     }
    ]
   },
