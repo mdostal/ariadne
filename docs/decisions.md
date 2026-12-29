@@ -2171,3 +2171,43 @@ and as motion options, and only then used by apps. `ariadne judge` ([judge.md](j
   in its own headless Chromium. It sends GETs only, never fills or submits, never renders social platforms, and
   follows the site's legal links across domains. These are the tool's own rules (its SKILL.md). It is not legal
   advice.
+
+## D24. The motion option catalogue and the offer (2026-12-28, epic motion-grading rev 4.1)
+
+The owner asked (12/28) to pull the new dostal-tools motion and UI-judging work into Ariadne so it can suggest good
+motion pieces on any product, with new options where a kind has few. Plan: design discussion 3.12, slice S9.
+
+- **One public catalogue, pinned.** The option sets live in public dostal-tools, `motion-kit/catalogue/` (MIT),
+  built into `catalogue.json` (kind `dostal-motion-catalogue`, schema 1) and tagged. Ariadne pins it by tag and
+  commit (`configs/motion-catalogue.json`) and keeps a vendored copy only for tests. Fifteen core kinds hold at
+  least ten options with a public demo each; extra kinds (toggles, search, counters, avatars, carousels, text
+  effects) have no minimum.
+- **Private transitions are named at runtime, never copied.** The eleven `@dostal/motion-transitions` transitions
+  (dostal-tools-internal, private) have no entry in the public catalogue, neither code nor text. When the judge's
+  pinned checkout is present, the offer adds them from that checkout beside the public options, with "spotted
+  here" counts from `tools-judge.json`; they never count toward the ten.
+- **One budget.** `motion-kit/budget.json` holds the rules and limits of Ariadne's UI motion guard as data, with a
+  stable id per rule. An option's `budget.trips` names those ids. Ariadne tests that the limits are equal and that
+  each label is true (`motionBudget` over the option's CSS).
+- **History ranks; the person decides.** Each option keeps where it was offered, the panel's mean and whether it was
+  picked, with `pickedBy` as a role ("owner"), never a name. The offer ranks by the user's own
+  `house-defaults.yaml`, then picks elsewhere, then panel means, then liveliness. Only the user's own defaults are
+  preselected; someone else's pick is a label.
+- **Contracts.** Q7 `motion-picks.json` (kind `ariadne-motion-picks`) and Q8 `motion-offer.json` (kind
+  `ariadne-motion-offer`), schema 1, strict readers, in `src/motion/`. An out-of-budget pick is marked
+  `outsideBudget`; it becomes a named preference only when `motion-human-preference` (S6) lands. Until then D22's
+  "there are no preferences" holds. `ariadne motion apply` writes public catalogue code only; a private pick is
+  written as its package import and class names, never its code.
+- **The offer does not wait for S2 to S6.** It needs a snapshot and the pinned catalogue. Motion measures
+  (`motion.json`) and the panel are shown when present. Kinds the stored graph cannot show (cards, thumbnails,
+  images, reveals, theme, toasts) are offered when the person names them. The live-only detectors (odometer, toast
+  stack, checkmark draw, avatar fan) reach people through `motion-audit --url` in dostal-tools-internal; `ariadne
+  judge` reads stored data and does not see them until it gains a live mode.
+- **The house budget is the strict one.** The catalogue's labels use Ariadne's UI guard limits (320 ms, 4 px, no
+  keyframes). motion-vocabulary keeps its wider advice for marketing pages and marks the difference.
+- **The offer page's demos run outside the guarded UI.** The review UI's own chrome stays inside the UI motion
+  guard. The demos play in a sandboxed frame served by a route outside `ui/` from the pinned catalogue, with one
+  named exception in `test/ui-guard-exceptions.ts`.
+- **The CTA check follows D23's order.** It is built in dostal-tools-internal (`scripts/ui/cta_check.mjs`,
+  `dostal-cta-result` schema 1) and wired into `ariadne judge` as a third part of J1 (an added optional part).
+  "More than one primary action" is not re-measured: the summary cites `measures.json` (PANT-3229).

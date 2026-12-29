@@ -1,0 +1,97 @@
+id: motion-catalogue-release
+epic: motion-grading
+title: >-
+  Release the catalogue: file the harvest hand-offs, turn the ten-per-kind rule on, build catalogue.json and catalogue.html,
+  publish to docs/, tag motion-catalogue-v1
+status: backlog
+complexity: low
+methodology: bdd
+slice: S9
+depends_on:
+- motion-catalogue-harvest-a
+- motion-catalogue-harvest-b
+- motion-catalogue-new-a1
+- motion-catalogue-new-a2
+- motion-catalogue-new-b1
+- motion-catalogue-new-b2
+metric:
+  applies: true
+  name: motion.catalogue.options_per_kind
+  direction: up
+  unit: options (minimum over core kinds)
+  baseline: 0
+  target: at least 10 for each of 15 core kinds
+  window: story test step
+  source:
+    kind: test
+    ref: motion-kit/test/catalogue.test.mjs
+  verify_at: test
+  owner: tester
+description: >-
+  After the six content stories merge: file each hand-off (catalogue/harvest/handoff-a.json and handoff-b.json) into the right
+  kind as a harvest entry or merge it into an existing option; set validate's default --min-per-kind to 10 for the core kinds;
+  build catalogue.json and catalogue.html into motion-kit/ and the Pages copy in docs/motion-kit/; tag motion-catalogue-v1.
+acceptance_criteria:
+- >-
+  Given the merged sources, when validate runs with its defaults, then all fifteen core kinds have at least ten options with
+  a public demo
+- >-
+  Given the hand-off files, when the release is built, then each hand-off is an entry or merged and the files are empty
+- >-
+  Given the built catalogue.html in the browser test, then every option passes the floor
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/dostal-tools (public, MIT)
+  base: main (dostal-tools has no dev branch; PRs target main)
+  worktree: /pantheon/code/worktrees/dostal-tools/<branch>
+  tech_stack:
+    language: plain ES modules + CSS
+    tests: node --test motion-kit/test, pytest tests
+  key_files:
+  - path: motion-kit/catalogue/
+    purpose: Sources, validator, build
+  - path: docs/motion-kit/
+    purpose: The Pages copy
+cross_cutting:
+- concern: documentation
+  action: motion-kit/catalogue/README.md (dostal-tools) or docs/motion-offer.md (Ariadne) where the story changes behaviour
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.

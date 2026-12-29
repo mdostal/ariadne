@@ -1,0 +1,98 @@
+id: motion-catalogue-pin
+epic: motion-grading
+title: >-
+  Ariadne pins the public catalogue (motion-catalogue-v1) and checks that every option's budget label and budget.json match
+  its own UI motion guard
+status: backlog
+complexity: low
+methodology: bdd
+slice: S8
+depends_on:
+- motion-catalogue-release
+metric:
+  applies: true
+  name: motion.catalogue.label_mismatches
+  direction: down
+  unit: options whose budget label is wrong
+  baseline: null
+  target: '0'
+  window: story test step
+  source:
+    kind: test
+    ref: test/motion-catalogue.test.ts
+  verify_at: test
+  owner: tester
+description: >-
+  configs/motion-catalogue.json (repo, tag, commit); scripts/motion-catalogue.sh fetches the catalogue directory into <ARIADNE_HOME>/deps/motion-catalogue/<commit>;
+  a vendored copy of catalogue.json and budget.json in test/fixtures for tests (public, MIT, with its notice in THIRD_PARTY_NOTICES.md).
+  Refactor motionBudget (test/ui-motion-guard.test.ts) to return { rule, message } items with rule ids equal to budget.json's,
+  and export its limits; Ariadne's own guard keeps its messages and its MOTION_PREFERENCES. A test that budget.json equals
+  those limits, and that motionBudget with no preferences, over each option's CSS joined with the catalogue's shared reduced-motion
+  block (catalogue.css), trips exactly the rule ids its budget.trips names. src/motion/catalogue.ts: a strict reader (kind
+  dostal-motion-catalogue, schema 1).
+acceptance_criteria:
+- >-
+  Given the vendored catalogue, when the reader loads it, then it is accepted; another kind or schema is refused
+- >-
+  Given budget.json and the guard, when compared, then every limit is equal
+- >-
+  Given every option, when motionBudget checks its CSS, then the rules that trip are exactly budget.trips
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne (public)
+  base: dev
+  worktree: /pantheon/code/worktrees/ariadne/<branch>
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium
+    ui: Next.js review UI under ui/
+    tests: scripts/env.sh npm test; npm run typecheck; npm run lint; npm run build; npm run ui:build if ui/ changes
+  key_files:
+  - path: test/ui-motion-guard.test.ts
+    purpose: motionBudget and the limits
+  - path: src/motion/contract.ts
+    purpose: Reader style (Q5, Q6)
+cross_cutting:
+- concern: documentation
+  action: motion-kit/catalogue/README.md (dostal-tools) or docs/motion-offer.md (Ariadne) where the story changes behaviour
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.
