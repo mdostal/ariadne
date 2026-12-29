@@ -2188,7 +2188,8 @@ motion pieces on any product, with new options where a kind has few. Plan: desig
   here" counts from `tools-judge.json`; they never count toward the ten.
 - **One budget.** `motion-kit/budget.json` holds the rules and limits of Ariadne's UI motion guard as data, with a
   stable id per rule. An option's `budget.trips` names those ids. Ariadne tests that the limits are equal and that
-  each label is true (`motionBudget` over the option's CSS).
+  each label is true: every rule `motionBudget` finds in the option's CSS is in `trips`, and `trips` may add rules
+  from the option's spec for motion a script drives (owner decision 2026-12-28, after review of dostal-tools #21).
 - **History ranks; the person decides.** Each option keeps where it was offered, the panel's mean and whether it was
   picked, with `pickedBy` as a role ("owner"), never a name. The offer ranks by the user's own
   `house-defaults.yaml`, then picks elsewhere, then panel means, then liveliness. Only the user's own defaults are
