@@ -263,15 +263,21 @@ test('motion-catalogue-pin: the review UI\'s own guard result is unchanged by th
   const css = readFileSync(join(REPO, 'ui', MOTION_FILE.file), 'utf8');
   const only = '(only transform, opacity, color, background-color, border-color, box-shadow, outline-color, background-size)';
   const found = motionBudget(css, []);
-  assert.deepEqual(found.map((f) => f.message), [
-    '37: 520ms is over 320 ms',
-    '103: scale(0.96, 0.94) is outside 0.95-1.05',
-    '117: 380ms is over 320 ms',
-    '122: scale(0.96, 0.94) is outside 0.95-1.05',
-    `125: transition of "object-position" ${only}`,
-    '125: 500ms is over 320 ms',
-    `126: transition of "object-position" ${only}`,
-    '126: 2.2s is over 320 ms',
+  // The same 8 messages, in order, without their motion.css line numbers, so an edit elsewhere in that file does not
+  // fail this test. Each still names a line of the file, in file order. (The exact messages with their lines, before
+  // and after the refactor, are in the story's guard-before.json and guard-after.json logs.)
+  const lines = found.map((f) => Number(/^(\d+): /.exec(f.message)?.[1]));
+  const fileLines = css.split('\n').length;
+  assert.ok(lines.every((n, i) => n >= 1 && n <= fileLines && (i === 0 || n >= lines[i - 1])), `lines ${lines.join(', ')}`);
+  assert.deepEqual(found.map((f) => f.message.replace(/^\d+: /, '')), [
+    '520ms is over 320 ms',
+    'scale(0.96, 0.94) is outside 0.95-1.05',
+    '380ms is over 320 ms',
+    'scale(0.96, 0.94) is outside 0.95-1.05',
+    `transition of "object-position" ${only}`,
+    '500ms is over 320 ms',
+    `transition of "object-position" ${only}`,
+    '2.2s is over 320 ms',
   ]);
   assert.deepEqual(found.map((f) => f.rule), ['max-duration', 'scale-range', 'max-duration', 'scale-range', 'properties', 'max-duration', 'properties', 'max-duration']);
   assert.deepEqual(motionBudget(css, MOTION_PREFERENCES), []);
