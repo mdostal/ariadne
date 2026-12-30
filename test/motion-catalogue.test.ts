@@ -161,6 +161,9 @@ test('motion-catalogue-pin: an absent catalogue file means "not fetched" (null, 
   const bad = join(tmp(), 'catalogue.json');
   writeFileSync(bad, '{"schema": 2}');
   assert.throws(() => readMotionCatalogue(bad), (e: Error) => e instanceof UnsupportedMotionCatalogueError && e.message.startsWith(`${bad}: `));
+  // Any other read error (here EISDIR) is not "not fetched": it is thrown, naming the path.
+  const folder = tmp();
+  assert.throws(() => readMotionCatalogue(folder), (e: Error & { cause?: { code?: string } }) => e.message.startsWith(`${folder}: `) && e.cause?.code === 'EISDIR');
 });
 
 test('motion-catalogue-pin: the embedded budget equals budget.json', () => {

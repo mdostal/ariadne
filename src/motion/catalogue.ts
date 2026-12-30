@@ -387,13 +387,13 @@ export function parseMotionCatalogue(text: string, file = 'catalogue.json'): Mot
   return { schema: MOTION_CATALOGUE_SCHEMA, kind: MOTION_CATALOGUE_KIND, version, budget, kinds, options };
 }
 
-/** The file's text, or null when it does not exist. */
+/** The file's text, or null when it does not exist. Any other read error is thrown naming the path (cause: the error). */
 function readIfPresent(path: string): string | null {
   try {
     return readFileSync(path, 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw e;
+    throw new Error(`${path}: ${(e as Error).message}`, { cause: e });
   }
 }
 
