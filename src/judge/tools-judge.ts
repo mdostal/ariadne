@@ -282,7 +282,10 @@ function primaryCounts(m: MeasuresLike | null, top: number, address: string | nu
   const laws = m.config?.laws ?? {};
   const more = entries.length > top ? `; ${entries.length - top} more in measures.json` : '';
   const line = `Primary-styled actions per screen, from measures.json (PANT-3229; filled at WCAG ${esc(String(laws.primaryMinRatio ?? '?'))}:1 or more against the surround, target ${esc(String(laws.primaryActionsTarget ?? '?'))}; not re-measured here): ${entries.slice(0, top).join('; ')}${more}.`;
-  return secretIn(line.replace(/<redacted>/g, ''), address) ?? credentialIn(line) ? null : line;
+  // The scrub's own marker is taken out first so it is not read as an e-mail fragment.
+  // Any secret- or credential-shaped text left after the scrub drops the whole line.
+  const leaked = secretIn(line.replace(/<redacted>/g, ''), address) ?? credentialIn(line);
+  return leaked ? null : line;
 }
 
 /** The "Calls to action (suggestions)" section. */
