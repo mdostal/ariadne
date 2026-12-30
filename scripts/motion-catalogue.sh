@@ -17,7 +17,12 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pin="$here/configs/motion-catalogue.json"
-read_key() { node -e "process.stdout.write(String(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))[process.argv[2]]))" "$pin" "$1"; }
+# A missing or non-string key is refused (exit 2), never read as the text "undefined" or "null".
+read_key() {
+  node -e "const v=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))[process.argv[2]];
+if (typeof v !== 'string') { console.error('configs/motion-catalogue.json: ' + process.argv[2] + ' must be a string'); process.exit(2); }
+process.stdout.write(v)" "$pin" "$1" || exit 2
+}
 repo="$(read_key repo)"
 tag="$(read_key tag)"
 commit="$(read_key commit)"

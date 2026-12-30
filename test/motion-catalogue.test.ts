@@ -321,7 +321,7 @@ test('motion-catalogue-pin: the pin names one commit of the public repo, and nei
 /** The script as a spawned process, with ARIADNE_HOME set; `script` may be a copy beside another pin. */
 const runScript = (home: string, args: string[] = [], script = SCRIPT, env: Record<string, string> = {}) => spawnSync('bash', [script, ...args], { env: { ...process.env, ARIADNE_HOME: home, ...env }, encoding: 'utf8' });
 /** The script in a copy of the repo whose pin is `p`. */
-function besidePin(p: Record<string, string>): string {
+function besidePin(p: Record<string, unknown>): string {
   const repo = tmp();
   mkdirSync(join(repo, 'scripts'));
   mkdirSync(join(repo, 'configs'));
@@ -393,6 +393,16 @@ test('motion-catalogue-pin: the script refuses a repo that is not https:// or fi
   for (const repo of ['', 'ssh://github.com/mdostal/dostal-tools', 'git@github.com:mdostal/dostal-tools', 'http://github.com/mdostal/dostal-tools',
     'ext::sh -c touch% x', '--upload-pack=touch x', ' https://github.com/mdostal/dostal-tools']) {
     refused({ repo }, /configs\/motion-catalogue\.json: repo must be an https:\/\/ or file:\/\/ URL/);
+  }
+  for (const key of ['repo', 'tag', 'commit', 'catalogue', 'budget']) {
+    const { [key]: _gone, ...missing } = pin;
+    for (const p of [missing, { ...pin, [key]: null }, { ...pin, [key]: 1 }]) {
+      const home = tmp();
+      const r = runScript(home, [], besidePin(p));
+      assert.equal(r.status, 2, JSON.stringify(p));
+      assert.ok(r.stderr.includes(`configs/motion-catalogue.json: ${key} must be a string`), r.stderr);
+      assert.ok(!existsSync(join(home, 'deps')), 'nothing is created');
+    }
   }
   for (const tag of ['', 'a..b', 'v1^{}', 'v1~1', 'a b', 'x\\y', 'v1.lock', 'v1/']) {
     refused({ tag }, /configs\/motion-catalogue\.json: tag must be a valid tag name/);
