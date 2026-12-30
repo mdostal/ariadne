@@ -42,6 +42,7 @@ each one is measured on its own.
 | `linksOut` | Rendered controls that leave the app: risk `outbound`, or an http(s) link to an origin other than the start URL and `safety.allowedOrigins`. |
 | `contrast` / `contrastFailures` | Failing elements per theme from the contrast pass (axe `color-contrast`, WCAG 2 AA). The score uses the sum over the audited themes. `null` when no theme was audited for the state, and then left out of the score. |
 | `deadEnd` | See Dead ends below. Reported, not scored. |
+| `edgesNotRecorded` | Why the state's missing edges are no evidence of a dead end, or null. See Dead ends below. |
 
 ### Complexity score
 
@@ -218,6 +219,13 @@ link), because a real user can take them. States that were never explored, were 
 depth cap (`State.depthCapped`) or had actions capped are not judged. Flows follow traversable
 edges only (`isTraversable` in `src/measure/graph.ts`).
 
+A complete state with no edge of any kind is not judged either when its edges were lost rather than
+missing: the crawl logged unreachable states, or the state links to other pages of the app (the
+measure's rule, `edgesNotRecorded()` in `src/measure/leaves/connectivity.ts`; see
+[docs/measure.md](measure.md) "Edges not recorded"). Such a state is reported as `edgesNotRecorded`
+(the reason, on the screen; the state ids, in `edgesNotRecorded[]` of `measures.json`) and listed
+under "Edges not recorded" in `measures.md`, never as a dead end.
+
 ## Contrast pass
 
 `ariadne contrast` revisits each state once per theme and runs axe-core's `contrast.rules`
@@ -365,7 +373,7 @@ flagged. A flow whose path was not found has `progress: null`.
 ## Outputs
 
 - `measures.json`: the `MeasuresReport` (`screens[]` with their `uiLaws`, `flows[]` with their
-  `progress`, `deadEnds[]`, and the config used).
+  `progress`, `deadEnds[]`, `edgesNotRecorded[]`, and the config used).
 - `graph.sqlite` gains `screen_measures`, `flow_measures` and `contrast_failures`
   (see [graph-schema.md](graph-schema.md#measures-tables)).
 - Markdown (`--md`): top screens by score with their contributors, the flows table (with its

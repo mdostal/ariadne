@@ -17,6 +17,13 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **Edges not recorded** (PANT-4394): an explored state with no edge of any kind that still links to
+  another page of the app (another path or query, or another hash route `#/...`), or that sits in a crawl
+  which logged unreachable states, is no longer called a dead end. Its edges were lost, not missing.
+  `ariadne digest` lists it under its own "edges not recorded" section in `measures.md`, as
+  `edgesNotRecorded[]` and `screens[].edgesNotRecorded` in `measures.json`; `connectivity.deadEnd` is
+  'n/a' for it and the UI graph view no longer marks it as a dead end. A state whose only exits are
+  buttons without an `href` still reads as a dead end.
 - **Contrast coverage** (PANT-4396): `contrast.json` records `coverage` (per theme, states audited
   out of every state of the snapshot, and the failures over them). `ariadne contrast`, the
   Contrast section of `measures.md` and the `ariadne diff` table print it next to the failure count,

@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { buildConfig, DEFAULTS, type DigestConfig } from '../src/config.ts';
 import { SCHEMA_VERSION, type Control, type Edge, type Graph, type State } from '../src/model.ts';
-import { deadEnds, measure, measureFlow, measureScreens, scoreTerms } from '../src/digest.ts';
+import { deadEnds, lostEdges, measure, measureFlow, measureScreens, scoreTerms } from '../src/digest.ts';
+import { EDGES_LOST_NOTE, REACH_FAILED_NOTE } from '../src/measure/leaves/connectivity.ts';
 import { measuresMarkdown, writeMeasuresSqlite } from '../src/digest-out.ts';
 import { writeGraphSqlite } from '../src/store.ts';
 import type { ContrastReport } from '../src/contrast.ts';
@@ -142,6 +143,46 @@ test('heavy: score or any measure threshold', () => {
 
 test('dead ends: explored, below the depth cap, no edge onward (a blocked submit is onward)', () => {
   assert.deepEqual([...deadEnds(graph())], ['about']);
+});
+
+/** PANT-4394: a hash-routed screen (Sosia's `#/timeline` after "Months") explored with every nav link, no edge recorded. */
+function lostGraph(unreachableStates = 0): Graph {
+  const g = graph();
+  const nav = (name: string, href: string) => ctl(name, { role: 'link', href });
+  g.states.push(
+    st('timeline', '/', 1, [nav('Home', 'https://app.test/#/'), nav('Timeline', 'https://app.test/#/timeline'), ctl('Weeks')], { url: 'https://app.test/#/timeline' }),
+    // Only an in-page anchor and a link to itself: nothing leads elsewhere, so a real dead end.
+    st('faq', '/faq', 1, [ctl('Top', { role: 'link', href: 'https://app.test/faq#top' }), ctl('Self', { role: 'link', href: 'https://app.test/faq' })]),
+    // Links elsewhere but a self-loop was recorded: its edges were recorded, so a real dead end.
+    st('toggle', '/toggle', 1, [ctl('Docs', { role: 'link', href: 'https://app.test/docs' })]),
+  );
+  g.edges.push(edge('toggle', 'toggle', 'click Expand'));
+  g.snapshot.stats.unreachableStates = unreachableStates;
+  return g;
+}
+
+test('PANT-4394: an explored state with no recorded edge that links elsewhere is "edges not recorded", not a dead end', () => {
+  const g = lostGraph();
+  assert.deepEqual([...lostEdges(g)], [['timeline', EDGES_LOST_NOTE]]);
+  assert.deepEqual([...deadEnds(g)].sort(), ['about', 'faq', 'toggle']);
+  const r = measure(g, cfg());
+  assert.deepEqual(r.edgesNotRecorded, ['timeline']);
+  assert.ok(!r.deadEnds.includes('timeline'));
+  const screen = r.screens.find((m) => m.stateId === 'timeline')!;
+  assert.equal(screen.deadEnd, false);
+  assert.equal(screen.edgesNotRecorded, EDGES_LOST_NOTE);
+  assert.equal(r.screens.find((m) => m.stateId === 'about')!.edgesNotRecorded, null);
+  const md = measuresMarkdown(r);
+  assert.match(md, /- Dead ends: 3; edges not recorded: \*\*1\*\*/);
+  assert.match(md, /### Edges not recorded[^\n]*\n\n- `\/` timeline \(`timeline`\): no edge recorded although/);
+  // A graph with no lost edges keeps the old summary line and no section.
+  assert.doesNotMatch(measuresMarkdown(measure(graph(), cfg())), /edges not recorded/i);
+});
+
+test('PANT-4394: with unreachable states logged, every explored state with no edge at all is "edges not recorded" (t-034)', () => {
+  const g = lostGraph(1);
+  assert.deepEqual([...lostEdges(g)].sort(), [['about', REACH_FAILED_NOTE], ['faq', REACH_FAILED_NOTE], ['timeline', REACH_FAILED_NOTE]]);
+  assert.deepEqual([...deadEnds(g)], ['toggle']);
 });
 
 test('flow by goal: shortest path, typing, screens, branches, dead ends', () => {

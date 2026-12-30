@@ -19,7 +19,7 @@ import { graphCoverage, stateCoverage } from '../src/measure/coverage.ts';
 import { buildTraversableGraph, isTraversable, simpleView, startState, type SimpleGraph } from '../src/measure/graph.ts';
 import { measureGraph, measureRun } from '../src/measure/index.ts';
 import {
-  betweenness, botafogo, deadEnd, linearAbsolutePrestige, REACH_FAILED_NOTE,
+  betweenness, botafogo, deadEnd, EDGES_LOST_NOTE, edgesNotRecorded, linearAbsolutePrestige, linksElsewhere, REACH_FAILED_NOTE,
 } from '../src/measure/leaves/connectivity.ts';
 import { minStepsFromStart, shareAtLevelK } from '../src/measure/leaves/levels.ts';
 import { leafDef, leavesAt, REGISTRY } from '../src/measure/leaves/registry.ts';
@@ -297,6 +297,37 @@ test('t-034: when the crawl logged unreachable states, an explored state with no
   // With no unreachable state logged, the same empty state is a real dead end.
   const clean = measured(graphOf(states, edges, 0));
   assert.deepEqual(whole(clean, 'lost', 'connectivity.deadEnd'), ok(1, 'complete'));
+});
+
+test('PANT-4394: an explored state with no edge at all that links to other pages is n/a and flagged, not a dead end', () => {
+  const link = (href: string, over: Partial<State['controls'][number]> = {}) => ({ ...sampleGraph().states[0].controls[0], href, risk: null, disabled: false, visibility: 'visible' as const, ...over });
+  const hashRoute = { url: 'https://x.test/#/timeline', controls: [link('https://x.test/#/home')] };
+  const states = [st('start', 0), st('lost', 1, hashRoute), st('d4', 1, { url: 'https://x.test/d4', controls: [link('https://x.test/d4#top')] })];
+  const g = measured(graphOf(states, [perf('start', 'lost'), perf('start', 'd4')], 0));
+  assert.deepEqual(whole(g, 'lost', 'connectivity.deadEnd'), na('complete', EDGES_LOST_NOTE));
+  assert.deepEqual(whole(g, 'lost', 'connectivity.outDegree'), na('complete', EDGES_LOST_NOTE));
+  // An in-page anchor leads nowhere: still a dead end.
+  assert.deepEqual(whole(g, 'd4', 'connectivity.deadEnd'), ok(1, 'complete'));
+  // The rule itself.
+  const facts = { explored: true, depthCapped: false, ...hashRoute };
+  assert.equal(edgesNotRecorded(facts, 0, false), EDGES_LOST_NOTE);
+  assert.equal(edgesNotRecorded(facts, 1, false), null);
+  assert.equal(edgesNotRecorded({ ...facts, explored: false }, 0, true), null);
+  // A depth-capped state was never expanded: no edge is expected.
+  assert.equal(edgesNotRecorded({ ...facts, depthCapped: true }, 0, false), null);
+  assert.equal(edgesNotRecorded({ ...facts, controls: [] }, 0, true), REACH_FAILED_NOTE);
+  const here = 'https://x.test/a?q=1#s';
+  const leads = (href: string, over = {}) => linksElsewhere({ url: here, controls: [link(href, over)] });
+  assert.equal(leads('/b'), true);
+  assert.equal(leads('/a?q=2'), true);
+  assert.equal(leads('#/route'), true);
+  assert.equal(leads('#other'), false);
+  assert.equal(leads(here), false);
+  assert.equal(leads('https://elsewhere.test/'), false);
+  assert.equal(leads('javascript:void(0)'), false);
+  assert.equal(leads('/b', { risk: 'destructive' }), false);
+  assert.equal(leads('/b', { disabled: true }), false);
+  assert.equal(leads('/b', { visibility: 'hidden' }), false);
 });
 
 // ---------- AC5: compactness and stratum ----------
