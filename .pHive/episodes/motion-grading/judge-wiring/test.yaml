@@ -1,0 +1,6 @@
+step_id: test
+status: completed
+timestamp: "2026-12-30T21:19:45Z"
+artifacts:
+  - .pHive/test-artifacts/motion-grading/judge-wiring/report.md
+  - .pHive/test-artifacts/motion-grading/judge-wiring/results.yaml
