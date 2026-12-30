@@ -536,13 +536,17 @@ test('A hand-edited cta part of another shape is refused as unsupported, and sum
     { status: 'checked', screens: [{ state: 'home', path: '/', actions: null }] },
     { status: 'checked', screens: [{ state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 7 }] }] },
     { status: 'checked', screens: [null] },
+    // The independent review's examples: a status outside checked|skipped|failed, and a note that is not a string.
+    { status: 'weird' }, { status: 'checked', note: { x: 1 } },
+    { status: 'failed', reason: 7 }, { status: 'checked', tool_version: 1 }, { status: 'checked', note: null },
+    { status: 'checked', screens: [{ state: 's', path: '/', actions: [{ name: 1, hint: 'h' }] }] },
   ];
   for (const cta of bad) {
     const text = JSON.stringify({ ...judgeFile(undefined), cta });
     assert.throws(() => parseJudge(text), (e: Error) => e instanceof JudgeRefused && /^not ariadne-tools-judge schema 1/.test(e.message), JSON.stringify(cta));
   }
   // Still accepted: no cta, a skipped part without screens, and a checked part.
-  for (const cta of [undefined, { status: 'skipped', reason: '--no-cta' }, CHECKED]) assert.doesNotThrow(() => parseJudge(JSON.stringify(judgeFile(cta as CtaPart | undefined))));
+  for (const cta of [undefined, { status: 'skipped', reason: '--no-cta' }, { status: 'failed', reason: 'r' }, { ...CHECKED, note: 'n' }, CHECKED]) assert.doesNotThrow(() => parseJudge(JSON.stringify(judgeFile(cta as CtaPart | undefined))));
   const d = runDir();
   try {
     writeFileSync(join(d, JUDGE_FILE), JSON.stringify({ ...judgeFile(undefined), cta: { status: 'checked', screens: [{ state: 'home', path: '/', actions: null }] } }));

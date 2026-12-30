@@ -71,7 +71,7 @@ Option: { transition, name, impact (1-5), confidence: high | medium | low, score
           matched, why, use, catalogueKind? }
 ```
 
-- **Version rule** (as Q1): a reader refuses an unknown `schema` or `kind`. A field added later is optional: `cta` and `catalogueKind` came later, so a file without them is read as before, and the summary says the CTA check was not run.
+- **Version rule** (as Q1): a reader refuses an unknown `schema` or `kind`. A field added later is optional: `cta` and `catalogueKind` came later, so a file without them is read as before, and the summary says the CTA check was not run. A `cta` part of another shape is refused as unsupported: a `status` other than `checked`, `skipped` or `failed`, a `reason`, `note` or `tool_version` that is there but not a string, or `screens` and `actions` that are not the lists above.
 - **What the parts are built from:** the compliance part is built from `dostal-compliance-result` schema 1, the motion part from `dostal-motion-audit` schema 1, and the cta part from `dostal-cta-result` schema 1. Any input with another kind or schema is refused (for the cta part, the part is then `failed` with the kind and schema it got).
 - **The cta part is mapped, not copied.** A screen's `state` is the tool's screen id (the Ariadne state id), and `path` is that state's route from the graph. An action keeps only `name` and `hint`. Screens with nothing flagged are left out. `catalogueKind` comes from the motion package's catalogue by transition id, and is absent when the catalogue has no kind for it (an older package).
 - **Privacy:** these rules apply before writing:

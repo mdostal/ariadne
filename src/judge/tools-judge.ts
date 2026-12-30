@@ -253,9 +253,16 @@ export function judgeJson(f: ToolsJudgeFile, address: string | null): string {
 
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
-/** What the summary needs of an optional cta part: a status, and screens (if any) whose actions it can print. */
+const PART_STATUSES: readonly unknown[] = ['checked', 'skipped', 'failed'] satisfies PartStatus[];
+const stringOrAbsent = (v: unknown) => v === undefined || typeof v === 'string';
+
+/**
+ * What the summary needs of an optional cta part: a status of checked, skipped or failed; reason, note and
+ * tool_version strings when present; and screens (if any) whose actions it can print.
+ */
 function ctaShapeOk(k: unknown): boolean {
-  if (!isObject(k) || typeof k.status !== 'string') return false;
+  if (!isObject(k) || !PART_STATUSES.includes(k.status)) return false;
+  if (!stringOrAbsent(k.reason) || !stringOrAbsent(k.note) || !stringOrAbsent(k.tool_version)) return false;
   if (k.screens === undefined) return true;
   return Array.isArray(k.screens) && k.screens.every((x) => isObject(x) && typeof x.state === 'string' && typeof x.path === 'string'
     && Array.isArray(x.actions) && x.actions.every((a) => isObject(a) && typeof a.name === 'string' && typeof a.hint === 'string'));

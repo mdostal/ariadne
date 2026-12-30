@@ -294,7 +294,7 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     And the Compliance and Motion options sections are as before
 
   Scenario: A hand-edited cta part of another shape is refused as unsupported, and summarize still prints
-    Given a tools-judge.json whose cta part is not an object with a string status, or whose screens or actions are not lists of the right shape
+    Given a tools-judge.json whose cta part is not an object with a status of "checked", "skipped" or "failed", whose reason, note or tool_version is there but not a string, or whose screens or actions are not lists of the right shape
     When it is read
     Then it is refused as not ariadne-tools-judge schema 1
     And ariadne summarize notes that and prints without the judge sections
