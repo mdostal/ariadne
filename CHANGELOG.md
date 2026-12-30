@@ -17,6 +17,15 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **`ariadne judge` gains the CTA check and catalogue kinds** (D24, motion-grading S9, docs/judge.md). The
+  dostal-tools pin moves to `e787555` (motion-transitions 0.1.5 plus the CTA check). `tools-judge.json` (J1, still
+  schema 1) gains two optional fields: `catalogueKind` on each motion option, from the package's catalogue, and a
+  `cta` part. The cta part runs the CTA check in graph mode on each member's own `graph.json` (no browser, never a
+  URL), with `--primary` built from `contrast.json`'s primary-styled actions when they exist (a 0600 file under
+  `TMPDIR`, removed afterwards), and keeps per screen only each flagged action's name and hint (hints cut at 600
+  characters). Any tool failure is recorded in the part and leaves the exit code at 0; `--no-cta` skips it. `ariadne
+  summarize` adds "Calls to action (suggestions)" after the motion options and cites `measures.json`'s
+  primary-action counts (PANT-3229) rather than measuring them again. Older files without `cta` are still read.
 - **Edges not recorded** (PANT-4394): an explored state with no edge of any kind that still links to
   another page of the app (another path or query, or another hash route `#/...`), or that sits in a crawl
   which logged unreachable states, is no longer called a dead end. Its edges were lost, not missing.
