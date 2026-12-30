@@ -176,11 +176,32 @@ test('E-mail addresses and the sign-in address are redacted', async () => {
     assert.equal(await judgeCommand([d], deps(tool)), 0);
     assert.ok(existsSync(join(d, JUDGE_FILE)), 'tools-judge.json is written');
     const s = readJudge(d).cta!.screens![0];
-    assert.match(s.path, /<redacted>/);
+    assert.equal(s.path, '/u/<redacted>/<redacted>', 'each segment is scrubbed on its own');
     assert.equal(s.actions[0].name, 'Mail <redacted> or <redacted>');
     assert.equal(s.actions[0].hint, 'Write to <redacted>; signed in as <redacted>.');
     const text = readFileSync(join(d, JUDGE_FILE), 'utf8');
     assert.equal(/ann@example\.com|tester@localhost/.test(text), false);
+  }, g);
+});
+
+test('A path keeps its shape when one segment holds an e-mail', () => {
+  const r = { ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], id: 'gone', route: '/u/Ann.Lee@Example.com/home?x=1#top' }] };
+  assert.equal(ctaPart(r, demo(), null).screens![0].path, '/u/<redacted>/home');
+});
+
+test('The sign-in address is redacted in any letter case, so the member is still written', async () => {
+  const g = demo();
+  // No top-level domain, so only the sign-in address rule (not the e-mail rule) can catch it.
+  (g.snapshot as unknown as { signIn: { email: string } }).signIn = { email: 'tester@localhost' };
+  const finding = { ...RESULT_CTA.screens[1].findings[0], name: 'Hi TESTER@LocalHost', hint: 'signed in as Tester@localhost' };
+  const result = { ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], id: 'other', route: '/u/TESTER@LOCALHOST/home', findings: [finding] }] };
+  await withTool({ result }, async (tool, d) => {
+    assert.equal(await judgeCommand([d], deps(tool)), 0);
+    const s = readJudge(d).cta!.screens![0];
+    assert.equal(s.path, '/u/<redacted>/home');
+    assert.equal(s.actions[0].name, 'Hi <redacted>');
+    assert.equal(s.actions[0].hint, 'signed in as <redacted>');
+    assert.equal(/tester@localhost/i.test(readFileSync(join(d, JUDGE_FILE), 'utf8')), false);
   }, g);
 });
 

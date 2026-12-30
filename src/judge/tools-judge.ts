@@ -95,21 +95,36 @@ export class JudgeRefused extends Error {}
 
 const EMAIL_GLOBAL = /[^\s@"'<>()]+@[^\s@"'<>()]+\.[a-z]{2,}/gi;
 
-/** Text safe to write: no sign-in address or e-mail-shaped text, no query strings, no C12 characters, capped. */
+const lastPart = (p: string) => p.slice(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
+const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const cap = (s: string, max: number) => ([...s].length > max ? [...s].slice(0, max - 1).join('') + '…' : s);
+
+/**
+ * Text safe to write: no sign-in address (in any letter case, as secretIn checks it) or e-mail-shaped text, no query
+ * strings, no C12 characters, capped.
+ */
 export function scrub(text: unknown, address: string | null, max = EVIDENCE_MAX): string {
   let s = String(text ?? '');
-  if (address) s = s.split(address).join('<redacted>');
+  if (address) s = s.replace(new RegExp(reEscape(address), 'gi'), '<redacted>');
   s = s.replace(EMAIL_GLOBAL, '<redacted>');
   s = s.replace(/(https?:\/\/[^\s?#"'<>]*)[?#][^\s"'<>)]*/g, '$1');
   s = s.replace(/\?[^\s?=&#]+=[^\s]*/g, '');
   s = s.replace(/set-cookie/gi, 'set cookie').replace(/\bcookie(\s*)[:=]/gi, 'cookie$1-').replace(/__session\w*|__clerk\w*/g, '<cookie>');
   s = s.replace(FORBIDDEN_CHAR_GLOBAL, ' ').replace(/\s+/g, ' ').trim();
-  return [...s].length > max ? [...s].slice(0, max - 1).join('') + '…' : s;
+  return cap(s, max);
 }
 
 /** A route with its query and fragment dropped (as findings.json `path`). */
 export function pathOf(route: string): string {
   return route.split(/[?#]/)[0] || '/';
+}
+
+/**
+ * A route made fit to print: query and fragment dropped, then each `/` segment scrubbed on its own (so an e-mail in
+ * one segment gives `/u/<redacted>/home`, not `<redacted>/home`), capped at 200 characters.
+ */
+export function scrubPath(route: string, address: string | null): string {
+  return cap(pathOf(route).split('/').map((seg) => scrub(seg, address, 200)).join('/'), 200);
 }
 
 /** The compliance part from a result-v1 document. Refuses another kind or schema. */
@@ -185,7 +200,7 @@ export function ctaPart(result: unknown, g: Graph, address: string | null): CtaP
       .map((f) => ({ name: scrub(f?.name, address), hint: scrub(f?.hint, address, CTA_HINT_MAX) }));
     if (!actions.length) return [];
     const route = routeOf.get(id) ?? (typeof s.route === 'string' ? s.route : '/');
-    return [{ state: scrub(id, address, 120), path: scrub(pathOf(route), address, 200), actions }];
+    return [{ state: scrub(id, address, 120), path: scrubPath(route, address), actions }];
   });
   const notes = (Array.isArray(r.notes) ? r.notes : []).filter((n) => typeof n === 'string' && n.trim());
   return {
