@@ -38,7 +38,7 @@ export function demo(id = 'snap-1', viewport?: { name: string; width: number; he
       ctl({ key: 'button|Publish|0', name: 'Publish' }),
       ctl({ key: 'tab|Week|0', role: 'tab', name: 'Week' }), ctl({ key: 'tab|Month|0', role: 'tab', name: 'Month' }),
     ] }),
-    state('home', { route: '/', headings: ['Plan your week'], controls: [
+    state('home', { route: '/', headings: ['Fake heading'], controls: [
       ctl({ key: 'button|Open|0', name: 'Open' }),
       ctl({ key: 'link|Learn more|0', role: 'link', tag: 'a', name: 'Learn more' }),
     ] }),
@@ -130,7 +130,7 @@ else if (mode.result === 'auto') {
     const findings = shown.filter((c) => generic.includes(c.name.toLowerCase())).map((c) => ({
       key: c.key, name: c.name, role: c.role, tag: c.tag, label: c.name, confidence: 'medium', why: 'fake rule',
       context: { heading: s.headings[0] ?? null, section: null },
-      hint: 'fake hint: "' + c.name + '" says where to click, not what the person gets',
+      hint: 'fake hint for ' + c.name,
     }));
     return { id: s.id, route: s.route.split(/[?#]/)[0], url: null, title: s.title, basis: 'heuristic', confidence: 'medium', checked: shown.length, findings };
   });

@@ -127,7 +127,7 @@ const RESULT_CTA = {
     { id: 'lib', route: '/library', url: 'https://app.test/library', title: 'Library', basis: 'heuristic', confidence: 'medium', checked: 2, findings: [] },
     { id: 'home', route: '/', url: 'https://app.test/', title: 'Home', basis: 'heuristic', confidence: 'medium', checked: 2, findings: [
       { key: 'link|Learn more|0', name: 'Learn more', role: 'link', tag: 'a', label: 'Learn more', confidence: 'medium', why: 'rule',
-        context: { heading: 'Plan your week', section: null }, hint: 'Say what the person learns.' },
+        context: { heading: 'Fake heading', section: null }, hint: 'fake hint for Learn more' },
     ] },
   ],
   notes: [],
@@ -137,7 +137,7 @@ test('The tool\'s result is mapped, not passed through', () => {
   const g = demo();
   const p = ctaPart(RESULT_CTA, g, null);
   assert.equal(p.status, 'checked');
-  assert.deepEqual(p.screens, [{ state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 'Say what the person learns.' }] }]);
+  assert.deepEqual(p.screens, [{ state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 'fake hint for Learn more' }] }]);
   const text = JSON.stringify(p);
   for (const dropped of ['basis', 'findings', 'label', 'url', 'key', 'title', 'context']) assert.equal(text.includes(`"${dropped}"`), false, dropped);
 });
@@ -151,7 +151,7 @@ test('The tool\'s result is mapped: the path is the graph\'s route for the state
 });
 
 test('The medium-rule fallback note is kept', () => {
-  const note = '1 of 2 screens have no --primary entry; they were checked by the rule without it (confidence medium)';
+  const note = 'fake note: 1 of 2 screens used the fallback';
   const p = ctaPart({ ...RESULT_CTA, confidence: 'mixed', primary: { given: true, file: 'primary.json' }, notes: [note] }, demo(), null);
   assert.equal(p.note, note);
   assert.equal('note' in ctaPart(RESULT_CTA, demo(), null), false);
@@ -336,8 +336,8 @@ function judgeFile(cta: CtaPart | undefined): ToolsJudgeFile {
 const CHECKED: CtaPart = {
   status: 'checked', tool_version: '1.1.0',
   screens: [
-    { state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 'Say what the person learns.' }, { name: 'Get started', hint: 'Say what starting gives.' }] },
-    { state: 'lib', path: '/library', actions: [{ name: 'Click here', hint: 'Name the destination.' }] },
+    { state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 'fake hint A' }, { name: 'Get started', hint: 'fake hint B' }] },
+    { state: 'lib', path: '/library', actions: [{ name: 'Click here', hint: 'fake hint C' }] },
   ],
 };
 
@@ -351,9 +351,9 @@ test('The summary lists flagged calls to action after Motion options', () => {
   assert.ok(i >= 0);
   assert.equal(s[i + 1], 'Calls to action (suggestions)');
   const cta = section(md, 'Calls to action (suggestions)');
-  assert.match(cta, /\| `\/` \| home \| Learn more \| Say what the person learns\. \|/);
-  assert.match(cta, /\| `\/` \| home \| Get started \| Say what starting gives\. \|/);
-  assert.match(cta, /\| `\/library` \| lib \| Click here \| Name the destination\. \|/);
+  assert.match(cta, /\| `\/` \| home \| Learn more \| fake hint A \|/);
+  assert.match(cta, /\| `\/` \| home \| Get started \| fake hint B \|/);
+  assert.match(cta, /\| `\/library` \| lib \| Click here \| fake hint C \|/);
 });
 
 test('The summary says why the CTA check did not give results', () => {

@@ -65,7 +65,7 @@ export interface CtaPart {
   status: PartStatus;
   reason?: string;
   tool_version?: string;
-  /** The tool's notes, e.g. that some screens had no --primary entry and were checked by its fallback rule. */
+  /** The tool's notes, e.g. that it used its own rule on screens the primary-actions file did not cover. */
   note?: string;
   /** Screens with at least one flagged action. */
   screens?: { state: string; path: string; actions: CtaAction[] }[];
@@ -252,7 +252,7 @@ function ctaMarkdown(k: CtaPart | undefined, measures: MeasuresLike | null, top:
     lines.push(`CTA check ${k.status}: ${k.reason ?? ''}`);
   } else {
     const rows = (k.screens ?? []).flatMap((s) => s.actions.map((a) => ({ ...a, state: s.state, path: s.path })));
-    lines.push(`Main actions whose label says what to click rather than what the person gets (dostal-tools cta-check ${k.tool_version ?? '?'}, over the stored graph). Suggestions, not failures.`);
+    lines.push(`Main actions with a generic label, one that would fit any button and says nothing of the result (dostal-tools cta-check ${k.tool_version ?? '?'}, over the stored graph). Suggestions, not failures.`);
     lines.push('');
     if (!rows.length) lines.push('No main action on any screen has a generic label.');
     else {
