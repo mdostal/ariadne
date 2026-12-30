@@ -7,6 +7,13 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **Edges not recorded** (PANT-4394): an explored state with no edge of any kind that still links to
+  another page of the app (another path or query, or another hash route `#/...`), or that sits in a crawl
+  which logged unreachable states, is no longer called a dead end. Its edges were lost, not missing.
+  `ariadne digest` lists it under its own "edges not recorded" section in `measures.md`, as
+  `edgesNotRecorded[]` and `screens[].edgesNotRecorded` in `measures.json`; `connectivity.deadEnd` is
+  'n/a' for it and the UI graph view no longer marks it as a dead end. A state whose only exits are
+  buttons without an `href` still reads as a dead end.
 - **`ariadne judge`** (D23, docs/judge.md): the dostal-tools UI judge. It runs dostal-tools'
   prelaunch-compliance-check (the R1-R20 and E1-E10 legal items plus axe accessibility, from its stable
   `result-v1` JSON) and the `@dostal/motion-transitions` motion audit over the stored graph. The audit gives the
