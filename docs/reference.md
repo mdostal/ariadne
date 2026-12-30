@@ -327,13 +327,13 @@ and never clicks: a state without an entry URL is skipped and counted
 ### dostal-tools UI judge
 
 ```sh
-# Compliance (legal items + axe) and motion options from the pinned dostal-tools checkout; writes runs/<id>/tools-judge.json.
+# Compliance (legal items + axe), motion options and the CTA check from the pinned dostal-tools checkout; writes runs/<id>/tools-judge.json.
 scripts/env.sh scripts/dostal-tools.sh
-npx tsx src/cli.ts judge runs/<snapshot-id> [--compliance-url https://site/] [--profile sells,email,ai]
-npx tsx src/cli.ts summarize runs/<snapshot-id>   # the report then has "Compliance" and "Motion options" after the dead clicks
+npx tsx src/cli.ts judge runs/<snapshot-id> [--compliance-url https://site/] [--profile sells,email,ai] [--no-cta]
+npx tsx src/cli.ts summarize runs/<snapshot-id>   # the report then has "Compliance", "Motion options" and "Calls to action" after the dead clicks
 ```
 
-Rules, the file format (J1) and what it touches: [docs/judge.md](judge.md) (D23).
+Rules, the file format (J1) and what it touches: [docs/judge.md](judge.md) (D23, and D24 for the CTA check).
 
 ### Release diff
 

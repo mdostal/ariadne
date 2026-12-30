@@ -56,7 +56,7 @@ import { ariadneHome } from './paths.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
 import { graphPaths } from './cli/run-paths.ts';
-import { readJudgeBeside } from './judge/read.ts';
+import { readJudgeBeside, readMeasuresBeside } from './judge/read.ts';
 import { cancelJob, markCrashedIfStale, type JobStatus } from './jobs.ts';
 import { createReadApi, isJobId } from './read/index.ts';
 
@@ -432,7 +432,7 @@ async function main(argv: string[]): Promise<number> {
       return 2;
     }
     const [graphFile, runDir] = graphPaths(positionals[0]);
-    const md = summaryMarkdown(readGraphJson(graphFile), Number(values.top), readJudgeBeside(runDir));
+    const md = summaryMarkdown(readGraphJson(graphFile), Number(values.top), readJudgeBeside(runDir), readMeasuresBeside(runDir));
     if (values.out) {
       mkdirSync(dirname(values.out), { recursive: true });
       writeFileSync(values.out, md);

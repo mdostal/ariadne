@@ -11,13 +11,24 @@ export const EVIDENCE_MAX = 300;
 
 /** A question mark followed by a parameter name and equals sign, rather than prose. */
 export const QUERY_PATTERN = /\?[^\s?=&#]+=/;
-export const EMAIL_PATTERN = /[^\s@"'<>()]+@[^\s@"'<>()]+\.[a-z]{2,}/i;
+/**
+ * An @ in every form a page, a URL or a tool's text may carry it: plain, percent-encoded once (%40) or twice (%2540),
+ * as an HTML entity (&#64;, &#x40;, &commat;, with any leading zeros and in any letter case) or fullwidth (U+FF20).
+ * A regular-expression source, for EMAIL_PATTERN and addressPattern.
+ */
+export const AT_SIGN = '(?:@|%40|%2540|&#0*64;|&#x0*40;|&commat;|\uFF20)';
+export const EMAIL_PATTERN = new RegExp(`[^\\s@"'<>()]+${AT_SIGN}[^\\s@"'<>()]+\\.[a-z]{2,}`, 'i');
+const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The sign-in address in any letter case, with its @ in any form of AT_SIGN. */
+export function addressPattern(address: string, flags = 'i'): RegExp {
+  return new RegExp(address.split('@').map(reEscape).join(AT_SIGN), flags);
+}
 /** Cookie headers and session names; a "Cookie settings" button remains ordinary text. */
 export const COOKIE_PATTERN = /set-cookie|\bcookie\s*[:=]|__session|__clerk/i;
 
 /** Name the kind of private data, never the private text. */
 export function secretIn(text: string, address: string | null): string | null {
-  if (address !== null && text.toLowerCase().includes(address.toLowerCase())) return 'the sign-in address';
+  if (address !== null && (text.toLowerCase().includes(address.toLowerCase()) || addressPattern(address).test(text))) return 'the sign-in address';
   if (EMAIL_PATTERN.test(text)) return 'an email-shaped string';
   if (QUERY_PATTERN.test(text)) return 'query text';
   if (COOKIE_PATTERN.test(text)) return 'a cookie name';
