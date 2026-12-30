@@ -161,6 +161,44 @@ Upstream's licence:
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
 > OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## dostal-tools motion catalogue
+
+- Project: dostal-tools, <https://github.com/mdostal/dostal-tools>
+- Copyright (c) 2026 Mathew Dostal
+- Licence: MIT,
+  <https://github.com/mdostal/dostal-tools/blob/f394dc9760dd8b1c6d5a2bbcb40905fbf4a4b76d/LICENSE>
+- Tag: `motion-catalogue-v1`; commit: `f394dc9760dd8b1c6d5a2bbcb40905fbf4a4b76d` (`configs/motion-catalogue.json`)
+- Files: `motion-kit/catalogue/dist/catalogue.json` and `motion-kit/budget.json`
+
+**What Ariadne uses.** Both files are copied unchanged, byte for byte, into
+`test/fixtures/motion-catalogue/` (`catalogue.json` and `budget.json`). They are test data only:
+`test/motion-catalogue.test.ts` reads them with the strict reader in `src/motion/catalogue.ts` and checks
+that `budget.json` holds the limits of Ariadne's own UI motion guard (`motionBudget` in
+`test/ui-motion-guard.test.ts`) and that each option's budget label agrees with that guard (D24).
+`scripts/motion-catalogue.sh` fetches the same commit into `<ARIADNE_HOME>/deps/motion-catalogue/` for the
+byte-for-byte check. No dostal-tools code is included or run.
+
+Upstream's licence:
+
+> MIT License
+>
+> Copyright (c) 2026 Mathew Dostal
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+> associated documentation files (the "Software"), to deal in the Software without restriction,
+> including without limitation the rights to use, copy, modify, merge, publish, distribute,
+> sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+> NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+> NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+> DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+> OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## Jost, Source Sans 3 and Source Code Pro (fonts)
 
 - **Version:** @fontsource-variable/jost 5.3.1, @fontsource-variable/source-sans-3 5.3.2 and
