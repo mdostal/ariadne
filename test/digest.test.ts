@@ -10,7 +10,7 @@ import { deadEnds, measure, measureFlow, measureScreens, scoreTerms } from '../s
 import { measuresMarkdown, writeMeasuresSqlite } from '../src/digest-out.ts';
 import { writeGraphSqlite } from '../src/store.ts';
 import type { ContrastReport } from '../src/contrast.ts';
-import { apcaLc, countSkipped, themeInitScript } from '../src/contrast.ts';
+import { apcaLc, contrastCoverage, countSkipped, coverageIncomplete, coverageText, themeInitScript } from '../src/contrast.ts';
 
 function ctl(name: string, over: Partial<Control> = {}): Control {
   const role = over.role ?? 'button';
@@ -255,6 +255,8 @@ test('measures markdown and SQLite tables', () => {
   assert.match(md, /\| signup \| yes \| 3 \|/);
   assert.match(md, /Create account \(not pressed\)/);
   assert.match(md, /#777777/);
+  // The failure count is never shown without how many screens it covers (PANT-4396).
+  assert.match(md, /- Coverage: light: 3 failing elements on 2 of 6 states \(4 not audited\); dark: 0 failing elements on 1 of 6 states \(5 not audited\)/);
   const d = mkdtempSync(join(tmpdir(), 'ariadne-measure-'));
   const db = join(d, 'graph.sqlite');
   writeGraphSqlite(g, db);
@@ -279,6 +281,19 @@ test('contrast helpers: APCA, theme init script, skip counts', () => {
   const counts = countSkipped({ ...r.states, menu: { light: skip('no-entry-url'), dark: skip('no-entry-url') }, priv: { light: skip('robots'), dark: skip('no-entry-url') } });
   assert.deepEqual(counts, { 'no-entry-url': 2, 'off-origin': 0, 'excluded-route': 0, robots: 1, blocked: 0 });
   assert.deepEqual(countSkipped(r.states), { 'no-entry-url': 0, 'off-origin': 0, 'excluded-route': 0, robots: 0, blocked: 0 });
+});
+
+test('contrast coverage (PANT-4396): per theme, states audited ok out of every state of the snapshot', () => {
+  const c = contrastCoverage(['home', 'pricing', 'menu', 'home'], contrast());
+  assert.deepEqual(c, { states: 3, themes: { light: { audited: 2, failures: 3 }, dark: { audited: 1, failures: 0 } } });
+  assert.equal(coverageIncomplete(c), true);
+  assert.equal(coverageText(c), 'light: 3 failing elements on 2 of 3 states (1 not audited); dark: 0 failing elements on 1 of 3 states (2 not audited)');
+  // A state the report has but the snapshot does not is not counted.
+  const full = contrastCoverage(['home'], contrast());
+  assert.deepEqual(full, { states: 1, themes: { light: { audited: 1, failures: 2 }, dark: { audited: 1, failures: 0 } } });
+  assert.equal(coverageIncomplete(full), false);
+  assert.equal(coverageText(full), 'light: 2 failing elements on 1 of 1 states; dark: 0 failing elements on 1 of 1 states');
+  assert.equal(coverageText({ states: 4, themes: {} }), 'no theme audited');
 });
 
 test('config validates measure and contrast settings', () => {

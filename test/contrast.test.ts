@@ -148,6 +148,11 @@ test('contrast pass: per-theme axe audit with boxes and APCA through the probe b
     }
   }
   assert.deepEqual(r.skipped, { ...NO_SKIPS, 'no-entry-url': 1 });
+  // Coverage counts every state of the snapshot, so the click-reached one and any beyond maxStates show as not audited.
+  assert.equal(r.coverage!.states, graph.states.length);
+  assert.equal(r.coverage!.themes.light.audited, 3);
+  assert.equal(r.coverage!.themes.sepia.audited, 0);
+  assert.equal(r.coverage!.themes.light.failures, Object.values(r.states).reduce((n, s) => n + (s.light.status === 'ok' ? s.light.failures : 0), 0));
 
   // One probe per theme, opened with the snapshot's viewport and the theme's settings; no other page.
   assert.equal(opened.length, 3);
@@ -202,6 +207,8 @@ test('safety: a state without an entry URL is skipped and counted; no browser st
   assert.deepEqual(Object.values(r.states).map((s) => [s.light.status, s.light.skip]), [['skipped', 'no-entry-url'], ['skipped', 'no-entry-url']]);
   assert.match(r.states.menu.light.error ?? '', /clicks are never replayed/);
   assert.deepEqual(r.skipped, { ...NO_SKIPS, 'no-entry-url': 2 });
+  // PANT-4396: nothing was audited, and the report says so next to its zero failures.
+  assert.deepEqual(r.coverage, { states: 2, themes: { light: { audited: 0, failures: 0 } } });
   assert.equal(r.blockedRequests, 0);
   assert.ok(r.finishedAt);
   assert.equal(opens, 0);

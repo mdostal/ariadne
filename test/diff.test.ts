@@ -175,6 +175,10 @@ test('contrast: more failures on a screen audited on both sides, failures on a n
   assert.match(diffHeadline(d), /new contrast failures 4 on 2 screens/);
   assert.equal(diffIsNotable(d), true);
   assert.equal(d.new.contrastFailures, 6);
+  // Every screen audited on both sides: no coverage caveat, and the table shows what was audited.
+  assert.deepEqual(d.caveats, []);
+  assert.deepEqual(d.new.contrastCoverage, { states: 3, themes: { default: { audited: 3, failures: 6 } } });
+  assert.match(diffMarkdown(d), /\| contrast failures \| 4 \(audited default 2\/2\) \| 6 \(audited default 3\/3\) \|/);
 });
 
 test('a skipped contrast result is not compared', () => {
@@ -184,6 +188,13 @@ test('a skipped contrast result is not compared', () => {
   (cb.states.a.default as { status: string }).status = 'skipped';
   const d = diffSnapshots(...sides(a, b, { a: { contrast: contrastOf('old', { a: { failures: 0 } }) }, b: { contrast: cb } }), CFG);
   assert.deepEqual(d.contrastNew, []);
+  // PANT-4396: zero failures on the new side covers no screen, and the diff says so.
+  assert.equal(d.new.contrastFailures, 0);
+  assert.deepEqual(d.caveats, [
+    'contrast on the old side covers only part of the snapshot (default: 0 failing elements on 1 of 2 states (1 not audited)): screens it did not audit are not compared',
+    'contrast on the new side covers only part of the snapshot (default: 0 failing elements on 0 of 2 states (2 not audited)): screens it did not audit are not compared',
+  ]);
+  assert.match(diffMarkdown(d), /\| contrast failures \| 0 \(audited default 1\/2\) \| 0 \(audited default 0\/2\) \|/);
 });
 
 test('caveats and mismatch: an unfinished side, another crawl config, another viewport', () => {

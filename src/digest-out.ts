@@ -1,7 +1,7 @@
 // Outputs for a MeasuresReport: a markdown digest and SQLite tables next to the graph tables.
 // Columns: docs/graph-schema.md ("Measures tables").
 import { DatabaseSync } from 'node:sqlite';
-import type { ContrastReport } from './contrast.ts';
+import { contrastCoverage, coverageText, type ContrastReport } from './contrast.ts';
 import type { MeasuresReport, ScreenMeasures } from './digest.ts';
 
 function esc(s: string): string {
@@ -128,6 +128,7 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
     }
     L.push('### Contrast');
     L.push('');
+    L.push(`- Coverage: ${coverageText(contrastCoverage(r.screens.map((s) => s.stateId), contrast))}`);
     L.push(`- Audit status per theme: ${Object.entries(statusCount).map(([k, v]) => `${k}=${v}`).join(', ') || 'none'}`);
     L.push('');
     worst.sort((a, b) => (a.ratio ?? 99) - (b.ratio ?? 99));

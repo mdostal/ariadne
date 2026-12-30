@@ -5,7 +5,7 @@
 import { parseArgs } from 'node:util';
 import { join } from 'node:path';
 import { loadConfig, validate } from '../config.ts';
-import { CONTRAST_SKIPS, runContrast } from '../contrast.ts';
+import { CONTRAST_SKIPS, coverageText, runContrast } from '../contrast.ts';
 import { acquireLock } from '../lock.ts';
 import { readGraphJson } from '../store.ts';
 import { graphPaths } from './run-paths.ts';
@@ -45,6 +45,8 @@ export async function contrastCommand(rest: string[]): Promise<number> {
     });
     const skipped = CONTRAST_SKIPS.filter((k) => r.skipped[k] > 0).map((k) => `${r.skipped[k]} ${k}`).join(', ');
     console.log(`contrast: ${outFile} (${r.finishedAt ? 'complete' : 'partial, run again to resume'}; states skipped: ${skipped || 'none'}; requests blocked: ${r.blockedRequests})`);
+    // A failure count only speaks for the states audited, so it is never printed without them.
+    console.log(`contrast: ${coverageText(r.coverage!)}`);
   } finally {
     release();
   }
