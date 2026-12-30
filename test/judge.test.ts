@@ -14,7 +14,7 @@ import { compliancePart, JUDGE_FILE, judgeJson, judgeMarkdown, JudgeRefused, mot
 import { DostalToolsError, findCheckout, loadMotion, readPin, runCompliance, runCta, TOOL_ENV_KEYS, type Checkout } from '../src/judge/dostal-tools.ts';
 import { checkCommand } from '../src/quality/cli.ts';
 import { summaryMarkdown } from '../src/summary.ts';
-import { AT_FORMS, ctaTool, demo, fakeCheckout, fakeMotion, fakeMotionWith, motionCheckout, RESULT, runDir, tmp, withEnv } from './fixtures/judge/fakes.ts';
+import { AT_FORMS, ctaTool, demo, fakeCheckout, fakeMotion, fakeMotionWith, motionCheckout, ok, RESULT, runDir, tmp, withEnv, writeContrast } from './fixtures/judge/fakes.ts';
 
 const PIN_REF = 'e787555ea09d240089e744d5979bcf63c160ef10';
 
@@ -411,6 +411,9 @@ test('real package at the pin', { skip: REAL ? false : 'ARIADNE_DOSTAL_TOOLS_DIR
 
   const d = runDir();
   try {
+    // One state with a primary-styled action above the threshold (3:1), one without: the tool gets a --primary entry
+    // for "lib" only and falls back to its own rule on "home", and its note says so for 1 of the 2 screens.
+    writeContrast(d, { lib: { light: ok([['Publish', 5.0]]) }, home: { light: ok([['Open', 1.2]]) } });
     assert.equal(await judgeCommand([d, '--no-compliance']), 0);
     const j = readJudge(d);
     assert.equal(j.dostal_tools!.pinned, true);
@@ -425,6 +428,7 @@ test('real package at the pin', { skip: REAL ? false : 'ARIADNE_DOSTAL_TOOLS_DIR
     assert.ok(learn, 'the generic "Learn more" main action is listed');
     assert.equal(learn.state, 'home');
     assert.match(learn.hint, /Learn more/);
+    assert.match(j.cta!.note ?? '', /\b1 of 2\b/, 'the note gives the fallback count');
   } finally {
     rmSync(d, { recursive: true, force: true });
   }

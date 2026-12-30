@@ -18,7 +18,7 @@ import { readJudgeBeside, readMeasuresBeside } from '../src/judge/read.ts';
 import type { CrawlSetManifest } from '../src/crawl/crawl-set-types.ts';
 import { summaryMarkdown } from '../src/summary.ts';
 import { graph, state, ctl } from './chart-helpers.ts';
-import { AT_FORMS, ctaTool, demo, fakeCheckout, fakeMotion, RESULT, runDir, tmp, type CtaTool } from './fixtures/judge/fakes.ts';
+import { AT_FORMS, ctaTool, demo, fakeCheckout, fakeMotion, ok, RESULT, runDir, sample, tmp, writeContrast, type CtaTool } from './fixtures/judge/fakes.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -26,22 +26,6 @@ const readJudge = (d: string): ToolsJudgeFile => parseJudge(readFileSync(join(d,
 
 function deps(tool: CtaTool, more: Partial<JudgeDeps> = {}): JudgeDeps {
   return { findCheckout: () => tool.checkout, loadMotion: async () => fakeMotion as never, runCompliance: () => RESULT, ...more };
-}
-
-/** A UI-law sample whose solid-filled actions have these WCAG ratios against their surround. */
-function sample(actions: [string, number][]) {
-  return {
-    viewport: { width: 1280, height: 800 }, colours: [], actionsSeen: actions.length,
-    actions: actions.map(([name, ratio]) => ({ name, tag: 'button', box: { x: 0, y: 0, width: 80, height: 32 }, fill: '#123456', fillShare: 1, surround: '#ffffff', ratio, apca: null })),
-  };
-}
-
-const ok = (actions: [string, number][]) => ({ status: 'ok', uiLaws: sample(actions) });
-
-function writeContrast(d: string, states: Record<string, Record<string, unknown>>, themes = ['light', 'dark']): void {
-  writeFileSync(join(d, 'contrast.json'), JSON.stringify({
-    contrastVersion: 2, snapshotId: 'snap-1', themes, rules: [], startedAt: '', finishedAt: '', skipped: [], blockedRequests: [], states,
-  }));
 }
 
 function writeMeasures(d: string, m: unknown): void {

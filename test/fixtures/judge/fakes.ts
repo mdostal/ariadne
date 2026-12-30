@@ -48,6 +48,23 @@ export function demo(id = 'snap-1', viewport?: { name: string; width: number; he
   ], [], id, viewport);
 }
 
+/** A UI-law sample whose solid-filled actions have these WCAG ratios against their surround. */
+export function sample(actions: [string, number][]) {
+  return {
+    viewport: { width: 1280, height: 800 }, colours: [], actionsSeen: actions.length,
+    actions: actions.map(([name, ratio]) => ({ name, tag: 'button', box: { x: 0, y: 0, width: 80, height: 32 }, fill: '#123456', fillShare: 1, surround: '#ffffff', ratio, apca: null })),
+  };
+}
+
+export const ok = (actions: [string, number][]) => ({ status: 'ok', uiLaws: sample(actions) });
+
+/** A contrast.json (version 2) beside a run's graph.json with these per-state, per-theme results. */
+export function writeContrast(d: string, states: Record<string, Record<string, unknown>>, themes = ['light', 'dark']): void {
+  writeFileSync(join(d, 'contrast.json'), JSON.stringify({
+    contrastVersion: 2, snapshotId: 'snap-1', themes, rules: [], startedAt: '', finishedAt: '', skipped: [], blockedRequests: [], states,
+  }));
+}
+
 type FakeState = { id: string; route: string; controls: { key: string; role: string; name: string; risk: string | null }[] };
 
 /** A fake motion module: one hold-to-confirm option per destructive control, as the real package would rank it. */

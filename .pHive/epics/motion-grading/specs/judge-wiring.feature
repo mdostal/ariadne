@@ -103,11 +103,13 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
   Scenario: real package at the pin
     Given ARIADNE_DOSTAL_TOOLS_DIR points at a dostal-tools-internal checkout at the pinned ref
     And the test is skipped with a reason when the variable is not set
+    And a contrast.json beside the fixture where one of its two states has a primary-styled action above the threshold and the other has none
     When ariadne judge runs on the judge fixture with the real tools and --no-compliance
     Then tools-judge.json has dostal_tools.pinned true
     And the motion package version is 0.1.5 and every motion option has a catalogueKind
     And the cta part is checked
     And a generic main action in the fixture, such as "Learn more", appears with a hint that quotes its label
+    And the cta note gives the tool's fallback count, 1 of 2 screens
 
   # --- The cta part (test/judge-cta.test.ts) ---
 
