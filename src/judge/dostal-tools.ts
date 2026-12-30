@@ -38,8 +38,12 @@ export function readPin(file = PIN_FILE): DostalToolsPin {
     || typeof p.motion !== 'string' || typeof p.compliance !== 'string' || typeof p.cta !== 'string') {
     throw new DostalToolsError(`${file}: needs repo, ref (a full commit SHA), motion, compliance and cta`);
   }
-  for (const rel of [p.motion, p.compliance, p.cta]) {
-    if (rel.startsWith('/') || rel.split('/').includes('..')) throw new DostalToolsError(`${file}: ${rel} must be a path inside the checkout`);
+  // Each script path is relative, inside the checkout, in / form: not empty (that would run the checkout folder
+  // itself), not absolute, no .. segment, no backslash and no drive letter.
+  for (const [key, rel] of [['motion', p.motion], ['compliance', p.compliance], ['cta', p.cta]] as const) {
+    if (!rel.trim() || rel.startsWith('/') || rel.includes('\\') || /^[A-Za-z]:/.test(rel) || rel.split('/').includes('..')) {
+      throw new DostalToolsError(`${file}: ${key} ${JSON.stringify(rel)} must be a path inside the checkout`);
+    }
   }
   return p as DostalToolsPin;
 }

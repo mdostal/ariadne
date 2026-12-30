@@ -36,6 +36,14 @@ test('The pin names the commit that has both tools', () => {
       writeFileSync(f, JSON.stringify({ ...p, cta }));
       assert.throws(() => readPin(f), DostalToolsError, `cta ${cta}`);
     }
+    // Every script path: not empty (that would run the checkout folder), no backslash, no drive letter.
+    for (const key of ['motion', 'compliance', 'cta'] as const) {
+      for (const bad of ['', '  ', 'scripts\\ui\\cta_check.mjs', '..\\cta_check.mjs', 'C:/tools/cta_check.mjs', 'c:cta_check.mjs']) {
+        const f = join(d, 'pin.json');
+        writeFileSync(f, JSON.stringify({ ...p, [key]: bad }));
+        assert.throws(() => readPin(f), (e: Error) => e instanceof DostalToolsError && e.message.includes(key), `${key} ${JSON.stringify(bad)}`);
+      }
+    }
   } finally {
     rmSync(d, { recursive: true, force: true });
   }
