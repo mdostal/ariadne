@@ -341,9 +341,12 @@ The public motion option catalogue of dostal-tools (MIT, D24) is pinned by tag a
 `configs/motion-catalogue.json` (`repo`, `tag`, `commit`, and the `catalogue` and `budget` paths in that repo).
 
 ```sh
-# Shallow, sparse fetch of the pinned commit (motion-kit/catalogue/, motion-kit/budget.json, LICENSE) into
+# Shallow, sparse fetch of the pinned commit (the pin's catalogue and budget files, and LICENSE) into
 # <ARIADNE_HOME>/deps/motion-catalogue/<commit>. A second run re-checks HEAD and fetches nothing; when the remote
-# answers, the tag must peel (^{}) to the commit. A pin that is not 40 hex, or a folder on another commit, is refused.
+# answers, the tag must peel (^{}) to the commit. A folder on another commit is refused. If another run puts the
+# folder in place first, it is accepted when its HEAD is the pin, and this run's temporary folder is removed.
+# The pin is refused (exit 2) unless commit is 40 hex, repo is https:// or file://, tag passes
+# git check-ref-format, and both paths are relative without `..`. git may use only https and file here.
 scripts/env.sh scripts/motion-catalogue.sh
 scripts/motion-catalogue.sh --print   # the folder, and nothing else
 ```
