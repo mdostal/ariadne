@@ -27,7 +27,8 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
     const unmeasured = withResult.filter((f) => f.result!.status !== 'reached');
     L.push(`- Result goals: ${withResult.length}; reached: ${withResult.length - unmeasured.length}; not measurable: **${unmeasured.length}**${unmeasured.length ? ` (${unmeasured.map((f) => `${esc(f.name)}: ${f.result!.status}`).join(', ')})` : ''}`);
   }
-  L.push(`- Dead ends: ${r.deadEnds.length}`);
+  const lost = r.edgesNotRecorded ?? [];
+  L.push(`- Dead ends: ${r.deadEnds.length}${lost.length ? `; edges not recorded: **${lost.length}** (explored, no edge recorded: not judged)` : ''}`);
   const lawFlagged = r.screens.filter((s) => s.uiLaws?.flags.length);
   const progressFlagged = r.flows.filter((f) => f.progress?.flagged);
   L.push(`- UI laws: screens flagged **${lawFlagged.length}**; long flows without progress shown: **${progressFlagged.length}** (reported, not scored)`);
@@ -112,6 +113,17 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
     for (const id of r.deadEnds.slice(0, top)) {
       const s = byId.get(id);
       L.push(`- \`${s ? esc(s.route) : '?'}\` ${s ? screenName(s) : ''} (\`${id}\`)`);
+    }
+    L.push('');
+  }
+
+  if (lost.length) {
+    const byId = new Map(r.screens.map((s) => [s.stateId, s]));
+    L.push('### Edges not recorded (explored, no edge recorded: not dead ends)');
+    L.push('');
+    for (const id of lost.slice(0, top)) {
+      const s = byId.get(id);
+      L.push(`- \`${s ? esc(s.route) : '?'}\` ${s ? screenName(s) : ''} (\`${id}\`): ${esc(s?.edgesNotRecorded ?? '')}`);
     }
     L.push('');
   }

@@ -75,15 +75,16 @@ export function linksElsewhere(state: Pick<State, 'url' | 'controls'>): boolean 
 }
 
 /**
- * Why an explored state's empty edge list is no evidence of a dead end, or null when it is (or the
+ * Why an explored state's empty edge list (`recordedEdges`: its edges of any kind, self-loops and
+ * blocked ones included) is no evidence of a dead end, or null when it is (or the
  * state has edges, or was never explored): REACH_FAILED_NOTE when the crawl logged unreachable states
  * (t-034), EDGES_LOST_NOTE when the state links to other pages (linksElsewhere). The measure, the
  * digest and the UI graph view all ask this, so they agree on which states have lost edges.
  */
 export function edgesNotRecorded(
-  state: Pick<State, 'explored' | 'url' | 'controls'>, outEdges: readonly unknown[], reachFailures: boolean,
+  state: Pick<State, 'explored' | 'url' | 'controls'>, recordedEdges: number, reachFailures: boolean,
 ): string | null {
-  if (!state.explored || outEdges.length > 0) return null;
+  if (!state.explored || recordedEdges > 0) return null;
   if (reachFailures) return REACH_FAILED_NOTE;
   return linksElsewhere(state) ? EDGES_LOST_NOTE : null;
 }
@@ -226,7 +227,7 @@ export function measureConnectivity(ctx: StructuralContext): StructuralValues {
     const i = tg.index.get(st.id)!;
     const cov = stateCoverage(st);
     const out = outEdges.get(st.id) ?? [];
-    const lost = edgesNotRecorded(st, out, reachFailures);
+    const lost = edgesNotRecorded(st, out.length, reachFailures);
     const dead = deadEnd(st, simple.out[i].length, out);
     states[st.id] = {
       'connectivity.outDegree': lost !== null ? naValue(cov, lost)

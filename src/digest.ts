@@ -14,6 +14,7 @@ import type { Control, Edge, Graph, State } from './model.ts';
 import type { ContrastReport } from './contrast.ts';
 import { stateCoverage } from './measure/coverage.ts';
 import { isTraversable } from './measure/graph.ts';
+import { edgesNotRecorded } from './measure/leaves/connectivity.ts';
 import { colourShareOf, primaryActionsOf, progressIndicatorOf, type ColourShare, type PrimaryActions, type ProgressKind } from './ui-laws.ts';
 
 export const MEASURES_VERSION = 1;
@@ -70,6 +71,11 @@ export interface ScreenMeasures {
   heavy: boolean;
   heavyReasons: string[];
   deadEnd: boolean;
+  /**
+   * Why the state's missing edges are no evidence of a dead end (edgesNotRecorded in
+   * src/measure/leaves/connectivity.ts), or null. A state with lost edges is never a dead end.
+   */
+  edgesNotRecorded: string | null;
   /** The UI-law measures of the screen (docs/measures.md "UI laws"). Reported, not scored. */
   uiLaws: ScreenUiLaws;
 }
@@ -165,6 +171,8 @@ export interface MeasuresReport {
   screens: ScreenMeasures[];
   flows: FlowMeasures[];
   deadEnds: string[];
+  /** Complete states with no edge of any kind whose edges were lost, not missing (lostEdges). */
+  edgesNotRecorded: string[];
 }
 
 // ---------- helpers ----------
@@ -203,17 +211,37 @@ function forwardEdges(g: Graph): Map<string, Edge[]> {
 }
 
 /**
+ * Complete states with no edge of any kind whose edges were lost rather than missing (PANT-4394):
+ * the crawl logged unreachable states (t-034), or the state links to other pages of the app. State
+ * id -> the reason (REACH_FAILED_NOTE or EDGES_LOST_NOTE). The same rule as the measure's
+ * (edgesNotRecorded in src/measure/leaves/connectivity.ts).
+ */
+export function lostEdges(g: Graph): Map<string, string> {
+  const recorded = new Map<string, number>();
+  for (const e of g.edges) recorded.set(e.from, (recorded.get(e.from) ?? 0) + 1);
+  const reachFailures = (g.snapshot.stats?.unreachableStates ?? 0) > 0;
+  const out = new Map<string, string>();
+  for (const s of g.states) {
+    if (stateCoverage(s) !== 'complete') continue;
+    const why = edgesNotRecorded(s, recorded.get(s.id) ?? 0, reachFailures);
+    if (why !== null) out.set(s.id, why);
+  }
+  return out;
+}
+
+/**
  * A dead end: an explored state with no way onward except browser Back. Any edge that leaves the
  * state counts as a way onward, including ones mapped but never pressed (a submit, an outbound
  * link): the real user can take them. Only a state whose coverage is complete is judged: one never
  * explored, cut off by the depth cap (State.depthCapped) or with capped actions may have ways
- * onward the crawl did not try.
+ * onward the crawl did not try. Nor is one whose edges were not recorded (lostEdges): `lost` is
+ * lostEdges(g), passed in when the caller already has it.
  */
-export function deadEnds(g: Graph): Set<string> {
+export function deadEnds(g: Graph, lost = lostEdges(g)): Set<string> {
   const onward = new Set(g.edges.filter((e) => e.to !== e.from).map((e) => e.from));
   const out = new Set<string>();
   for (const s of g.states) {
-    if (stateCoverage(s) !== 'complete') continue;
+    if (stateCoverage(s) !== 'complete' || lost.has(s.id)) continue;
     if (!onward.has(s.id)) out.add(s.id);
   }
   return out;
@@ -253,7 +281,8 @@ export function heavyFor(values: Partial<Record<ScreenMeasureKey, number | null>
 export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastReport | null, allowedOrigins: string[] = []): ScreenMeasures[] {
   const byId = new Map(g.states.map((s) => [s.id, s]));
   const origins = new Set([originOf(g.snapshot.startUrl), ...allowedOrigins.map(originOf)].filter(Boolean));
-  const dead = deadEnds(g);
+  const lost = lostEdges(g);
+  const dead = deadEnds(g, lost);
   const themes = contrast?.themes ?? [];
   return g.states.map((s) => {
     const shown = s.controls.filter((c) => c.visibility !== 'hidden');
@@ -325,6 +354,7 @@ export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastR
       heavy: heavyReasons.length > 0,
       heavyReasons,
       deadEnd: dead.has(s.id),
+      edgesNotRecorded: lost.get(s.id) ?? null,
       uiLaws,
     };
   });
@@ -530,7 +560,8 @@ export function measure(g: Graph, cfg: DigestConfig, contrast?: ContrastReport |
   if (contrast && contrast.snapshotId !== g.snapshot.id) {
     throw new Error(`contrast report is for ${contrast.snapshotId}, not ${g.snapshot.id}`);
   }
-  const dead = deadEnds(g);
+  const lost = lostEdges(g);
+  const dead = deadEnds(g, lost);
   return {
     measuresVersion: MEASURES_VERSION,
     snapshotId: g.snapshot.id,
@@ -542,5 +573,6 @@ export function measure(g: Graph, cfg: DigestConfig, contrast?: ContrastReport |
     screens: measureScreens(g, cfg, contrast, allowedOrigins),
     flows: cfg.flows.map((f) => measureFlow(g, f, cfg, dead, results)),
     deadEnds: [...dead],
+    edgesNotRecorded: [...lost.keys()],
   };
 }

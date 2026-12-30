@@ -163,7 +163,7 @@ export function graphViewModel(
     // The Connectivity family's guard: an explored state with no edge at all while the crawl logged
     // unreachable states (t-034) or that links to other pages (PANT-4394) lost its edges, so it is not
     // called a dead end (edgesNotRecorded in connectivity.ts).
-    const suspect = edgesNotRecorded(s, out, reachFailures) !== null;
+    const suspect = edgesNotRecorded(s, out.length, reachFailures) !== null;
     return {
       id: s.id,
       route: s.route,
