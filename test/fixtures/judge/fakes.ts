@@ -107,6 +107,8 @@ export interface CtaCall {
   args: string[];
   primary: { file: string; mode: number; map: { states: Record<string, string[]> } } | null;
   tmpdir: string | null;
+  /** The names of the environment variables the tool saw. */
+  env: string[];
 }
 
 // The fake tool. It reads --graph and --primary as the real one does, logs the call, then follows mode.json.
@@ -119,7 +121,7 @@ const args = process.argv.slice(2);
 const at = (f) => { const i = args.indexOf(f); return i < 0 ? null : args[i + 1]; };
 const primaryFile = at('--primary');
 const primary = primaryFile ? { file: primaryFile, mode: statSync(primaryFile).mode & 0o777, map: JSON.parse(readFileSync(primaryFile, 'utf8')) } : null;
-appendFileSync(join(home, 'calls.jsonl'), JSON.stringify({ args, primary, tmpdir: process.env.TMPDIR ?? null }) + '\n');
+appendFileSync(join(home, 'calls.jsonl'), JSON.stringify({ args, primary, tmpdir: process.env.TMPDIR ?? null, env: Object.keys(process.env).sort() }) + '\n');
 const mode = JSON.parse(readFileSync(join(home, 'mode.json'), 'utf8'));
 if (mode.sleepMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, mode.sleepMs);
 if (mode.crash) process.kill(process.pid, 'SIGKILL');

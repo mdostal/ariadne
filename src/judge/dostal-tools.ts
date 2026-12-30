@@ -121,8 +121,31 @@ export async function loadMotion(c: Checkout): Promise<MotionModule> {
 }
 
 /**
+ * What a spawned dostal-tools script may see of the environment: a short allow-list, never the caller's whole
+ * environment (which may hold CLERK_SECRET_KEY, GITHUB_TOKEN or any other credential). PATH, HOME, TMPDIR and the
+ * locale; NODE_PATH, for Node to find modules; and what the compliance check needs to render pages and nothing more:
+ * Playwright's browsers (PLAYWRIGHT_BROWSERS_PATH, and the XDG folders it and Chromium's font cache fall back to),
+ * axe-core's override (AXE_CORE_PATH), the CA bundle (SSL_CERT_FILE), npm's global prefix and cache (it asks
+ * `npm root -g` for a global Playwright) and the D-Bus setting scripts/env.sh makes (no session bus autolaunch).
+ */
+export const TOOL_ENV_KEYS: readonly string[] = [
+  'PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE',
+  'NODE_PATH', 'PLAYWRIGHT_BROWSERS_PATH', 'AXE_CORE_PATH', 'SSL_CERT_FILE',
+  'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME',
+  'npm_config_prefix', 'NPM_CONFIG_PREFIX', 'npm_config_cache', 'DBUS_SESSION_BUS_ADDRESS',
+];
+
+/** The allow-listed part of `env` (TOOL_ENV_KEYS), for a spawned tool. */
+export function toolEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const k of TOOL_ENV_KEYS) if (typeof env[k] === 'string') out[k] = env[k];
+  return out;
+}
+
+/**
  * Runs prelaunch_check.py --format result-v1 for one URL (a headless Chromium render on the host; read only: it
  * never signs in, fills or submits). Returns the parsed result. `python` defaults to ARIADNE_PYTHON or python3.
+ * The script sees only the allow-listed environment (toolEnv).
  */
 export function runCompliance(c: Checkout, url: string, profile: string[], opts: { python?: string; timeoutMs?: number; noBrowser?: boolean } = {}): unknown {
   const script = join(c.dir, c.pin.compliance);
@@ -131,7 +154,7 @@ export function runCompliance(c: Checkout, url: string, profile: string[], opts:
   if (profile.length) args.push('--profile', profile.join(','));
   if (opts.noBrowser) args.push('--no-browser');
   const python = opts.python ?? process.env.ARIADNE_PYTHON ?? 'python3';
-  const r = spawnSync(python, args, { encoding: 'utf8', timeout: opts.timeoutMs ?? 15 * 60_000, maxBuffer: 64 * 1024 * 1024, cwd: dirname(script) });
+  const r = spawnSync(python, args, { encoding: 'utf8', timeout: opts.timeoutMs ?? 15 * 60_000, maxBuffer: 64 * 1024 * 1024, cwd: dirname(script), env: toolEnv() });
   if (r.error) throw new DostalToolsError(`compliance check could not run: ${r.error.message}`);
   if (r.status !== 0) throw new DostalToolsError(`compliance check exited ${r.status}: ${(r.stderr || '').slice(-300)}`);
   try {
@@ -162,7 +185,7 @@ export class ToolUnavailable extends DostalToolsError {}
  * Runs the CTA check in graph mode on one stored graph.json (no browser, no network: the tool reads the file only),
  * with `--primary` when a primary-actions file is given. Never passes a URL. Returns the parsed result (stdout); the
  * tool writes nothing else. Exit 2 is bad input, 3 a missing browser (ToolUnavailable), anything else unexpected.
- * `node` (tests only) replaces the Node binary that runs it.
+ * `node` (tests only) replaces the Node binary that runs it. The script sees only the allow-listed environment (toolEnv).
  */
 export function runCta(c: Checkout, graphFile: string, primaryFile: string | null, opts: { timeoutMs?: number; node?: string } = {}): unknown {
   const script = join(c.dir, c.pin.cta);
@@ -170,7 +193,7 @@ export function runCta(c: Checkout, graphFile: string, primaryFile: string | nul
   const args = [script, '--graph', graphFile];
   if (primaryFile) args.push('--primary', primaryFile);
   const timeout = opts.timeoutMs ?? 5 * 60_000;
-  const r = spawnSync(opts.node ?? process.execPath, args, { encoding: 'utf8', timeout, maxBuffer: 64 * 1024 * 1024, cwd: dirname(script) });
+  const r = spawnSync(opts.node ?? process.execPath, args, { encoding: 'utf8', timeout, maxBuffer: 64 * 1024 * 1024, cwd: dirname(script), env: toolEnv() });
   if (r.error) {
     const code = (r.error as NodeJS.ErrnoException).code;
     throw new DostalToolsError(code === 'ETIMEDOUT' ? `CTA check ran past its time limit (${timeout} ms)` : `CTA check could not run: ${r.error.message}`);

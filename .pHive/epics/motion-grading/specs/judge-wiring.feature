@@ -57,6 +57,14 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     Then it is accepted
     And the cta part equals what was written
 
+  # --- The tools' environment (test/judge.test.ts) ---
+
+  Scenario: A spawned tool sees only the allow-listed environment, never a planted secret
+    Given CLERK_SECRET_KEY, GITHUB_TOKEN and AWS_SECRET_ACCESS_KEY are set in judge's environment
+    When the CTA check and the compliance check are spawned (stand-ins that report the names they see)
+    Then neither sees any of those names
+    And each sees PATH, TMPDIR and LANG, and no name outside the allow-list
+
   # --- Parts skipped (test/judge.test.ts) ---
 
   Scenario: No checkout skips all three parts with the reason

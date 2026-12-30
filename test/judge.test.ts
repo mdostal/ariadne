@@ -6,11 +6,12 @@
 // package); the cta part itself is in test/judge-cta.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { judgeCommand } from '../src/judge/cli.ts';
 import { compliancePart, JUDGE_FILE, judgeJson, judgeMarkdown, JudgeRefused, motionPart, parseJudge, pathOf, scrub, type ToolsJudgeFile } from '../src/judge/tools-judge.ts';
-import { DostalToolsError, findCheckout, loadMotion, readPin, type Checkout } from '../src/judge/dostal-tools.ts';
+import { DostalToolsError, findCheckout, loadMotion, readPin, runCompliance, runCta, TOOL_ENV_KEYS, type Checkout } from '../src/judge/dostal-tools.ts';
 import { checkCommand } from '../src/quality/cli.ts';
 import { summaryMarkdown } from '../src/summary.ts';
 import { AT_FORMS, ctaTool, demo, fakeCheckout, fakeMotion, fakeMotionWith, motionCheckout, RESULT, runDir, tmp, withEnv } from './fixtures/judge/fakes.ts';
@@ -210,6 +211,36 @@ test('ariadne check gives the same findings and exit code after a judge run', as
     rmSync(d, { recursive: true, force: true });
     rmSync(tool.dir, { recursive: true, force: true });
   }
+});
+
+// ---------- the tools' environment ----------
+
+test('A spawned tool sees only the allow-listed environment, never a planted secret', async () => {
+  const planted = { CLERK_SECRET_KEY: 'sk_test_planted0000000', GITHUB_TOKEN: 'ghp_planted000000000000000000', AWS_SECRET_ACCESS_KEY: 'planted', LANG: 'C.UTF-8' };
+  const secret = ['CLERK_SECRET_KEY', 'GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY'];
+  const check = (env: string[], who: string) => {
+    for (const k of secret) assert.equal(env.includes(k), false, `${who} sees ${k}`);
+    for (const k of ['PATH', 'TMPDIR', 'LANG']) assert.ok(env.includes(k), `${who} sees ${k}`);
+    assert.deepEqual(env.filter((k) => !TOOL_ENV_KEYS.includes(k)), [], `${who} sees only allow-listed names`);
+  };
+  await withEnv(planted, async () => {
+    const tool = ctaTool();
+    const d = runDir();
+    const dir = tmp('compliance');
+    try {
+      runCta(tool.checkout, join(d, 'graph.json'), null);
+      check(tool.calls()[0].env, 'the CTA check');
+      // A stand-in compliance script that prints the names it sees. It runs on the Python binary itself, not a
+      // wrapper such as a pyenv shim (a shell script that sets variables of its own).
+      const script = join(dir, readPin().compliance);
+      mkdirSync(dirname(script), { recursive: true });
+      writeFileSync(script, 'import json, os\nprint(json.dumps({"env": sorted(os.environ)}))\n');
+      const python = spawnSync(process.env.ARIADNE_PYTHON ?? 'python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+      check((runCompliance(fakeCheckout(dir), 'https://app.test/', [], { noBrowser: true, python }) as { env: string[] }).env, 'the compliance check');
+    } finally {
+      for (const x of [d, tool.dir, dir]) rmSync(x, { recursive: true, force: true });
+    }
+  });
 });
 
 // ---------- the parts (kept from the first judge story) ----------
