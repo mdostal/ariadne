@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judgeCommand, type JudgeDeps } from '../src/judge/cli.ts';
 import { runCta, toolMessage } from '../src/judge/dostal-tools.ts';
-import { ctaPart, failReason, JUDGE_FILE, judgeJson, judgeMarkdown, parseJudge, type CtaPart, type ToolsJudgeFile } from '../src/judge/tools-judge.ts';
+import { ctaPart, failReason, JUDGE_FILE, judgeJson, judgeMarkdown, JudgeRefused, parseJudge, type CtaPart, type ToolsJudgeFile } from '../src/judge/tools-judge.ts';
 import { readJudgeBeside, readMeasuresBeside } from '../src/judge/read.ts';
 import type { CrawlSetManifest } from '../src/crawl/crawl-set-types.ts';
 import { summaryMarkdown } from '../src/summary.ts';
@@ -516,4 +516,30 @@ test('An old tools-judge.json without cta says the CTA check was not run', () =>
   assert.match(section(md, 'Calls to action (suggestions)'), /CTA check was not run/);
   assert.match(md, /- Checked: https:\/\/app\.test\/ \(rendered in a browser: yes/);
   assert.match(md, /\| 1 \| Hold to confirm \| `\/library` \| 5 \| Delete \| w \| u \|/);
+});
+
+test('A hand-edited cta part of another shape is refused as unsupported, and summarize still prints', () => {
+  const bad: unknown[] = [
+    'checked', null, [], { reason: 'no status' }, { status: 1 },
+    { status: 'checked', screens: {} },
+    { status: 'checked', screens: [{ state: 'home', path: '/', actions: null }] },
+    { status: 'checked', screens: [{ state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 7 }] }] },
+    { status: 'checked', screens: [null] },
+  ];
+  for (const cta of bad) {
+    const text = JSON.stringify({ ...judgeFile(undefined), cta });
+    assert.throws(() => parseJudge(text), (e: Error) => e instanceof JudgeRefused && /^not ariadne-tools-judge schema 1/.test(e.message), JSON.stringify(cta));
+  }
+  // Still accepted: no cta, a skipped part without screens, and a checked part.
+  for (const cta of [undefined, { status: 'skipped', reason: '--no-cta' }, CHECKED]) assert.doesNotThrow(() => parseJudge(JSON.stringify(judgeFile(cta as CtaPart | undefined))));
+  const d = runDir();
+  try {
+    writeFileSync(join(d, JUDGE_FILE), JSON.stringify({ ...judgeFile(undefined), cta: { status: 'checked', screens: [{ state: 'home', path: '/', actions: null }] } }));
+    const r = spawnSync(process.execPath, ['--import', 'tsx', join(REPO, 'src', 'cli.ts'), 'summarize', d], { cwd: REPO, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /not used: not ariadne-tools-judge schema 1: the cta part has an unsupported shape/);
+    assert.equal(r.stdout.includes('### Calls to action'), false);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
 });

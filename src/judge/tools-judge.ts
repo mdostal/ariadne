@@ -241,11 +241,22 @@ export function judgeJson(f: ToolsJudgeFile, address: string | null): string {
   return text;
 }
 
-/** Reads a tools-judge.json text. Refuses another schema or kind. */
+const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** What the summary needs of an optional cta part: a status, and screens (if any) whose actions it can print. */
+function ctaShapeOk(k: unknown): boolean {
+  if (!isObject(k) || typeof k.status !== 'string') return false;
+  if (k.screens === undefined) return true;
+  return Array.isArray(k.screens) && k.screens.every((x) => isObject(x) && typeof x.state === 'string' && typeof x.path === 'string'
+    && Array.isArray(x.actions) && x.actions.every((a) => isObject(a) && typeof a.name === 'string' && typeof a.hint === 'string'));
+}
+
+/** Reads a tools-judge.json text. Refuses another schema or kind, and a cta part of another shape. */
 export function parseJudge(text: string): ToolsJudgeFile {
   const j = JSON.parse(text) as Partial<ToolsJudgeFile>;
   if (j.schema !== JUDGE_SCHEMA || j.kind !== JUDGE_KIND) throw new JudgeRefused(`not ${JUDGE_KIND} schema ${JUDGE_SCHEMA}`);
   if (!j.compliance || !j.motion) throw new JudgeRefused('compliance and motion parts are required');
+  if (j.cta !== undefined && !ctaShapeOk(j.cta)) throw new JudgeRefused(`not ${JUDGE_KIND} schema ${JUDGE_SCHEMA}: the cta part has an unsupported shape`);
   return j as ToolsJudgeFile;
 }
 
