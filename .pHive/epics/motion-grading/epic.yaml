@@ -271,7 +271,7 @@ stories:
   title: >-
     Release the catalogue: file the harvest hand-offs, turn the ten-per-kind rule on, build catalogue.json and catalogue.html, publish to docs/, tag motion-catalogue-v1
   slice: S9
-  complexity: low
+  complexity: medium
   status: backlog
   depends_on: [motion-catalogue-harvest-a, motion-catalogue-harvest-b, motion-catalogue-new-a1, motion-catalogue-new-a2, motion-catalogue-new-b1, motion-catalogue-new-b2]
 - id: motion-detectors-gap
