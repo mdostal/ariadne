@@ -408,7 +408,7 @@ test('motion-catalogue-pin: the script refuses a repo that is not https:// or fi
 
 // Without the network: the remote is a bare clone of this host's fetched copy, with the tag made here.
 const FETCHED = homePath('deps', 'motion-catalogue', COMMIT);
-test('motion-catalogue-pin: the script fetches the pinned commit once, checks that the tag peels to it, and leaves nothing when a fetch fails', { skip: !existsSync(FETCHED) && `no fetched copy at ${FETCHED}: run scripts/env.sh scripts/motion-catalogue.sh` }, () => {
+test('motion-catalogue-pin: the script fetches the pinned commit once, checks that the tag peels to it, accepts a folder another run put in place first, and leaves nothing when a fetch fails', { skip: !existsSync(FETCHED) && `no fetched copy at ${FETCHED}: run scripts/env.sh scripts/motion-catalogue.sh` }, () => {
   const work = tmp();
   const remote = join(work, 'remote.git');
   const git = (...a: string[]) => {
@@ -442,6 +442,30 @@ test('motion-catalogue-pin: the script fetches the pinned commit once, checks th
   assert.equal(r2.status, 0, r2.stderr);
   assert.ok(r2.stdout.includes('(not fetched again)'), r2.stdout);
   assert.equal(statSync(join(dir, '.git', 'FETCH_HEAD')).mtimeMs, fetchedAt);
+  // Two runs at once: a git on PATH puts another run's folder in place while this run fetches, so the folder
+  // appears after the script's first check. At the pin it is accepted; on another commit it is refused. Either
+  // way this run's .fetch-* folder is removed, and never moved inside the other one.
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const bin = tmp();
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" fetch "*) [ -e "$RACE_TO" ] || cp -a "$RACE_FROM" "$RACE_TO" ;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+  const race = (from: string) => {
+    const raceHome = tmp();
+    const to = join(raceHome, 'deps', 'motion-catalogue', COMMIT);
+    const r = runScript(raceHome, [], script, { PATH: `${bin}:${process.env.PATH}`, RACE_FROM: from, RACE_TO: to });
+    assert.deepEqual(readdirSync(dirname(to)), [COMMIT], 'no .fetch-* folder is left beside it');
+    assert.deepEqual(readdirSync(to).filter((f) => f.startsWith('.fetch-')), [], 'none is left inside it');
+    return { r, to };
+  };
+  const won = race(dir);
+  assert.equal(won.r.status, 0, won.r.stderr);
+  assert.ok(won.r.stdout.includes('another run fetched it first') && won.r.stdout.endsWith(`${won.to}\n`), won.r.stdout);
+  const wrong = tmp();
+  const g = (...a: string[]) => git('-C', wrong, ...a);
+  g('init', '--quiet');
+  g('commit', '--quiet', '--allow-empty', '-m', 'another commit');
+  const lost = race(wrong);
+  assert.equal(lost.r.status, 1);
+  assert.ok(lost.r.stderr.includes(`HEAD is ${g('rev-parse', 'HEAD')}, not the pinned commit ${COMMIT}`), lost.r.stderr);
   // A tag that peels to another commit, or no tag, is refused even when HEAD is the pin.
   const other = git('-C', remote, 'commit-tree', `${COMMIT}^{tree}`, '-p', COMMIT, '-m', 'another commit');
   git('-C', remote, 'tag', '-f', '-a', 'motion-catalogue-v1', '-m', 'v1 moved', other);

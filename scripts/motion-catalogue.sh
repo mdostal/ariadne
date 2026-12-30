@@ -78,7 +78,16 @@ for f in "$catalogue" "$budget" LICENSE; do
   [[ -f "$work/$f" ]] || { echo "$repo at $commit has no $f" >&2; exit 1; }
 done
 check_tag
-mv "$work" "$dir"
-trap - EXIT
-echo "motion catalogue $tag fetched at $commit into $dir"
+# rename(2), not mv: mv would move the folder inside a $dir another run has put in place meanwhile. The rename
+# fails instead (exit 3), and the trap keeps removing $work until the rename has succeeded.
+if node -e "try { require('fs').renameSync(process.argv[1], process.argv[2]) } catch (e) { if (['ENOTEMPTY', 'EEXIST', 'ENOTDIR'].includes(e.code)) process.exit(3); throw e }" "$work" "$dir"; then
+  trap - EXIT
+  echo "motion catalogue $tag fetched at $commit into $dir"
+else
+  status=$?
+  (( status == 3 )) || exit "$status"
+  # Another run finished first: its folder is accepted when its HEAD is the pin (the trap removes this one).
+  check_head "$dir"
+  echo "motion catalogue $tag already at $commit in $dir (another run fetched it first; not moved again)"
+fi
 echo "$dir"
