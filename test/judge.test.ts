@@ -131,8 +131,12 @@ test('A new tools-judge.json with a cta part round trips', async () => {
     const text = readFileSync(join(d, JUDGE_FILE), 'utf8');
     const written = JSON.parse(text) as ToolsJudgeFile;
     assert.equal(written.cta!.status, 'checked');
+    // A part with content, so the comparison below is not between two empty parts.
+    assert.equal(written.cta!.tool_version, '9.9.9');
+    assert.deepEqual(written.cta!.screens!.map((s) => [s.state, s.path, s.actions.map((a) => a.name)]), [['home', '/', ['Learn more']]]);
     const j = parseJudge(text);
     assert.deepEqual(j.cta, written.cta);
+    assert.deepEqual(j, written, 'the whole file reads back as written');
   } finally {
     rmSync(d, { recursive: true, force: true });
     rmSync(tool.dir, { recursive: true, force: true });
@@ -294,6 +298,37 @@ test('a run folder without graph.json is refused (exit 1, nothing written)', asy
     assert.equal(existsSync(join(d, JUDGE_FILE)), false);
   } finally {
     rmSync(d, { recursive: true, force: true });
+  }
+});
+
+// ---------- AC 1 without the private checkout ----------
+
+// AC 1 is proved against the real tools by "real package at the pin", which is skipped when ARIADNE_DOSTAL_TOOLS_DIR is
+// not set. This is the same claim with fakes, so the default suite checks it on every run.
+test('A checkout at the pin gives pinned true, a catalogueKind on every option and a checked cta part (fakes)', async () => {
+  const tool = ctaTool();
+  const d = runDir();
+  try {
+    const code = await judgeCommand([d], {
+      findCheckout: () => tool.checkout, loadMotion: async () => fakeMotionWith({ 'hold-to-confirm': 'solid-buttons' }) as never, runCompliance: () => RESULT,
+    });
+    assert.equal(code, 0);
+    const j = readJudge(d);
+    assert.equal(j.dostal_tools!.pinned, true);
+    assert.equal(j.dostal_tools!.ref, PIN_REF);
+    assert.equal(j.motion.status, 'checked');
+    const options = [...j.motion.screens!.flatMap((s) => s.options), ...j.motion.ranked!];
+    assert.ok(options.length >= 2, 'options in screens and in ranked');
+    for (const o of options) assert.equal(o.catalogueKind, 'solid-buttons', `${o.transition} has a catalogueKind`);
+    assert.equal(j.cta!.status, 'checked', j.cta!.reason);
+    assert.equal(tool.calls().length, 1, 'the CTA tool ran');
+    const learn = j.cta!.screens!.flatMap((s) => s.actions.map((a) => ({ ...a, state: s.state }))).find((a) => a.name === 'Learn more');
+    assert.ok(learn, 'the generic "Learn more" main action is listed');
+    assert.equal(learn.state, 'home');
+    assert.match(learn.hint, /Learn more/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+    rmSync(tool.dir, { recursive: true, force: true });
   }
 });
 

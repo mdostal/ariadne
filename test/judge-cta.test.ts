@@ -142,6 +142,14 @@ test('The tool\'s result is mapped, not passed through', () => {
   for (const dropped of ['basis', 'findings', 'label', 'url', 'key', 'title', 'context']) assert.equal(text.includes(`"${dropped}"`), false, dropped);
 });
 
+// In RESULT_CTA the tool's route and the graph's route are the same, so the test above cannot tell which one the
+// path came from. Here they differ: the graph's route for the state wins (without its query), as the scenario says.
+test('The tool\'s result is mapped: the path is the graph\'s route for the state, not the tool\'s', () => {
+  const at = (id: string, route: string) => ctaPart({ ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], id, route }] }, demo(), null).screens!.map((s) => [s.state, s.path]);
+  assert.deepEqual(at('home', '/somewhere-else'), [['home', '/']]);
+  assert.deepEqual(at('lib', '/tool-route?x=1'), [['lib', '/library']]);
+});
+
 test('The medium-rule fallback note is kept', () => {
   const note = '1 of 2 screens have no --primary entry; they were checked by the rule without it (confidence medium)';
   const p = ctaPart({ ...RESULT_CTA, confidence: 'mixed', primary: { given: true, file: 'primary.json' }, notes: [note] }, demo(), null);
@@ -280,7 +288,7 @@ const OUTCOMES: { outcome: string; mode: Parameters<typeof ctaTool>[0]; status: 
   { outcome: 'crashes', mode: { crash: true }, status: 'failed', reason: /SIGKILL/ },
   { outcome: 'cannot be started', mode: { result: 'auto' }, status: 'failed', reason: /could not run/,
     run: (c, g, p) => runCta(c, g, p, { node: join(tmpdir(), 'no-such-node-binary') }) },
-  { outcome: 'runs past its time limit', mode: { sleepMs: 5000, result: 'auto' }, status: 'failed', reason: /could not run|ETIMEDOUT|time/i,
+  { outcome: 'runs past its time limit', mode: { sleepMs: 5000, result: 'auto' }, status: 'failed', reason: /ran past its time limit \(300 ms\)/,
     run: (c, g, p) => runCta(c, g, p, { timeoutMs: 300 }) },
   { outcome: 'prints text that is not JSON', mode: { stdout: 'hello, not json' }, status: 'failed', reason: /not JSON/ },
   { outcome: 'prints a result of another kind', mode: { result: { ...RESULT_CTA, kind: 'dostal-other-result' } }, status: 'failed', reason: /dostal-cta-result.*kind dostal-other-result/ },
@@ -350,8 +358,11 @@ test('The summary lists flagged calls to action after Motion options', () => {
 
 test('The summary says why the CTA check did not give results', () => {
   for (const p of [{ status: 'skipped', reason: '--no-cta' }, { status: 'failed', reason: 'bad input: graph: no states array' }] as CtaPart[]) {
-    const cta = section(judgeMarkdown(judgeFile(p)), 'Calls to action (suggestions)');
-    assert.match(cta, new RegExp(`CTA check ${p.status}: ${p.reason!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    // In the summary itself and in the judge's own sections it embeds.
+    for (const md of [summaryMarkdown(demo(), 20, judgeFile(p)), judgeMarkdown(judgeFile(p))]) {
+      const cta = section(md, 'Calls to action (suggestions)');
+      assert.match(cta, new RegExp(`CTA check ${p.status}: ${p.reason!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    }
   }
 });
 
