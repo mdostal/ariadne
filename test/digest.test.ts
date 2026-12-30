@@ -215,6 +215,37 @@ test('flow finalAction adds the never-pressed step and can make it long', () => 
   assert.match(missing.reason!, /final action/);
 });
 
+test('flow finalAction finds a listed control by name, with or without an edge (PANT-4395)', () => {
+  // The crawl recorded no edge for Publish, and the real label is `click button "Publish"`, so an
+  // anchored name pattern matches only the control's name.
+  const g = graph();
+  g.states.find((s) => s.id === 'pricing')!.controls.push(ctl('Publish'), ctl('Archive', { disabled: true }));
+  const f = measureFlow(g, { name: 'publish', goal: { route: '^/pricing$' }, finalAction: '^publish$' }, cfg());
+  assert.equal(f.found, true, f.reason ?? '');
+  assert.equal(f.steps, 2);
+  assert.deepEqual(f.path[1], { from: 'pricing', to: null, label: 'click button "Publish"', type: 'click', activated: false });
+  // An edge whose label does not match is still found through its control's name.
+  g.edges.push(edge('pricing', null, 'click button "Sign up"', { activated: false }));
+  const s = measureFlow(g, { name: 'signup', goal: { route: '^/pricing$' }, finalAction: '^sign up$' }, cfg());
+  assert.equal(s.found, true, s.reason ?? '');
+  // Not found: the reason names the pattern, the state, and what it lists or why the match is out.
+  const gone = measureFlow(g, { name: 'x', goal: { route: '^/pricing$' }, finalAction: 'delete' }, cfg());
+  assert.equal(gone.found, false);
+  assert.equal(gone.reason, 'final action /delete/ not found on state pricing (/pricing): no control\'s name or click label matches; it lists "Sign up", "Publish", "Archive"');
+  const off = measureFlow(g, { name: 'x', goal: { route: '^/pricing$' }, finalAction: 'archive' }, cfg());
+  assert.equal(off.reason, 'final action /archive/ not found on state pricing (/pricing): button "Archive" is disabled');
+});
+
+test('flow finalAction prefers the goal state that carries it', () => {
+  // home and menu both match route ^/$; only menu has Checkout.
+  const g = graph();
+  g.states.find((s) => s.id === 'menu')!.controls.push(ctl('Checkout'));
+  const f = measureFlow(g, { name: 'checkout', goal: { route: '^/$' }, finalAction: 'checkout' }, cfg());
+  assert.equal(f.found, true, f.reason ?? '');
+  assert.deepEqual(f.states, ['home', 'menu']);
+  assert.equal(f.steps, 2);
+});
+
 test('flow by steps and via; a modal on the same route is not a new screen', () => {
   const g = graph();
   const f = measureFlow(g, { name: 'menu', steps: ['menu', 'pricing', 'sign up'] }, cfg());

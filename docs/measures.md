@@ -93,9 +93,14 @@ A flow is configured in `measure.flows` and resolved against the graph:
 - `goal` (StateMatch): the shortest path (fewest edges) from `start` (default: the depth-0
   state), passing through each `via` in order. Or
 - `steps`: edge-label regexes followed in order from `start`.
-- `finalAction` (optional): a regex for an edge on the last state that completes the flow but is
-  never pressed (for example "Get started" or "Publish"). It counts as a step and shows as
-  `(not pressed)`.
+- `finalAction` (optional): a regex for the control on the last state that completes the flow but
+  is never pressed (for example "Get started" or "Publish"). It counts as a step and shows as
+  `(not pressed)`. It matches the click label (`click button "Publish"`) or the control's
+  accessible name, the same way the result probe matches it. An edge for it is used when the crawl
+  recorded one; otherwise a visible, enabled control the state lists is enough. With `goal`, a goal
+  state that has the control is preferred over a nearer one without it. When nothing matches, the
+  reason names the regex, the state and its route, and the controls the state lists (or says the
+  match is disabled or hidden).
 
 A StateMatch is `{ id?, route?, title?, heading?, dialog? }`. The regexes are case-insensitive,
 `id` is exact, and `dialog: ""` means "no dialog open". Paths use edges with a known target:
@@ -122,7 +127,7 @@ are steps 10, clicks 10, typingFields 8, screens 6 and, for flows with a result 
 Some results change neither the route nor the page's structure: a button that starts a camera
 preview, a mic meter, an echo test, "Run full check", an "Install" link that jumps to `#quickstart`,
 a toast, a status line in an `aria-live` region. The crawl records no edge for such a press, so a
-`goal.route` flow cannot see it and `finalAction` is reported "not found". A **result goal** says
+`goal.route` flow can count the press but cannot see what it did. A **result goal** says
 what "done" looks like instead, and Ariadne presses the final action to check it:
 
 ```json
@@ -165,7 +170,8 @@ controls of the goal screen. Without `finalAction` nothing is pressed and the re
 the goal screen as loaded.
 
 **When it runs.** After a crawl session that ends by itself (the frontier is empty or a budget is
-spent; not a stop, nor the session limit of a chunked crawl), the crawler replays each result flow
+spent) or by its own limit (`--session-limit`, the chunk state cap: the snapshot is `interrupted`,
+resumable, and the probe runs on the graph crawled so far), the crawler replays each result flow
 on the graph it crawled: the start state, then the same shortest path the digest measures, then the
 press, with every safety layer of the crawl in force. It writes `results.json` next to
 `graph.json`. `ariadne digest`, `ariadne measure` (`scores.json`, field `results`) and the chart
@@ -189,7 +195,7 @@ never silently passed. Refused analytics requests and beacons are listed, not co
 | `final-action-not-found` | No visible, enabled control on the goal screen matches `finalAction` (or it could not be pressed). |
 | `blocked-by-safety` | Not pressed (risky), or its press sent a refused write. |
 | `not-reached` | The route part is not in the graph, or its replay failed. |
-| `not-probed` | No `results.json`, or none for this version of the flow (the crawl was interrupted, or ran before the goal was added). |
+| `not-probed` | No `results.json`, or none for this version of the flow (the crawl was stopped by a cancel, a signal or a refusal, or ran before the goal was added; the crawl log says why). |
 | `route-only` | The flow has no result goal: measured from the graph as before. |
 
 Every flow with a result goal stays in the digest whatever its status: one that is not `reached`

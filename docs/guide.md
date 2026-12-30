@@ -31,8 +31,8 @@ defaults are the first role loaded and desktop, if loaded.
 A query is matched in this order:
 
 1. **`guide.goals`** in the config: a name, optional `aliases`, and `goal` (a `StateMatch`, the
-   same as `measure.flows`), `finalAction` (a regex over edge labels for the control that finishes
-   it, which is never pressed), or both. An exact name or alias scores 1. Otherwise the score is
+   same as `measure.flows`), `finalAction` (a regex over the click label or name of the control that
+   finishes it, which is never pressed), or both. An exact name or alias scores 1. Otherwise the score is
    word overlap. Stop words ("how do I", "page", "see", …) are dropped, and plurals are lightly
    stemmed.
 2. **`measure.flows`** that have a `goal` (`guide.useFlows`, on by default). A configured goal with
@@ -56,7 +56,8 @@ start page is used, and `from.how` says which (`id`, `route`, `start`, `unknown`
 
 Breadth-first over edges that lead to a known state, for the fewest steps. Performed edges beat
 edges inferred from an href when both are shortest. A goal with `finalAction` only counts states
-that have the matching edge, and adds it as the last step (`final: true`).
+that have the matching control (an edge, or a visible, enabled control the state lists), and adds it
+as the last step (`final: true`).
 
 ## `GET /route?goal=…&from=…[&role=…&viewport=…&format=text]`
 

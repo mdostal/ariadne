@@ -5,6 +5,16 @@ the CLI or the snapshot format; the change is listed here.
 
 ## Unreleased
 
+### Fixed
+
+- **`finalAction` no longer reports "not found" for a control the state lists** (PANT-4395). The digest
+  and the guide matched it only against recorded edge labels, so a control the crawl mapped but recorded
+  no edge for, or a name-anchored pattern like `^publish$` (the label is `click button "Publish"`), left
+  the flow with no step count. They now match the click label or the control's name, as the result probe
+  does, and fall back to the state's visible, enabled controls. A `goal` flow prefers a goal state that
+  carries the control. When nothing matches, the reason names the regex, the state and its route, and the
+  controls the state lists (or says the match is disabled or hidden).
+
 ### Added
 
 - **Edges not recorded** (PANT-4394): an explored state with no edge of any kind that still links to
@@ -193,6 +203,11 @@ start as written, both typechecks, the whole unit suite, the site build and its 
 - Node 24 or later is required (was 22.5). CI runs on Node 24 only, in three parallel shards.
 
 ### Fixed
+
+- **Result goals after a session-limit stop** (PANT-4393): a crawl the session limit or the chunk state cap
+  ended (`interrupted`, resumable) reported every `goal.result` flow `not-probed`, and the kit's `pass.sh`
+  always passes `--session-limit`. The probe now runs on the graph that session left; only a stop request, a
+  refusal or an error skip it, and the crawl log says why.
 
 - `ariadne --help`, `-h` and `ariadne help` print the usage on stdout and exit 0 (they exited 2).
   `ariadne <command> --help` and `ariadne help <command>` print that command's usage; they were an

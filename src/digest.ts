@@ -413,6 +413,36 @@ function shortestPath(g: Graph, fwd: Map<string, Edge[]>, from: string, goal: (s
   return null;
 }
 
+/**
+ * The control on a state that finishes a flow (`finalAction`), matched as the crawler's result probe
+ * matches it: the regex against the click label (`click button "Publish"`) or the control's name.
+ * The graph's edge for it when there is one, else a never-pressed edge built from the state's control
+ * list: a mapped control the crawl did not press (or record) is still there. When nothing matches,
+ * the error names the pattern, the state, and the controls the state lists.
+ */
+export function finalActionOn(g: Graph, stateId: string, pattern: string): { edge: Edge } | { error: string } {
+  const re = new RegExp(pattern, 'i');
+  const st = g.states.find((s) => s.id === stateId);
+  const byKey = new Map((st?.controls ?? []).map((c) => [c.key, c]));
+  const named = (e: Edge) => { const c = e.action.controlKey ? byKey.get(e.action.controlKey) : undefined; return !!c && re.test(c.name); };
+  const edge = g.edges.find((e) => e.from === stateId && (re.test(e.label) || named(e)));
+  if (edge) return { edge };
+  const where = st ? `state ${stateId} (${st.route})` : `state ${stateId}`;
+  const matches = (c: Control) => re.test(c.name) || re.test(`click ${c.role} "${c.name || '(unnamed)'}"`);
+  const all = (st?.controls ?? []).filter(matches);
+  const c = all.find((x) => !x.disabled && x.visibility !== 'hidden');
+  if (c) {
+    return { edge: { from: stateId, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: `click ${c.role} "${c.name || '(unnamed)'}"`, activated: false, risk: c.risk, targetUrl: c.href, note: null } };
+  }
+  if (all.length) {
+    const why = all.map((x) => `${x.role} "${x.name}" is ${x.disabled ? 'disabled' : 'hidden'}`).join(', ');
+    return { error: `final action /${pattern}/ not found on ${where}: ${why}` };
+  }
+  const names = (st?.controls ?? []).filter((x) => x.name).map((x) => `"${x.name}"`);
+  const listed = names.length ? `; it lists ${names.slice(0, 12).join(', ')}${names.length > 12 ? `, and ${names.length - 12} more` : ''}` : '; it lists no named controls';
+  return { error: `final action /${pattern}/ not found on ${where}: no control's name or click label matches${listed}` };
+}
+
 function findPath(g: Graph, spec: FlowSpec, fwd: Map<string, Edge[]>): { start: string; path: Edge[] } | { error: string } {
   const startState = spec.start ? g.states.find((s) => stateMatches(s, spec.start!)) : g.states.find((s) => s.depth === 0);
   if (!startState) return { error: 'no state matches start' };
@@ -430,7 +460,11 @@ function findPath(g: Graph, spec: FlowSpec, fwd: Map<string, Edge[]>): { start: 
   }
   const legs = [...(spec.via ?? []), spec.goal!];
   for (const [i, m] of legs.entries()) {
-    const leg = shortestPath(g, fwd, cur, (s) => stateMatches(s, m));
+    // Several states can match the goal; prefer one that carries the final action.
+    const last = i === legs.length - 1;
+    const fa = last ? spec.finalAction : undefined;
+    const withFinal = fa ? shortestPath(g, fwd, cur, (s) => stateMatches(s, m) && 'edge' in finalActionOn(g, s.id, fa)) : null;
+    const leg = withFinal ?? shortestPath(g, fwd, cur, (s) => stateMatches(s, m));
     if (!leg) return { error: i < legs.length - 1 ? `via ${i + 1} not reachable` : 'goal not reachable' };
     path.push(...leg);
     if (leg.length) cur = leg[leg.length - 1].to!;
@@ -493,10 +527,10 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = 
       }
     }
   } else if (spec.finalAction) {
-    const re = new RegExp(spec.finalAction, 'i');
-    const fin = g.edges.find((e) => e.from === last && re.test(e.label));
-    finEdge = fin ?? null;
-    if (!fin) return { ...base, reason: `final action /${spec.finalAction}/ not found on state ${last}`, states, path: steps };
+    const found = finalActionOn(g, last, spec.finalAction);
+    if ('error' in found) return { ...base, reason: found.error, states, path: steps };
+    const fin = found.edge;
+    finEdge = fin;
     steps.push({ from: fin.from, to: fin.to, label: fin.label, type: fin.action.type, activated: fin.activated });
   }
   // Typing: typed actions on the path, plus required text fields the path leaves empty on states
