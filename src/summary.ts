@@ -1,6 +1,7 @@
 // Human-readable snapshot summary: counts and the heaviest screens. Committed to docs/runs/.
 import type { Graph, RiskKind } from './model.ts';
 import { judgeMarkdown, type MeasuresLike, type ToolsJudgeFile } from './judge/tools-judge.ts';
+import { signInAddress } from './quality/findings.ts';
 
 export interface Summary {
   states: number;
@@ -176,6 +177,6 @@ export function summaryMarkdown(g: Graph, top = 20, judge: ToolsJudgeFile | null
     for (const [k, v] of [...groups].sort((a, b) => b[1].n - a[1].n)) lines.push(`| ${esc(k).slice(0, 100)} | ${v.n} | ${[...v.routes].map((r) => `\`${esc(r)}\``).join(', ').slice(0, 200)} |`);
     lines.push('');
   }
-  if (judge) lines.push(judgeMarkdown(judge, 15, measures));
+  if (judge) lines.push(judgeMarkdown(judge, 15, measures, signInAddress(g)));
   return lines.join('\n');
 }

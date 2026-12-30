@@ -241,8 +241,10 @@ const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 /**
  * "More than one primary action" as measures.json counted it (PANT-3229), one entry per screen with a sample:
  * `\`/\` light 2, dark 1`. Null when measures.json is absent or predates the UI laws. Never re-measured here.
+ * A route follows the J1 path rule (scrubPath: no query or fragment, e-mail and the sign-in address redacted, 200
+ * characters), and the line is left out when anything secret-shaped is still in it.
  */
-function primaryCounts(m: MeasuresLike | null, top: number): string | null {
+function primaryCounts(m: MeasuresLike | null, top: number, address: string | null): string | null {
   if (!m || !Array.isArray(m.screens)) return null;
   const entries: string[] = [];
   for (const s of m.screens) {
@@ -250,16 +252,17 @@ function primaryCounts(m: MeasuresLike | null, top: number): string | null {
     if (!pa || typeof pa !== 'object') continue;
     const themes = Array.isArray(m.contrastThemes) && m.contrastThemes.length ? m.contrastThemes : Object.keys(pa);
     const per = themes.filter((t) => typeof pa[t]?.count === 'number').map((t) => `${t} ${pa[t]!.count}`);
-    if (per.length) entries.push(`\`${esc(String(s.route ?? s.stateId ?? '?'))}\` ${per.join(', ')}`);
+    if (per.length) entries.push(`\`${esc(scrubPath(String(s.route ?? s.stateId ?? '?'), address))}\` ${per.join(', ')}`);
   }
   if (!entries.length) return null;
   const laws = m.config?.laws ?? {};
   const more = entries.length > top ? `; ${entries.length - top} more in measures.json` : '';
-  return `Primary-styled actions per screen, from measures.json (PANT-3229; filled at WCAG ${laws.primaryMinRatio ?? '?'}:1 or more against the surround, target ${laws.primaryActionsTarget ?? '?'}; not re-measured here): ${entries.slice(0, top).join('; ')}${more}.`;
+  const line = `Primary-styled actions per screen, from measures.json (PANT-3229; filled at WCAG ${esc(String(laws.primaryMinRatio ?? '?'))}:1 or more against the surround, target ${esc(String(laws.primaryActionsTarget ?? '?'))}; not re-measured here): ${entries.slice(0, top).join('; ')}${more}.`;
+  return secretIn(line.replace(/<redacted>/g, ''), address) ?? credentialIn(line) ? null : line;
 }
 
 /** The "Calls to action (suggestions)" section. */
-function ctaMarkdown(k: CtaPart | undefined, measures: MeasuresLike | null, top: number): string[] {
+function ctaMarkdown(k: CtaPart | undefined, measures: MeasuresLike | null, top: number, address: string | null): string[] {
   const lines = ['### Calls to action (suggestions)', ''];
   if (!k) {
     lines.push('The CTA check was not run: this tools-judge.json has no cta part (it was written before the check was wired in; run `ariadne judge` again).');
@@ -277,7 +280,7 @@ function ctaMarkdown(k: CtaPart | undefined, measures: MeasuresLike | null, top:
       if (rows.length > top) lines.push('', `${rows.length - top} more in tools-judge.json.`);
     }
     if (k.note) lines.push('', `Note: ${k.note}`);
-    const counts = primaryCounts(measures, top);
+    const counts = primaryCounts(measures, top, address);
     if (counts) lines.push('', counts);
   }
   lines.push('');
@@ -286,9 +289,10 @@ function ctaMarkdown(k: CtaPart | undefined, measures: MeasuresLike | null, top:
 
 /**
  * The report sections (beside dead clicks in `ariadne summarize`, and parity). `measures` (measures.json beside the
- * run, when there is one) gives the CTA section its primary-action counts.
+ * run, when there is one) gives the CTA section its primary-action counts; `address` (the run's sign-in address) is
+ * redacted from the routes those counts name.
  */
-export function judgeMarkdown(j: ToolsJudgeFile, top = 15, measures: MeasuresLike | null = null): string {
+export function judgeMarkdown(j: ToolsJudgeFile, top = 15, measures: MeasuresLike | null = null, address: string | null = null): string {
   const lines: string[] = [];
   const dt = j.dostal_tools;
   const ref = dt ? `dostal-tools-internal \`${dt.ref.slice(0, 7)}\`${dt.pinned ? '' : ` (checkout at \`${(dt.head ?? 'unknown').slice(0, 7)}\`, not the pin)`}` : 'dostal-tools not available';
@@ -339,6 +343,6 @@ export function judgeMarkdown(j: ToolsJudgeFile, top = 15, measures: MeasuresLik
     if (totals.length) lines.push('', `Screens with each option: ${totals.map(([k, t]) => `${k} ${t.screens}`).join(', ')}.`);
   }
   lines.push('');
-  lines.push(...ctaMarkdown(j.cta, measures, top));
+  lines.push(...ctaMarkdown(j.cta, measures, top, address));
   return lines.join('\n');
 }

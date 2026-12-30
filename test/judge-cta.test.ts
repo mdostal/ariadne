@@ -407,6 +407,23 @@ test('The summary cites measures.json\'s primary-action counts instead of measur
   }
 });
 
+test('The counts line follows the J1 path rule: no query, fragment, e-mail or sign-in address', () => {
+  const g = demo();
+  (g.snapshot as unknown as { signIn: { email: string } }).signIn = { email: 'tester@localhost' };
+  const m = measures(3, {
+    home: ['/u/Tester@LocalHost/home?email=ann@example.com&token=abc#frag', { light: 2 }],
+    lib: ['/team/ann@example.com/library#top', { light: 1 }],
+  });
+  const cta = section(summaryMarkdown(g, 20, judgeFile(CHECKED), m), 'Calls to action (suggestions)');
+  assert.match(cta, /`\/u\/<redacted>\/home` light 2/);
+  assert.match(cta, /`\/team\/<redacted>\/library` light 1/);
+  assert.equal(/@|\?|#|token|frag|email=/i.test(cta.slice(cta.indexOf('Primary-styled'))), false, cta);
+  // Something the scrub cannot clean leaves the line out rather than printing it.
+  const bad = measures(3, { home: ['/x/password=hunter2', { light: 2 }] });
+  const none = section(summaryMarkdown(g, 20, judgeFile(CHECKED), bad), 'Calls to action (suggestions)');
+  assert.equal(/Primary-styled|hunter2/.test(none), false, none);
+});
+
 test('No measures.json, no counts line', () => {
   const d = runDir();
   try {
