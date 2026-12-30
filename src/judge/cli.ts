@@ -4,7 +4,10 @@
 //   origin unless --compliance-url): headless Chromium on this host, read only, signed out. Once per invocation,
 //   shared by every member.
 // - motion: @dostal/motion-transitions detectors over each member's stored graph (no browser, no network).
-// Both come from the pinned dostal-tools checkout (configs/dostal-tools.json); nothing is copied into Ariadne.
+// - cta: dostal-tools' CTA check in graph mode on each member's own graph.json (no browser, no network, never a
+//   URL), with --primary built from that member's contrast.json when it has UI-law samples. Any failure of the tool
+//   is recorded in the part; it never fails the command.
+// All three come from the pinned dostal-tools checkout (configs/dostal-tools.json); nothing is copied into Ariadne.
 // A missing checkout skips the part with its reason. Exit 0 when every member was written; 1 when one was refused
 // (nothing written); 2 on a usage error.
 import { existsSync, readFileSync } from 'node:fs';
@@ -15,17 +18,35 @@ import { writePrivateAtomic } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
 import { signInAddress } from '../quality/findings.ts';
 import { membersOf } from '../quality/cli.ts';
-import { DostalToolsError, findCheckout, loadMotion, readPin, runCompliance, type Checkout } from './dostal-tools.ts';
-import { compliancePart, JUDGE_FILE, JUDGE_KIND, judgeJson, JudgeRefused, motionPart, type CompliancePart, type MotionPart, type ToolsJudgeFile } from './tools-judge.ts';
+import { primaryEntries, primaryThreshold, withPrimaryFile } from './cta-primary.ts';
+import { DostalToolsError, findCheckout, loadMotion, readPin, runCompliance, runCta, ToolUnavailable, type Checkout } from './dostal-tools.ts';
+import { readJsonBeside, readMeasuresBeside } from './read.ts';
+import { compliancePart, ctaPart, failReason, JUDGE_FILE, JUDGE_KIND, judgeJson, JudgeRefused, motionPart, type CompliancePart, type CtaPart, type MotionPart, type ToolsJudgeFile } from './tools-judge.ts';
 import { JUDGE_USAGE } from './usage.ts';
 
 export { JUDGE_USAGE };
 
 export interface JudgeDeps {
-  /** Injected in tests: the compliance runner and the motion loader. */
+  /** Injected in tests: the compliance runner, the motion loader, the CTA runner and the checkout finder. */
   runCompliance?: typeof runCompliance;
   loadMotion?: typeof loadMotion;
+  runCta?: typeof runCta;
   findCheckout?: typeof findCheckout;
+}
+
+/**
+ * The cta part for one member: the tool on its graph.json, with a --primary file from its contrast.json (threshold
+ * from its measures.json) while it runs. Exit 3 skips the part; every other failure is "failed" with a short,
+ * scrubbed reason. Only the writer's own refusal (judgeJson, later) can stop the command.
+ */
+function ctaFor(run: typeof runCta, c: Checkout, runDir: string, g: Graph, address: string | null): CtaPart {
+  try {
+    const entries = primaryEntries(readJsonBeside(runDir, 'contrast.json'), primaryThreshold(readMeasuresBeside(runDir)));
+    return withPrimaryFile(entries, (primary) => ctaPart(run(c, join(runDir, 'graph.json'), primary), g, address));
+  } catch (e) {
+    if (e instanceof ToolUnavailable) return { status: 'skipped', reason: 'browser unavailable' };
+    return { status: 'failed', reason: failReason((e as Error)?.message ?? String(e), address) };
+  }
 }
 
 function readGraph(runDir: string): Graph {
@@ -55,6 +76,7 @@ export async function judgeCommand(argv: string[], deps: JudgeDeps = {}): Promis
         profile: { type: 'string', default: '' },
         'no-compliance': { type: 'boolean', default: false },
         'no-motion': { type: 'boolean', default: false },
+        'no-cta': { type: 'boolean', default: false },
         'no-browser': { type: 'boolean', default: false },
       },
     }));
@@ -69,6 +91,7 @@ export async function judgeCommand(argv: string[], deps: JudgeDeps = {}): Promis
   const find = deps.findCheckout ?? findCheckout;
   const comply = deps.runCompliance ?? runCompliance;
   const load = deps.loadMotion ?? loadMotion;
+  const cta = deps.runCta ?? runCta;
   const profile = String(values.profile ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
   let runDirs: string[];
@@ -125,6 +148,11 @@ export async function judgeCommand(argv: string[], deps: JudgeDeps = {}): Promis
     }
   }
 
+  let ctaSkip: CtaPart | null = null;
+  if (values['no-cta']) ctaSkip = { status: 'skipped', reason: '--no-cta' };
+  else if (!checkout) ctaSkip = { status: 'skipped', reason: missing };
+  else if (!existsSync(join(checkout.dir, checkout.pin.cta))) ctaSkip = { status: 'skipped', reason: `${checkout.pin.cta} not found in the dostal-tools checkout (a commit before the CTA check)` };
+
   const out: { runDir: string; text: string; file: ToolsJudgeFile }[] = [];
   try {
     for (let i = 0; i < graphs.length; i++) {
@@ -135,7 +163,7 @@ export async function judgeCommand(argv: string[], deps: JudgeDeps = {}): Promis
       if (motionSkip) mp = motionSkip;
       else {
         try {
-          mp = motionPart(motion!.auditMotion(motion!.fromAriadneGraph(g)) as never, g, addr);
+          mp = motionPart(motion!.auditMotion(motion!.fromAriadneGraph(g)) as never, g, addr, motion!.kinds);
         } catch (e) {
           if (e instanceof JudgeRefused) throw e;
           mp = { status: 'failed', reason: (e as Error).message.slice(0, 300) };
@@ -145,7 +173,7 @@ export async function judgeCommand(argv: string[], deps: JudgeDeps = {}): Promis
         schema: 1, kind: JUDGE_KIND, run: g.snapshot.id, target: g.snapshot.target,
         member: { name: vp.name, width: vp.width, height: vp.height },
         dostal_tools: checkout ? { repo: checkout.pin.repo, ref: checkout.pin.ref, head: checkout.head, pinned: checkout.pinned } : null,
-        compliance, motion: mp,
+        compliance, motion: mp, cta: ctaSkip ?? ctaFor(cta, checkout!, runDirs[i], g, addr),
       };
       out.push({ runDir: runDirs[i], text: judgeJson(file, addr), file });
     }
@@ -158,10 +186,11 @@ export async function judgeCommand(argv: string[], deps: JudgeDeps = {}): Promis
   }
   for (const o of out) writePrivateAtomic(join(o.runDir, JUDGE_FILE), o.text);
   for (const o of out) {
-    const c = o.file.compliance, m = o.file.motion;
+    const c = o.file.compliance, m = o.file.motion, k = o.file.cta!;
     const cs = c.status === 'checked' ? `compliance: not found ${c.counts?.not_found ?? 0}, issues ${c.counts?.issues ?? 0}, needs a person ${c.counts?.needs_human ?? 0}` : `compliance ${c.status}`;
     const ms = m.status === 'checked' ? `motion options: ${m.ranked?.length ?? 0} on ${m.screens?.length ?? 0} states` : `motion ${m.status}`;
-    console.log(`${o.file.run} (${o.file.member.name} ${o.file.member.width}x${o.file.member.height}): ${cs}; ${ms}; ${join(o.runDir, JUDGE_FILE)}`);
+    const ks = k.status === 'checked' ? `calls to action: ${(k.screens ?? []).reduce((n, s) => n + s.actions.length, 0)} flagged on ${k.screens?.length ?? 0} states` : `cta ${k.status}`;
+    console.log(`${o.file.run} (${o.file.member.name} ${o.file.member.width}x${o.file.member.height}): ${cs}; ${ms}; ${ks}; ${join(o.runDir, JUDGE_FILE)}`);
   }
   return 0;
 }

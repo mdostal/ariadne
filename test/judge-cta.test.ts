@@ -1,0 +1,405 @@
+// The cta part of `ariadne judge` (docs/judge.md, contract J1): the dostal-tools CTA check run in graph mode on each
+// member's graph.json, with --primary built from contrast.json, mapped and scrubbed into tools-judge.json, and the
+// "Calls to action (suggestions)" section of `ariadne summarize`. The tool is a fake script in a temporary checkout
+// (test/fixtures/judge/fakes.ts), so no private code is needed.
+// Behaviour spec: .pHive/epics/motion-grading/specs/judge-wiring.feature (the cta part, --primary, exit codes,
+// privacy, the summary section).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { judgeCommand, type JudgeDeps } from '../src/judge/cli.ts';
+import { runCta } from '../src/judge/dostal-tools.ts';
+import { ctaPart, JUDGE_FILE, judgeJson, judgeMarkdown, parseJudge, type CtaPart, type ToolsJudgeFile } from '../src/judge/tools-judge.ts';
+import { readJudgeBeside, readMeasuresBeside } from '../src/judge/read.ts';
+import type { CrawlSetManifest } from '../src/crawl/crawl-set-types.ts';
+import { summaryMarkdown } from '../src/summary.ts';
+import { graph, state, ctl } from './chart-helpers.ts';
+import { ctaTool, demo, fakeMotion, RESULT, runDir, tmp, type CtaTool } from './fixtures/judge/fakes.ts';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+const readJudge = (d: string): ToolsJudgeFile => parseJudge(readFileSync(join(d, JUDGE_FILE), 'utf8'));
+
+function deps(tool: CtaTool, more: Partial<JudgeDeps> = {}): JudgeDeps {
+  return { findCheckout: () => tool.checkout, loadMotion: async () => fakeMotion as never, runCompliance: () => RESULT, ...more };
+}
+
+/** A UI-law sample whose solid-filled actions have these WCAG ratios against their surround. */
+function sample(actions: [string, number][]) {
+  return {
+    viewport: { width: 1280, height: 800 }, colours: [], actionsSeen: actions.length,
+    actions: actions.map(([name, ratio]) => ({ name, tag: 'button', box: { x: 0, y: 0, width: 80, height: 32 }, fill: '#123456', fillShare: 1, surround: '#ffffff', ratio, apca: null })),
+  };
+}
+
+const ok = (actions: [string, number][]) => ({ status: 'ok', uiLaws: sample(actions) });
+
+function writeContrast(d: string, states: Record<string, Record<string, unknown>>, themes = ['light', 'dark']): void {
+  writeFileSync(join(d, 'contrast.json'), JSON.stringify({
+    contrastVersion: 2, snapshotId: 'snap-1', themes, rules: [], startedAt: '', finishedAt: '', skipped: [], blockedRequests: [], states,
+  }));
+}
+
+function writeMeasures(d: string, m: unknown): void {
+  writeFileSync(join(d, 'measures.json'), JSON.stringify(m));
+}
+
+/** A measures.json (after PANT-3229) with these primary-action counts per screen and theme. */
+function measures(threshold: number, counts: Record<string, [string, Record<string, number>]>) {
+  return {
+    measuresVersion: 1, snapshotId: 'snap-1', target: 'demo', role: 'signed-out', viewport: 'desktop', contrastThemes: ['light', 'dark'],
+    config: { laws: { primaryActionsTarget: 1, primaryMinRatio: threshold, accentMinChroma: 0.06, accentMaxShare: 0.15, progressMinSteps: 3 } },
+    screens: Object.entries(counts).map(([stateId, [route, byTheme]]) => ({
+      stateId, route, title: stateId,
+      uiLaws: {
+        primaryActions: Object.fromEntries(Object.entries(byTheme).map(([t, n]) => [t, { count: n, actions: [], standout: null }])),
+        colourShare: {}, flags: [],
+      },
+    })),
+    flows: [], deadEnds: [], edgesNotRecorded: [],
+  };
+}
+
+async function withTool(mode: Parameters<typeof ctaTool>[0], fn: (tool: CtaTool, d: string) => Promise<void>, g = demo()): Promise<void> {
+  const tool = ctaTool(mode);
+  const d = runDir(g);
+  try {
+    await fn(tool, d);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+    rmSync(tool.dir, { recursive: true, force: true });
+  }
+}
+
+/** A crawl set of two members (desktop, mobile) under a fresh runs root. */
+function twoMembers(desk = demo('demo-desktop-20261230T000000Z'), phone = demo('demo-mobile-20261230T000000Z', { name: 'mobile', width: 390, height: 844 })) {
+  const root = join(tmp('set'), 'runs');
+  const setId = 'demo-set-20261230T000000Z';
+  const dirs = [runDir(desk, root), runDir(phone, root)];
+  const vp = (name: string, width: number, height: number) => ({ name, width, height, class: name as 'desktop', source: 'preset' as const });
+  const manifest: CrawlSetManifest = {
+    setVersion: 1, id: setId, target: 'demo', role: 'signed-out', mode: 'bounded', configPath: '', configHash: 'c'.repeat(64),
+    createdAt: '2026-12-30T00:00:00.000Z', viewports: [vp('desktop', 1280, 800), vp('mobile', 390, 844)],
+    members: [
+      { viewportName: 'desktop', snapshotId: desk.snapshot.id, runDir: '/nonexistent', status: 'complete' },
+      { viewportName: 'mobile', snapshotId: phone.snapshot.id, runDir: '/nonexistent', status: 'complete' },
+    ],
+    status: 'complete', breakpoints: null,
+  };
+  mkdirSync(join(root, 'sets', setId), { recursive: true });
+  writeFileSync(join(root, 'sets', setId, 'set.json'), JSON.stringify(manifest));
+  return { root, setDir: join(root, 'sets', setId), dirs };
+}
+
+// ---------- the cta part ----------
+
+test('The CTA tool runs on each member\'s own graph, never on a URL', async () => {
+  const tool = ctaTool();
+  const phoneGraph = demo('demo-mobile-20261230T000000Z', { name: 'mobile', width: 390, height: 844 });
+  phoneGraph.states[1].controls.push(ctl({ key: 'button|Get started|0', name: 'Get started' }));
+  const set = twoMembers(undefined, phoneGraph);
+  try {
+    assert.equal(await judgeCommand([set.setDir], deps(tool)), 0);
+    const calls = tool.calls();
+    assert.equal(calls.length, 2, 'once per member');
+    assert.deepEqual(calls.map((c) => c.args[c.args.indexOf('--graph') + 1]).sort(), set.dirs.map((d) => join(d, 'graph.json')).sort());
+    for (const c of calls) {
+      assert.equal(c.args.includes('--url'), false);
+      assert.ok(!c.args.some((a) => /^https?:/.test(a)), 'never given a URL');
+    }
+    const names = set.dirs.map((d) => readJudge(d).cta!.screens!.flatMap((s) => s.actions.map((a) => a.name)).sort());
+    assert.deepEqual(names, [['Learn more'], ['Get started', 'Learn more']]);
+  } finally {
+    rmSync(dirname(set.root), { recursive: true, force: true });
+    rmSync(tool.dir, { recursive: true, force: true });
+  }
+});
+
+const RESULT_CTA = {
+  kind: 'dostal-cta-result', schema: 1, tool: 'cta-check', tool_version: '1.1.0', mode: 'graph',
+  source: { graph: 'graph.json', snapshot: 'snap-1', target: 'demo', viewport: 'desktop' }, primary: { given: false },
+  confidence: 'medium', counts: { screens: 2, checked: 4, flagged: 1 },
+  screens: [
+    { id: 'lib', route: '/library', url: 'https://app.test/library', title: 'Library', basis: 'heuristic', confidence: 'medium', checked: 2, findings: [] },
+    { id: 'home', route: '/', url: 'https://app.test/', title: 'Home', basis: 'heuristic', confidence: 'medium', checked: 2, findings: [
+      { key: 'link|Learn more|0', name: 'Learn more', role: 'link', tag: 'a', label: 'Learn more', confidence: 'medium', why: 'rule',
+        context: { heading: 'Plan your week', section: null }, hint: 'Say what the person learns.' },
+    ] },
+  ],
+  notes: [],
+};
+
+test('The tool\'s result is mapped, not passed through', () => {
+  const g = demo();
+  const p = ctaPart(RESULT_CTA, g, null);
+  assert.equal(p.status, 'checked');
+  assert.deepEqual(p.screens, [{ state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 'Say what the person learns.' }] }]);
+  const text = JSON.stringify(p);
+  for (const dropped of ['basis', 'findings', 'label', 'url', 'key', 'title', 'context']) assert.equal(text.includes(`"${dropped}"`), false, dropped);
+});
+
+test('The medium-rule fallback note is kept', () => {
+  const note = '1 of 2 screens have no --primary entry; they were checked by the rule without it (confidence medium)';
+  const p = ctaPart({ ...RESULT_CTA, confidence: 'mixed', primary: { given: true, file: 'primary.json' }, notes: [note] }, demo(), null);
+  assert.equal(p.note, note);
+  assert.equal('note' in ctaPart(RESULT_CTA, demo(), null), false);
+});
+
+// ---------- privacy ----------
+
+test('Paths lose query strings and fragments', () => {
+  const g = graph([state('lib', { route: '/library?tab=all#top' })], []);
+  const r = { ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], id: 'lib', route: '/library?tab=all#top' }] };
+  assert.equal(ctaPart(r, g, null).screens![0].path, '/library');
+  // A screen the graph does not know keeps the tool's route, cut the same way.
+  assert.equal(ctaPart({ ...r, screens: [{ ...r.screens[0], id: 'gone' }] }, g, null).screens![0].path, '/library');
+});
+
+test('E-mail addresses and the sign-in address are redacted', async () => {
+  const g = demo();
+  (g.snapshot as unknown as { signIn: { email: string } }).signIn = { email: 'tester@localhost' };
+  const finding = { ...RESULT_CTA.screens[1].findings[0], name: 'Mail ann@example.com or tester@localhost', hint: 'Write to ann@example.com; signed in as tester@localhost.' };
+  const result = { ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], id: 'other', route: '/u/ann@example.com/tester@localhost', findings: [finding] }] };
+  await withTool({ result }, async (tool, d) => {
+    assert.equal(await judgeCommand([d], deps(tool)), 0);
+    assert.ok(existsSync(join(d, JUDGE_FILE)), 'tools-judge.json is written');
+    const s = readJudge(d).cta!.screens![0];
+    assert.match(s.path, /<redacted>/);
+    assert.equal(s.actions[0].name, 'Mail <redacted> or <redacted>');
+    assert.equal(s.actions[0].hint, 'Write to <redacted>; signed in as <redacted>.');
+    const text = readFileSync(join(d, JUDGE_FILE), 'utf8');
+    assert.equal(/ann@example\.com|tester@localhost/.test(text), false);
+  }, g);
+});
+
+test('Hints are cut at 600 characters and names at 300', () => {
+  const long = 'h'.repeat(900);
+  const mid = 'k'.repeat(420);
+  const name = 'n'.repeat(400);
+  const findings = [
+    { ...RESULT_CTA.screens[1].findings[0], name, hint: long },
+    { ...RESULT_CTA.screens[1].findings[0], name: 'Get started', hint: mid },
+  ];
+  const p = ctaPart({ ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], findings }] }, demo(), null);
+  const [a, b] = p.screens![0].actions;
+  assert.equal([...a.hint].length, 600);
+  assert.ok(a.hint.endsWith('…'));
+  assert.equal(b.hint, mid, 'a hint of 420 characters is kept whole');
+  assert.equal([...a.name].length, 300);
+  assert.match(readFileSync(join(REPO, 'docs', 'judge.md'), 'utf8'), /600 characters/);
+});
+
+test('Text the scrub cannot clean refuses the file', async () => {
+  const tool = ctaTool();
+  const set = twoMembers();
+  const finding = { ...RESULT_CTA.screens[1].findings[0], hint: 'Paste Bearer abcdefghijklmnopqrstuvwxyz0123 here.' };
+  tool.setMode({ result: { ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], findings: [finding] }] } });
+  try {
+    assert.equal(await judgeCommand([set.setDir], deps(tool)), 1);
+    for (const d of set.dirs) assert.equal(existsSync(join(d, JUDGE_FILE)), false);
+  } finally {
+    rmSync(dirname(set.root), { recursive: true, force: true });
+    rmSync(tool.dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- --primary from contrast.json ----------
+
+test('--primary names the primary-styled actions per state, across themes', async () => {
+  await withTool({ result: 'auto' }, async (tool, d) => {
+    writeContrast(d, { home: { light: ok([['Save', 4.0], ['Open', 1.5]]), dark: ok([['Get started', 3.0]]) } });
+    assert.equal(await judgeCommand([d], deps(tool)), 0);
+    const p = tool.calls()[0].primary;
+    assert.ok(p, 'a --primary file is given');
+    assert.deepEqual([...p.map.states.home].sort(), ['Get started', 'Save']);
+    assert.equal(p.map.states.home.includes('Open'), false);
+  });
+});
+
+test('measures.json sets the threshold', async () => {
+  await withTool({ result: 'auto' }, async (tool, d) => {
+    writeContrast(d, { home: { light: ok([['Save', 3.5], ['Buy', 5.0]]) } });
+    writeMeasures(d, measures(4.5, {}));
+    assert.equal(await judgeCommand([d], deps(tool)), 0);
+    assert.deepEqual(tool.calls()[0].primary!.map.states.home, ['Buy']);
+  });
+});
+
+test('A state with no primary action is left out of the primary file', async () => {
+  await withTool({ result: 'auto' }, async (tool, d) => {
+    writeContrast(d, {
+      lib: { light: ok([['Publish', 2.0], ['Delete', 1.2]]), dark: ok([['Publish', 2.5]]) },
+      home: { light: { status: 'theme-not-applied', uiLaws: sample([['Open', 7]]) }, sepia: ok([['Open', 7]]) },
+      pick: { light: ok([['Buy', 6]]) },
+    });
+    assert.equal(await judgeCommand([d], deps(tool)), 0);
+    const states = tool.calls()[0].primary!.map.states;
+    assert.deepEqual(Object.keys(states), ['pick']);
+    assert.equal('lib' in states, false);
+    assert.equal('home' in states, false);
+  });
+});
+
+test('No contrast.json means no --primary', async () => {
+  await withTool({ result: 'auto' }, async (tool, d) => {
+    assert.equal(await judgeCommand([d], deps(tool)), 0);
+    const c = tool.calls()[0];
+    assert.equal(c.args.includes('--primary'), false);
+    assert.equal(c.primary, null);
+  });
+});
+
+test('The primary file is private, under TMPDIR and removed', async () => {
+  for (const mode of [{ result: 'auto' }, { exit: 1, stderr: 'boom' }]) {
+    await withTool(mode, async (tool, d) => {
+      writeContrast(d, { home: { light: ok([['Save', 4.0]]) } });
+      const before = readdirSync(d).sort();
+      assert.equal(await judgeCommand([d], deps(tool)), 0);
+      const p = tool.calls()[0].primary!;
+      assert.equal(p.mode, 0o600);
+      assert.ok(p.file.startsWith(resolve(tmpdir()) + '/'), `${p.file} is under TMPDIR`);
+      assert.equal(existsSync(p.file), false, 'the file is gone');
+      assert.equal(existsSync(dirname(p.file)), false, 'its folder is gone');
+      assert.deepEqual(readdirSync(d).sort(), [...before, JUDGE_FILE].sort());
+      assert.equal(readJudge(d).cta!.status, mode.exit ? 'failed' : 'checked');
+    });
+  }
+});
+
+// ---------- the tool's exit codes and output ----------
+
+const OUTCOMES: { outcome: string; mode: Parameters<typeof ctaTool>[0]; status: CtaPart['status']; reason: RegExp | null; run?: JudgeDeps['runCta'] }[] = [
+  { outcome: 'exits 0 with a valid result', mode: { result: 'auto' }, status: 'checked', reason: null },
+  { outcome: 'exits 2', mode: { exit: 2, stderr: 'cta_check: graph: no states array' }, status: 'failed', reason: /^bad input/ },
+  { outcome: 'exits 3', mode: { exit: 3, stderr: 'cta_check: playwright is not installed' }, status: 'skipped', reason: /^browser unavailable$/ },
+  { outcome: 'exits 1', mode: { exit: 1, stderr: 'cta_check: unexpected' }, status: 'failed', reason: /exited 1/ },
+  { outcome: 'crashes', mode: { crash: true }, status: 'failed', reason: /SIGKILL/ },
+  { outcome: 'cannot be started', mode: { result: 'auto' }, status: 'failed', reason: /could not run/,
+    run: (c, g, p) => runCta(c, g, p, { node: join(tmpdir(), 'no-such-node-binary') }) },
+  { outcome: 'runs past its time limit', mode: { sleepMs: 5000, result: 'auto' }, status: 'failed', reason: /could not run|ETIMEDOUT|time/i,
+    run: (c, g, p) => runCta(c, g, p, { timeoutMs: 300 }) },
+  { outcome: 'prints text that is not JSON', mode: { stdout: 'hello, not json' }, status: 'failed', reason: /not JSON/ },
+  { outcome: 'prints a result of another kind', mode: { result: { ...RESULT_CTA, kind: 'dostal-other-result' } }, status: 'failed', reason: /dostal-cta-result.*kind dostal-other-result/ },
+  { outcome: 'prints a result of another schema', mode: { result: { ...RESULT_CTA, schema: 2 } }, status: 'failed', reason: /schema 1.*schema 2/ },
+];
+
+for (const o of OUTCOMES) {
+  test(`The CTA tool's outcome sets the cta part, and judge still exits 0: ${o.outcome}`, async () => {
+    await withTool(o.mode, async (tool, d) => {
+      assert.equal(await judgeCommand([d], deps(tool, o.run ? { runCta: o.run } : {})), 0);
+      const j = readJudge(d);
+      assert.equal(j.cta!.status, o.status, j.cta!.reason);
+      if (o.reason) assert.match(j.cta!.reason ?? '', o.reason);
+      else assert.equal('reason' in j.cta!, false);
+      assert.equal(j.compliance.status, 'checked');
+      assert.equal(j.motion.status, 'checked');
+    });
+  });
+}
+
+test('A failure reason is short and private', async () => {
+  const stderr = `cta_check: cannot write ${join(tmpdir(), 'deep', 'private', 'runs', 'acme-corp', 'out.json')}: ask owner@acme.example\n${'x'.repeat(800)}`;
+  await withTool({ exit: 1, stderr }, async (tool, d) => {
+    assert.equal(await judgeCommand([d], deps(tool)), 0);
+    const reason = readJudge(d).cta!.reason!;
+    assert.ok([...reason].length <= 300, `${[...reason].length} characters`);
+    assert.equal(/@acme\.example/.test(reason), false);
+    assert.equal(reason.includes(tmpdir()), false, 'no absolute path');
+  });
+});
+
+// ---------- ariadne summarize ----------
+
+/** A judge file for summary tests: the parts from fakes, and this cta part (or none). */
+function judgeFile(cta: CtaPart | undefined): ToolsJudgeFile {
+  return {
+    schema: 1, kind: 'ariadne-tools-judge', run: 'snap-1', target: 'demo', member: { name: 'desktop', width: 1280, height: 800 },
+    dostal_tools: { repo: 'r', ref: 'e787555ea09d240089e744d5979bcf63c160ef10', head: 'e787555ea09d240089e744d5979bcf63c160ef10', pinned: true },
+    compliance: { status: 'skipped', reason: '--no-compliance' },
+    motion: { status: 'skipped', reason: '--no-motion' },
+    ...(cta ? { cta } : {}),
+  };
+}
+
+const CHECKED: CtaPart = {
+  status: 'checked', tool_version: '1.1.0',
+  screens: [
+    { state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 'Say what the person learns.' }, { name: 'Get started', hint: 'Say what starting gives.' }] },
+    { state: 'lib', path: '/library', actions: [{ name: 'Click here', hint: 'Name the destination.' }] },
+  ],
+};
+
+const sections = (md: string) => md.split('\n').filter((l) => l.startsWith('### ')).map((l) => l.slice(4));
+const section = (md: string, title: string) => md.slice(md.indexOf(`### ${title}`)).split('\n### ')[0];
+
+test('The summary lists flagged calls to action after Motion options', () => {
+  const md = summaryMarkdown(demo(), 20, judgeFile(CHECKED));
+  const s = sections(md);
+  const i = s.findIndex((x) => x.startsWith('Motion options'));
+  assert.ok(i >= 0);
+  assert.equal(s[i + 1], 'Calls to action (suggestions)');
+  const cta = section(md, 'Calls to action (suggestions)');
+  assert.match(cta, /\| `\/` \| home \| Learn more \| Say what the person learns\. \|/);
+  assert.match(cta, /\| `\/` \| home \| Get started \| Say what starting gives\. \|/);
+  assert.match(cta, /\| `\/library` \| lib \| Click here \| Name the destination\. \|/);
+});
+
+test('The summary says why the CTA check did not give results', () => {
+  for (const p of [{ status: 'skipped', reason: '--no-cta' }, { status: 'failed', reason: 'bad input: graph: no states array' }] as CtaPart[]) {
+    const cta = section(judgeMarkdown(judgeFile(p)), 'Calls to action (suggestions)');
+    assert.match(cta, new RegExp(`CTA check ${p.status}: ${p.reason!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  }
+});
+
+test('The summary cites measures.json\'s primary-action counts instead of measuring', () => {
+  const d = runDir();
+  try {
+    writeFileSync(join(d, JUDGE_FILE), judgeJson(judgeFile(CHECKED), null));
+    writeMeasures(d, measures(3, { home: ['/', { light: 2, dark: 1 }], lib: ['/library', { light: 0 }] }));
+    writeContrast(d, { home: { light: ok([['A', 9], ['B', 9], ['C', 9], ['D', 9]]) }, lib: { light: ok([['E', 9], ['F', 9]]) } });
+    const r = spawnSync(process.execPath, ['--import', 'tsx', join(REPO, 'src', 'cli.ts'), 'summarize', d], { cwd: REPO, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    const cta = section(r.stdout, 'Calls to action (suggestions)');
+    assert.match(cta, /PANT-3229/);
+    assert.match(cta, /`\/` light 2, dark 1/);
+    assert.match(cta, /`\/library` light 0/);
+    assert.equal(/light 4|light 6/.test(cta), false, 'not re-measured from contrast.json');
+    // The same through the functions the CLI calls.
+    assert.equal(section(summaryMarkdown(demo(), 20, readJudgeBeside(d), readMeasuresBeside(d)), 'Calls to action (suggestions)'), cta);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('No measures.json, no counts line', () => {
+  const d = runDir();
+  try {
+    const none = section(judgeMarkdown(judgeFile(CHECKED), 15, readMeasuresBeside(d)), 'Calls to action (suggestions)');
+    assert.equal(/PANT-3229|primary-styled/i.test(none), false);
+    // Written before PANT-3229: no contrastThemes, no uiLaws.
+    writeMeasures(d, { measuresVersion: 1, snapshotId: 'snap-1', target: 'demo', role: 'signed-out', viewport: 'desktop', config: {}, screens: [{ stateId: 'home', route: '/', title: 'home' }], flows: [], deadEnds: [] });
+    const old = section(judgeMarkdown(judgeFile(CHECKED), 15, readMeasuresBeside(d)), 'Calls to action (suggestions)');
+    assert.equal(/PANT-3229|primary-styled/i.test(old), false);
+    assert.equal(old, none);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('An old tools-judge.json without cta says the CTA check was not run', () => {
+  const g = demo();
+  const old = { ...judgeFile(undefined), compliance: { status: 'checked' as const, url: 'https://app.test/', rendered: true, counts: { found: 1 }, items: [] },
+    motion: { status: 'checked' as const, version: '0.1.1', detectors_version: '1.0.0', facts: 'stored' as const, screens: [],
+      ranked: [{ transition: 'hold-to-confirm', name: 'Hold to confirm', impact: 5, confidence: 'high', score: 5, presence: 'not-checked',
+        controls: [{ role: 'button', name: 'Delete' }], matched: 1, why: 'w', use: 'u', state: 'lib', path: '/library' }], totals: {} } };
+  const parsed = parseJudge(JSON.stringify(old));
+  const md = summaryMarkdown(g, 20, parsed);
+  assert.deepEqual(sections(md).slice(-3).map((x) => x.split(':')[0]), ['Compliance', 'Motion options', 'Calls to action (suggestions)']);
+  assert.match(section(md, 'Calls to action (suggestions)'), /CTA check was not run/);
+  assert.match(md, /- Checked: https:\/\/app\.test\/ \(rendered in a browser: yes/);
+  assert.match(md, /\| 1 \| Hold to confirm \| `\/library` \| 5 \| Delete \| w \| u \|/);
+});

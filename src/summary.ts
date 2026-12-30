@@ -1,6 +1,6 @@
 // Human-readable snapshot summary: counts and the heaviest screens. Committed to docs/runs/.
 import type { Graph, RiskKind } from './model.ts';
-import { judgeMarkdown, type ToolsJudgeFile } from './judge/tools-judge.ts';
+import { judgeMarkdown, type MeasuresLike, type ToolsJudgeFile } from './judge/tools-judge.ts';
 
 export interface Summary {
   states: number;
@@ -85,10 +85,11 @@ function esc(s: string): string {
 }
 
 /**
- * The run summary. With `judge` (tools-judge.json, `ariadne judge`) it adds the compliance result and the motion
- * options after the dead clicks and error screens.
+ * The run summary. With `judge` (tools-judge.json, `ariadne judge`) it adds the compliance result, the motion
+ * options and the calls to action after the dead clicks and error screens; `measures` (measures.json) gives the
+ * last its primary-action counts.
  */
-export function summaryMarkdown(g: Graph, top = 20, judge: ToolsJudgeFile | null = null): string {
+export function summaryMarkdown(g: Graph, top = 20, judge: ToolsJudgeFile | null = null, measures: MeasuresLike | null = null): string {
   const s = g.snapshot;
   const m = summarize(g, top);
   const lines: string[] = [];
@@ -175,6 +176,6 @@ export function summaryMarkdown(g: Graph, top = 20, judge: ToolsJudgeFile | null
     for (const [k, v] of [...groups].sort((a, b) => b[1].n - a[1].n)) lines.push(`| ${esc(k).slice(0, 100)} | ${v.n} | ${[...v.routes].map((r) => `\`${esc(r)}\``).join(', ').slice(0, 200)} |`);
     lines.push('');
   }
-  if (judge) lines.push(judgeMarkdown(judge));
+  if (judge) lines.push(judgeMarkdown(judge, 15, measures));
   return lines.join('\n');
 }

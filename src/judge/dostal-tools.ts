@@ -20,6 +20,8 @@ export interface DostalToolsPin {
   motion: string;
   /** Path of the compliance check script inside the checkout. */
   compliance: string;
+  /** Path of the CTA check script inside the checkout. */
+  cta: string;
 }
 
 export class DostalToolsError extends Error {}
@@ -33,10 +35,10 @@ export function readPin(file = PIN_FILE): DostalToolsPin {
   }
   const p = raw as Partial<DostalToolsPin>;
   if (typeof p.repo !== 'string' || typeof p.ref !== 'string' || !/^[0-9a-f]{40}$/.test(p.ref)
-    || typeof p.motion !== 'string' || typeof p.compliance !== 'string') {
-    throw new DostalToolsError(`${file}: needs repo, ref (a full commit SHA), motion and compliance`);
+    || typeof p.motion !== 'string' || typeof p.compliance !== 'string' || typeof p.cta !== 'string') {
+    throw new DostalToolsError(`${file}: needs repo, ref (a full commit SHA), motion, compliance and cta`);
   }
-  for (const rel of [p.motion, p.compliance]) {
+  for (const rel of [p.motion, p.compliance, p.cta]) {
     if (rel.startsWith('/') || rel.split('/').includes('..')) throw new DostalToolsError(`${file}: ${rel} must be a path inside the checkout`);
   }
   return p as DostalToolsPin;
@@ -54,7 +56,7 @@ export interface Checkout {
 /** The checkout to use, or a reason it cannot be used. Never fetches anything. */
 export function findCheckout(pin: DostalToolsPin = readPin()): Checkout | { missing: string } {
   const dir = process.env.ARIADNE_DOSTAL_TOOLS_DIR ? resolve(process.env.ARIADNE_DOSTAL_TOOLS_DIR) : homePath('deps', 'dostal-tools-internal', pin.ref);
-  if (!existsSync(join(dir, pin.motion, 'package.json')) && !existsSync(join(dir, pin.compliance))) {
+  if (!existsSync(join(dir, pin.motion, 'package.json')) && !existsSync(join(dir, pin.compliance)) && !existsSync(join(dir, pin.cta))) {
     return { missing: `no dostal-tools-internal checkout at ${dir} (run scripts/dostal-tools.sh, which needs access to the private repo, or set ARIADNE_DOSTAL_TOOLS_DIR)` };
   }
   const r = spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
@@ -66,6 +68,8 @@ export function findCheckout(pin: DostalToolsPin = readPin()): Checkout | { miss
 export interface MotionModule {
   VERSION: string;
   DETECTORS_VERSION: string;
+  /** Catalogue kind of each transition id, from the package's CATALOG (0.1.5 and later); empty for an older package. */
+  kinds: Record<string, string>;
   auditMotion(pages: unknown[]): MotionAuditLike;
   fromAriadneGraph(g: unknown): unknown[];
 }
@@ -101,11 +105,15 @@ export async function loadMotion(c: Checkout): Promise<MotionModule> {
   const entry = join(c.dir, c.pin.motion, 'dist', 'index.js');
   if (!existsSync(entry)) throw new DostalToolsError(`${entry} not found`);
   const m = (await import(pathToFileURL(entry).href)) as Partial<MotionModule> & { CATALOG?: unknown };
-  const cat = (await import(pathToFileURL(join(c.dir, c.pin.motion, 'dist', 'catalog.js')).href)) as { VERSION?: string; DETECTORS_VERSION?: string };
+  const cat = (await import(pathToFileURL(join(c.dir, c.pin.motion, 'dist', 'catalog.js')).href)) as { VERSION?: string; DETECTORS_VERSION?: string; CATALOG?: unknown };
   if (typeof m.auditMotion !== 'function' || typeof m.fromAriadneGraph !== 'function') {
     throw new DostalToolsError(`${entry} does not export auditMotion and fromAriadneGraph`);
   }
-  return { auditMotion: m.auditMotion, fromAriadneGraph: m.fromAriadneGraph, VERSION: String(cat.VERSION), DETECTORS_VERSION: String(cat.DETECTORS_VERSION) };
+  const kinds: Record<string, string> = {};
+  for (const t of Array.isArray(cat.CATALOG) ? (cat.CATALOG as { id?: unknown; catalogueKind?: unknown }[]) : []) {
+    if (typeof t?.id === 'string' && typeof t.catalogueKind === 'string' && t.catalogueKind) kinds[t.id] = t.catalogueKind;
+  }
+  return { auditMotion: m.auditMotion, fromAriadneGraph: m.fromAriadneGraph, VERSION: String(cat.VERSION), DETECTORS_VERSION: String(cat.DETECTORS_VERSION), kinds };
 }
 
 /**
@@ -126,5 +134,37 @@ export function runCompliance(c: Checkout, url: string, profile: string[], opts:
     return JSON.parse(r.stdout);
   } catch (e) {
     throw new DostalToolsError(`compliance check output is not JSON: ${(e as Error).message}`);
+  }
+}
+
+/** The CTA check said it needs a browser it does not have (exit 3). Graph mode should never need one. */
+export class ToolUnavailable extends DostalToolsError {}
+
+/**
+ * Runs the CTA check in graph mode on one stored graph.json (no browser, no network: the tool reads the file only),
+ * with `--primary` when a primary-actions file is given. Never passes a URL. Returns the parsed result (stdout); the
+ * tool writes nothing else. Exit 2 is bad input, 3 a missing browser (ToolUnavailable), anything else unexpected.
+ * `node` (tests only) replaces the Node binary that runs it.
+ */
+export function runCta(c: Checkout, graphFile: string, primaryFile: string | null, opts: { timeoutMs?: number; node?: string } = {}): unknown {
+  const script = join(c.dir, c.pin.cta);
+  if (!existsSync(script)) throw new DostalToolsError(`${c.pin.cta} not found in the dostal-tools checkout`);
+  const args = [script, '--graph', graphFile];
+  if (primaryFile) args.push('--primary', primaryFile);
+  const timeout = opts.timeoutMs ?? 5 * 60_000;
+  const r = spawnSync(opts.node ?? process.execPath, args, { encoding: 'utf8', timeout, maxBuffer: 64 * 1024 * 1024, cwd: dirname(script) });
+  if (r.error) {
+    const code = (r.error as NodeJS.ErrnoException).code;
+    throw new DostalToolsError(code === 'ETIMEDOUT' ? `CTA check ran past its time limit (${timeout} ms)` : `CTA check could not run: ${r.error.message}`);
+  }
+  const stderr = (r.stderr || '').trim().slice(-1000);
+  if (r.signal) throw new DostalToolsError(`CTA check was stopped by ${r.signal}${stderr ? `: ${stderr}` : ''}`);
+  if (r.status === 3) throw new ToolUnavailable('browser unavailable');
+  if (r.status === 2) throw new DostalToolsError(`bad input${stderr ? `: ${stderr}` : ''}`);
+  if (r.status !== 0) throw new DostalToolsError(`CTA check exited ${r.status}${stderr ? `: ${stderr}` : ''}`);
+  try {
+    return JSON.parse(r.stdout);
+  } catch (e) {
+    throw new DostalToolsError(`CTA check output is not JSON: ${(e as Error).message}`);
   }
 }

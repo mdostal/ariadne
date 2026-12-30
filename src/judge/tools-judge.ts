@@ -1,15 +1,18 @@
 // Contract J1: `tools-judge.json`, the UI-judge pass that runs dostal-tools on a stored crawl (docs/judge.md).
-// Two parts, each checked, skipped or failed on its own:
+// Three parts, each checked, skipped or failed on its own:
 // - compliance: dostal-tools' prelaunch-compliance-check (legal items R1-R20/E1-E10 and axe accessibility), from
 //   its stable result (kind dostal-compliance-result, schema 1). Not legal advice; statuses are the tool's own.
 // - motion: @dostal/motion-transitions' detectors over the stored graph. Options, never failures: the high-craft
 //   transitions that are candidates on each screen, ranked by impact. Presence is "not-checked" from stored data.
-// Neither part is a finding of `ariadne check`, a gate or part of the score.
+//   Each option names its catalogue kind (catalogueKind) when the package's catalogue has one.
+// - cta (optional; files written before it have none): dostal-tools' CTA check over the stored graph (kind
+//   dostal-cta-result, schema 1). Suggestions: main actions whose label is generic, each with the tool's hint.
+// No part is a finding of `ariadne check`, a gate or part of the score.
 //
 // Version rule (as Q1): a reader refuses an unknown schema or kind; fields added later are optional.
 // Privacy: control names, evidence and URLs are scrubbed before writing (e-mail-shaped text and the sign-in
-// address redacted, query strings dropped, C12 characters removed, 300-character cap), and the writer refuses the
-// file if anything secret-shaped is left (findings-format.ts).
+// address redacted, query strings dropped, C12 characters removed, 300-character cap, 600 for a CTA hint), and the
+// writer refuses the file if anything secret-shaped is left (findings-format.ts).
 import type { Graph } from '../model.ts';
 import { credentialIn, EVIDENCE_MAX, FORBIDDEN_CHAR_GLOBAL, secretIn } from '../quality/findings-format.ts';
 import type { MotionAuditLike, MotionOptionLike } from './dostal-tools.ts';
@@ -19,6 +22,9 @@ export const JUDGE_SCHEMA = 1;
 export const JUDGE_KIND = 'ariadne-tools-judge';
 export const COMPLIANCE_KIND = 'dostal-compliance-result';
 export const MOTION_KIND = 'dostal-motion-audit';
+export const CTA_KIND = 'dostal-cta-result';
+/** A CTA hint quotes the page's heading and section, so it may run past EVIDENCE_MAX; it is cut here instead. */
+export const CTA_HINT_MAX = 600;
 /** How many ranked motion options the file keeps (per-screen lists are kept whole). */
 export const RANKED_MAX = 50;
 
@@ -40,6 +46,8 @@ export interface CompliancePart {
 export interface JudgeOption {
   transition: string; name: string; impact: number; confidence: string; score: number; presence: string;
   controls: { key?: string; role: string; name: string }[]; matched: number; why: string; use: string;
+  /** The transition's kind in the package's catalogue (e.g. solid-buttons); absent when it has none. */
+  catalogueKind?: string;
 }
 export interface MotionPart {
   status: PartStatus;
@@ -52,6 +60,17 @@ export interface MotionPart {
   totals?: Record<string, { screens: number; controls: number; present: number }>;
 }
 
+export interface CtaAction { name: string; hint: string }
+export interface CtaPart {
+  status: PartStatus;
+  reason?: string;
+  tool_version?: string;
+  /** The tool's notes, e.g. that some screens had no --primary entry and were checked by its fallback rule. */
+  note?: string;
+  /** Screens with at least one flagged action. */
+  screens?: { state: string; path: string; actions: CtaAction[] }[];
+}
+
 export interface ToolsJudgeFile {
   schema: 1;
   kind: typeof JUDGE_KIND;
@@ -61,6 +80,15 @@ export interface ToolsJudgeFile {
   dostal_tools: { repo: string; ref: string; head: string | null; pinned: boolean } | null;
   compliance: CompliancePart;
   motion: MotionPart;
+  /** Absent in files written before the CTA check was wired in. */
+  cta?: CtaPart;
+}
+
+/** What the summary reads of measures.json (`ariadne digest`); every field may be missing in an older file. */
+export interface MeasuresLike {
+  contrastThemes?: string[];
+  config?: { laws?: { primaryMinRatio?: number; primaryActionsTarget?: number } };
+  screens?: { stateId?: string; route?: string; uiLaws?: { primaryActions?: Record<string, { count?: number } | null> } }[];
 }
 
 export class JudgeRefused extends Error {}
@@ -115,24 +143,65 @@ export function compliancePart(result: unknown, url: string, address: string | n
   };
 }
 
-function judgeOption(o: MotionOptionLike, address: string | null): JudgeOption {
+function judgeOption(o: MotionOptionLike, address: string | null, kinds: Record<string, string>): JudgeOption {
+  const kind = Object.hasOwn(kinds, o.transition) ? kinds[o.transition] : undefined;
   return {
     transition: scrub(o.transition, null, 40), name: scrub(o.name, null, 60), impact: Number(o.impact) || 0,
     confidence: scrub(o.confidence, null, 8), score: Number(o.score) || 0, presence: scrub(o.presence, null, 12),
     controls: (o.controls ?? []).map((c) => ({ ...(c.key ? { key: scrub(c.key, address, 120) } : {}), role: scrub(c.role, null, 40), name: scrub(c.name, address, 60) })),
     matched: Number(o.matched) || 0, why: scrub(o.why, null), use: scrub(o.use, null),
+    ...(kind ? { catalogueKind: scrub(kind, null, 40) } : {}),
   };
 }
 
-/** The motion part from a dostal-motion-audit (schema 1) over this graph. Refuses another kind or schema. */
-export function motionPart(audit: MotionAuditLike, g: Graph, address: string | null): MotionPart {
+/**
+ * The motion part from a dostal-motion-audit (schema 1) over this graph. Refuses another kind or schema. `kinds`
+ * (transition id to catalogue kind, MotionModule.kinds) adds catalogueKind to each option that has one.
+ */
+export function motionPart(audit: MotionAuditLike, g: Graph, address: string | null, kinds: Record<string, string> = {}): MotionPart {
   if (!audit || audit.kind !== MOTION_KIND || audit.schema !== 1) throw new JudgeRefused(`motion audit is not ${MOTION_KIND} schema 1`);
   const routeOf = new Map(g.states.map((s) => [s.id, pathOf(s.route)]));
   const screens = audit.screens
     .filter((s) => s.options.length > 0)
-    .map((s) => ({ state: s.screen, path: routeOf.get(s.screen) ?? pathOf(s.route ?? '/'), options: s.options.map((o) => judgeOption(o, address)) }));
-  const ranked = audit.ranked.slice(0, RANKED_MAX).map((o) => ({ ...judgeOption(o, address), state: o.screen, path: routeOf.get(o.screen) ?? pathOf(o.route ?? '/') }));
+    .map((s) => ({ state: s.screen, path: routeOf.get(s.screen) ?? pathOf(s.route ?? '/'), options: s.options.map((o) => judgeOption(o, address, kinds)) }));
+  const ranked = audit.ranked.slice(0, RANKED_MAX).map((o) => ({ ...judgeOption(o, address, kinds), state: o.screen, path: routeOf.get(o.screen) ?? pathOf(o.route ?? '/') }));
   return { status: 'checked', version: audit.version, detectors_version: audit.detectors_version, facts: audit.facts, screens, ranked, totals: audit.totals };
+}
+
+/**
+ * The cta part from a dostal-cta-result (schema 1) over this graph. Mapped, not passed through: each screen becomes
+ * { state (the screen id), path (the graph's route for that state, else the tool's, without query or fragment),
+ * actions: [ { name, hint } ] }, and screens with nothing flagged are left out. Refuses another kind or schema.
+ */
+export function ctaPart(result: unknown, g: Graph, address: string | null): CtaPart {
+  const r = (result && typeof result === 'object' ? result : {}) as { kind?: unknown; schema?: unknown; tool_version?: unknown; screens?: unknown; notes?: unknown };
+  if (r.kind !== CTA_KIND || r.schema !== 1 || !Array.isArray(r.screens)) {
+    throw new JudgeRefused(`CTA result is not ${CTA_KIND} schema 1 (kind ${scrub(r.kind, address, 40) || 'none'}, schema ${scrub(r.schema, address, 10) || 'none'})`);
+  }
+  const routeOf = new Map(g.states.map((s) => [s.id, s.route]));
+  const screens = (r.screens as { id?: unknown; route?: unknown; findings?: unknown }[]).flatMap((s) => {
+    const id = String(s?.id ?? '');
+    const actions = (Array.isArray(s?.findings) ? s.findings as { name?: unknown; hint?: unknown }[] : [])
+      .map((f) => ({ name: scrub(f?.name, address), hint: scrub(f?.hint, address, CTA_HINT_MAX) }));
+    if (!actions.length) return [];
+    const route = routeOf.get(id) ?? (typeof s.route === 'string' ? s.route : '/');
+    return [{ state: scrub(id, address, 120), path: scrub(pathOf(route), address, 200), actions }];
+  });
+  const notes = (Array.isArray(r.notes) ? r.notes : []).filter((n) => typeof n === 'string' && n.trim());
+  return {
+    status: 'checked',
+    ...(typeof r.tool_version === 'string' ? { tool_version: scrub(r.tool_version, null, 20) } : {}),
+    ...(notes.length ? { note: scrub(notes.join(' '), address) } : {}),
+    screens,
+  };
+}
+
+/**
+ * A tool's error text made fit for `reason`: absolute paths cut to their last part (a run folder or temp path can name
+ * the target), then scrubbed and capped at 300 characters.
+ */
+export function failReason(message: string, address: string | null): string {
+  return scrub(message.replace(/(?<![\w:/.~-])(?:\/[^\s/:'"()]+)+\/([^\s/:'"()]+)/g, '$1'), address);
 }
 
 /** The file's text (2-space JSON, final newline). Refuses it when anything secret-shaped is left. */
@@ -154,8 +223,57 @@ export function parseJudge(text: string): ToolsJudgeFile {
 
 const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
-/** The report sections (beside dead clicks in `ariadne summarize`, and parity). */
-export function judgeMarkdown(j: ToolsJudgeFile, top = 15): string {
+/**
+ * "More than one primary action" as measures.json counted it (PANT-3229), one entry per screen with a sample:
+ * `\`/\` light 2, dark 1`. Null when measures.json is absent or predates the UI laws. Never re-measured here.
+ */
+function primaryCounts(m: MeasuresLike | null, top: number): string | null {
+  if (!m || !Array.isArray(m.screens)) return null;
+  const entries: string[] = [];
+  for (const s of m.screens) {
+    const pa = s?.uiLaws?.primaryActions;
+    if (!pa || typeof pa !== 'object') continue;
+    const themes = Array.isArray(m.contrastThemes) && m.contrastThemes.length ? m.contrastThemes : Object.keys(pa);
+    const per = themes.filter((t) => typeof pa[t]?.count === 'number').map((t) => `${t} ${pa[t]!.count}`);
+    if (per.length) entries.push(`\`${esc(String(s.route ?? s.stateId ?? '?'))}\` ${per.join(', ')}`);
+  }
+  if (!entries.length) return null;
+  const laws = m.config?.laws ?? {};
+  const more = entries.length > top ? `; ${entries.length - top} more in measures.json` : '';
+  return `Primary-styled actions per screen, from measures.json (PANT-3229; filled at WCAG ${laws.primaryMinRatio ?? '?'}:1 or more against the surround, target ${laws.primaryActionsTarget ?? '?'}; not re-measured here): ${entries.slice(0, top).join('; ')}${more}.`;
+}
+
+/** The "Calls to action (suggestions)" section. */
+function ctaMarkdown(k: CtaPart | undefined, measures: MeasuresLike | null, top: number): string[] {
+  const lines = ['### Calls to action (suggestions)', ''];
+  if (!k) {
+    lines.push('The CTA check was not run: this tools-judge.json has no cta part (it was written before the check was wired in; run `ariadne judge` again).');
+  } else if (k.status !== 'checked') {
+    lines.push(`CTA check ${k.status}: ${k.reason ?? ''}`);
+  } else {
+    const rows = (k.screens ?? []).flatMap((s) => s.actions.map((a) => ({ ...a, state: s.state, path: s.path })));
+    lines.push(`Main actions whose label says what to click rather than what the person gets (dostal-tools cta-check ${k.tool_version ?? '?'}, over the stored graph). Suggestions, not failures.`);
+    lines.push('');
+    if (!rows.length) lines.push('No main action on any screen has a generic label.');
+    else {
+      lines.push('| Route | State | Action | Hint |');
+      lines.push('|---|---|---|---|');
+      for (const a of rows.slice(0, top)) lines.push(`| \`${esc(a.path)}\` | ${esc(a.state)} | ${esc(a.name)} | ${esc(a.hint)} |`);
+      if (rows.length > top) lines.push('', `${rows.length - top} more in tools-judge.json.`);
+    }
+    if (k.note) lines.push('', `Note: ${k.note}`);
+    const counts = primaryCounts(measures, top);
+    if (counts) lines.push('', counts);
+  }
+  lines.push('');
+  return lines;
+}
+
+/**
+ * The report sections (beside dead clicks in `ariadne summarize`, and parity). `measures` (measures.json beside the
+ * run, when there is one) gives the CTA section its primary-action counts.
+ */
+export function judgeMarkdown(j: ToolsJudgeFile, top = 15, measures: MeasuresLike | null = null): string {
   const lines: string[] = [];
   const dt = j.dostal_tools;
   const ref = dt ? `dostal-tools-internal \`${dt.ref.slice(0, 7)}\`${dt.pinned ? '' : ` (checkout at \`${(dt.head ?? 'unknown').slice(0, 7)}\`, not the pin)`}` : 'dostal-tools not available';
@@ -206,5 +324,6 @@ export function judgeMarkdown(j: ToolsJudgeFile, top = 15): string {
     if (totals.length) lines.push('', `Screens with each option: ${totals.map(([k, t]) => `${k} ${t.screens}`).join(', ')}.`);
   }
   lines.push('');
+  lines.push(...ctaMarkdown(j.cta, measures, top));
   return lines.join('\n');
 }
