@@ -2037,7 +2037,7 @@ export class Crawler {
         return false;
       }
       await this.freshPage(`start-page check after ${this.consecutiveTimeouts} page timeouts in a row`);
-      if (!(await interruptibleSleep(this.delayMs, () => this.stopRequested))) return false;
+      if (!(await interruptibleSleep(this.delayMs, () => (this.probing ? this.stoppedEarly : this.stopRequested)))) return false;
       const res = await this.bounded('navigation', (p) => p.goto(url, { waitUntil: 'domcontentloaded' }), this.navStepMs);
       const status = res?.status() ?? 0;
       if (status >= 400) {
@@ -3118,8 +3118,9 @@ export class Crawler {
   private probeRefusals: string[] | null = null;
 
   /**
-   * flow-result-goal: after a crawl session that ended by itself (not a stop, not the session limit),
-   * each measure.flows entry with `goal.result` is replayed on the crawled graph (flowRoute: the path
+   * flow-result-goal: after a crawl session that ended by itself, by the session limit or by the
+   * chunk state cap (PANT-4393: the kit's pass.sh always passes --session-limit; not a stop request,
+   * a stopFor, an abandoned session or another organization), each measure.flows entry with `goal.result` is replayed on the crawled graph (flowRoute: the path
    * the digest measures), its finalAction pressed through every safety layer the crawl uses, and its
    * result signal awaited (probeFlow). The outcomes go to <runDir>/results.json, which the digest,
    * `ariadne measure` and the chart read. Nothing is added to the graph. A failure is logged and never
@@ -3128,10 +3129,14 @@ export class Crawler {
   private async probeResults(): Promise<void> {
     const flows = this.cfg.measure.flows.filter((f) => resultGoalOf(f) !== null);
     if (flows.length === 0 || !this.graph || this.graph.states.length === 0) return;
-    if (this.stopRequested || this.abandon || this.orgBreach !== null || this.graph.snapshot.status !== 'running') {
-      this.log(`result goals: ${flows.length} flow(s) not probed (the session did not finish the crawl)`);
+    // stoppedEarly, not stopRequested: the session's own end (endSession: the session limit, the chunk
+    // state cap) sets stopRequested alone, and the graph it leaves is what the probe replays.
+    if (this.stoppedEarly || this.abandon || this.orgBreach !== null || this.graph.snapshot.status !== 'running') {
+      const why = this.orgBreach ?? (this.stoppedEarly ? this.stopNote : this.abandon ? 'the session was abandoned' : `the snapshot is ${this.graph.snapshot.status}: ${this.graph.snapshot.stopReason ?? 'no reason recorded'}`);
+      this.log(`result goals: ${flows.length} flow(s) not probed (${why})`);
       return;
     }
+    if (this.sessionEnded) this.log(`result goals: the session ended (${this.stopNote}); the flows are probed on the graph it left`);
     this.log(`result goals: probing ${flows.length} flow(s)`);
     this.probing = true;
     this.stopCuts = 'request';
