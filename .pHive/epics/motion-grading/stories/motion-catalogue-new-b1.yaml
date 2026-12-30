@@ -2,7 +2,7 @@ id: motion-catalogue-new-b1
 epic: motion-grading
 title: >-
   New options: loading and progress and rows and lists (ten each)
-status: backlog
+status: done
 complexity: medium
 methodology: bdd
 slice: S9
