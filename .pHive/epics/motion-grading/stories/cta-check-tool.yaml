@@ -3,7 +3,7 @@ epic: motion-grading
 title: >-
   A CTA check in dostal-tools-internal: generic primary-action labels from PR #16's list, with an outcome rewrite hint, over
   an Ariadne graph or a URL
-status: backlog
+status: done
 complexity: medium
 methodology: bdd
 slice: S9

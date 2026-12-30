@@ -230,48 +230,48 @@ stories:
     Harvest the options built and judged on the options pages for solid-buttons, outline-buttons, cards, thumbnails, with panel scores and picks as history
   slice: S9
   complexity: medium
-  status: backlog
+  status: done  # dostal-tools PR #24, merge 3f80410 (2026-12-30)
   depends_on: [motion-option-catalogue]
 - id: motion-catalogue-harvest-b
   title: >-
     Harvest the options built and judged on the options pages for page-changes, images-viewer, theme-switch, scroll-reveals, with panel scores and picks as history
   slice: S9
   complexity: medium
-  status: backlog
+  status: done  # dostal-tools PR #25, merge 7836bb8 (2026-12-30)
   depends_on: [motion-option-catalogue]
 - id: motion-catalogue-new-a1
   title: >-
     New options: text links and tabs and navigation (ten each)
   slice: S9
   complexity: medium
-  status: backlog
+  status: done  # dostal-tools PR #23, merge f891d4f (2026-12-30)
   depends_on: [motion-option-catalogue]
 - id: motion-catalogue-new-a2
   title: >-
     New options: dialogs and menus and form feedback (ten each)
   slice: S9
   complexity: medium
-  status: backlog
+  status: done  # dostal-tools PR #27, merge 1fda093 (2026-12-30)
   depends_on: [motion-option-catalogue]
 - id: motion-catalogue-new-b1
   title: >-
     New options: loading and progress and rows and lists (ten each)
   slice: S9
   complexity: medium
-  status: backlog
+  status: done  # dostal-tools PR #26, merge d02d3ae (2026-12-30)
   depends_on: [motion-option-catalogue]
 - id: motion-catalogue-new-b2
   title: >-
     New options: toasts and notices (ten), plus a first option for each extra kind that has none
   slice: S9
   complexity: medium
-  status: backlog
+  status: done  # dostal-tools PR #22, merge a3b76e8 (2026-12-28)
   depends_on: [motion-option-catalogue]
 - id: motion-catalogue-release
   title: >-
     Release the catalogue: file the harvest hand-offs, turn the ten-per-kind rule on, build catalogue.json and catalogue.html, publish to docs/, tag motion-catalogue-v1
   slice: S9
-  complexity: low
+  complexity: medium
   status: backlog
   depends_on: [motion-catalogue-harvest-a, motion-catalogue-harvest-b, motion-catalogue-new-a1, motion-catalogue-new-a2, motion-catalogue-new-b1, motion-catalogue-new-b2]
 - id: motion-detectors-gap
@@ -279,14 +279,14 @@ stories:
     Detectors for the catalogued transitions without one (swipe actions from stored data; odometer, toast stack, checkmark draw, avatar fan live only; text decode recorded as decoration) and catalogueKind on every transition; motion-transitions 0.1.5
   slice: S9
   complexity: medium
-  status: backlog
+  status: done  # dostal-tools-internal PR #35, merge f63f239, tag motion-transitions-v0.1.5 (2026-12-30)
   depends_on: []
 - id: cta-check-tool
   title: >-
     A CTA check in dostal-tools-internal: generic primary-action labels from PR #16's list, with an outcome rewrite hint, over an Ariadne graph or a URL
   slice: S9
   complexity: medium
-  status: backlog
+  status: done  # dostal-tools-internal PR #34, merge e787555 (2026-12-30)
   depends_on: []
 - id: judge-wiring
   title: >-

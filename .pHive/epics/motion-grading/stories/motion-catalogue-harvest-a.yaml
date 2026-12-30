@@ -3,7 +3,7 @@ epic: motion-grading
 title: >-
   Harvest the options built and judged on the options pages for solid-buttons, outline-buttons, cards, thumbnails, with panel
   scores and picks as history
-status: backlog
+status: done
 complexity: medium
 methodology: bdd
 slice: S9

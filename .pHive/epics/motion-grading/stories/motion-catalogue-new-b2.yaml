@@ -2,7 +2,7 @@ id: motion-catalogue-new-b2
 epic: motion-grading
 title: >-
   New options: toasts and notices (ten), plus a first option for each extra kind that has none
-status: backlog
+status: done
 complexity: medium
 methodology: bdd
 slice: S9
