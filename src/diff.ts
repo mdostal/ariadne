@@ -7,7 +7,7 @@
 // (from state, action type, label, value), flows by name, contrast results by (state, theme).
 // Ported from PR #7's src/diff.ts (pant-1574-flayr-signed-in-crawls) onto the dev model and digest.
 import type { DiffConfig } from './config.ts';
-import type { ContrastReport, ContrastResult } from './contrast.ts';
+import { contrastCoverage, coverageIncomplete, coverageText, type ContrastCoverage, type ContrastReport, type ContrastResult } from './contrast.ts';
 import type { PixelReport, PixelScreen } from './diff-pixels.ts';
 import type { FlowMeasures, MeasuresReport, ScreenMeasures } from './digest.ts';
 import type { Edge, Graph, State } from './model.ts';
@@ -38,6 +38,8 @@ export interface SnapshotHead {
   deadEnds: number | null;
   /** Failing elements over every audited (state, theme), or null without a contrast report. */
   contrastFailures: number | null;
+  /** Per theme, states audited out of all the snapshot's states, or null without a contrast report. */
+  contrastCoverage: ContrastCoverage | null;
   measures: boolean;
   contrast: boolean;
 }
@@ -185,6 +187,7 @@ function head(side: DiffSide): SnapshotHead {
     heavyScreens: m ? m.screens.filter((s) => s.heavy).length : null,
     deadEnds: m ? m.deadEnds.length : null,
     contrastFailures: side.contrast ? [...ok.values()].reduce((n, r) => n + r.failures, 0) : null,
+    contrastCoverage: side.contrast ? contrastCoverage(g.states.map((s) => s.id), side.contrast) : null,
     measures: !!m,
     contrast: !!side.contrast,
   };
@@ -232,6 +235,11 @@ export function diffSnapshots(a: DiffSide, b: DiffSide, cfg: DiffConfig): GraphD
   if (sa.configHash !== sb.configHash) caveats.push('the two crawls used different crawl configs (configHash differs): some changes may come from the config, not the release');
   if (!!a.measures !== !!b.measures) caveats.push('only one side has measures.json: scores, flows and dead ends are not compared (run `ariadne digest` on both)');
   if (!!a.contrast !== !!b.contrast) caveats.push('only one side has contrast.json: contrast is not compared (run `ariadne contrast` on both)');
+  // A clean contrast result must not hide the screens it never audited (PANT-4396).
+  for (const [which, side] of [['old', a], ['new', b]] as const) {
+    const c = side.contrast ? contrastCoverage(side.graph.states.map((s) => s.id), side.contrast) : null;
+    if (c && coverageIncomplete(c)) caveats.push(`contrast on the ${which} side covers only part of the snapshot (${coverageText(c)}): screens it did not audit are not compared`);
+  }
 
   const ia = new Map(a.graph.states.map((s) => [s.id, s]));
   const ib = new Map(b.graph.states.map((s) => [s.id, s]));
@@ -403,6 +411,14 @@ const code = (s: string): string => `\`${s.replace(/`/g, "'")}\``;
 const signed = (n: number): string => (n > 0 ? `+${n}` : `${n}`);
 const opt = (v: string | number | null): string => (v === null || v === '' ? '—' : String(v));
 
+/** Failures with the states audited per theme, e.g. `0 (audited light 25/45)`. */
+function contrastCell(h: SnapshotHead): string | null {
+  if (h.contrastFailures === null) return null;
+  const c = h.contrastCoverage;
+  if (!c) return String(h.contrastFailures);
+  return `${h.contrastFailures} (audited ${Object.entries(c.themes).map(([t, v]) => `${md(t)} ${v.audited}/${c.states}`).join(', ') || 'none'})`;
+}
+
 export function diffMarkdown(d: GraphDiff, title = `Release diff: ${d.target} ${d.role} ${d.viewport}`): string {
   const max = d.config.maxListed;
   const L: string[] = [`## ${title}`, '', `**${diffHeadline(d)}**`, ''];
@@ -423,7 +439,7 @@ export function diffMarkdown(d: GraphDiff, title = `Release diff: ${d.target} ${
     row('mean complexity score', d.old.meanScore, d.new.meanScore),
     row('heavy screens', d.old.heavyScreens, d.new.heavyScreens),
     row('dead ends', d.old.deadEnds, d.new.deadEnds),
-    row('contrast failures', d.old.contrastFailures, d.new.contrastFailures),
+    row('contrast failures', contrastCell(d.old), contrastCell(d.new)),
     '',
   );
 
