@@ -602,8 +602,18 @@ link goes to the excluded `/v2/admin/old`, has deadEnd 0 and outDegree 0; `/v2/d
 `reach()` fails, so it would look like a complete dead end. Until t-034 lands, when the snapshot's
 `stats.unreachableStates > 0`, an explored state with no recorded edge of any kind has
 `connectivity.deadEnd` and `connectivity.outDegree` `n/a` with `error` set to
-`no edge recorded and the crawl logged unreachable states: reach() may have failed (t-034)`. With no
-unreachable state logged, such a state is a real dead end.
+`no edge recorded and the crawl logged unreachable states: reach() may have failed (t-034)`.
+
+**Edges not recorded (PANT-4394).** With no unreachable state logged, an explored state that was not
+depth-capped (a depth-capped state was never expanded, so it has no edges by design), has no recorded
+edge of any kind and still links to another page of the app (a visible, enabled, unblocked control whose
+`href` has the same origin and another path or query, or another hash route `#/...` / `#!...`) lost its
+edges too: those links lead somewhere. Its `connectivity.deadEnd` and `connectivity.outDegree` are `n/a`
+with `error` set to
+`no edge recorded although the state links to other pages: its edges were not recorded (PANT-4394)`.
+Only an explored state with no edge and no such link is a real dead end. The rule is
+`edgesNotRecorded()` in `src/measure/leaves/connectivity.ts`; the digest (`ariadne digest`) and the UI
+graph view ask the same function.
 
 **Betweenness.** Brandes' algorithm, unweighted and directed, over every ordered pair (s, t) with
 s ≠ v ≠ t, normalized by 1 / ((n − 1)(n − 2)) when n > 2: exactly graphology-metrics

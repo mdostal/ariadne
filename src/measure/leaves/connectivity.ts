@@ -78,15 +78,17 @@ export function linksElsewhere(state: Pick<State, 'url' | 'controls'>): boolean 
  * Why an explored state's empty edge list (`recordedEdges`: its edges of any kind, self-loops and
  * blocked ones included) is no evidence of a dead end, or null when it is (or the
  * state has edges, or was never explored): REACH_FAILED_NOTE when the crawl logged unreachable states
- * (t-034), EDGES_LOST_NOTE when the state links to other pages (linksElsewhere). The measure, the
+ * (t-034), EDGES_LOST_NOTE when the state was expanded (not depth-capped) and links to other pages
+ * (linksElsewhere). The measure, the
  * digest and the UI graph view all ask this, so they agree on which states have lost edges.
  */
 export function edgesNotRecorded(
-  state: Pick<State, 'explored' | 'url' | 'controls'>, recordedEdges: number, reachFailures: boolean,
+  state: Pick<State, 'explored' | 'depthCapped' | 'url' | 'controls'>, recordedEdges: number, reachFailures: boolean,
 ): string | null {
   if (!state.explored || recordedEdges > 0) return null;
   if (reachFailures) return REACH_FAILED_NOTE;
-  return linksElsewhere(state) ? EDGES_LOST_NOTE : null;
+  // A depth-capped state was never expanded: no edge is what the cap means, nothing was lost.
+  return !state.depthCapped && linksElsewhere(state) ? EDGES_LOST_NOTE : null;
 }
 
 /**
