@@ -8,17 +8,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judgeCommand, type JudgeDeps } from '../src/judge/cli.ts';
-import { runCta } from '../src/judge/dostal-tools.ts';
-import { ctaPart, JUDGE_FILE, judgeJson, judgeMarkdown, parseJudge, type CtaPart, type ToolsJudgeFile } from '../src/judge/tools-judge.ts';
+import { runCta, toolMessage } from '../src/judge/dostal-tools.ts';
+import { ctaPart, failReason, JUDGE_FILE, judgeJson, judgeMarkdown, parseJudge, type CtaPart, type ToolsJudgeFile } from '../src/judge/tools-judge.ts';
 import { readJudgeBeside, readMeasuresBeside } from '../src/judge/read.ts';
 import type { CrawlSetManifest } from '../src/crawl/crawl-set-types.ts';
 import { summaryMarkdown } from '../src/summary.ts';
 import { graph, state, ctl } from './chart-helpers.ts';
-import { ctaTool, demo, fakeMotion, RESULT, runDir, tmp, type CtaTool } from './fixtures/judge/fakes.ts';
+import { ctaTool, demo, fakeCheckout, fakeMotion, RESULT, runDir, tmp, type CtaTool } from './fixtures/judge/fakes.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -339,6 +339,71 @@ test('A failure reason is short and private', async () => {
     assert.equal(/@acme\.example/.test(reason), false);
     assert.equal(reason.includes(tmpdir()), false, 'no absolute path');
   });
+});
+
+/** What Node prints for an uncaught error in an ES module: location, echoed source line, caret, error, stack. */
+const NODE_CRASH = [
+  'file:///home/someone/.ariadne/deps/dostal-tools-internal/abc/scripts/ui/cta_check.mjs:12',
+  '  const privateSourceLine = graph.states.missing.length;',
+  '                                                ^',
+  '',
+  "TypeError: Cannot read properties of undefined (reading 'length')",
+  '    at checkGraph (file:///home/someone/.ariadne/deps/dostal-tools-internal/abc/scripts/ui/cta_check.mjs:12:49)',
+  '    at main (file:///home/someone/.ariadne/deps/dostal-tools-internal/abc/scripts/ui/cta_check.mjs:40:3)',
+  '    at file:///home/someone/.ariadne/deps/dostal-tools-internal/abc/scripts/ui/cta_check.mjs:44:1',
+  '',
+  'Node.js v22.12.0',
+].join('\n');
+
+test('A crashed tool\'s reason keeps only the error line, never its source, location or stack', () => {
+  const line = toolMessage(NODE_CRASH);
+  assert.equal(line, "TypeError: Cannot read properties of undefined (reading 'length')");
+  const reason = failReason(`CTA check exited 1: ${line}`, null);
+  assert.equal(reason, "CTA check exited 1: TypeError: Cannot read properties of undefined (reading 'length')");
+  // Even given the whole text, file:// URLs are cut to their last part.
+  const whole = failReason(NODE_CRASH, null);
+  assert.equal(/file:|\/home|someone/.test(whole), false, whole);
+  assert.match(whole, /^cta_check\.mjs:12 /);
+  // The tool's own one-line message is kept; a stray stack frame is not.
+  assert.equal(toolMessage('cta_check: graph: no states array\n'), 'cta_check: graph: no states array');
+  assert.equal(toolMessage('something odd\n    at x (file:///a/b.mjs:1:1)'), 'something odd');
+  assert.equal(toolMessage(''), '');
+});
+
+test('A real crash of the tool, in folders with spaces, gives a short and private reason', async () => {
+  const base = tmp('crash');
+  const checkout = join(base, 'My Tools');
+  const script = join(checkout, fakeCheckout().pin.cta);
+  mkdirSync(dirname(script), { recursive: true });
+  writeFileSync(script, [
+    "const graphFile = process.argv[process.argv.indexOf('--graph') + 1];",
+    "const privateSourceLine = 'private source text'; throw new TypeError('cannot use ' + graphFile);",
+    '',
+  ].join('\n'));
+  const d = runDir(demo(), join(base, 'acme corp runs'));
+  try {
+    assert.equal(await judgeCommand([d], { findCheckout: () => fakeCheckout(checkout), loadMotion: async () => fakeMotion as never, runCompliance: () => RESULT }), 0);
+    const reason = readJudge(d).cta!.reason!;
+    assert.equal(readJudge(d).cta!.status, 'failed');
+    assert.equal(reason, 'CTA check exited 1: TypeError: cannot use graph.json');
+    for (const bad of ['file:', 'privateSourceLine', 'private source', 'acme corp', 'My Tools', tmpdir(), '^', ' at ', 'Node.js']) {
+      assert.equal(reason.includes(bad), false, `${bad} in ${reason}`);
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('Paths in a reason are cut to their last part: spaces, ~/, home, file:// and Windows', () => {
+  assert.equal(failReason('cannot read /srv/acme corp/run x/graph.json', null, ['/srv/acme corp/run x']), 'cannot read graph.json');
+  assert.equal(failReason('cannot read /srv/acme corp/run x', null, ['/srv/acme corp/run x/']), 'cannot read …');
+  assert.equal(failReason('cannot write ~/runs/acme-corp/out.json: denied', null), 'cannot write out.json: denied');
+  assert.equal(failReason(`cannot open ${join(homedir(), 'acme-corp', 'out.json')}`, null), 'cannot open out.json');
+  assert.equal(failReason(`cannot open ${join(tmpdir(), 'acme-corp', 'x.json')}`, null), 'cannot open x.json');
+  assert.equal(failReason('see file:///home/someone/acme/cta_check.mjs:12', null), 'see cta_check.mjs:12');
+  assert.equal(failReason('cannot open C:\\Users\\acme\\x.json', null), 'cannot open x.json');
+  // A root does not cut a longer folder name that only starts with it (the general rule then applies).
+  assert.equal(failReason('/srv/acme2/deep/x.json', null, ['/srv/acme']), 'x.json');
 });
 
 // ---------- ariadne summarize ----------

@@ -45,7 +45,7 @@ function ctaFor(run: typeof runCta, c: Checkout, runDir: string, g: Graph, addre
     return withPrimaryFile(entries, (primary) => ctaPart(run(c, join(runDir, 'graph.json'), primary), g, address));
   } catch (e) {
     if (e instanceof ToolUnavailable) return { status: 'skipped', reason: 'browser unavailable' };
-    return { status: 'failed', reason: failReason((e as Error)?.message ?? String(e), address) };
+    return { status: 'failed', reason: failReason((e as Error)?.message ?? String(e), address, [runDir, c.dir]) };
   }
 }
 

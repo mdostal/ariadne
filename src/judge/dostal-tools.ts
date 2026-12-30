@@ -137,6 +137,20 @@ export function runCompliance(c: Checkout, url: string, profile: string[], opts:
   }
 }
 
+/**
+ * The one line of a tool's stderr worth keeping in a reason. For an uncaught Node error, the error's own line
+ * ("TypeError: ..."): never the script location, the echoed source line, the caret or the stack. Otherwise the tool's
+ * own last "cta_check: ..." line, else its last line that is none of those. Empty for empty stderr.
+ */
+export function toolMessage(stderr: string): string {
+  const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const last = (re: RegExp) => lines.filter((l) => re.test(l)).at(-1);
+  return last(/^(?:Uncaught\s+)?(?:[A-Za-z_$][\w$]*)?(?:Error|Exception)\b(?:\s*\[[^\]]*\])?(?::|$)/)
+    ?? last(/^cta_check\b/)
+    ?? last(/^(?!at\s|file:\/\/|Node\.js v)(?![\s^~]+$)/)
+    ?? '';
+}
+
 /** The CTA check said it needs a browser it does not have (exit 3). Graph mode should never need one. */
 export class ToolUnavailable extends DostalToolsError {}
 
@@ -157,7 +171,7 @@ export function runCta(c: Checkout, graphFile: string, primaryFile: string | nul
     const code = (r.error as NodeJS.ErrnoException).code;
     throw new DostalToolsError(code === 'ETIMEDOUT' ? `CTA check ran past its time limit (${timeout} ms)` : `CTA check could not run: ${r.error.message}`);
   }
-  const stderr = (r.stderr || '').trim().slice(-1000);
+  const stderr = toolMessage(r.stderr || '').slice(0, 1000);
   if (r.signal) throw new DostalToolsError(`CTA check was stopped by ${r.signal}${stderr ? `: ${stderr}` : ''}`);
   if (r.status === 3) throw new ToolUnavailable('browser unavailable');
   if (r.status === 2) throw new DostalToolsError(`bad input${stderr ? `: ${stderr}` : ''}`);

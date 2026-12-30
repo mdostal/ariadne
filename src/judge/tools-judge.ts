@@ -13,6 +13,7 @@
 // Privacy: control names, evidence and URLs are scrubbed before writing (e-mail-shaped text and the sign-in
 // address redacted, query strings dropped, C12 characters removed, 300-character cap, 600 for a CTA hint), and the
 // writer refuses the file if anything secret-shaped is left (findings-format.ts).
+import { homedir, tmpdir } from 'node:os';
 import type { Graph } from '../model.ts';
 import { credentialIn, EVIDENCE_MAX, FORBIDDEN_CHAR_GLOBAL, secretIn } from '../quality/findings-format.ts';
 import type { MotionAuditLike, MotionOptionLike } from './dostal-tools.ts';
@@ -211,12 +212,24 @@ export function ctaPart(result: unknown, g: Graph, address: string | null): CtaP
   };
 }
 
+
 /**
- * A tool's error text made fit for `reason`: absolute paths cut to their last part (a run folder or temp path can name
- * the target), then scrubbed and capped at 300 characters.
+ * A tool's error text made fit for `reason`: every path cut to its last part (a run folder, temp path or home folder
+ * can name the target or the user), then scrubbed and capped at 300 characters. In order: file:// URLs (Node names a
+ * crashed script that way); the known folders in `roots` (the run folder, the checkout) and always TMPDIR and the
+ * home folder, matched literally so a folder with spaces is cut too; ~/ paths; other absolute paths; Windows paths.
  */
-export function failReason(message: string, address: string | null): string {
-  return scrub(message.replace(/(?<![\w:/.~-])(?:\/[^\s/:'"()]+)+\/([^\s/:'"()]+)/g, '$1'), address);
+export function failReason(message: string, address: string | null, roots: readonly (string | null | undefined)[] = []): string {
+  let s = message.replace(/file:\/\/[^\s'"()]*/g, lastPart);
+  const known = [...new Set([...roots, tmpdir(), homedir()].filter((r): r is string => typeof r === 'string').map((r) => r.replace(/\/+$/, '')).filter((r) => r.length > 1))]
+    .sort((x, y) => y.length - x.length);
+  for (const r of known) {
+    s = s.replace(new RegExp(`${reEscape(r)}((?:/[^\\s/:'"()]+)*)(?![^\\s/:'"()])`, 'g'), (_m, rest: string) => (rest ? lastPart(rest) : '…'));
+  }
+  s = s.replace(/(?<![\w.~-])~(?:\/[^\s/:'"()]+)+/g, lastPart);
+  s = s.replace(/(?<![\w:/.~-])(?:\/[^\s/:'"()]+)+\/([^\s/:'"()]+)/g, '$1');
+  s = s.replace(/(?<![\w])[A-Za-z]:\\(?:[^\s\\:'"()]+\\)*([^\s\\:'"()]+)/g, '$1');
+  return scrub(s, address);
 }
 
 /** The file's text (2-space JSON, final newline). Refuses it when anything secret-shaped is left. */
