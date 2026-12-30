@@ -5,15 +5,15 @@
 // Nothing here restates a rule. Which edges are drawn is isTraversable() and the neighbourhood graph is
 // buildTraversableGraph() (src/measure/graph.ts, planner decision A: `to != null` and note null,
 // 'inferred-from-href' or 'new-tab'; `activated` is not required). The dead-end shape is the measure's
-// deadEnd() (src/measure/leaves/connectivity.ts) over that graph, with the same t-034 guard the
-// Connectivity family applies. Coverage is scores.json's per-state coverage when the scores match this
+// deadEnd() (src/measure/leaves/connectivity.ts) over that graph, with the same edges-not-recorded guard
+// the Connectivity family applies. Coverage is scores.json's per-state coverage when the scores match this
 // graph, else stateCoverage() on the graph's facts (the one rule, src/measure/coverage.ts). Both modules
 // are pure and import types only, so they are safe in the UI server bundle.
 //
 // Everything crawled (routes, titles, labels, notes, URLs) is passed through as data. The client draws
 // labels on the canvas and shows the rest as React text; URLs go through CrawledLink (SEC MOD-1).
 import { buildTraversableGraph, isTraversable, simpleView } from "../../src/measure/graph.ts";
-import { deadEnd } from "../../src/measure/leaves/connectivity.ts";
+import { deadEnd, edgesNotRecorded } from "../../src/measure/leaves/connectivity.ts";
 import type { Edge, Graph, State } from "../../src/model.ts";
 import { stateCoverage } from "../../src/measure/coverage.ts";
 
@@ -160,9 +160,10 @@ export function graphViewModel(
     const cov: Coverage = scored === "complete" || scored === "partial" || scored === "unexplored" ? scored : stateCoverage(s);
     coverage[cov] += 1;
     const out = outEdges.get(s.id) ?? [];
-    // The Connectivity family's t-034 guard: an explored state with no edge at all while the crawl logged
-    // unreachable states may be a failed reach(), so it is not called a dead end (REACH_FAILED_NOTE in connectivity.ts).
-    const suspect = reachFailures && s.explored && out.length === 0;
+    // The Connectivity family's guard: an explored state with no edge at all while the crawl logged
+    // unreachable states (t-034) or that links to other pages (PANT-4394) lost its edges, so it is not
+    // called a dead end (edgesNotRecorded in connectivity.ts).
+    const suspect = edgesNotRecorded(s, out, reachFailures) !== null;
     return {
       id: s.id,
       route: s.route,
