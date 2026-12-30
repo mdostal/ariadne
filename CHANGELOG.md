@@ -5,6 +5,16 @@ the CLI or the snapshot format; the change is listed here.
 
 ## Unreleased
 
+### Fixed
+
+- **`finalAction` no longer reports "not found" for a control the state lists** (PANT-4395). The digest
+  and the guide matched it only against recorded edge labels, so a control the crawl mapped but recorded
+  no edge for, or a name-anchored pattern like `^publish$` (the label is `click button "Publish"`), left
+  the flow with no step count. They now match the click label or the control's name, as the result probe
+  does, and fall back to the state's visible, enabled controls. A `goal` flow prefers a goal state that
+  carries the control. When nothing matches, the reason names the regex, the state and its route, and the
+  controls the state lists (or says the match is disabled or hidden).
+
 ### Added
 
 - **`ariadne judge`** (D23, docs/judge.md): the dostal-tools UI judge. It runs dostal-tools'
