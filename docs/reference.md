@@ -335,6 +335,33 @@ npx tsx src/cli.ts summarize runs/<snapshot-id>   # the report then has "Complia
 
 Rules, the file format (J1) and what it touches: [docs/judge.md](judge.md) (D23).
 
+### Motion catalogue pin
+
+The public motion option catalogue of dostal-tools (MIT, D24) is pinned by tag and commit in
+`configs/motion-catalogue.json` (`repo`, `tag`, `commit`, and the `catalogue` and `budget` paths in that repo).
+
+```sh
+# Shallow, sparse fetch of the pinned commit (motion-kit/catalogue/, motion-kit/budget.json, LICENSE) into
+# <ARIADNE_HOME>/deps/motion-catalogue/<commit>. A second run re-checks HEAD and fetches nothing; when the remote
+# answers, the tag must peel (^{}) to the commit. A pin that is not 40 hex, or a folder on another commit, is refused.
+scripts/env.sh scripts/motion-catalogue.sh
+scripts/motion-catalogue.sh --print   # the folder, and nothing else
+```
+
+- **Fixtures.** `test/fixtures/motion-catalogue/catalogue.json` and `budget.json` are byte-for-byte copies of the
+  pinned files, for the tests only (notice: THIRD_PARTY_NOTICES.md). They are never edited by hand; a wrong label is
+  reported upstream. When the fetched folder is present, the tests check the bytes against it.
+- **Reader.** `src/motion/catalogue.ts`: `parseMotionCatalogue`, `parseMotionBudget` and `readMotionCatalogue`
+  (null when the file is absent). Strict: kind `dostal-motion-catalogue` (and `dostal-motion-budget`), schema 1;
+  every error starts with the file name; unknown fields are dropped.
+- **Budget-label check.** `motionBudget` (test/ui-motion-guard.test.ts) returns `{ rule, message }` findings whose
+  `rule` is a budget.json rule id. `test/motion-catalogue.test.ts` checks that budget.json holds the guard's limits
+  and rule ids, and that every rule the guard finds in an option's `use.css` is in its `budget.trips` (trips may
+  name more, from the option's spec): `motion.catalogue.label_mismatches` is 0.
+- **Bumping the pin.** Change `tag` and `commit`, run `scripts/env.sh scripts/motion-catalogue.sh`, copy the two
+  files from the folder it prints into the fixtures (and update the sha256 values in their README and the test),
+  update the commit in THIRD_PARTY_NOTICES.md, then run `scripts/env.sh npm test`.
+
 ### Release diff
 
 ```sh
