@@ -1,0 +1,113 @@
+id: motion-detectors-gap
+epic: motion-grading
+title: >-
+  Detectors for the catalogued transitions without one (swipe actions from stored data; odometer, toast stack, checkmark draw,
+  avatar fan live only; text decode recorded as decoration) and catalogueKind on every transition; motion-transitions 0.1.5
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S9
+depends_on: []
+parallel_allowed: true
+parallel_rationale: bounded-slice
+files_to_modify:
+- packages/motion-transitions/**
+- skills/web-ui/motion-transitions/SKILL.md
+metric:
+  applies: true
+  name: motion.detectors.catalogued_without_detector
+  direction: down
+  unit: transitions
+  baseline: 6
+  target: 0 (text-decode recorded as decoration)
+  window: story test step
+  source:
+    kind: test
+    ref: packages/motion-transitions/test/detect.test.mjs
+  verify_at: test
+  owner: tester
+description: >-
+  In private dostal-tools-internal packages/motion-transitions. fromAriadneGraph sees only the viewport and each state's controls,
+  so: swipe-actions gets a stored-data detector (rows with their own action buttons at a phone width, from groupId and role);
+  number-odometer, toast-stack, checkmark-draw and avatar-fan get live-only detectors (liveOnly, like press-feedback) that
+  collectPageModel can evaluate through `motion-audit --url`, extending collectPageModel with the facts they need (numeric
+  text that changes, aria-live/status/alert regions, a success state after submit, groups of three or more avatar images);
+  text-decode is recorded as decoration with no detector and why. Add catalogueKind (one of the catalogue's core or extra
+  kinds) to every transition. dostal-motion-audit and dostal-motion-detectors stay schema 1 (added optional fields only).
+  Bump detectors_version to 1.2.0 and the package to 0.1.5, tag motion-transitions-v0.1.5, and update the skill's catalogue
+  table. Leave REGISTRY.yaml to motion-intake-docs.
+acceptance_criteria:
+- >-
+  Given a stored crawl fixture with phone-width rows that each have their own action buttons, when auditMotion(fromAriadneGraph(...))
+  runs, then swipe-actions is a candidate on that screen; on a desktop-width fixture it is not
+- >-
+  Given a stored fixture, when audited, then no live-only transition is a candidate and none is reported missing
+- >-
+  Given a demo page with a changing stat, a live region, a form that shows success and an avatar group, when `motion-audit
+  --url` runs in headless Chromium, then each of the four live-only transitions is a candidate; on a page without them none
+  is
+- >-
+  Given detectors.json, when the catalogue test runs, then every transition has a catalogueKind from the catalogue's kinds
+  and text-decode records why it has no detector
+- >-
+  Given npm test in packages/motion-transitions, when run, then it passes, including the browser demo test
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/dostal-tools-internal (private)
+  base: 'main (the local checkout has someone''s uncommitted changes: use a worktree, never that checkout)'
+  worktree: /pantheon/code/worktrees/dostal-tools-internal/<branch>
+  tech_stack:
+    language: TypeScript (built with scripts/build.mjs), dist/ committed
+    tests: cd packages/motion-transitions && npm test
+  key_files:
+  - path: packages/motion-transitions/src/catalog.ts
+    purpose: Detector specs
+  - path: packages/motion-transitions/src/detect.ts
+    purpose: How specs are evaluated
+  - path: packages/motion-transitions/src/adapters.ts
+    purpose: 'fromAriadneGraph: only viewport and controls'
+  - path: packages/motion-transitions/src/collect.ts
+    purpose: 'collectPageModel: live DOM facts'
+cross_cutting:
+- concern: documentation
+  action: skills/web-ui/motion-transitions/SKILL.md table
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.

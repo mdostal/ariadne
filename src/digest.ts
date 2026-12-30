@@ -14,6 +14,8 @@ import type { Control, Edge, Graph, State } from './model.ts';
 import type { ContrastReport } from './contrast.ts';
 import { stateCoverage } from './measure/coverage.ts';
 import { isTraversable } from './measure/graph.ts';
+import { edgesNotRecorded } from './measure/leaves/connectivity.ts';
+import { colourShareOf, primaryActionsOf, progressIndicatorOf, type ColourShare, type PrimaryActions, type ProgressKind } from './ui-laws.ts';
 
 export const MEASURES_VERSION = 1;
 
@@ -72,6 +74,39 @@ export interface ScreenMeasures {
   heavy: boolean;
   heavyReasons: string[];
   deadEnd: boolean;
+  /**
+   * Why the state's missing edges are no evidence of a dead end (edgesNotRecorded in
+   * src/measure/leaves/connectivity.ts), or null. A state with lost edges is never a dead end.
+   */
+  edgesNotRecorded: string | null;
+  /** The UI-law measures of the screen (docs/measures.md "UI laws"). Reported, not scored. */
+  uiLaws: ScreenUiLaws;
+}
+
+/** Per theme of the contrast report; a theme is null when the pass has no UI-law sample of the state in it. */
+export interface ScreenUiLaws {
+  /** Von Restorff: primary-styled actions in the first viewport, and how far the top one stands out. */
+  primaryActions: Record<string, PrimaryActions | null>;
+  /** 60-30-10: the top three colours of the first viewport and the accent share. */
+  colourShare: Record<string, ColourShare | null>;
+  /** e.g. `primary-actions light 3 > 1`, `accent dark 22% > 15%`. Empty when nothing is flagged. */
+  flags: string[];
+}
+
+/** Zeigarnik: does each step of a long flow show the user's progress? */
+export interface FlowProgress {
+  /** True when the flow has more steps than measure.laws.progressMinSteps. */
+  required: boolean;
+  minSteps: number;
+  /** The screens checked: the path's states after the start (the start alone for a flow of no steps). */
+  checked: string[];
+  /** Per checked state: how it shows progress, null for not at all, 'unknown' when its snapshot did not record it. */
+  indicators: Record<string, ProgressKind | null | 'unknown'>;
+  /** Checked states with no indicator, and those whose snapshot predates the check. */
+  missing: string[];
+  unknown: string[];
+  /** Required and at least one checked state has no indicator. */
+  flagged: boolean;
 }
 
 export interface FlowStep {
@@ -108,6 +143,8 @@ export interface FlowMeasures {
   resultStatus: ResultStatus;
   /** The result probe's outcome, for a flow with a result goal; null for a route-only flow. */
   result: FlowResult | null;
+  /** Progress indicators on the flow's steps (docs/measures.md "UI laws"); null when the flow's path was not found. */
+  progress: FlowProgress | null;
 }
 
 /** What the digest reports of a result goal (from results.json, src/result-goal.ts). */
@@ -163,6 +200,8 @@ export interface MeasuresReport {
   flows: FlowMeasures[];
   deadEnds: string[];
   genericCtas: GenericCtaTotals;
+  /** Complete states with no edge of any kind whose edges were lost, not missing (lostEdges). */
+  edgesNotRecorded: string[];
 }
 
 // ---------- helpers ----------
@@ -201,17 +240,37 @@ function forwardEdges(g: Graph): Map<string, Edge[]> {
 }
 
 /**
+ * Complete states with no edge of any kind whose edges were lost rather than missing (PANT-4394):
+ * the crawl logged unreachable states (t-034), or the state links to other pages of the app. State
+ * id -> the reason (REACH_FAILED_NOTE or EDGES_LOST_NOTE). The same rule as the measure's
+ * (edgesNotRecorded in src/measure/leaves/connectivity.ts).
+ */
+export function lostEdges(g: Graph): Map<string, string> {
+  const recorded = new Map<string, number>();
+  for (const e of g.edges) recorded.set(e.from, (recorded.get(e.from) ?? 0) + 1);
+  const reachFailures = (g.snapshot.stats?.unreachableStates ?? 0) > 0;
+  const out = new Map<string, string>();
+  for (const s of g.states) {
+    if (stateCoverage(s) !== 'complete') continue;
+    const why = edgesNotRecorded(s, recorded.get(s.id) ?? 0, reachFailures);
+    if (why !== null) out.set(s.id, why);
+  }
+  return out;
+}
+
+/**
  * A dead end: an explored state with no way onward except browser Back. Any edge that leaves the
  * state counts as a way onward, including ones mapped but never pressed (a submit, an outbound
  * link): the real user can take them. Only a state whose coverage is complete is judged: one never
  * explored, cut off by the depth cap (State.depthCapped) or with capped actions may have ways
- * onward the crawl did not try.
+ * onward the crawl did not try. Nor is one whose edges were not recorded (lostEdges): `lost` is
+ * lostEdges(g), passed in when the caller already has it.
  */
-export function deadEnds(g: Graph): Set<string> {
+export function deadEnds(g: Graph, lost = lostEdges(g)): Set<string> {
   const onward = new Set(g.edges.filter((e) => e.to !== e.from).map((e) => e.from));
   const out = new Set<string>();
   for (const s of g.states) {
-    if (stateCoverage(s) !== 'complete') continue;
+    if (stateCoverage(s) !== 'complete' || lost.has(s.id)) continue;
     if (!onward.has(s.id)) out.add(s.id);
   }
   return out;
@@ -311,7 +370,8 @@ export function heavyFor(values: Partial<Record<ScreenMeasureKey, number | null>
 export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastReport | null, allowedOrigins: string[] = []): ScreenMeasures[] {
   const byId = new Map(g.states.map((s) => [s.id, s]));
   const origins = new Set([originOf(g.snapshot.startUrl), ...allowedOrigins.map(originOf)].filter(Boolean));
-  const dead = deadEnds(g);
+  const lost = lostEdges(g);
+  const dead = deadEnds(g, lost);
   const themes = contrast?.themes ?? [];
   const ctaLabels = genericCtaLabels(cfg);
   const vw = g.snapshot.viewport?.width ?? 0;
@@ -333,6 +393,17 @@ export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastR
     }
     const audited = Object.values(perTheme).filter((v): v is number => v !== null);
     const contrastFailures = audited.length ? audited.reduce((a, b) => a + b, 0) : null;
+    const uiLaws: ScreenUiLaws = { primaryActions: {}, colourShare: {}, flags: [] };
+    for (const t of themes) {
+      const r = contrast?.states[s.id]?.[t];
+      const sample = r && r.status === 'ok' ? r.uiLaws ?? null : null;
+      const pa = sample ? primaryActionsOf(sample, cfg.laws) : null;
+      const cs = sample ? colourShareOf(sample, cfg.laws) : null;
+      uiLaws.primaryActions[t] = pa;
+      uiLaws.colourShare[t] = cs;
+      if (pa && pa.count > cfg.laws.primaryActionsTarget) uiLaws.flags.push(`primary-actions ${t} ${pa.count} > ${cfg.laws.primaryActionsTarget}`);
+      if (cs && cs.accent > cfg.laws.accentMaxShare) uiLaws.flags.push(`accent ${t} ${pct(cs.accent)} > ${pct(cfg.laws.accentMaxShare)}`);
+    }
     const words = s.wordCount ?? Math.round(s.textLength / 6);
     const values: Record<ScreenMeasureKey, number | null> = {
       controls: shown.length,
@@ -377,8 +448,31 @@ export function measureScreens(g: Graph, cfg: DigestConfig, contrast?: ContrastR
       heavy: heavyReasons.length > 0,
       heavyReasons,
       deadEnd: dead.has(s.id),
+      edgesNotRecorded: lost.get(s.id) ?? null,
+      uiLaws,
     };
   });
+}
+
+function pct(share: number): string {
+  return `${Math.round(share * 100)}%`;
+}
+
+/** Zeigarnik check of a found flow: `states` is the path's states, start first; `steps` its step count. */
+export function flowProgress(g: Graph, states: string[], steps: number, cfg: DigestConfig): FlowProgress {
+  const byId = new Map(g.states.map((s) => [s.id, s]));
+  const checked = [...new Set(states.length > 1 ? states.slice(1) : states)];
+  const indicators: FlowProgress['indicators'] = {};
+  for (const id of checked) {
+    const st = byId.get(id);
+    const k = st ? progressIndicatorOf(st) : undefined;
+    indicators[id] = k === undefined ? 'unknown' : k;
+  }
+  const missing = checked.filter((id) => indicators[id] === null);
+  const unknown = checked.filter((id) => indicators[id] === 'unknown');
+  const minSteps = cfg.laws.progressMinSteps;
+  const required = steps > minSteps;
+  return { required, minSteps, checked, indicators, missing, unknown, flagged: required && missing.length > 0 };
 }
 
 // ---------- flows ----------
@@ -413,6 +507,36 @@ function shortestPath(g: Graph, fwd: Map<string, Edge[]>, from: string, goal: (s
   return null;
 }
 
+/**
+ * The control on a state that finishes a flow (`finalAction`), matched as the crawler's result probe
+ * matches it: the regex against the click label (`click button "Publish"`) or the control's name.
+ * The graph's edge for it when there is one, else a never-pressed edge built from the state's control
+ * list: a mapped control the crawl did not press (or record) is still there. When nothing matches,
+ * the error names the pattern, the state, and the controls the state lists.
+ */
+export function finalActionOn(g: Graph, stateId: string, pattern: string): { edge: Edge } | { error: string } {
+  const re = new RegExp(pattern, 'i');
+  const st = g.states.find((s) => s.id === stateId);
+  const byKey = new Map((st?.controls ?? []).map((c) => [c.key, c]));
+  const named = (e: Edge) => { const c = e.action.controlKey ? byKey.get(e.action.controlKey) : undefined; return !!c && re.test(c.name); };
+  const edge = g.edges.find((e) => e.from === stateId && (re.test(e.label) || named(e)));
+  if (edge) return { edge };
+  const where = st ? `state ${stateId} (${st.route})` : `state ${stateId}`;
+  const matches = (c: Control) => re.test(c.name) || re.test(`click ${c.role} "${c.name || '(unnamed)'}"`);
+  const all = (st?.controls ?? []).filter(matches);
+  const c = all.find((x) => !x.disabled && x.visibility !== 'hidden');
+  if (c) {
+    return { edge: { from: stateId, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: `click ${c.role} "${c.name || '(unnamed)'}"`, activated: false, risk: c.risk, targetUrl: c.href, note: null } };
+  }
+  if (all.length) {
+    const why = all.map((x) => `${x.role} "${x.name}" is ${x.disabled ? 'disabled' : 'hidden'}`).join(', ');
+    return { error: `final action /${pattern}/ not found on ${where}: ${why}` };
+  }
+  const names = (st?.controls ?? []).filter((x) => x.name).map((x) => `"${x.name}"`);
+  const listed = names.length ? `; it lists ${names.slice(0, 12).join(', ')}${names.length > 12 ? `, and ${names.length - 12} more` : ''}` : '; it lists no named controls';
+  return { error: `final action /${pattern}/ not found on ${where}: no control's name or click label matches${listed}` };
+}
+
 function findPath(g: Graph, spec: FlowSpec, fwd: Map<string, Edge[]>): { start: string; path: Edge[] } | { error: string } {
   const startState = spec.start ? g.states.find((s) => stateMatches(s, spec.start!)) : g.states.find((s) => s.depth === 0);
   if (!startState) return { error: 'no state matches start' };
@@ -430,7 +554,11 @@ function findPath(g: Graph, spec: FlowSpec, fwd: Map<string, Edge[]>): { start: 
   }
   const legs = [...(spec.via ?? []), spec.goal!];
   for (const [i, m] of legs.entries()) {
-    const leg = shortestPath(g, fwd, cur, (s) => stateMatches(s, m));
+    // Several states can match the goal; prefer one that carries the final action.
+    const last = i === legs.length - 1;
+    const fa = last ? spec.finalAction : undefined;
+    const withFinal = fa ? shortestPath(g, fwd, cur, (s) => stateMatches(s, m) && 'edge' in finalActionOn(g, s.id, fa)) : null;
+    const leg = withFinal ?? shortestPath(g, fwd, cur, (s) => stateMatches(s, m));
     if (!leg) return { error: i < legs.length - 1 ? `via ${i + 1} not reachable` : 'goal not reachable' };
     path.push(...leg);
     if (leg.length) cur = leg[leg.length - 1].to!;
@@ -467,7 +595,7 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = 
   const base: FlowMeasures = {
     name: spec.name, description: spec.description ?? null, found: false, reason: null, path: [], states: [],
     steps: 0, clicks: 0, typingFields: 0, screens: 0, branches: 0, deadEnds: 0, deadEndStates: [], long: false, longReasons: [],
-    resultStatus: 'route-only', result: null,
+    resultStatus: 'route-only', result: null, progress: null,
   };
   const r = findPath(g, spec, fwd);
   if ('error' in r) {
@@ -493,10 +621,10 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = 
       }
     }
   } else if (spec.finalAction) {
-    const re = new RegExp(spec.finalAction, 'i');
-    const fin = g.edges.find((e) => e.from === last && re.test(e.label));
-    finEdge = fin ?? null;
-    if (!fin) return { ...base, reason: `final action /${spec.finalAction}/ not found on state ${last}`, states, path: steps };
+    const found = finalActionOn(g, last, spec.finalAction);
+    if ('error' in found) return { ...base, reason: found.error, states, path: steps };
+    const fin = found.edge;
+    finEdge = fin;
     steps.push({ from: fin.from, to: fin.to, label: fin.label, type: fin.action.type, activated: fin.activated });
   }
   // Typing: typed actions on the path, plus required text fields the path leaves empty on states
@@ -538,7 +666,8 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = 
     const limit = cfg.thresholds.flow[k];
     if (limit !== undefined && m[k] >= limit) longReasons.push(`${k} ${m[k]} >= ${limit}`);
   }
-  if (result === null) return { ...base, found: true, path: steps, states, ...m, deadEndStates, long: longReasons.length > 0, longReasons };
+  const progress = flowProgress(g, states, m.steps, cfg);
+  if (result === null) return { ...base, found: true, path: steps, states, ...m, deadEndStates, long: longReasons.length > 0, longReasons, progress };
   // A result flow is found only when its result appeared; otherwise it stays listed, with why.
   const reached = result.status === 'reached';
   if (reached) {
@@ -550,7 +679,7 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: DigestConfig, dead = 
   }
   return {
     ...base, found: reached, reason: reached ? null : `result ${result.status}${result.reason ? `: ${result.reason}` : ''}`, path: steps, states, ...m,
-    deadEndStates, long: longReasons.length > 0, longReasons, resultStatus: result.status, result,
+    deadEndStates, long: longReasons.length > 0, longReasons, resultStatus: result.status, result, progress,
   };
 }
 
@@ -559,7 +688,8 @@ export function measure(g: Graph, cfg: DigestConfig, contrast?: ContrastReport |
   if (contrast && contrast.snapshotId !== g.snapshot.id) {
     throw new Error(`contrast report is for ${contrast.snapshotId}, not ${g.snapshot.id}`);
   }
-  const dead = deadEnds(g);
+  const lost = lostEdges(g);
+  const dead = deadEnds(g, lost);
   const screens = measureScreens(g, cfg, contrast, allowedOrigins);
   return {
     measuresVersion: MEASURES_VERSION,
@@ -573,5 +703,6 @@ export function measure(g: Graph, cfg: DigestConfig, contrast?: ContrastReport |
     flows: cfg.flows.map((f) => measureFlow(g, f, cfg, dead, results)),
     deadEnds: [...dead],
     genericCtas: genericCtaTotals(screens),
+    edgesNotRecorded: [...lost.keys()],
   };
 }

@@ -175,6 +175,10 @@ test('contrast: more failures on a screen audited on both sides, failures on a n
   assert.match(diffHeadline(d), /new contrast failures 4 on 2 screens/);
   assert.equal(diffIsNotable(d), true);
   assert.equal(d.new.contrastFailures, 6);
+  // Every screen audited on both sides: no coverage caveat, and the table shows what was audited.
+  assert.deepEqual(d.caveats, []);
+  assert.deepEqual(d.new.contrastCoverage, { states: 3, themes: { default: { audited: 3, failures: 6 } } });
+  assert.match(diffMarkdown(d), /\| contrast failures \| 4 \(audited default 2\/2\) \| 6 \(audited default 3\/3\) \|/);
 });
 
 test('a skipped contrast result is not compared', () => {
@@ -184,6 +188,13 @@ test('a skipped contrast result is not compared', () => {
   (cb.states.a.default as { status: string }).status = 'skipped';
   const d = diffSnapshots(...sides(a, b, { a: { contrast: contrastOf('old', { a: { failures: 0 } }) }, b: { contrast: cb } }), CFG);
   assert.deepEqual(d.contrastNew, []);
+  // PANT-4396: zero failures on the new side covers no screen, and the diff says so.
+  assert.equal(d.new.contrastFailures, 0);
+  assert.deepEqual(d.caveats, [
+    'contrast on the old side covers only part of the snapshot (default: 0 failing elements on 1 of 2 states (1 not audited)): screens it did not audit are not compared',
+    'contrast on the new side covers only part of the snapshot (default: 0 failing elements on 0 of 2 states (2 not audited)): screens it did not audit are not compared',
+  ]);
+  assert.match(diffMarkdown(d), /\| contrast failures \| 0 \(audited default 1\/2\) \| 0 \(audited default 0\/2\) \|/);
 });
 
 test('caveats and mismatch: an unfinished side, another crawl config, another viewport', () => {
@@ -226,13 +237,13 @@ test('markdown: headline, table, sections, escaping, and the maxListed cap', () 
 
 test('diff config: defaults, validation, and left out of configHash', () => {
   const base = { target: 't', startUrl: 'https://x.test/' };
-  assert.deepEqual(buildConfig(base).diff, { minScoreDelta: 2, minControlsDelta: 5, minStepsDelta: 1, maxListed: 50, expectRoutes: [] });
+  assert.deepEqual(buildConfig(base).diff, { minScoreDelta: 2, minControlsDelta: 5, minStepsDelta: 1, maxListed: 50, expectRoutes: [], pixels: { enabled: true, scope: 'changed', threshold: 0.1, minPercent: 0.05 } });
   assert.equal(buildConfig({ ...base, diff: { minStepsDelta: 2 } }).diff.minStepsDelta, 2);
   assert.throws(() => buildConfig({ ...base, diff: { minScoreDelta: 0 } }), /diff\.minScoreDelta/);
   assert.throws(() => buildConfig({ ...base, diff: { maxListed: 1.5 } }), /diff\.maxListed/);
   assert.throws(() => buildConfig({ ...base, diff: { expectRoutes: ['('] } }), /diff\.expectRoutes/);
   assert.throws(() => buildConfig({ ...base, diff: { nope: 1 } as never }), /diff/);
-  assert.equal(configHash(buildConfig({ ...base, diff: { minStepsDelta: 3, expectRoutes: ['^/x'] } })), configHash(buildConfig(base)));
+  assert.equal(configHash(buildConfig({ ...base, diff: { minStepsDelta: 3, expectRoutes: ['^/x'], pixels: { scope: 'all' } } })), configHash(buildConfig(base)));
 });
 
 // ---------- CLI ----------
@@ -260,7 +271,7 @@ test('previousRun: the latest earlier snapshot of the same target, role and view
   assert.equal(previousRun(snap(runId('20261101T000000Z')), root), null, 'the first snapshot is the baseline');
 });
 
-test('diffCommand: --previous writes diff.json next to the new graph and markdown to --md; usage errors exit 2', () => {
+test('diffCommand: --previous writes diff.json next to the new graph and markdown to --md; usage errors exit 2', async () => {
   const root = join(tmp, 'cli');
   const cfgFile = join(tmp, 'cli.json');
   writeFileSync(cfgFile, JSON.stringify({ target: 't', startUrl: 'https://x.test/', safety: { allowedOrigins: ['https://x.test'] }, diff: { expectRoutes: ['^/'] } }));
@@ -274,11 +285,11 @@ test('diffCommand: --previous writes diff.json next to the new graph and markdow
   const origErr = console.error;
   console.error = (...a: unknown[]) => void errs.push(a.join(' '));
   try {
-    assert.equal(diffCommand(['--config', cfgFile, '--runs', root, '--previous', nextDir, '--md', md, '--title', 'flayr v9']), 0);
-    assert.equal(diffCommand(['--config', cfgFile, '--runs', root, '--previous', nextDir, '--md', md, '--fail-on-notable']), 3);
-    assert.equal(diffCommand(['--config', cfgFile, nextDir]), 2);
-    assert.equal(diffCommand(['--config', cfgFile, '--previous', nextDir, '--out', 'x.json']), 2);
-    assert.equal(diffCommand(['--config', cfgFile, '--runs', root, '--previous', join(root, old.snapshot.id), '--md', join(tmp, 'none.md')]), 4);
+    assert.equal(await diffCommand(['--config', cfgFile, '--runs', root, '--previous', nextDir, '--md', md, '--title', 'flayr v9']), 0);
+    assert.equal(await diffCommand(['--config', cfgFile, '--runs', root, '--previous', nextDir, '--md', md, '--fail-on-notable']), 3);
+    assert.equal(await diffCommand(['--config', cfgFile, nextDir]), 2);
+    assert.equal(await diffCommand(['--config', cfgFile, '--previous', nextDir, '--out', 'x.json']), 2);
+    assert.equal(await diffCommand(['--config', cfgFile, '--runs', root, '--previous', join(root, old.snapshot.id), '--md', join(tmp, 'none.md')]), 4);
   } finally {
     console.error = origErr;
   }
@@ -292,7 +303,7 @@ test('diffCommand: --previous writes diff.json next to the new graph and markdow
   assert.ok(errs.some((e) => e.includes('is the baseline')));
 });
 
-test('diffCommand: an explicit pair, and --out', () => {
+test('diffCommand: an explicit pair, and --out', async () => {
   const root = join(tmp, 'pair');
   const cfgFile = join(tmp, 'pair.json');
   writeFileSync(cfgFile, JSON.stringify({ target: 't', startUrl: 'https://x.test/' }));
@@ -305,7 +316,7 @@ test('diffCommand: an explicit pair, and --out', () => {
   process.stdout.write = ((s: string) => ((printed += s), true)) as typeof process.stdout.write;
   console.error = () => {};
   try {
-    assert.equal(diffCommand(['--config', cfgFile, join(a, 'graph.json'), b, '--out', out]), 0);
+    assert.equal(await diffCommand(['--config', cfgFile, join(a, 'graph.json'), b, '--out', out]), 0);
   } finally {
     process.stdout.write = origOut;
     console.error = origErr;

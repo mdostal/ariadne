@@ -3,7 +3,24 @@ epic: motion-grading
 title: >-
   D22 and the motion contracts: Q5 motion.json and Q6 motion-edges.json types and strict readers, the motion config
   section (left out of configHash)
-status: backlog
+status: done
+done:
+  date: "2026-12-22"
+  branch: feat/motion-d22-contracts
+  note: >-
+    D22 in docs/decisions.md (beta boundary, thresholds by owner decision only, the panel on the user's own key and
+    limit, preferences pointed at motion-human-preference). src/motion/contract.ts: Q5 and Q6 types, strict readers
+    (UnsupportedMotionError and UnsupportedMotionEdgesError name the file; an absent file reads as null, "not
+    measured"), writers through writePrivateAtomic that write nothing their reader refuses, and the probe, edge,
+    finding and frame-path grammar the frame route will check. The motion config section in src/config.ts (strict
+    keys, observeCrawl needs enabled, keyEnv must be a variable name) is left out of configHash entirely; the
+    pinned default hash is unchanged, and test/helpers.ts hashedConfigFields mirrors the rule. Q5 and Q6 are
+    documented in docs/graph-schema.md Sibling artifacts and the config in docs/reference.md. Spec:
+    specs/motion-d22-contracts.feature; tests: test/motion-contract.test.ts (20). graph.json, SQL_SCHEMA and
+    SCHEMA_VERSION unchanged. Line numbers re-pinned: signedInProbeRefusal was src/config.ts:1079-1082 on dev
+    0856b3c and is 1165-1168 after this story (design discussion and key_files updated). Left for later stories: src/motion/ joins the unbounded-call scanner roots when it
+    first holds browser calls (motion-pass-capture), and the read-layer validators move to src/read/validate.ts with
+    motion-read-api.
 complexity: medium
 methodology: bdd
 slice: S1
@@ -83,7 +100,7 @@ context:
     ui: Next.js review UI under ui/
   key_files:
   - path: src/config.ts
-    purpose: Strict sections and configHash; contrast is the left-out precedent (comment near 1114-1122)
+    purpose: Strict sections and configHash; contrast is the left-out precedent (comment near 1200-1211 after this story; 1114-1122 on dev 0856b3c)
   - path: src/crawl/quality-facts.ts
     purpose: 'parseQualityFactsFile and the store: the sibling-artifact precedent'
   - path: docs/graph-schema.md

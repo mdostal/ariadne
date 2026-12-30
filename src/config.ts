@@ -313,6 +313,22 @@ export interface DigestConfig {
   flows: FlowSpec[];
   /** Generic CTA labels (PANT-3228; docs/measures.md "Generic CTA labels"). Not part of the score. */
   genericCtas: GenericCtaConfig;
+  /** The UI-law measures (PANT-3229; docs/measures.md "UI laws"). Reported, not scored. */
+  laws: UiLawsConfig;
+}
+
+/** `measure.laws`: the thresholds the digest judges the UI-law measures by. */
+export interface UiLawsConfig {
+  /** Von Restorff: primary-styled actions a screen should have in its first viewport (more is flagged). */
+  primaryActionsTarget: number;
+  /** An action is primary-styled when its fill reaches this WCAG ratio against its surround. */
+  primaryMinRatio: number;
+  /** 60-30-10: a colour beyond the top two counts as accent when its OKLCH chroma reaches this. */
+  accentMinChroma: number;
+  /** 60-30-10: the accent share above which a screen is flagged (the rule says about 10%). */
+  accentMaxShare: number;
+  /** Zeigarnik: a flow with more steps than this must show its progress on every step. */
+  progressMinSteps: number;
 }
 
 /**
@@ -354,7 +370,48 @@ export interface ContrastConfig {
    * honour it, so axe sees settled colours. Scroll-driven opacity (flayr's home card stack) is not
    * affected: axe measures what is on screen at the audit's scroll position. */
   reducedMotion: 'reduce' | 'no-preference';
+  /** Also take one viewport screenshot per state and theme and read the action fills and colour
+   * share off it, for the UI-law measures (PANT-3229). On by default. */
+  uiLaws: boolean;
 }
+
+/**
+ * Motion grading (D22, beta; docs/decisions.md). Off by default: the section is the beta switch.
+ * `enabled` turns on `ariadne motion` (the post-crawl motion pass) and `observeCrawl` the crawler's
+ * observation of the presses it makes anyway (motion-edges.json). Neither changes what is crawled, so
+ * configHash leaves the whole section out, like `contrast`.
+ */
+export interface MotionConfig {
+  enabled: boolean;
+  /** Record what crawl presses start animating (declared timing only) into motion-edges.json. Needs `enabled`. */
+  observeCrawl: boolean;
+  /** Most hover and focus probes per state (the `load` probe is extra). */
+  maxProbesPerState: number;
+  /** Most states the motion pass visits (one state per route first). */
+  maxStates: number;
+  /** Longest wait (ms) for finite animations to finish after a load. */
+  settleCapMs: number;
+  /**
+   * The motion panel (advisory; `ariadne motion panel`, separate from the pass). It runs on the user's
+   * own API key and spend limit: Ariadne ships no key and spends nothing of its own.
+   */
+  panel: MotionPanelConfig;
+}
+
+export interface MotionPanelConfig {
+  /** The name of the environment variable holding the user's API key (never the key itself). */
+  keyEnv: string;
+  /** The user's spend limit (USD) for one panel run. Required to run the panel; there is no default. */
+  maxUsd: number | null;
+  /** A judges file of the user's own instead of the 30 default judges (scenarios/motion/judges.yaml). */
+  judges: string | null;
+  /** The user's own panel program as an argv array (no shell): frames and context as JSON on stdin. */
+  command: string[] | null;
+}
+
+/** Bounds of the motion section (D22). */
+export const MAX_MOTION_PROBES_PER_STATE = 200;
+export const MAX_MOTION_SETTLE_CAP_MS = 60_000;
 
 /**
  * `ariadne diff` (PANT-1392): how two snapshots of one target, role and viewport are compared after
@@ -371,6 +428,19 @@ export interface DiffConfig {
   maxListed: number;
   /** Route patterns (regex source against the route without its query) the new snapshot must reach. */
   expectRoutes: string[];
+  /** Pixel change per screen from the two runs' own screenshots (PANT-3584, D19 amendment). Report only: never scored or gated. */
+  pixels: DiffPixelsConfig;
+}
+
+/** `diff.pixels`: compare the stored screenshots of screens present in both snapshots with odiff. */
+export interface DiffPixelsConfig {
+  enabled: boolean;
+  /** 'changed': only the screens listed as more complex or simpler; 'all': every screen in both snapshots. */
+  scope: 'changed' | 'all';
+  /** odiff's colour difference threshold, 0-1 (smaller is stricter). */
+  threshold: number;
+  /** A screen looks different when at least this share of its pixels (0-100) changed. */
+  minPercent: number;
 }
 
 /** A named thing a person may ask how to do ("connect an ad account"). Read by the guide (PANT-1391). */
@@ -484,6 +554,11 @@ export interface CrawlConfig {
   contrast: ContrastConfig;
   guide: GuideConfig;
   diff: DiffConfig;
+  /**
+   * Motion grading (D22, beta), off by default. It says how a snapshot is read or observed, not what
+   * is crawled, so configHash leaves it out entirely, like `contrast`.
+   */
+  motion: MotionConfig;
 }
 
 /** The `quality` config section (quality-facts-collector). */
@@ -613,6 +688,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     },
     flows: [],
     genericCtas: { labels: DEFAULT_GENERIC_CTA_LABELS, add: [], drop: [] },
+    laws: { primaryActionsTarget: 1, primaryMinRatio: 3, accentMinChroma: 0.06, accentMaxShare: 0.15, progressMinSteps: 3 },
   },
   contrast: {
     themes: [
@@ -623,6 +699,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     maxStates: 200,
     maxNodesPerState: 25,
     reducedMotion: 'reduce',
+    uiLaws: true,
   },
   guide: {
     goals: [],
@@ -641,6 +718,15 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     minStepsDelta: 1,
     maxListed: 50,
     expectRoutes: [],
+    pixels: { enabled: true, scope: 'changed', threshold: 0.1, minPercent: 0.05 },
+  },
+  motion: {
+    enabled: false,
+    observeCrawl: false,
+    maxProbesPerState: 12,
+    maxStates: 200,
+    settleCapMs: 3000,
+    panel: { keyEnv: 'ANTHROPIC_API_KEY', maxUsd: null, judges: null, command: null },
   },
 };
 
@@ -672,7 +758,42 @@ const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
 const FRONTIER_SETTINGS = [...FRONTIER_KEYS, 'plateau'];
 const SUGGEST_KEYS = ['enabled', 'betweennessEvery'];
 const QUALITY_KEYS = ['facts', 'axe'];
-const DIFF_KEYS = ['minScoreDelta', 'minControlsDelta', 'minStepsDelta', 'maxListed', 'expectRoutes'];
+const DIFF_KEYS = ['minScoreDelta', 'minControlsDelta', 'minStepsDelta', 'maxListed', 'expectRoutes', 'pixels'];
+const DIFF_PIXELS_KEYS = ['enabled', 'scope', 'threshold', 'minPercent'];
+const MOTION_KEYS = ['enabled', 'observeCrawl', 'maxProbesPerState', 'maxStates', 'settleCapMs', 'panel'];
+const MOTION_PANEL_KEYS = ['keyEnv', 'maxUsd', 'judges', 'command'];
+/** An environment variable name, as motion.panel.keyEnv must give it. */
+const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]{0,127}$/;
+
+/** Errors in the `motion` section (D22, beta). Every key is checked: an unknown one is named with the known ones. */
+function motionConfigErrors(m: unknown): string[] {
+  if (!isPlainObject(m)) return [`motion must be { ${MOTION_KEYS.join(', ')} }`];
+  const errs: string[] = [];
+  for (const k of Object.keys(m)) if (!MOTION_KEYS.includes(k)) errs.push(`motion.${k} is not a setting (known: ${MOTION_KEYS.join(', ')})`);
+  for (const k of ['enabled', 'observeCrawl']) if (typeof m[k] !== 'boolean') errs.push(`motion.${k} must be true or false`);
+  if (m.observeCrawl === true && m.enabled !== true) errs.push('motion.observeCrawl needs motion.enabled true (motion grading is a beta, off by default)');
+  const whole = (k: string, min: number, max: number): void => {
+    const v = m[k];
+    if (!(Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max)) errs.push(`motion.${k} must be a whole number from ${min} to ${max}`);
+  };
+  whole('maxProbesPerState', 1, MAX_MOTION_PROBES_PER_STATE);
+  whole('maxStates', 1, MAX_HARD_MAX_STATES);
+  whole('settleCapMs', 0, MAX_MOTION_SETTLE_CAP_MS);
+  const p = m.panel;
+  if (!isPlainObject(p)) {
+    errs.push(`motion.panel must be { ${MOTION_PANEL_KEYS.join(', ')} }`);
+    return errs;
+  }
+  for (const k of Object.keys(p)) if (!MOTION_PANEL_KEYS.includes(k)) errs.push(`motion.panel.${k} is not a setting (known: ${MOTION_PANEL_KEYS.join(', ')})`);
+  // The name of a variable, never the key: a value that is not a variable name is refused without being echoed.
+  if (typeof p.keyEnv !== 'string' || !ENV_NAME_RE.test(p.keyEnv)) errs.push('motion.panel.keyEnv must name an environment variable (A-Z, 0-9, _), never hold the key itself');
+  if (p.maxUsd !== null && !(typeof p.maxUsd === 'number' && Number.isFinite(p.maxUsd) && p.maxUsd > 0)) errs.push('motion.panel.maxUsd must be null or a number of US dollars > 0 (the panel runs on your own spend limit)');
+  if (p.judges !== null && !(typeof p.judges === 'string' && p.judges.trim() !== '' && !p.judges.includes('\0'))) errs.push('motion.panel.judges must be null or the path of a judges file');
+  if (p.command !== null && !(Array.isArray(p.command) && p.command.length > 0 && p.command.every((a) => typeof a === 'string' && a !== '' && !a.includes('\0')))) {
+    errs.push('motion.panel.command must be null or a non-empty argv array of strings (run without a shell)');
+  }
+  return errs;
+}
 
 const GENERIC_CTA_KEYS = ['labels', 'add', 'drop'];
 
@@ -706,6 +827,15 @@ function diffConfigErrors(d: unknown): string[] {
     } catch {
       errs.push(`diff.expectRoutes: invalid regex: ${p}`);
     }
+  }
+  const px = d.pixels;
+  if (!isPlainObject(px)) errs.push('diff.pixels must be an object');
+  else {
+    for (const k of Object.keys(px)) if (!DIFF_PIXELS_KEYS.includes(k)) errs.push(`diff.pixels.${k} is not a setting (known: ${DIFF_PIXELS_KEYS.join(', ')})`);
+    if (typeof px.enabled !== 'boolean') errs.push('diff.pixels.enabled must be true or false');
+    if (px.scope !== 'changed' && px.scope !== 'all') errs.push("diff.pixels.scope must be 'changed' or 'all'");
+    if (typeof px.threshold !== 'number' || !(px.threshold >= 0 && px.threshold <= 1)) errs.push('diff.pixels.threshold must be a number from 0 to 1');
+    if (typeof px.minPercent !== 'number' || !(px.minPercent >= 0 && px.minPercent <= 100)) errs.push('diff.pixels.minPercent must be a number from 0 to 100');
   }
   return errs;
 }
@@ -764,6 +894,14 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   for (const k of Object.keys(cfg.measure.thresholds.screen)) if (k !== 'score' && !(SCREEN_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.thresholds.screen.${k}: unknown measure`);
   for (const k of Object.keys(cfg.measure.thresholds.flow)) if (![...FLOW_MEASURE_KEYS, ...RESULT_MEASURE_KEYS].includes(k as FlowMeasureKey)) errs.push(`measure.thresholds.flow.${k}: unknown measure`);
   errs.push(...genericCtaErrors(cfg.measure.genericCtas));
+  const laws = cfg.measure.laws;
+  if (!(Number.isInteger(laws.primaryActionsTarget) && laws.primaryActionsTarget >= 0)) errs.push('measure.laws.primaryActionsTarget must be a non-negative integer');
+  if (!(typeof laws.primaryMinRatio === 'number' && laws.primaryMinRatio >= 1 && laws.primaryMinRatio <= 21)) errs.push('measure.laws.primaryMinRatio must be 1..21');
+  if (!(typeof laws.accentMinChroma === 'number' && laws.accentMinChroma >= 0 && laws.accentMinChroma <= 0.5)) errs.push('measure.laws.accentMinChroma must be 0..0.5');
+  if (!(typeof laws.accentMaxShare === 'number' && laws.accentMaxShare > 0 && laws.accentMaxShare <= 1)) errs.push('measure.laws.accentMaxShare must be in (0, 1]');
+  if (!(Number.isInteger(laws.progressMinSteps) && laws.progressMinSteps >= 1)) errs.push('measure.laws.progressMinSteps must be a positive integer');
+  for (const k of Object.keys(laws)) if (!['primaryActionsTarget', 'primaryMinRatio', 'accentMinChroma', 'accentMaxShare', 'progressMinSteps'].includes(k)) errs.push(`measure.laws.${k}: unknown setting`);
+  if (typeof cfg.contrast.uiLaws !== 'boolean') errs.push('contrast.uiLaws must be true or false');
   const flowNames = new Set<string>();
   for (const f of cfg.measure.flows) {
     if (!f.name) errs.push('measure.flows: every flow needs a name');
@@ -788,6 +926,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   if (!(Number.isInteger(cfg.guide.server.port) && cfg.guide.server.port >= 0 && cfg.guide.server.port < 65536)) errs.push('guide.server.port must be 0..65535');
   if (!['reduce', 'no-preference'].includes(cfg.contrast.reducedMotion)) errs.push("contrast.reducedMotion must be 'reduce' or 'no-preference'");
   errs.push(...diffConfigErrors(cfg.diff));
+  errs.push(...motionConfigErrors(cfg.motion));
   const matchPatterns = cfg.measure.flows.flatMap((f) => [
     ...[f.start, f.goal, ...(f.via ?? [])].flatMap((m) => (m ? [m.route, m.title, m.heading, m.dialog].filter((x): x is string => !!x) : [])),
     ...(f.steps ?? []), ...(f.finalAction ? [f.finalAction] : []),
@@ -1149,13 +1288,16 @@ export function canonicalJson(v: unknown): string {
  * (enabled true, betweennessEvery 25), so a default crawl keeps its hash; any other value counts.
  * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main),
  * and `diff` (PANT-1392), are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
+ * `motion` (D22, beta) is left out entirely too, `enabled` and `observeCrawl` included: it says how a
+ * snapshot is read or observed, not what is crawled, so turning it on never sets off the diff's or the
+ * crawl set's "config changed" warning.
  * `safety.webSocketBlock` ([]), `safety.webSocketAllowActions` ([]) and `safety.clerkDevHandshake` (null) are left out at their defaults
  * (D16), and `pin` entirely (D17): the start URL already names the pinned deployment. `fakeMediaDevices`
  * counts only when true. `role.signIn`
  * and `role.orgGuard` count when present (who is signed in changes what is crawled).
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, quality, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, pin: _pin, safety: fullSafety, fakeMediaDevices, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, quality, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, motion: _motion, pin: _pin, safety: fullSafety, fakeMediaDevices, ...rest } = cfg;
   // safety.webSocketBlock and safety.clerkDevHandshake (D16) are left out at their defaults ([] and
   // null), so a config that uses neither keeps the hash it had before they existed.
   let safety: Partial<SafetyConfig> | undefined = fullSafety;

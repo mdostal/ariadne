@@ -16,7 +16,7 @@ Scale: medium (design discussion rev 2, §8). This plan combines the horizontal 
 | Dev tooling | SimMan fit spike; motion panel on the user's own key and limit, with their own judges or command | motion-panel-simman-fit, motion-panel |
 | Calibration and docs | Re-measure at the pass commits, report, docs, public skills | motion-calibration-corpus, motion-docs-skill |
 | Preferences (rev 3) | Named owner picks beside the panel's view; accessibility never a preference | motion-human-preference |
-| Catalogue (dostal-tools) | At least ten options per kind across twelve kinds, tested | motion-option-catalogue |
+| Catalogue (dostal-tools) | At least ten options for each of fifteen core kinds (rev 4.1), tested | motion-option-catalogue and the S9 catalogue stories |
 | Offer and apply (rev 3) | `ariadne motion offer` (option sets, live demos, picks, house defaults), `ariadne motion apply` (a patch) | motion-options-offer, motion-picks-apply |
 
 ## Vertical slices
@@ -121,3 +121,42 @@ GATE_FAILURES: none.
 ## UI stories (delegated to /design at pickup)
 
 motion-ui-panels, motion-edges-ui and motion-panel carry a `ui-design` step that delegates to `/design` before `implement`. The wireframes are produced when the epic leaves the backlog.
+
+## Rev 4.1 (2026-12-28): slice S9, the dostal-tools intake (design discussion 3.12, D24)
+
+S8 is re-sliced: the offer needs only the catalogue and a snapshot, so S8 and S9 ship before S2 to S6.
+
+```mermaid
+graph LR
+  accTitle: Rev 4.1 build order for the dostal-tools intake
+  accDescr: Wave 1 builds the catalogue format, the private detectors and the CTA tool in parallel; wave 2 fills the catalogue in six parallel stories and wires the judge; wave 3 releases and pins the catalogue, then the offer, its page and apply; wave 4 is docs
+  cat["motion-option-catalogue (dostal-tools)"] --> ha["harvest-a ‖"]
+  cat --> hb["harvest-b ‖"]
+  cat --> a1["new-a1 ‖"]
+  cat --> a2["new-a2 ‖"]
+  cat --> b1["new-b1 ‖"]
+  cat --> b2["new-b2 ‖"]
+  ha --> rel[motion-catalogue-release]
+  hb --> rel
+  a1 --> rel
+  a2 --> rel
+  b1 --> rel
+  b2 --> rel
+  det["motion-detectors-gap (internal) ‖"] --> jw[judge-wiring]
+  cta["cta-check-tool (internal) ‖"] --> jw
+  rel --> pin[motion-catalogue-pin]
+  pin --> offer[motion-options-offer]
+  jw --> offer
+  offer --> page[motion-offer-page]
+  page --> apply[motion-picks-apply]
+  apply --> docs[motion-intake-docs]
+  rel --> docs
+  jw --> docs
+```
+
+| Wave | Stories (parallel within a wave) | Repo | Leaves working |
+|---|---|---|---|
+| 1 | motion-option-catalogue; motion-detectors-gap; cta-check-tool | dostal-tools; dostal-tools-internal (two packages, disjoint) | Catalogue format, validator and seed; detectors 1.2.0 tagged 0.1.5; the CTA tool |
+| 2 | harvest-a, harvest-b, new-a1, new-a2, new-b1, new-b2 (disjoint source files); judge-wiring | dostal-tools; Ariadne | Fifteen kinds filled; the judge files options by catalogueKind and prints CTA suggestions |
+| 3 | motion-catalogue-release, then motion-catalogue-pin, motion-options-offer, motion-offer-page, motion-picks-apply | dostal-tools, then Ariadne | `ariadne motion offer`, its page and `apply` (beta) |
+| 4 | motion-intake-docs | all three | Skills and registries match what shipped |

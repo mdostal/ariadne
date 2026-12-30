@@ -43,6 +43,7 @@ each one is measured on its own.
 | `contrast` / `contrastFailures` | Failing elements per theme from the contrast pass (axe `color-contrast`, WCAG 2 AA). The score uses the sum over the audited themes. `null` when no theme was audited for the state, and then left out of the score. |
 | `deadEnd` | See Dead ends below. Reported, not scored. |
 | `genericCtas` | Visible buttons and links whose whole label is a generic call to action ("Learn more", "Get started"). Each comes with its selector, whether it looks primary, and a suggested direction. See Generic CTA labels below. Reported, not scored. |
+| `edgesNotRecorded` | Why the state's missing edges are no evidence of a dead end, or null. See Dead ends below. |
 
 ### Complexity score
 
@@ -93,9 +94,14 @@ A flow is configured in `measure.flows` and resolved against the graph:
 - `goal` (StateMatch): the shortest path (fewest edges) from `start` (default: the depth-0
   state), passing through each `via` in order. Or
 - `steps`: edge-label regexes followed in order from `start`.
-- `finalAction` (optional): a regex for an edge on the last state that completes the flow but is
-  never pressed (for example "Get started" or "Publish"). It counts as a step and shows as
-  `(not pressed)`.
+- `finalAction` (optional): a regex for the control on the last state that completes the flow but
+  is never pressed (for example "Get started" or "Publish"). It counts as a step and shows as
+  `(not pressed)`. It matches the click label (`click button "Publish"`) or the control's
+  accessible name, the same way the result probe matches it. An edge for it is used when the crawl
+  recorded one; otherwise a visible, enabled control the state lists is enough. With `goal`, a goal
+  state that has the control is preferred over a nearer one without it. When nothing matches, the
+  reason names the regex, the state and its route, and the controls the state lists (or says the
+  match is disabled or hidden).
 
 A StateMatch is `{ id?, route?, title?, heading?, dialog? }`. The regexes are case-insensitive,
 `id` is exact, and `dialog: ""` means "no dialog open". Paths use edges with a known target:
@@ -122,7 +128,7 @@ are steps 10, clicks 10, typingFields 8, screens 6 and, for flows with a result 
 Some results change neither the route nor the page's structure: a button that starts a camera
 preview, a mic meter, an echo test, "Run full check", an "Install" link that jumps to `#quickstart`,
 a toast, a status line in an `aria-live` region. The crawl records no edge for such a press, so a
-`goal.route` flow cannot see it and `finalAction` is reported "not found". A **result goal** says
+`goal.route` flow can count the press but cannot see what it did. A **result goal** says
 what "done" looks like instead, and Ariadne presses the final action to check it:
 
 ```json
@@ -165,7 +171,8 @@ controls of the goal screen. Without `finalAction` nothing is pressed and the re
 the goal screen as loaded.
 
 **When it runs.** After a crawl session that ends by itself (the frontier is empty or a budget is
-spent; not a stop, nor the session limit of a chunked crawl), the crawler replays each result flow
+spent) or by its own limit (`--session-limit`, the chunk state cap: the snapshot is `interrupted`,
+resumable, and the probe runs on the graph crawled so far), the crawler replays each result flow
 on the graph it crawled: the start state, then the same shortest path the digest measures, then the
 press, with every safety layer of the crawl in force. It writes `results.json` next to
 `graph.json`. `ariadne digest`, `ariadne measure` (`scores.json`, field `results`) and the chart
@@ -189,7 +196,7 @@ never silently passed. Refused analytics requests and beacons are listed, not co
 | `final-action-not-found` | No visible, enabled control on the goal screen matches `finalAction` (or it could not be pressed). |
 | `blocked-by-safety` | Not pressed (risky), or its press sent a refused write. |
 | `not-reached` | The route part is not in the graph, or its replay failed. |
-| `not-probed` | No `results.json`, or none for this version of the flow (the crawl was interrupted, or ran before the goal was added). |
+| `not-probed` | No `results.json`, or none for this version of the flow (the crawl was stopped by a cancel, a signal or a refusal, or ran before the goal was added; the crawl log says why). |
 | `route-only` | The flow has no result goal: measured from the graph as before. |
 
 Every flow with a result goal stays in the digest whatever its status: one that is not `reached`
@@ -272,6 +279,13 @@ link), because a real user can take them. States that were never explored, were 
 depth cap (`State.depthCapped`) or had actions capped are not judged. Flows follow traversable
 edges only (`isTraversable` in `src/measure/graph.ts`).
 
+A complete state with no edge of any kind is not judged either when its edges were lost rather than
+missing: the crawl logged unreachable states, or the state links to other pages of the app (the
+measure's rule, `edgesNotRecorded()` in `src/measure/leaves/connectivity.ts`; see
+[docs/measure.md](measure.md) "Edges not recorded"). Such a state is reported as `edgesNotRecorded`
+(the reason, on the screen; the state ids, in `edgesNotRecorded[]` of `measures.json`) and listed
+under "Edges not recorded" in `measures.md`, never as a dead end.
+
 ## Contrast pass
 
 `ariadne contrast` revisits each state once per theme and runs axe-core's `contrast.rules`
@@ -303,6 +317,15 @@ not use up the budget. It is read-only: it loads entry URLs and never clicks, ty
   `error`. The report's
   `skipped` holds the number of states per reason, and `ariadne contrast` prints it. The digest
   treats a skipped state like any other unaudited one: its contrast is `null`, not zero.
+- **Coverage is reported next to every failure count** (PANT-4396). The report's `coverage` holds
+  `states` (every state of the snapshot, including ones the pass skipped or never reached because
+  of `maxStates` or a session limit) and, per theme, `audited` (states audited `ok`) and `failures`
+  (failing elements over them). `ariadne contrast` prints it as
+  `light: 0 failing elements on 25 of 45 states (20 not audited)`, `measures.md` shows the same line
+  in its Contrast section, and `ariadne diff` shows `audited <theme> A/T` beside the failure count
+  and adds a caveat when a side did not audit every screen. So zero failures on half the screens
+  never reads as a clean result. Reports written before it have no `coverage`; the digest and the
+  diff compute it from `states` and the graph.
 - **Per failing element:** the axe target, an HTML snippet, its box in page coordinates,
   foreground and background, the WCAG 2 ratio and the required ratio, and the APCA Lc (colorjs.io,
   informational; WCAG 2 decides pass/fail). Every failure is counted; at most
@@ -333,11 +356,85 @@ not use up the budget. It is read-only: it loads entry URLs and never clicks, ty
   report of another snapshot or another `contrastVersion` is not resumed: the pass starts a new
   one. `contrastVersion` is 2 since states are revisited by entry URL only.
 
+## UI laws
+
+Three measures for the "seven UI/UX laws" checklist (PANT-3229; code in `src/ui-laws.ts`, judged in
+`src/digest.ts`). They are reported, not scored: they add flags, never points. The thresholds are
+`measure.laws`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `primaryActionsTarget` | 1 | Primary actions per screen and theme before the screen is flagged |
+| `primaryMinRatio` | 3 | WCAG 2 ratio of an action's fill against its surround that makes it primary |
+| `accentMinChroma` | 0.06 | OKLCH chroma a colour needs to count as accent (greys never do) |
+| `accentMaxShare` | 0.15 | Accent share of the screenshot above which the screen is flagged |
+| `progressMinSteps` | 3 | A flow with more steps than this must show progress on each step |
+
+### Primary actions (Von Restorff) and colour share (60-30-10)
+
+Both come from the contrast pass. With `contrast.uiLaws` on (the default), after axe has run on a
+state in a theme, the pass takes one viewport screenshot (PNG, CSS pixels, animations stopped, no
+caret) and the boxes of the actions in the first viewport: visible, enabled buttons, links,
+`role=button|link`, button-type inputs and `summary`, at least 8 px, not nested in another action,
+not `aria-hidden` or `inert`. It decodes the screenshot in Node (`decodePng`) and keeps
+`ContrastResult.uiLaws` (`UiLawsSample`): the colour clusters and the action fills. Nothing is
+clicked and no request is sent. A failure to sample is recorded as `uiLawsError` and does not fail
+the audit. `contrast.uiLaws: false` takes no sample.
+
+- **Colour clusters.** Pixels are bucketed (4 bits a channel), then buckets within an OKLab
+  distance of 0.06 are merged, largest first. A cluster has its most common colour (`hex`), its
+  share of the pixels and its OKLCH chroma. At most 12 clusters of 0.5% or more are kept.
+- **Action fill.** The most common colour inside the action's box (inset by up to 3 px, away from
+  borders and rounded corners) is its fill; when it covers at least half of the box the action is
+  solid. The surround is the most common colour of a 6 px ring outside the box. Boxes taller than
+  120 px or larger than 15% of the viewport are cards or banners, not actions, and are skipped. The
+  ratio is WCAG 2 (fill against surround); APCA Lc is informational. A ghost or text button has the
+  page as its fill, so its ratio is about 1.
+- **Primary actions** (`screens[].uiLaws.primaryActions[theme]`): `count` of solid actions with a
+  ratio of `primaryMinRatio` or more, the `actions` themselves (name, fill, surround, ratio, APCA),
+  most prominent first, and `standout`: the top one's ratio and the next action's (the second
+  primary's, else the best other solid action's, else 1). A count above `primaryActionsTarget` adds
+  the flag `primary-actions <theme> <count> > <target>`. A count of 0 is reported, not flagged.
+- **Colour share** (`screens[].uiLaws.colourShare[theme]`): `top` (the three largest clusters),
+  `dominant` and `secondary` (the first two shares), and `accent`: the summed share of the coloured
+  clusters (chroma at least `accentMinChroma`) beyond the top two, with `accentColours`. An accent
+  above `accentMaxShare` adds the flag `accent <theme> <n>% > <max>%`.
+
+A theme whose result is not `ok`, has no sample, or comes from a report written before PANT-3229 is
+`null` and never flagged. Without a contrast report, both records are empty.
+
+### Progress on long flows (Zeigarnik)
+
+From the snapshot alone. The collector records on each state (`State.stepMarkers`, schema in
+[graph-schema.md](graph-schema.md)) whether it shows a visible `role="progressbar"` or `<progress>`
+(`progressbar`), and a visible step list (`stepList`): a list or `nav` that holds
+`aria-current="step"`, or one whose label (`aria-label`, `aria-labelledby`) says "step(s)" or
+"progress" and has two or more items. "Step N of M" text (`text`) and `aria-current="step"` were
+already recorded.
+
+For each found flow, `flows[].progress` checks the path's states after the start (the start itself
+for a flow of no steps): per state `indicators[id]` is `progressbar`, `step-list`, `step-text`,
+`null` (none) or `unknown` (a snapshot taken before these markers existed, with no step text).
+`required` is true when the flow has more than `progressMinSteps` steps; `flagged` when it is
+required and any checked state is `null` (`missing`). Unknown states are listed in `unknown`, never
+flagged. A flow whose path was not found has `progress: null`.
+
+### Where they show
+
+- `measures.json`: `screens[].uiLaws` (`primaryActions`, `colourShare`, `flags`) and
+  `flows[].progress`; `config.laws` holds the thresholds used.
+- Markdown: a summary line (screens flagged, long flows without progress), a Progress column in the
+  flows table (`not needed`, `shown`, `**missing** on n/m`, `unknown`), and a "UI laws" table (route,
+  screen, theme, primary actions, standout, top three colours, accent, flags) when the report has
+  contrast themes, flagged screens first.
+- SQLite: `screen_measures.ui_laws_json` and `ui_law_flags_json`; `flow_measures.progress_json`
+  and `progress_flagged` (see [graph-schema.md](graph-schema.md#measures-tables)).
+
 ## Outputs
 
-- `measures.json`: the `MeasuresReport` (`screens[]`, `flows[]`, `deadEnds[]`, and the config
-  used).
+- `measures.json`: the `MeasuresReport` (`screens[]` with their `uiLaws`, `flows[]` with their
+  `progress`, `deadEnds[]`, `edgesNotRecorded[]`, and the config used).
 - `graph.sqlite` gains `screen_measures`, `flow_measures` and `contrast_failures`
   (see [graph-schema.md](graph-schema.md#measures-tables)).
-- Markdown (`--md`): top screens by score with their contributors, the flows table, dead ends,
-  generic CTA labels, and the worst contrast failures.
+- Markdown (`--md`): top screens by score with their contributors, the flows table (with its
+  Progress column), the UI laws table, dead ends, generic CTA labels, and the worst contrast failures.

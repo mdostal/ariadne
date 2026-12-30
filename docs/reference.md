@@ -324,6 +324,17 @@ the probe browser's (`src/crawl/probe-browser.ts`). It obeys the config like a c
 and never clicks: a state without an entry URL is skipped and counted
 ([docs/measures.md](measures.md#contrast-pass)).
 
+### dostal-tools UI judge
+
+```sh
+# Compliance (legal items + axe) and motion options from the pinned dostal-tools checkout; writes runs/<id>/tools-judge.json.
+scripts/env.sh scripts/dostal-tools.sh
+npx tsx src/cli.ts judge runs/<snapshot-id> [--compliance-url https://site/] [--profile sells,email,ai]
+npx tsx src/cli.ts summarize runs/<snapshot-id>   # the report then has "Compliance" and "Motion options" after the dead clicks
+```
+
+Rules, the file format (J1) and what it touches: [docs/judge.md](judge.md) (D23).
+
 ### Release diff
 
 ```sh
@@ -365,6 +376,16 @@ finished snapshot is read (digest weights and key flows, contrast themes, guide 
 settings), not what is crawled. Editing them leaves the `configHash` of a snapshot and of its
 crawl set as it was, and a resume after such an edit prints no "config changed" warning.
 `measureConfig` (the measure config of `ariadne measure`, a different key) does count.
+
+The `motion` key (motion grading, beta, [D22](decisions.md#d22-motion-grading-beta-2026-12-22-epic-motion-grading))
+is left out of `configHash` in the same way, `enabled` and `observeCrawl` included. It is off by
+default: `"motion": { "enabled": false, "observeCrawl": false, "maxProbesPerState": 12, "maxStates":
+200, "settleCapMs": 3000, "panel": { "keyEnv": "ANTHROPIC_API_KEY", "maxUsd": null, "judges": null,
+"command": null } }`. Every key is checked; an unknown one is refused with the known ones named.
+`observeCrawl` needs `enabled`. The motion panel runs on your own key and spend limit: `keyEnv` names the
+environment variable that holds the key (never the key itself), and `maxUsd` must be set before the
+panel runs. `command` is an argv array, run without a shell. Files: `motion.json` and
+`motion-edges.json` ([graph-schema.md](graph-schema.md#sibling-artifacts)).
 
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
 `--per-route-cap` (the first three in bounded and flows mode only). `budget.replayChainLimit` (config only, default 10) caps how many replays are

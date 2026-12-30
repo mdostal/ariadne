@@ -69,6 +69,7 @@ import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } fro
 import { encodeJsonWithin, JsonSizeError, MAX_JSON_CHARS, SIZE_CEILING_FRACTION, writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
 import { HostPauseClock } from './crawl/host-pause.ts';
+import { ANCESTOR_HIT, hitAt } from './crawl/cover.ts';
 import {
   failedAxeAudits, QUALITY_FACTS_FILE, QUALITY_SRC, QualityFactsStore, runInPageAxe, safeAxeError, sanitizeStateFacts, type StateQualityFacts,
 } from './crawl/quality-facts.ts';
@@ -318,6 +319,8 @@ const MAX_VERSION_PROBES_PER_SESSION = 20;
 export const MAX_RELOAD_RETRIES_PER_ACTION = 2;
 /** stats.pageReloadLog keeps the first this many reloads under the crawler (stats.pageReloads counts them all). */
 export const PAGE_RELOAD_LOG_MAX = 200;
+/** stats.failedActionLog and stats.coveredActionLog keep the first this many (the counters count them all). */
+export const ACTION_LOG_MAX = 200;
 
 /**
  * Dead-page triage (2026-12-03): a page call that has no timeout of its own (an evaluate, a handle
@@ -475,9 +478,14 @@ function hashOf(url: string): string {
   return i < 0 ? '' : url.slice(i);
 }
 
-function stripHash(url: string): string {
+/**
+ * The URL without a plain anchor (#pricing). A hash route (#/talk) is kept: in a hash-routed app the
+ * fragment is the route, and signature.ts counts it too (PANT-4392).
+ */
+export function stripHash(url: string): string {
   const i = url.indexOf('#');
-  return i < 0 ? url : url.slice(0, i);
+  if (i < 0) return url;
+  return url.startsWith('#/', i) ? url : url.slice(0, i);
 }
 
 export function actionLabel(a: ActionRef, c?: Pick<Control, 'role' | 'name'>): string {
@@ -2035,7 +2043,7 @@ export class Crawler {
         return false;
       }
       await this.freshPage(`start-page check after ${this.consecutiveTimeouts} page timeouts in a row`);
-      if (!(await interruptibleSleep(this.delayMs, () => this.stopRequested))) return false;
+      if (!(await interruptibleSleep(this.delayMs, () => (this.probing ? this.stoppedEarly : this.stopRequested)))) return false;
       const res = await this.bounded('navigation', (p) => p.goto(url, { waitUntil: 'domcontentloaded' }), this.navStepMs);
       const status = res?.status() ?? 0;
       if (status >= 400) {
@@ -3116,8 +3124,9 @@ export class Crawler {
   private probeRefusals: string[] | null = null;
 
   /**
-   * flow-result-goal: after a crawl session that ended by itself (not a stop, not the session limit),
-   * each measure.flows entry with `goal.result` is replayed on the crawled graph (flowRoute: the path
+   * flow-result-goal: after a crawl session that ended by itself, by the session limit or by the
+   * chunk state cap (PANT-4393: the kit's pass.sh always passes --session-limit; not a stop request,
+   * a stopFor, an abandoned session or another organization), each measure.flows entry with `goal.result` is replayed on the crawled graph (flowRoute: the path
    * the digest measures), its finalAction pressed through every safety layer the crawl uses, and its
    * result signal awaited (probeFlow). The outcomes go to <runDir>/results.json, which the digest,
    * `ariadne measure` and the chart read. Nothing is added to the graph. A failure is logged and never
@@ -3126,10 +3135,14 @@ export class Crawler {
   private async probeResults(): Promise<void> {
     const flows = this.cfg.measure.flows.filter((f) => resultGoalOf(f) !== null);
     if (flows.length === 0 || !this.graph || this.graph.states.length === 0) return;
-    if (this.stopRequested || this.abandon || this.orgBreach !== null || this.graph.snapshot.status !== 'running') {
-      this.log(`result goals: ${flows.length} flow(s) not probed (the session did not finish the crawl)`);
+    // stoppedEarly, not stopRequested: the session's own end (endSession: the session limit, the chunk
+    // state cap) sets stopRequested alone, and the graph it leaves is what the probe replays.
+    if (this.stoppedEarly || this.abandon || this.orgBreach !== null || this.graph.snapshot.status !== 'running') {
+      const why = this.orgBreach ?? (this.stoppedEarly ? this.stopNote : this.abandon ? 'the session was abandoned' : `the snapshot is ${this.graph.snapshot.status}: ${this.graph.snapshot.stopReason ?? 'no reason recorded'}`);
+      this.log(`result goals: ${flows.length} flow(s) not probed (${why})`);
       return;
     }
+    if (this.sessionEnded) this.log(`result goals: the session ended (${this.stopNote}); the flows are probed on the graph it left`);
     this.log(`result goals: probing ${flows.length} flow(s)`);
     this.probing = true;
     this.stopCuts = 'request';
@@ -4385,6 +4398,8 @@ export class Crawler {
   private lastError = '';
   /** t-056 (review): the last perform() ended in liveRefusal: the element found was not pressed. */
   private refusedLive = false;
+  /** Dead-click counting: the last perform() found its control covered by this element (not pressed), else null. */
+  private lastCovered: string | null = null;
 
   /**
    * Performs an action. `stale`: its candidate was not collected on the page as loaded for this visit
@@ -4393,6 +4408,7 @@ export class Crawler {
    */
   private async perform(a: ActionRef, from?: State, stale = false): Promise<boolean> {
     this.refusedLive = false;
+    this.lastCovered = null;
     if (a.type === 'navigate') {
       try {
         await this.goto(a.value!);
@@ -4433,7 +4449,21 @@ export class Crawler {
         if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
       });
       if (a.type === 'click') {
-        await this.bounded('action', () => el.click({ timeout: 5000 }), this.ownTimeoutStepMs(5000));
+        // Dead-click counting: a control another element covers (an open panel, a backdrop) is not
+        // pressed and not a failed action; a probe that cannot run says nothing, and the click goes on.
+        const cover = await this.bounded('action', () => hitAt(el)).catch((e: unknown) => {
+          if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
+          return null;
+        });
+        if (cover !== null && cover !== ANCESTOR_HIT) {
+          this.lastCovered = cover;
+          this.lastError = `covered by ${cover}`;
+          return false;
+        }
+        // An ancestor drawn over the control (a tap-area wrapper) takes the tap a person makes: press at
+        // the control's centre without the actionability check that the wrapper fails (cover.ts).
+        const force = cover === ANCESTOR_HIT;
+        await this.bounded('action', () => el.click({ timeout: 5000, force }), this.ownTimeoutStepMs(5000));
       } else if (a.type === 'select') {
         await this.bounded('action', () => el.selectOption(a.value!, { timeout: 5000 }), this.ownTimeoutStepMs(5000));
       } else if (a.type === 'type') {
@@ -4751,7 +4781,18 @@ export class Crawler {
       // robots.txt (D11) is checked right after the action, and again once the page settled (a late pushState).
       let hit = this.robotsHit(st, action, label) ?? this.nonHtmlHit(st, action, label);
       if (!ok && !hit) {
+        const miss = { stateId: st.id, route: st.route, action: label, message: this.lastError.slice(0, 300), at: new Date().toISOString() };
+        if (this.lastCovered !== null) {
+          this.stats.actionsCovered = (this.stats.actionsCovered ?? 0) + 1;
+          const log = (this.stats.coveredActionLog ??= []);
+          if (log.length < ACTION_LOG_MAX) log.push({ ...miss, coveredBy: this.lastCovered });
+          this.log(`  ~ ${label}: ${this.lastError} (not pressed, not a dead click)`);
+          // Nothing was pressed: the page is as it was.
+          continue;
+        }
         this.stats.actionsFailed++;
+        const log = (this.stats.failedActionLog ??= []);
+        if (log.length < ACTION_LOG_MAX) log.push(miss);
         this.log(`  x ${label}: ${this.lastError}`);
         // A failed click can still have changed the page; re-check before the next action.
         onState = false;

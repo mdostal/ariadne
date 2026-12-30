@@ -1,7 +1,7 @@
 id: motion-lab-fixtures
 epic: motion-grading
 title: 'The /v2/motion fixture lab: one page per planted motion defect, good controls, and the safety traps'
-status: backlog
+status: done
 complexity: medium
 methodology: bdd
 slice: S1
@@ -105,3 +105,16 @@ references:
     sets a check.
 - path: .pHive/epics/motion-grading/docs/vertical-plan.md
   relevant_excerpt: Slice S1; depends_on []
+done:
+  date: "2026-12-22"
+  note: >-
+    test/fixtures/pages/v2-motion.ts serves /v2/motion/ (hub), the 19 lab pages and /v2/motion/lab.css. MOTION_LAB is
+    the table later tests import; the README "Motion lab" table mirrors it row for row. test/motion-lab.test.ts proves
+    every declared duration, property, travel and extra in Chromium, in normal and reduced motion. It also shows the
+    three traps send GET /v2/motion/excluded/summary, POST /v2/api/no/motion-hover and GET
+    /v2/motion/delete-account?from=transitionend when nothing guards them, that an idle load requests only the document
+    and lab.css, and that nothing outside the lab mentions /v2/motion. Hits gained dest (Sec-Fetch-Dest). Spec:
+    specs/motion-lab-fixtures.feature. Checks: motion-lab 9/9, fixture-app 21/21, root tsc clean. Full suite in four
+    parts on a loaded host (the npm test run stopped at its 2 h limit after file 56): files 1-56 0 failures (955
+    passing test lines), 57-73 294 pass 1 skipped, 74-90 255/255, 91-130 886 pass 1 skipped 1 fail (ui-sandbox
+    instance-not-live under load; 167/167 alone).

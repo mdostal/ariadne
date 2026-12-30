@@ -2034,6 +2034,21 @@ and B-1 to B-7), fixed so a 12-hour unattended signed-in job is not ended early 
 - **No new baselines of our own for pixels or aria.** Playwright `toHaveScreenshot` /
   `toMatchAriaSnapshot` and IBM checker baselines stay the wrap option for per-screen detail when a
   release diff points at a screen. Argos is optional. Lost Pixel and Applitools are avoided (D0).
+  - **Amended 2026-12-26 (PANT-3584): pixel change between the two runs' own screenshots.** Every
+    run already stores one screenshot per state (`screens/<stateId>.webp`), so comparing the old
+    run's image of a matched screen with the new run's needs no baseline store, and none is added.
+    `ariadne diff` counts changed pixels with odiff (`odiff-bin`, MIT, SIMD; pixelmatch was the
+    alternative) on the states the diff lists as more complex or simpler (`diff.pixels.scope`
+    `changed`), or on every matched state (`all`). It writes the diff image into the new run's
+    `pixel-diff/` (dir 0700, files 0600) and reports a "Looks different" section in the markdown.
+    It is a report only, like motion (D22): not in the score, the headline, "notable" or
+    `--fail-on-notable`. Masking stays at capture (D8): `screenshots.maskSelectors`,
+    `signature.ignoreSelectors` and the always-masked fields are painted over in both runs' images
+    before they are stored, so clocks and avatars are already masked; a files-only diff cannot
+    resolve selectors and masks nothing itself. Snapshots with a different target, role or
+    viewport, or images of different width or kind (full page vs viewport), are reported as not
+    comparable; a height change on a full-page shot is reported as resized. Playwright and IBM
+    baselines stay the per-screen wrap option as above.
 - **Scheduling is a board ticket per release, run by a Pantheon agent on dragon, never a cron.**
   How flayr announces a release is not settled (no GitHub releases or tags on 2026-12-05). An
   autopilot that opens the ticket is the operator's call; until then the ticket is opened from the
@@ -2076,3 +2091,124 @@ new run with them afterwards ([forecast.md](forecast.md)).
   new run's screen is marked `looks empty` and left out of the average. The 13 December crawl of
   flayr captured four pages before they had loaded, and each would have passed as better.
 - **Only worse fails.** Exit 1 is for a screen above its range. Better than expected is reported.
+
+## D22. Motion grading, beta (2026-12-22, epic motion-grading)
+
+Ariadne measures the motion it can safely provoke or already sees, and flags motion that is too slow,
+too far, too wild, missing a reduced-motion fallback, moving layout, or absent where feedback is due.
+The plan, the grill and every owner decision are in `.pHive/epics/motion-grading/` (design discussion
+rev 3, sections 1, 3.1, 3.5, 3.6, 3.9 and 3.10).
+
+- **A beta, with a fixed boundary.** Motion grading is off by default and labelled beta wherever it
+  shows. It stays outside the complexity score, and outside `ariadne check`'s findings, triage and
+  quality gates: nothing it finds goes to `findings.json`, `triage.json` or a gate. It is
+  deterministic: no model runs in `src/` or CI, and every measure comes from declared timing and
+  seeking, never wall-clock frames. There is no exit bar. The label comes off only if the owner
+  decides so (story `motion-beta-exit`, parked).
+- **Two sources, no new presses.** `ariadne motion` is a post-crawl revisit modelled on `ariadne
+  contrast`. It is signed-out only, as the probe browser requires, and probes `load`, `hover` and
+  `focus` on states with an entry URL; it never clicks. `motion.observeCrawl` records what the
+  crawler's own presses start animating (declared timing, properties and keyframe extents) with no
+  playback-rate change, no frames and no new action, so it works signed-in too. Open, close and click
+  transitions come only from real crawl presses, never from replays.
+- **Its own artifacts, not the snapshot.** `motion.json` (contract Q5, `kind:
+  'ariadne-quality-motion'`, `schema: 1`) holds probes, measures, frame paths, findings, pass stats
+  and the not-reachable and not-measurable lists. `motion-edges.json` (contract Q6, `kind:
+  'ariadne-quality-motion-edges'`, `schema: 1`) holds one record per observed press. Both are written
+  atomically, mode 0600, and documented in [graph-schema.md](graph-schema.md#sibling-artifacts).
+  Readers refuse an unknown schema or kind. An absent file reads as "motion not measured". graph.json,
+  `SQL_SCHEMA`, `SCHEMA_VERSION` and `CrawlStats` do not change: pass and observation stats live in
+  the two files. Types and readers: `src/motion/contract.ts`.
+- **One config section, the beta switch, left out of `configHash`.** `motion: { enabled: false,
+  observeCrawl: false, maxProbesPerState: 12, maxStates: 200, settleCapMs: 3000, panel: { keyEnv:
+  'ANTHROPIC_API_KEY', maxUsd: null, judges: null, command: null } }`. Every key is checked, and an
+  unknown one is refused with the known ones named. `observeCrawl` needs `enabled`. Like `contrast`,
+  the whole section is left out of `configHash`: it says how a snapshot is read or observed, not what
+  is crawled, so turning it on never sets off the diff's or the crawl set's "config changed" warning.
+- **Checks have their own home and version.** Motion findings live in `motion.json`'s `findings[]`,
+  with `MOTION_RULES_VERSION` (semver) and thresholds in `scenarios/motion/thresholds.yaml` behind a
+  strict reader. The classes are `decisive` (rule-determined) and `advisory` (shown, needs a person);
+  there is no judge class. The checks are `motion-reduced-motion`, `motion-autoplay`, `motion-slow`,
+  `motion-far`, `motion-wild`, `motion-snap`, `motion-layout`, `motion-no-feedback` and, from crawl
+  observation, `motion-flight`. The known gaps (faint feedback under 3:1, no-op clicks, rAF and canvas
+  motion, reported `not-measurable` and never "no motion") are listed in the docs.
+- **The panel advises; it never sets a check.** The motion panel (`ariadne motion panel`) is
+  opt-in, separate from the pass, and never part of `npm test` or CI. It runs on the user's own API
+  key (the variable `motion.panel.keyEnv` names; the config holds only the name) and the user's own
+  spend limit (`motion.panel.maxUsd`, required to run, no default). Users may bring their own judges
+  (`motion.panel.judges`) or their own panel program (`motion.panel.command`, an argv array). Ariadne
+  ships no key and spends nothing of its own. Its output, `motion-panel.json`, sits beside the
+  findings and never changes one.
+- **Thresholds change only by an owner decision recorded here.** The thresholds are set by this
+  decision. The calibration report (`docs/motion/calibration.md`, re-measured by the product at the
+  pass commits, with a fresh numbers-free panel) is evidence for such a decision. It informs and gates
+  nothing, and panel agreement is not a target.
+- **People choose; the panel advises (owner, 2026-12-19).** A person's pick is a named preference beside
+  the panel's view. Story `motion-human-preference` amends this decision with the preference file. A
+  preference may stand in for a threshold for what it names, and is reported as class `preference`. It
+  never does so for accessibility (`motion-reduced-motion`, `motion-layout`, focus parity). Until that
+  story lands there are no preferences.
+
+## D23. The dostal-tools UI judge (2026-12-28)
+
+The owner's order (12/28): UI tools are built in dostal-tools first, then wired into Ariadne as a UI-judge check
+and as motion options, and only then used by apps. `ariadne judge` ([judge.md](judge.md)) is that wiring.
+
+- **A dependency, not a copy.** `configs/dostal-tools.json` pins mdostal/dostal-tools-internal by full commit
+  SHA. `scripts/dostal-tools.sh` fetches it into `<ARIADNE_HOME>/deps/`, or `ARIADNE_DOSTAL_TOOLS_DIR` names a
+  checkout. Ariadne imports the motion package's built ESM and runs the compliance script from there. The repo
+  is private, so a missing checkout skips the part with its reason. Nothing in `npm test` or CI needs it: one
+  test runs against it only when `ARIADNE_DOSTAL_TOOLS_DIR` is set.
+- **Its own file, outside the score.** `tools-judge.json` (contract J1) sits beside `graph.json`. It is not
+  `findings.json`, triage, a gate or part of the score, and it changes no other file. `ariadne summarize` shows it
+  after the dead clicks.
+- **Motion options are suggestions.** They come from the package's detector specs over the stored graph. They are
+  ranked by impact × confidence, and presence is `not-checked` because stored data cannot show a class or a
+  computed transition. They complement D22's motion grading, which measures motion that exists; these options
+  name motion that is missing.
+- **Compliance runs outside the crawl safety layers, and only when asked.** No crawl or default path runs it:
+  only the explicit `ariadne judge` verb does, and `--no-compliance` turns it off. It renders the site signed out
+  in its own headless Chromium. It sends GETs only, never fills or submits, never renders social platforms, and
+  follows the site's legal links across domains. These are the tool's own rules (its SKILL.md). It is not legal
+  advice.
+
+## D24. The motion option catalogue and the offer (2026-12-28, epic motion-grading rev 4.1)
+
+The owner asked (12/28) to pull the new dostal-tools motion and UI-judging work into Ariadne so it can suggest good
+motion pieces on any product, with new options where a kind has few. Plan: design discussion 3.12, slice S9.
+
+- **One public catalogue, pinned.** The option sets live in public dostal-tools, `motion-kit/catalogue/` (MIT),
+  built into `catalogue.json` (kind `dostal-motion-catalogue`, schema 1) and tagged. Ariadne pins it by tag and
+  commit (`configs/motion-catalogue.json`) and keeps a vendored copy only for tests. Fifteen core kinds hold at
+  least ten options with a public demo each; extra kinds (toggles, search, counters, avatars, carousels, text
+  effects) have no minimum.
+- **Private transitions are named at runtime, never copied.** The eleven `@dostal/motion-transitions` transitions
+  (dostal-tools-internal, private) have no entry in the public catalogue, neither code nor text. When the judge's
+  pinned checkout is present, the offer adds them from that checkout beside the public options, with "spotted
+  here" counts from `tools-judge.json`; they never count toward the ten.
+- **One budget.** `motion-kit/budget.json` holds the rules and limits of Ariadne's UI motion guard as data, with a
+  stable id per rule. An option's `budget.trips` names those ids. Ariadne tests that the limits are equal and that
+  each label is true: every rule `motionBudget` finds in the option's CSS is in `trips`, and `trips` may add rules
+  from the option's spec for motion a script drives (owner decision 2026-12-28, after review of dostal-tools #21).
+- **History ranks; the person decides.** Each option keeps where it was offered, the panel's mean and whether it was
+  picked, with `pickedBy` as a role ("owner"), never a name. The offer ranks by the user's own
+  `house-defaults.yaml`, then picks elsewhere, then panel means, then liveliness. Only the user's own defaults are
+  preselected; someone else's pick is a label.
+- **Contracts.** Q7 `motion-picks.json` (kind `ariadne-motion-picks`) and Q8 `motion-offer.json` (kind
+  `ariadne-motion-offer`), schema 1, strict readers, in `src/motion/`. An out-of-budget pick is marked
+  `outsideBudget`; it becomes a named preference only when `motion-human-preference` (S6) lands. Until then D22's
+  "there are no preferences" holds. `ariadne motion apply` writes public catalogue code only; a private pick is
+  written as its package import and class names, never its code.
+- **The offer does not wait for S2 to S6.** It needs a snapshot and the pinned catalogue. Motion measures
+  (`motion.json`) and the panel are shown when present. Kinds the stored graph cannot show (cards, thumbnails,
+  images, reveals, theme, toasts) are offered when the person names them. The live-only detectors (odometer, toast
+  stack, checkmark draw, avatar fan) reach people through `motion-audit --url` in dostal-tools-internal; `ariadne
+  judge` reads stored data and does not see them until it gains a live mode.
+- **The house budget is the strict one.** The catalogue's labels use Ariadne's UI guard limits (320 ms, 4 px, no
+  keyframes). motion-vocabulary keeps its wider advice for marketing pages and marks the difference.
+- **The offer page's demos run outside the guarded UI.** The review UI's own chrome stays inside the UI motion
+  guard. The demos play in a sandboxed frame served by a route outside `ui/` from the pinned catalogue, with one
+  named exception in `test/ui-guard-exceptions.ts`.
+- **The CTA check follows D23's order.** It is built in dostal-tools-internal (`scripts/ui/cta_check.mjs`,
+  `dostal-cta-result` schema 1) and wired into `ariadne judge` as a third part of J1 (an added optional part).
+  "More than one primary action" is not re-measured: the summary cites `measures.json` (PANT-3229).

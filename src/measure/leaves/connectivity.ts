@@ -41,6 +41,62 @@ export function isExplainedExit(edge: Pick<Edge, 'to' | 'risk' | 'note'>): boole
 export const REACH_FAILED_NOTE = 'no edge recorded and the crawl logged unreachable states: reach() may have failed (t-034)';
 
 /**
+ * LeafValue.error on outDegree and deadEnd of an explored state with no edge of any kind although it
+ * shows links to other pages of the app (PANT-4394): those links lead somewhere, so its edges were
+ * lost (a failed reach, presses that were not recorded), not missing. 'n/a', never a dead end.
+ */
+export const EDGES_LOST_NOTE = 'no edge recorded although the state links to other pages: its edges were not recorded (PANT-4394)';
+
+/**
+ * True when a visible, enabled, unblocked control of `state` links to another page of the same origin:
+ * another path, or another hash route (`#/...`, `#!...`) on a hash-routed app. An in-page anchor
+ * (`#section`) and a link to the state's own URL do not count.
+ */
+export function linksElsewhere(state: Pick<State, 'url' | 'controls'>): boolean {
+  let here: URL;
+  try {
+    here = new URL(String(state.url));
+  } catch {
+    return false;
+  }
+  const isRoute = (hash: string) => hash.startsWith('#/') || hash.startsWith('#!');
+  // A damaged graph.json reaches here unchecked from the UI graph view: skip what is not a control.
+  const controls: unknown = state.controls;
+  if (!Array.isArray(controls)) return false;
+  return controls.some((c: unknown) => {
+    if (c === null || typeof c !== 'object') return false;
+    const { risk, disabled, visibility, href } = c as Record<string, unknown>;
+    if (risk || disabled || visibility === 'hidden' || typeof href !== 'string' || !href || href.startsWith('javascript:')) return false;
+    let to: URL;
+    try {
+      to = new URL(href, here);
+    } catch {
+      return false;
+    }
+    if (to.origin !== here.origin) return false;
+    if (to.pathname !== here.pathname || to.search !== here.search) return true;
+    return to.hash !== here.hash && (isRoute(to.hash) || isRoute(here.hash));
+  });
+}
+
+/**
+ * Why an explored state's empty edge list (`recordedEdges`: its edges of any kind, self-loops and
+ * blocked ones included) is no evidence of a dead end, or null when it is (or the
+ * state has edges, or was never explored): REACH_FAILED_NOTE when the crawl logged unreachable states
+ * (t-034), EDGES_LOST_NOTE when the state was expanded (not depth-capped) and links to other pages
+ * (linksElsewhere). The measure, the
+ * digest and the UI graph view all ask this, so they agree on which states have lost edges.
+ */
+export function edgesNotRecorded(
+  state: Pick<State, 'explored' | 'depthCapped' | 'url' | 'controls'>, recordedEdges: number, reachFailures: boolean,
+): string | null {
+  if (!state.explored || recordedEdges > 0) return null;
+  if (reachFailures) return REACH_FAILED_NOTE;
+  // A depth-capped state was never expanded: no edge is what the cap means, nothing was lost.
+  return !state.depthCapped && linksElsewhere(state) ? EDGES_LOST_NOTE : null;
+}
+
+/**
  * Brandes betweenness on the simple view (unweighted, directed), every ordered pair (s, t) with
  * s != v != t. Normalized like graphology-metrics betweennessCentrality(graph, {normalized: true}):
  * multiplied by 1 / ((n - 1) (n - 2)) when n > 2, raw otherwise. O(V * E) time, O(V + E) memory.
@@ -166,7 +222,8 @@ export function deadEnd(
  * - outDegree / inDegree: distinct neighbour states over traversable edges (a self-loop counts the
  *   state once; parallel edges once). outDegree is 'n/a' on an unexplored state (its exits were
  *   never looked at).
- * - A state that looks like a failed reach() (REACH_FAILED_NOTE) has outDegree and deadEnd 'n/a'.
+ * - A state whose edges were not recorded (edgesNotRecorded: REACH_FAILED_NOTE or EDGES_LOST_NOTE) has
+ *   outDegree and deadEnd 'n/a', with the note as the error.
  */
 export function measureConnectivity(ctx: StructuralContext): StructuralValues {
   const { graph, tg, simple, outEdges, graphCov } = ctx;
@@ -177,13 +234,13 @@ export function measureConnectivity(ctx: StructuralContext): StructuralValues {
     const i = tg.index.get(st.id)!;
     const cov = stateCoverage(st);
     const out = outEdges.get(st.id) ?? [];
-    const suspect = reachFailures && st.explored && out.length === 0;
+    const lost = edgesNotRecorded(st, out.length, reachFailures);
     const dead = deadEnd(st, simple.out[i].length, out);
     states[st.id] = {
-      'connectivity.outDegree': suspect ? naValue(cov, REACH_FAILED_NOTE)
+      'connectivity.outDegree': lost !== null ? naValue(cov, lost)
         : cov === 'unexplored' ? naValue(cov) : okValue(tg.outNeighbors[i].length, cov),
       'connectivity.inDegree': okValue(tg.inNeighbors[i].length, graphCov),
-      'connectivity.deadEnd': suspect ? naValue(cov, REACH_FAILED_NOTE) : dead === null ? naValue(cov) : okValue(dead, cov),
+      'connectivity.deadEnd': lost !== null ? naValue(cov, lost) : dead === null ? naValue(cov) : okValue(dead, cov),
       'connectivity.betweenness': okValue(bc[i], graphCov),
     };
   }

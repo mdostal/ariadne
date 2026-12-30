@@ -1,6 +1,8 @@
 // Fixture app for crawler integration tests. Records every request so tests can prove that risky
 // controls were never activated. The pages live in test/fixtures/pages/*.ts; test/fixtures/README.md
-// is the route catalogue. v1 pages ('/', '/pricing', '/about', '/tall') never link into /v2/.
+// is the route catalogue. v1 pages ('/', '/pricing', '/about', '/tall') never link into /v2/, and
+// nothing outside /v2/motion/ links into the motion lab (pages/v2-motion.ts). Its trap pages send, on a
+// hover, the requests a probe must block; fx.hits shows which requests were made.
 import { createHash } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -30,6 +32,13 @@ export interface Hit {
   path: string;
   /** The query string including '?', or '' when there is none. */
   search: string;
+  /**
+   * What the request is for, as the browser says in its Sec-Fetch-Dest header: 'document', 'style',
+   * 'script', 'image', 'empty' (fetch, XHR, beacon), ...; '' when the client sends none (Node's fetch).
+   * The motion lab's tests tell a page load's own requests from anything else by it. Set on every hit
+   * this fixture records; optional because the other test servers that reuse Hit leave it out.
+   */
+  dest?: string;
   /** Arrival time (Date.now()). */
   at: number;
 }
@@ -106,7 +115,8 @@ function shell(path: string, body: string, appVersion: string | null): string {
 
 function record(hits: Hit[], req: IncomingMessage): URL {
   const u = new URL(req.url ?? '/', 'http://x');
-  hits.push({ method: req.method ?? 'GET', path: u.pathname, search: u.search, at: Date.now() });
+  const dest = req.headers['sec-fetch-dest'];
+  hits.push({ method: req.method ?? 'GET', path: u.pathname, search: u.search, dest: typeof dest === 'string' ? dest : '', at: Date.now() });
   return u;
 }
 

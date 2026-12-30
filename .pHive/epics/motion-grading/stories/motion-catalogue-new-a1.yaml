@@ -1,0 +1,107 @@
+id: motion-catalogue-new-a1
+epic: motion-grading
+title: >-
+  New options: text links and tabs and navigation (ten each)
+status: backlog
+complexity: medium
+methodology: bdd
+slice: S9
+depends_on:
+- motion-option-catalogue
+parallel_allowed: true
+parallel_rationale: bounded-slice
+files_to_modify:
+- motion-kit/catalogue/new/{text-links,tabs-navigation}.{json,css,js}
+- motion-kit/catalogue/new/demo/{text-links,tabs-navigation}-*
+- motion-kit/catalogue/new/motion-catalogue-new-a1.md
+metric:
+  applies: true
+  name: motion.catalogue.new-a1_kinds_full
+  direction: up
+  unit: kinds with >=10 public options
+  baseline: 0
+  target: 2 of 2
+  window: story test step
+  source:
+    kind: test
+    ref: motion-kit/test/catalogue.test.mjs
+  verify_at: test
+  owner: tester
+description: >-
+  The owner asked for new pieces to suggest (2026-12-28). Build at least ten options with a public demo for each of text-links,
+  tabs-navigation. Ideas to start from: underline draw from left, from centre and from the pointer side, thread underline,
+  colour-only tint, arrow nudge; tab indicator slide, pill glide (public build), fade swap, active underline grow, sticky
+  nav shadow on scroll. Every option keeps the accessibility floor: a reduced-motion end state, a focus twin for every hover,
+  a touch path (a tap leaves no stuck hover), no layout shift outside the demo's own container (boxes of elements outside
+  it measured before and after are equal; an option with layout "changes" may resize its container, never anything outside
+  it). Its budget label is honest against motion-kit/budget.json. It cites what it took from where (motion-vocabulary, Emil
+  Kowalski's skills (MIT), Vercel's interface guidelines (MIT)). Never copy code or text from dostal-tools-internal or from
+  non-MIT sources. Spread liveliness: in each kind at least three calm options and at least one lively and one playful. A
+  demo picture goes in motion-kit/catalogue/<tier>/demo/ with a name that starts with its kind (cards-harbour.svg), so two
+  lanes never pick the same file name; neutral, no site's brand. Commit only the story's own source files; do not commit catalogue.json
+  or catalogue.html (built at release). Write what was built and why into motion-kit/catalogue/new/motion-catalogue-new-a1.md.
+acceptance_criteria:
+- >-
+  Given each of the story's kinds, when `node motion-kit/catalogue/validate.mjs --min-per-kind 10 --kinds <its kinds>` runs,
+  then it passes
+- >-
+  Given each of its kinds, when listed, then at least three options are calm and at least one each is lively and playful
+- >-
+  Given every option of the story, when the catalogue browser test runs (reduced motion, keyboard, touch emulation, box measure),
+  then the floor holds and the budget label matches budget.json's rules
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/dostal-tools (public, MIT)
+  base: main (dostal-tools has no dev branch; PRs target main)
+  worktree: /pantheon/code/worktrees/dostal-tools/<branch>
+  tech_stack:
+    language: plain ES modules + CSS
+    tests: node --test motion-kit/test, pytest tests
+  key_files:
+  - path: motion-kit/catalogue/
+    purpose: Format, validator, browser test (from motion-option-catalogue)
+  - path: skills/motion-vocabulary/SKILL.md
+    purpose: Rules and words
+cross_cutting:
+- concern: documentation
+  action: motion-kit/catalogue/new/motion-catalogue-new-a1.md
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.

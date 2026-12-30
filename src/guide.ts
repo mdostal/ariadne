@@ -2,7 +2,7 @@
 // The HTTP server (guide-server.ts), the MCP server (guide-mcp.ts) and the page client
 // (guide-client/guide.js) all speak the RouteAnswer shape below. docs/guide.md documents it.
 import type { CrawlConfig, GuideConfig, GuideGoal, SignatureConfig, StateMatch } from './config.ts';
-import { stateMatches } from './digest.ts';
+import { finalActionOn, stateMatches } from './digest.ts';
 import type { Box, Control, Edge, Graph, RiskKind, SelectorStrategy, State, Viewport } from './model.ts';
 import { normalizeRoute } from './signature.ts';
 
@@ -354,8 +354,10 @@ function goalStates(g: Graph, t: GoalTarget): { states: Set<string>; finish: Map
       finish.set(id, e ?? { from: id, to: null, action: { type: 'click', controlKey: c.key, value: null }, label: `click ${c.role} "${c.name}"`, activated: false, risk: c.risk, targetUrl: c.href, note: null });
     }
   } else if (t.finalAction) {
-    const re = new RegExp(t.finalAction, 'i');
-    for (const e of g.edges) if (states.has(e.from) && re.test(e.label) && !finish.has(e.from)) finish.set(e.from, e);
+    for (const id of states) {
+      const found = finalActionOn(g, id, t.finalAction);
+      if ('edge' in found) finish.set(id, found.edge);
+    }
     states = new Set(finish.keys());
   }
   return { states, finish };

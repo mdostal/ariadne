@@ -7,7 +7,8 @@
 // (from state, action type, label, value), flows by name, contrast results by (state, theme).
 // Ported from PR #7's src/diff.ts (pant-1574-flayr-signed-in-crawls) onto the dev model and digest.
 import type { DiffConfig } from './config.ts';
-import type { ContrastReport, ContrastResult } from './contrast.ts';
+import { contrastCoverage, coverageIncomplete, coverageText, type ContrastCoverage, type ContrastReport, type ContrastResult } from './contrast.ts';
+import type { PixelReport, PixelScreen } from './diff-pixels.ts';
 import type { FlowMeasures, MeasuresReport, ScreenMeasures } from './digest.ts';
 import type { Edge, Graph, State } from './model.ts';
 
@@ -37,6 +38,8 @@ export interface SnapshotHead {
   deadEnds: number | null;
   /** Failing elements over every audited (state, theme), or null without a contrast report. */
   contrastFailures: number | null;
+  /** Per theme, states audited out of all the snapshot's states, or null without a contrast report. */
+  contrastCoverage: ContrastCoverage | null;
   measures: boolean;
   contrast: boolean;
 }
@@ -134,6 +137,12 @@ export interface GraphDiff {
   deadEndsAdded: { id: string; route: string; title: string }[];
   deadEndsRemoved: { id: string; route: string; title: string }[];
   coverage: RouteCoverage[];
+  /**
+   * Pixel change of screens in both snapshots, from the two runs' own screenshots (PANT-3584, D19
+   * amendment; src/diff-pixels.ts). Filled in by `ariadne diff` after diffSnapshots (which leaves it
+   * null); null when diff.pixels is off. Report only: not in the headline, the score or diffIsNotable.
+   */
+  pixels: PixelReport | null;
   config: DiffConfig;
 }
 
@@ -178,6 +187,7 @@ function head(side: DiffSide): SnapshotHead {
     heavyScreens: m ? m.screens.filter((s) => s.heavy).length : null,
     deadEnds: m ? m.deadEnds.length : null,
     contrastFailures: side.contrast ? [...ok.values()].reduce((n, r) => n + r.failures, 0) : null,
+    contrastCoverage: side.contrast ? contrastCoverage(g.states.map((s) => s.id), side.contrast) : null,
     measures: !!m,
     contrast: !!side.contrast,
   };
@@ -225,6 +235,11 @@ export function diffSnapshots(a: DiffSide, b: DiffSide, cfg: DiffConfig): GraphD
   if (sa.configHash !== sb.configHash) caveats.push('the two crawls used different crawl configs (configHash differs): some changes may come from the config, not the release');
   if (!!a.measures !== !!b.measures) caveats.push('only one side has measures.json: scores, flows and dead ends are not compared (run `ariadne digest` on both)');
   if (!!a.contrast !== !!b.contrast) caveats.push('only one side has contrast.json: contrast is not compared (run `ariadne contrast` on both)');
+  // A clean contrast result must not hide the screens it never audited (PANT-4396).
+  for (const [which, side] of [['old', a], ['new', b]] as const) {
+    const c = side.contrast ? contrastCoverage(side.graph.states.map((s) => s.id), side.contrast) : null;
+    if (c && coverageIncomplete(c)) caveats.push(`contrast on the ${which} side covers only part of the snapshot (${coverageText(c)}): screens it did not audit are not compared`);
+  }
 
   const ia = new Map(a.graph.states.map((s) => [s.id, s]));
   const ib = new Map(b.graph.states.map((s) => [s.id, s]));
@@ -353,6 +368,7 @@ export function diffSnapshots(a: DiffSide, b: DiffSide, cfg: DiffConfig): GraphD
     deadEndsAdded: both ? sorted([...db].filter((d) => !da.has(d))).map((id) => where(ib, id)) : [],
     deadEndsRemoved: both ? sorted([...da].filter((d) => !db.has(d))).map((id) => where(ia.has(id) ? ia : ib, id)) : [],
     coverage: routeCoverage(b.graph, cfg.expectRoutes),
+    pixels: null,
     config: cfg,
   };
 }
@@ -379,7 +395,13 @@ export function diffIsNotable(d: GraphDiff): boolean {
 
 function isEmpty(d: GraphDiff): boolean {
   return !diffIsNotable(d) && !d.routesAdded.length && !d.screensAdded.length && !d.edgesAdded.length && !d.edgesRemoved.length
-    && !d.edgesRetargeted.length && !d.complexityDown.length && !d.flows.some((f) => f.change !== 'same') && !d.contrastFixed.length && !d.deadEndsRemoved.length;
+    && !d.edgesRetargeted.length && !d.complexityDown.length && !d.flows.some((f) => f.change !== 'same') && !d.contrastFixed.length && !d.deadEndsRemoved.length
+    && !looksDifferent(d).length;
+}
+
+/** Screens whose images changed (different or resized). Never part of diffIsNotable. */
+export function looksDifferent(d: GraphDiff): PixelScreen[] {
+  return (d.pixels?.screens ?? []).filter((s) => s.status === 'different' || s.status === 'resized');
 }
 
 // ---------- markdown ----------
@@ -388,6 +410,14 @@ const md = (s: string): string => s.replace(/[|\\`*_[\]<>]/g, (c) => `\\${c}`);
 const code = (s: string): string => `\`${s.replace(/`/g, "'")}\``;
 const signed = (n: number): string => (n > 0 ? `+${n}` : `${n}`);
 const opt = (v: string | number | null): string => (v === null || v === '' ? '—' : String(v));
+
+/** Failures with the states audited per theme, e.g. `0 (audited light 25/45)`. */
+function contrastCell(h: SnapshotHead): string | null {
+  if (h.contrastFailures === null) return null;
+  const c = h.contrastCoverage;
+  if (!c) return String(h.contrastFailures);
+  return `${h.contrastFailures} (audited ${Object.entries(c.themes).map(([t, v]) => `${md(t)} ${v.audited}/${c.states}`).join(', ') || 'none'})`;
+}
 
 export function diffMarkdown(d: GraphDiff, title = `Release diff: ${d.target} ${d.role} ${d.viewport}`): string {
   const max = d.config.maxListed;
@@ -409,7 +439,7 @@ export function diffMarkdown(d: GraphDiff, title = `Release diff: ${d.target} ${
     row('mean complexity score', d.old.meanScore, d.new.meanScore),
     row('heavy screens', d.old.heavyScreens, d.new.heavyScreens),
     row('dead ends', d.old.deadEnds, d.new.deadEnds),
-    row('contrast failures', d.old.contrastFailures, d.new.contrastFailures),
+    row('contrast failures', contrastCell(d.old), contrastCell(d.new)),
     '',
   );
 
@@ -456,6 +486,35 @@ export function diffMarkdown(d: GraphDiff, title = `Release diff: ${d.target} ${
   list('Actions that now lead elsewhere', d.edgesRetargeted.map((e) => `${eb(e)} (${e.oldTo ?? 'nowhere'} → ${e.to ?? 'nowhere'})`));
   list('New dead ends', d.deadEndsAdded.map(screen));
   list('Dead ends gone', d.deadEndsRemoved.map(screen));
+  pixelsMarkdown(d, L, table, screen);
   if (isEmpty(d)) L.push('No changes.', '');
   return L.join('\n');
+}
+
+/** The "Looks different" section: pixel change from the stored screenshots. Report only, never a gate. */
+function pixelsMarkdown(
+  d: GraphDiff,
+  L: string[],
+  table: (h: string, cols: string[], rows: string[][]) => void,
+  screen: (s: { route: string; title: string }) => string,
+): void {
+  const p = d.pixels;
+  if (!p) return;
+  const scope = p.scope === 'all' ? 'every screen in both snapshots' : 'the screens listed as more complex or simpler';
+  if (p.notComparable) {
+    L.push(`### Looks different`, '', `Screenshots not comparable: ${md(p.notComparable)}. No screen is counted as changed.`, '');
+    return;
+  }
+  const diff = looksDifferent(d);
+  const rest = p.screens.filter((s) => s.status === 'not-comparable' || s.status === 'no-image');
+  const same = p.screens.filter((s) => s.status === 'same').length;
+  if (!p.screens.length) {
+    L.push(`Looks different: no screens to compare (${scope}).`, '');
+    return;
+  }
+  const cell = (s: PixelScreen): string => (s.status === 'resized' ? `resized (${md(s.note ?? '')})` : `${s.percent}% (${s.changedPixels} px)`);
+  table('Looks different', ['screen', 'changed pixels', 'diff image'], diff.map((s) => [screen(s), cell(s), s.diffImage ? code(s.diffImage) : '—']));
+  if (diff.length || rest.length) L.push(`Pixels compared on ${scope}: ${diff.length} look different, ${same} the same. Not in the score and not a gate.`, '');
+  else L.push(`Looks different: none (${same} compared on ${scope}).`, '');
+  table('Screenshots not compared', ['screen', 'why'], rest.map((s) => [screen(s), md(s.note ?? s.status)]));
 }
