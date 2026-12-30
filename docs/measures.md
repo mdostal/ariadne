@@ -92,9 +92,14 @@ A flow is configured in `measure.flows` and resolved against the graph:
 - `goal` (StateMatch): the shortest path (fewest edges) from `start` (default: the depth-0
   state), passing through each `via` in order. Or
 - `steps`: edge-label regexes followed in order from `start`.
-- `finalAction` (optional): a regex for an edge on the last state that completes the flow but is
-  never pressed (for example "Get started" or "Publish"). It counts as a step and shows as
-  `(not pressed)`.
+- `finalAction` (optional): a regex for the control on the last state that completes the flow but
+  is never pressed (for example "Get started" or "Publish"). It counts as a step and shows as
+  `(not pressed)`. It matches the click label (`click button "Publish"`) or the control's
+  accessible name, the same way the result probe matches it. An edge for it is used when the crawl
+  recorded one; otherwise a visible, enabled control the state lists is enough. With `goal`, a goal
+  state that has the control is preferred over a nearer one without it. When nothing matches, the
+  reason names the regex, the state and its route, and the controls the state lists (or says the
+  match is disabled or hidden).
 
 A StateMatch is `{ id?, route?, title?, heading?, dialog? }`. The regexes are case-insensitive,
 `id` is exact, and `dialog: ""` means "no dialog open". Paths use edges with a known target:
@@ -121,7 +126,7 @@ are steps 10, clicks 10, typingFields 8, screens 6 and, for flows with a result 
 Some results change neither the route nor the page's structure: a button that starts a camera
 preview, a mic meter, an echo test, "Run full check", an "Install" link that jumps to `#quickstart`,
 a toast, a status line in an `aria-live` region. The crawl records no edge for such a press, so a
-`goal.route` flow cannot see it and `finalAction` is reported "not found". A **result goal** says
+`goal.route` flow can count the press but cannot see what it did. A **result goal** says
 what "done" looks like instead, and Ariadne presses the final action to check it:
 
 ```json

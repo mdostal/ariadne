@@ -146,10 +146,12 @@ test('digest, route-only flows: measured from the graph exactly as before, statu
   assert.equal(m.steps, 1);
   assert.equal(m.resultStatus, 'route-only');
   assert.equal(m.result, null);
-  // The old finalAction rule is untouched: no edge for the press, so the flow is not found.
+  // Without a result goal, finalAction is the never-pressed last step. No edge for the press, but
+  // the state lists the control, so the flow is found (PANT-4395) and nothing is probed.
   const old = measureFlow(g, before, cfg([before]), undefined, file([]));
-  assert.equal(old.found, false);
-  assert.equal(old.reason, 'final action /start preview/ not found on state cam');
+  assert.equal(old.found, true);
+  assert.equal(old.steps, 2);
+  assert.deepEqual(old.path[1], { from: 'cam', to: null, label: 'click button "Start preview"', type: 'click', activated: false });
   assert.equal(old.resultStatus, 'route-only');
   // No result goal anywhere: the markdown has no result lines at all.
   const md = measuresMarkdown(measure(g, cfg([route, before])));
