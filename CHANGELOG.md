@@ -187,6 +187,11 @@ start as written, both typechecks, the whole unit suite, the site build and its 
 
 ### Fixed
 
+- **Result goals after a session-limit stop** (PANT-4393): a crawl the session limit or the chunk state cap
+  ended (`interrupted`, resumable) reported every `goal.result` flow `not-probed`, and the kit's `pass.sh`
+  always passes `--session-limit`. The probe now runs on the graph that session left; only a stop request, a
+  refusal or an error skip it, and the crawl log says why.
+
 - `ariadne --help`, `-h` and `ariadne help` print the usage on stdout and exit 0 (they exited 2).
   `ariadne <command> --help` and `ariadne help <command>` print that command's usage; they were an
   "Unknown option '--help'" error.
