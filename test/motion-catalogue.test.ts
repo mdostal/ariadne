@@ -319,7 +319,16 @@ test('motion-catalogue-pin: the pin names one commit of the public repo, and nei
 });
 
 /** The script as a spawned process, with ARIADNE_HOME set; `script` may be a copy beside another pin. */
-const runScript = (home: string, args: string[] = [], script = SCRIPT) => spawnSync('bash', [script, ...args], { env: { ...process.env, ARIADNE_HOME: home }, encoding: 'utf8' });
+const runScript = (home: string, args: string[] = [], script = SCRIPT, env: Record<string, string> = {}) => spawnSync('bash', [script, ...args], { env: { ...process.env, ARIADNE_HOME: home, ...env }, encoding: 'utf8' });
+/** The script in a copy of the repo whose pin is `p`. */
+function besidePin(p: Record<string, string>): string {
+  const repo = tmp();
+  mkdirSync(join(repo, 'scripts'));
+  mkdirSync(join(repo, 'configs'));
+  copyFileSync(SCRIPT, join(repo, 'scripts', 'motion-catalogue.sh'));
+  writeFileSync(join(repo, 'configs', 'motion-catalogue.json'), JSON.stringify(p));
+  return join(repo, 'scripts', 'motion-catalogue.sh');
+}
 
 test('motion-catalogue-pin: --print echoes <ARIADNE_HOME>/deps/motion-catalogue/<commit>; a fetched folder holds the pinned files at the pinned HEAD', (t) => {
   const home = tmp();
@@ -372,6 +381,31 @@ test('motion-catalogue-pin: the script refuses a pin that is not 40 hex characte
   assert.match(r2.stderr, /is not a git checkout/);
 });
 
+test('motion-catalogue-pin: the script refuses a repo that is not https:// or file://, a bad tag name, and a path that leaves the repo, before fetching', () => {
+  const pin = JSON.parse(readFileSync(PIN_FILE, 'utf8'));
+  const refused = (p: Record<string, string>, message: RegExp) => {
+    const home = tmp();
+    const r = runScript(home, [], besidePin({ ...pin, ...p }));
+    assert.equal(r.status, 2, JSON.stringify(p));
+    assert.match(r.stderr, message, JSON.stringify(p));
+    assert.ok(!existsSync(join(home, 'deps')), 'nothing is created');
+  };
+  for (const repo of ['', 'ssh://github.com/mdostal/dostal-tools', 'git@github.com:mdostal/dostal-tools', 'http://github.com/mdostal/dostal-tools',
+    'ext::sh -c touch% x', '--upload-pack=touch x', ' https://github.com/mdostal/dostal-tools']) {
+    refused({ repo }, /configs\/motion-catalogue\.json: repo must be an https:\/\/ or file:\/\/ URL/);
+  }
+  for (const tag of ['', 'a..b', 'v1^{}', 'v1~1', 'a b', 'x\\y', 'v1.lock', 'v1/']) {
+    refused({ tag }, /configs\/motion-catalogue\.json: tag must be a valid tag name/);
+  }
+  for (const key of ['catalogue', 'budget']) {
+    for (const path of ['/etc/passwd', '../LICENSE', 'motion-kit/../../x', '..', 'motion-kit//budget.json', 'motion-kit/budget.json/', 'motion-kit/*.json', '!x', 'a b', '']) {
+      refused({ [key]: path }, new RegExp(`configs/motion-catalogue\\.json: ${key} must be a relative path in the repo`));
+    }
+  }
+  // git may use only those two transports, whatever the user's git config allows.
+  assert.match(readFileSync(SCRIPT, 'utf8'), /^export GIT_ALLOW_PROTOCOL=https:file$/m);
+});
+
 // Without the network: the remote is a bare clone of this host's fetched copy, with the tag made here.
 const FETCHED = homePath('deps', 'motion-catalogue', COMMIT);
 test('motion-catalogue-pin: the script fetches the pinned commit once, checks that the tag peels to it, and leaves nothing when a fetch fails', { skip: !existsSync(FETCHED) && `no fetched copy at ${FETCHED}: run scripts/env.sh scripts/motion-catalogue.sh` }, () => {
@@ -386,15 +420,6 @@ test('motion-catalogue-pin: the script fetches the pinned commit once, checks th
   // An annotated tag, so the script has to peel it (^{}) to reach the commit.
   git('-C', remote, 'tag', '-a', 'motion-catalogue-v1', '-m', 'v1', COMMIT);
   const pin = JSON.parse(readFileSync(PIN_FILE, 'utf8'));
-  /** The script in a copy of the repo whose pin is `p`. */
-  const besidePin = (p: Record<string, string>) => {
-    const repo = tmp();
-    mkdirSync(join(repo, 'scripts'));
-    mkdirSync(join(repo, 'configs'));
-    copyFileSync(SCRIPT, join(repo, 'scripts', 'motion-catalogue.sh'));
-    writeFileSync(join(repo, 'configs', 'motion-catalogue.json'), JSON.stringify(p));
-    return join(repo, 'scripts', 'motion-catalogue.sh');
-  };
   const script = besidePin({ ...pin, repo: `file://${remote}` });
 
   // First run: fetches the pinned commit and the three paths into <ARIADNE_HOME>/deps/motion-catalogue/<commit>.
@@ -404,6 +429,11 @@ test('motion-catalogue-pin: the script fetches the pinned commit once, checks th
   assert.equal(r1.status, 0, r1.stderr);
   assert.ok(r1.stdout.includes(`fetched at ${COMMIT}`) && r1.stdout.endsWith(`${dir}\n`), r1.stdout);
   for (const f of [pin.catalogue, pin.budget, 'LICENSE']) assert.ok(existsSync(join(dir, f)), f);
+  // Only those three files are checked out: the sparse patterns are the pin's own paths, plus LICENSE.
+  assert.deepEqual(readdirSync(dir).sort(), ['.git', 'LICENSE', 'motion-kit']);
+  assert.deepEqual(readdirSync(join(dir, 'motion-kit')).sort(), ['budget.json', 'catalogue']);
+  assert.deepEqual(readdirSync(join(dir, 'motion-kit', 'catalogue')), ['dist']);
+  assert.deepEqual(readdirSync(join(dir, 'motion-kit', 'catalogue', 'dist')), ['catalogue.json']);
   assert.equal(spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), COMMIT);
   assert.deepEqual(readdirSync(dirname(dir)), [COMMIT], 'no .fetch-* folder is left');
   // Second run: re-checks HEAD and the tag, and does not fetch again.

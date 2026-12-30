@@ -4,12 +4,16 @@
 #   scripts/env.sh scripts/motion-catalogue.sh      fetch <ARIADNE_HOME>/deps/motion-catalogue/<commit> once
 #   scripts/motion-catalogue.sh --print             print that directory and exit
 #
-# The repo is public (MIT): no credentials are needed. Only motion-kit/catalogue/, motion-kit/budget.json and
-# LICENSE are checked out, from a shallow fetch of the pinned commit. A finished directory is re-checked (HEAD
-# must be the pin) and not fetched again. When the remote answers, the tag must peel (^{}) to the pinned commit;
+# The repo is public (MIT): no credentials are needed. Only the pin's `catalogue` and `budget` files and LICENSE
+# are checked out, from a shallow fetch of the pinned commit. A finished directory is re-checked (HEAD must be the
+# pin) and not fetched again. When the remote answers, the tag must peel (^{}) to the pinned commit;
 # when it does not answer, the script warns and relies on the HEAD check. The tests read the vendored copy in
 # test/fixtures/motion-catalogue/ and compare it with this directory when it is there. To bump the pin, change
 # `tag` and `commit`, run this script, and copy the two files into the fixtures (docs/reference.md).
+#
+# The pin is checked before anything is fetched (exit 2): `repo` must be an https:// or file:// URL (git may use
+# only those two transports here: GIT_ALLOW_PROTOCOL), `tag` must be a valid tag name (git check-ref-format), the
+# two paths must be relative, without `..`, and made of letters, digits, `.`, `_`, `-` and `/` only.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pin="$here/configs/motion-catalogue.json"
@@ -17,7 +21,19 @@ read_key() { node -e "process.stdout.write(String(JSON.parse(require('fs').readF
 repo="$(read_key repo)"
 tag="$(read_key tag)"
 commit="$(read_key commit)"
-[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "configs/motion-catalogue.json: commit must be a full 40-hex commit SHA, not \"$commit\"" >&2; exit 2; }
+catalogue="$(read_key catalogue)"
+budget="$(read_key budget)"
+bad_pin() { echo "configs/motion-catalogue.json: $1" >&2; exit 2; }
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || bad_pin "commit must be a full 40-hex commit SHA, not \"$commit\""
+[[ "$repo" =~ ^(https|file):// ]] || bad_pin "repo must be an https:// or file:// URL, not \"$repo\""
+git check-ref-format "refs/tags/$tag" || bad_pin "tag must be a valid tag name (git check-ref-format), not \"$tag\""
+for key in catalogue budget; do
+  f="${!key}"
+  [[ "$f" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ && "$f" != *..* ]] \
+    || bad_pin "$key must be a relative path in the repo, without \"..\" (letters, digits, . _ - /), not \"$f\""
+done
+# Only https (the pin) and file (the offline test) whatever the user's git config allows (protocol.allow).
+export GIT_ALLOW_PROTOCOL=https:file
 home="${ARIADNE_HOME:-$HOME/.ariadne}"
 dir="$home/deps/motion-catalogue/$commit"
 if [[ "${1:-}" == "--print" ]]; then echo "$dir"; exit 0; fi
@@ -30,7 +46,7 @@ check_head() {
 }
 check_tag() {
   local out peeled
-  if ! out="$(git ls-remote --tags "$repo" "refs/tags/$tag" "refs/tags/$tag^{}" 2>/dev/null)"; then
+  if ! out="$(git ls-remote --tags -- "$repo" "refs/tags/$tag" "refs/tags/$tag^{}" 2>/dev/null)"; then
     echo "warning: $repo did not answer; tag $tag not checked (HEAD is the pinned commit)" >&2
     return 0
   fi
@@ -53,12 +69,12 @@ mkdir -p "$(dirname "$dir")"
 work="$(mktemp -d "$(dirname "$dir")/.fetch-XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 git -C "$work" init --quiet
-git -C "$work" remote add origin "$repo"
-git -C "$work" sparse-checkout set --no-cone /motion-kit/catalogue/ /motion-kit/budget.json /LICENSE
-git -C "$work" fetch --quiet --depth 1 origin "$commit"
+git -C "$work" remote add -- origin "$repo"
+git -C "$work" sparse-checkout set --no-cone -- "/$catalogue" "/$budget" /LICENSE
+git -C "$work" fetch --quiet --depth 1 -- origin "$commit"
 git -C "$work" -c advice.detachedHead=false checkout --quiet --detach FETCH_HEAD
 check_head "$work"
-for f in "$(read_key catalogue)" "$(read_key budget)" LICENSE; do
+for f in "$catalogue" "$budget" LICENSE; do
   [[ -f "$work/$f" ]] || { echo "$repo at $commit has no $f" >&2; exit 1; }
 done
 check_tag
