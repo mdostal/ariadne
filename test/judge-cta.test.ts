@@ -157,6 +157,36 @@ test('The tool\'s fallback note is kept', () => {
   assert.equal('note' in ctaPart(RESULT_CTA, demo(), null), false);
 });
 
+/** A RESULT_CTA whose flagged screen ("home") is changed by `screen`, and the result by `more`. */
+const withHome = (screen: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+  ({ ...RESULT_CTA, ...more, screens: [RESULT_CTA.screens[0], { ...RESULT_CTA.screens[1], ...screen }] });
+const FINDING = RESULT_CTA.screens[1].findings[0];
+
+/** Broken CTA tool output: each is refused (the part is then failed), never coerced into a name, hint or list. */
+const BROKEN: [string, unknown, RegExp][] = [
+  ['a finding name that is not a string', withHome({ findings: [{ ...FINDING, name: 41 }] }), /screen 2 finding 1 needs a string name and hint/],
+  ['a finding without a name', withHome({ findings: [{ ...FINDING, name: undefined }] }), /screen 2 finding 1 needs a string name and hint/],
+  ['a hint that is not a string', withHome({ findings: [{ ...FINDING, hint: { text: 'x' } }] }), /screen 2 finding 1 needs a string name and hint/],
+  ['a finding without a hint', withHome({ findings: [{ ...FINDING, hint: undefined }] }), /screen 2 finding 1 needs a string name and hint/],
+  ['a finding that is not an object', withHome({ findings: [FINDING, 'Learn more'] }), /screen 2 finding 2 needs a string name and hint/],
+  ['findings that is not a list', withHome({ findings: { 0: FINDING } }), /screen 2 findings is not a list/],
+  ['a screen without findings', withHome({ findings: undefined }), /screen 2 findings is not a list/],
+  ['a screen that is not an object', { ...RESULT_CTA, screens: [null] }, /screen 1 is not an object/],
+  ['a screen id that is not a string', withHome({ id: 7 }), /screen 2 has no string id/],
+  ['a route that is not a string', withHome({ route: ['/'] }), /screen 2 route is not a string/],
+  ['notes that are not strings', withHome({}, { notes: [{ text: 'n' }] }), /notes is not a list of strings/],
+  ['a tool_version that is not a string', withHome({}, { tool_version: 1.1 }), /tool_version is not a string/],
+];
+
+test('Broken tool output is refused, not coerced', () => {
+  for (const [what, result, why] of BROKEN) {
+    assert.throws(() => ctaPart(result, demo(), null), (e: Error) => e instanceof JudgeRefused && /^CTA result is broken: /.test(e.message) && why.test(e.message), what);
+  }
+  // Absent route, notes and tool_version are fine.
+  const bare = { ...withHome({ route: undefined }), notes: undefined, tool_version: undefined };
+  assert.deepEqual(ctaPart(bare, demo(), null), { status: 'checked', screens: [{ state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 'fake hint for Learn more' }] }] });
+});
+
 // ---------- privacy ----------
 
 test('Paths lose query strings and fragments', () => {
@@ -325,6 +355,7 @@ const OUTCOMES: { outcome: string; mode: Parameters<typeof ctaTool>[0]; status: 
   { outcome: 'prints text that is not JSON', mode: { stdout: 'hello, not json' }, status: 'failed', reason: /not JSON/ },
   { outcome: 'prints a result of another kind', mode: { result: { ...RESULT_CTA, kind: 'dostal-other-result' } }, status: 'failed', reason: /dostal-cta-result.*kind dostal-other-result/ },
   { outcome: 'prints a result of another schema', mode: { result: { ...RESULT_CTA, schema: 2 } }, status: 'failed', reason: /schema 1.*schema 2/ },
+  ...BROKEN.map(([what, result, why]) => ({ outcome: `prints a broken result: ${what}`, mode: { result }, status: 'failed' as const, reason: new RegExp(`^CTA result is broken: ${why.source}$`) })),
 ];
 
 for (const o of OUTCOMES) {

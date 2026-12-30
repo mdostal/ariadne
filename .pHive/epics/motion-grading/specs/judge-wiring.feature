@@ -231,6 +231,13 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
       | runs past its time limit                   | failed  | with a reason                            |
       | prints text that is not JSON               | failed  | with a reason                            |
       | prints a result of another kind or schema  | failed  | with a reason naming the kind or schema  |
+      | prints a broken result                     | failed  | with a reason naming the broken field    |
+
+  Scenario: Broken tool output is refused, not coerced
+    Given a CTA result with a finding whose name or hint is missing or not a string, a finding that is not an object, findings that are not a list or missing, a screen that is not an object, a screen id or route that is not a string, notes that are not strings, or a tool_version that is not a string
+    When the cta part is built
+    Then it is refused with a reason that names the field, never its value
+    And through ariadne judge the cta part is "failed" with that reason and judge exits 0
 
   Scenario: A failure reason is short and private
     Given the CTA tool exits 1 with stderr holding an absolute path and an e-mail address

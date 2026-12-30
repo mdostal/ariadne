@@ -26,13 +26,14 @@ the CLI or the snapshot format; the change is listed here.
   characters). Any tool failure is recorded in the part and leaves the exit code at 0; `--no-cta` skips it. `ariadne
   summarize` adds "Calls to action (suggestions)" after the motion options and cites `measures.json`'s primary-action
   counts (PANT-3229) rather than measuring them again, printing their routes by the J1 path rule. Older files without
-  `cta` are still read; a `cta` part of another shape is refused. J1 privacy: a path (cta and motion) is scrubbed per
-  segment, e-mail addresses and the sign-in address are redacted in any letter case and with the @ in any encoded form
-  (`%40`, `%2540`, `&#64;`, `&#x40;`, `&commat;`, fullwidth), which the writer's check and `findings-format.ts` know
-  too, a spawned tool gets only an allow-list of the environment (no `CLERK_SECRET_KEY`, `GITHUB_TOKEN` or other
-  secret), and a tool's failure `reason` keeps only the error's own line with every path cut to its last part. The
-  pin's script paths must be non-empty, relative paths in `/` form. Hints quote page text, from which Ariadne removes
-  only e-mail addresses and the sign-in address (docs/judge.md).
+  `cta` are still read; a `cta` part of another shape (a status other than checked, skipped or failed, a text field
+  that is not a string) is refused, and broken CTA output fails the part instead of being coerced. J1 privacy: a path
+  (cta and motion) is scrubbed per segment, e-mail addresses and the sign-in address are redacted in any letter case
+  and with the @ in any encoded form (`%40`, `%2540`, `&#64;`, `&#x40;`, `&commat;`, fullwidth), which the writer's
+  check and `findings-format.ts` know too, a spawned tool gets only an allow-list of the environment (no
+  `CLERK_SECRET_KEY`, `GITHUB_TOKEN` or other secret), and a tool's failure `reason` keeps only the error's own line
+  with every path cut to its last part. The pin's script paths must be non-empty, relative paths in `/` form. Hints
+  quote page text, from which Ariadne removes only e-mail addresses and the sign-in address (docs/judge.md).
 - **Edges not recorded** (PANT-4394): an explored state with no edge of any kind that still links to
   another page of the app (another path or query, or another hash route `#/...`), or that sits in a crawl
   which logged unreachable states, is no longer called a dead end. Its edges were lost, not missing.

@@ -94,6 +94,8 @@ export interface MeasuresLike {
 
 export class JudgeRefused extends Error {}
 
+const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
 /** EMAIL_PATTERN, every match: its @ may be in any form of AT_SIGN (%40, %2540, &#64;, &#x40;, &commat;, fullwidth). */
 const EMAIL_GLOBAL = new RegExp(EMAIL_PATTERN.source, 'gi');
 
@@ -197,23 +199,35 @@ export function motionPart(audit: MotionAuditLike, g: Graph, address: string | n
 /**
  * The cta part from a dostal-cta-result (schema 1) over this graph. Mapped, not passed through: each screen becomes
  * { state (the screen id), path (the graph's route for that state, else the tool's, without query or fragment),
- * actions: [ { name, hint } ] }, and screens with nothing flagged are left out. Refuses another kind or schema.
+ * actions: [ { name, hint } ] }, and screens with nothing flagged are left out. Refuses another kind or schema, and
+ * broken output (a screen without a string id or a findings list, a finding without a string name and hint, notes or
+ * tool_version of another type): nothing is coerced.
  */
 export function ctaPart(result: unknown, g: Graph, address: string | null): CtaPart {
   const r = (result && typeof result === 'object' ? result : {}) as { kind?: unknown; schema?: unknown; tool_version?: unknown; screens?: unknown; notes?: unknown };
   if (r.kind !== CTA_KIND || r.schema !== 1 || !Array.isArray(r.screens)) {
     throw new JudgeRefused(`CTA result is not ${CTA_KIND} schema 1 (kind ${scrub(r.kind, address, 40) || 'none'}, schema ${scrub(r.schema, address, 10) || 'none'})`);
   }
+  // Broken output is refused, never coerced (the part is then failed): the message names the field, not its value.
+  const broken = (what: string) => new JudgeRefused(`CTA result is broken: ${what}`);
+  if (r.tool_version !== undefined && typeof r.tool_version !== 'string') throw broken('tool_version is not a string');
+  if (r.notes !== undefined && !(Array.isArray(r.notes) && r.notes.every((n) => typeof n === 'string'))) throw broken('notes is not a list of strings');
   const routeOf = new Map(g.states.map((s) => [s.id, s.route]));
-  const screens = (r.screens as { id?: unknown; route?: unknown; findings?: unknown }[]).flatMap((s) => {
-    const id = String(s?.id ?? '');
-    const actions = (Array.isArray(s?.findings) ? s.findings as { name?: unknown; hint?: unknown }[] : [])
-      .map((f) => ({ name: scrub(f?.name, address), hint: scrub(f?.hint, address, CTA_HINT_MAX) }));
+  const screens = (r.screens as unknown[]).flatMap((s, i) => {
+    const at = `screen ${i + 1}`;
+    if (!isObject(s)) throw broken(`${at} is not an object`);
+    if (typeof s.id !== 'string') throw broken(`${at} has no string id`);
+    if (s.route !== undefined && s.route !== null && typeof s.route !== 'string') throw broken(`${at} route is not a string`);
+    if (!Array.isArray(s.findings)) throw broken(`${at} findings is not a list`);
+    const actions = s.findings.map((f: unknown, j: number) => {
+      if (!isObject(f) || typeof f.name !== 'string' || typeof f.hint !== 'string') throw broken(`${at} finding ${j + 1} needs a string name and hint`);
+      return { name: scrub(f.name, address), hint: scrub(f.hint, address, CTA_HINT_MAX) };
+    });
     if (!actions.length) return [];
-    const route = routeOf.get(id) ?? (typeof s.route === 'string' ? s.route : '/');
-    return [{ state: scrub(id, address, 120), path: scrubPath(route, address), actions }];
+    const route = routeOf.get(s.id) ?? (typeof s.route === 'string' ? s.route : '/');
+    return [{ state: scrub(s.id, address, 120), path: scrubPath(route, address), actions }];
   });
-  const notes = (Array.isArray(r.notes) ? r.notes : []).filter((n) => typeof n === 'string' && n.trim());
+  const notes = ((r.notes ?? []) as string[]).filter((n) => n.trim());
   return {
     status: 'checked',
     ...(typeof r.tool_version === 'string' ? { tool_version: scrub(r.tool_version, null, 20) } : {}),
@@ -251,7 +265,6 @@ export function judgeJson(f: ToolsJudgeFile, address: string | null): string {
   return text;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 const PART_STATUSES: readonly unknown[] = ['checked', 'skipped', 'failed'] satisfies PartStatus[];
 const stringOrAbsent = (v: unknown) => v === undefined || typeof v === 'string';
