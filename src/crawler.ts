@@ -478,9 +478,14 @@ function hashOf(url: string): string {
   return i < 0 ? '' : url.slice(i);
 }
 
-function stripHash(url: string): string {
+/**
+ * The URL without a plain anchor (#pricing). A hash route (#/talk) is kept: in a hash-routed app the
+ * fragment is the route, and signature.ts counts it too (PANT-4392).
+ */
+export function stripHash(url: string): string {
   const i = url.indexOf('#');
-  return i < 0 ? url : url.slice(0, i);
+  if (i < 0) return url;
+  return url.startsWith('#/', i) ? url : url.slice(0, i);
 }
 
 export function actionLabel(a: ActionRef, c?: Pick<Control, 'role' | 'name'>): string {
