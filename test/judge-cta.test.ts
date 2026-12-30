@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judgeCommand, type JudgeDeps } from '../src/judge/cli.ts';
 import { runCta, toolMessage } from '../src/judge/dostal-tools.ts';
-import { ctaPart, failReason, JUDGE_FILE, judgeJson, judgeMarkdown, JudgeRefused, parseJudge, type CtaPart, type ToolsJudgeFile } from '../src/judge/tools-judge.ts';
+import { ctaPart, ctaWritable, failReason, JUDGE_FILE, judgeJson, judgeMarkdown, JudgeRefused, parseJudge, type CtaPart, type ToolsJudgeFile } from '../src/judge/tools-judge.ts';
 import { readJudgeBeside, readMeasuresBeside } from '../src/judge/read.ts';
 import type { CrawlSetManifest } from '../src/crawl/crawl-set-types.ts';
 import { summaryMarkdown } from '../src/summary.ts';
@@ -187,6 +187,14 @@ test('Broken tool output is refused, not coerced', () => {
   assert.deepEqual(ctaPart(bare, demo(), null), { status: 'checked', screens: [{ state: 'home', path: '/', actions: [{ name: 'Learn more', hint: 'fake hint for Learn more' }] }] });
 });
 
+test('A path in the tool\'s note is cut to its last part, as in a failure reason', () => {
+  const run = join(tmpdir(), 'runs', 'acme-corp-20261230T000000Z');
+  const checkout = join(tmpdir(), 'deps', 'dostal-tools-internal');
+  const notes = [`read ${join(run, 'graph.json')} and ${join(checkout, 'scripts', 'ui', 'cta_words.json')}`, `wrote nothing to ${join(homedir(), 'acme-corp', 'x.json')}`];
+  const p = ctaPart({ ...RESULT_CTA, notes }, demo(), null, [run, checkout]);
+  assert.equal(p.note, 'read graph.json and cta_words.json wrote nothing to x.json');
+});
+
 // ---------- privacy ----------
 
 test('Paths lose query strings and fragments', () => {
@@ -263,18 +271,52 @@ test('Hints are cut at 600 characters and names at 300', () => {
   assert.match(readFileSync(join(REPO, 'docs', 'judge.md'), 'utf8'), /600 characters/);
 });
 
-test('Text the scrub cannot clean refuses the file', async () => {
+test('Text the scrub cannot clean in a part other than cta refuses the file', async () => {
   const tool = ctaTool();
   const set = twoMembers();
-  const finding = { ...RESULT_CTA.screens[1].findings[0], hint: 'Paste Bearer abcdefghijklmnopqrstuvwxyz0123 here.' };
-  tool.setMode({ result: { ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], findings: [finding] }] } });
+  const leaky = { ...RESULT, sites: [{ ...RESULT.sites[0], items: [{ ...RESULT.sites[0].items[1], evidence: 'Paste Bearer abcdefghijklmnopqrstuvwxyz0123 here.' }] }] };
   try {
-    assert.equal(await judgeCommand([set.setDir], deps(tool)), 1);
+    assert.equal(await judgeCommand([set.setDir], deps(tool, { runCompliance: () => leaky })), 1);
     for (const d of set.dirs) assert.equal(existsSync(join(d, JUDGE_FILE)), false);
   } finally {
     rmSync(dirname(set.root), { recursive: true, force: true });
     rmSync(tool.dir, { recursive: true, force: true });
   }
+});
+
+// The CTA check never fails judge: what the scrub cannot clean in the cta part fails that part only.
+const UNCLEAN: { what: string; mode: Parameters<typeof ctaTool>[0]; reason: string }[] = [
+  { what: 'a hint holding a bearer credential', mode: { result: withHome({ findings: [{ ...FINDING, hint: 'Paste Bearer abcdefghijklmnopqrstuvwxyz0123 here.' }] }) }, reason: 'hint text could not be cleaned' },
+  { what: 'a name holding an API key', mode: { result: withHome({ findings: [{ ...FINDING, name: 'Use sk-ant-abcdefghijklmnop' }] }) }, reason: 'name text could not be cleaned' },
+  { what: 'a route holding a JWT', mode: { result: withHome({ id: 'gone', route: '/t/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N' }) }, reason: 'path text could not be cleaned' },
+  { what: 'a note holding a credential value', mode: { result: withHome({}, { notes: ['password=hunter2hunter2'] }) }, reason: 'note text could not be cleaned' },
+  { what: 'a failure reason holding an authorization header', mode: { exit: 1, stderr: 'cta_check: sent Authorization: Bearer abcdefghijklmnop' }, reason: 'reason text could not be cleaned' },
+];
+
+for (const u of UNCLEAN) {
+  test(`Text the scrub cannot clean in the cta part fails only that part, and judge exits 0: ${u.what}`, async () => {
+    const tool = ctaTool(u.mode);
+    const set = twoMembers();
+    try {
+      assert.equal(await judgeCommand([set.setDir], deps(tool)), 0);
+      for (const d of set.dirs) {
+        const j = readJudge(d);
+        assert.deepEqual(j.cta, { status: 'failed', reason: u.reason });
+        assert.equal(j.compliance.status, 'checked');
+        assert.equal(j.motion.status, 'checked');
+        assert.equal(j.motion.ranked![0].transition, 'hold-to-confirm', 'the rest of the file is kept');
+      }
+    } finally {
+      rmSync(dirname(set.root), { recursive: true, force: true });
+      rmSync(tool.dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('ctaWritable keeps a clean part as it is', () => {
+  const p = ctaPart(RESULT_CTA, demo(), null);
+  assert.equal(ctaWritable(p, null), p);
+  assert.deepEqual(ctaWritable({ status: 'skipped', reason: '--no-cta' }, null), { status: 'skipped', reason: '--no-cta' });
 });
 
 // ---------- --primary from contrast.json ----------

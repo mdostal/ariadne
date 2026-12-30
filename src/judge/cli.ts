@@ -6,10 +6,10 @@
 // - motion: @dostal/motion-transitions detectors over each member's stored graph (no browser, no network).
 // - cta: dostal-tools' CTA check in graph mode on each member's own graph.json (no browser, no network, never a
 //   URL), with --primary built from that member's contrast.json when it has UI-law samples. Any failure of the tool
-//   is recorded in the part; it never fails the command.
+//   is recorded in the part, and so is cta text the scrub cannot clean (ctaWritable); it never fails the command.
 // All three come from the pinned dostal-tools checkout (configs/dostal-tools.json); nothing is copied into Ariadne.
 // A missing checkout skips the part with its reason. Exit 0 when every member was written; 1 when one was refused
-// (nothing written); 2 on a usage error.
+// (secret-shaped text left in a part other than cta; nothing written); 2 on a usage error.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -21,7 +21,7 @@ import { membersOf } from '../quality/cli.ts';
 import { primaryEntries, primaryThreshold, withPrimaryFile } from './cta-primary.ts';
 import { DostalToolsError, findCheckout, loadMotion, readPin, runCompliance, runCta, ToolUnavailable, type Checkout } from './dostal-tools.ts';
 import { readJsonBeside, readMeasuresBeside } from './read.ts';
-import { compliancePart, ctaPart, failReason, JUDGE_FILE, JUDGE_KIND, judgeJson, JudgeRefused, motionPart, type CompliancePart, type CtaPart, type MotionPart, type ToolsJudgeFile } from './tools-judge.ts';
+import { compliancePart, ctaPart, ctaWritable, failReason, JUDGE_FILE, JUDGE_KIND, judgeJson, JudgeRefused, motionPart, type CompliancePart, type CtaPart, type MotionPart, type ToolsJudgeFile } from './tools-judge.ts';
 import { JUDGE_USAGE } from './usage.ts';
 
 export { JUDGE_USAGE };
@@ -37,12 +37,13 @@ export interface JudgeDeps {
 /**
  * The cta part for one member: the tool on its graph.json, with a --primary file from its contrast.json (threshold
  * from its measures.json) while it runs. Exit 3 skips the part; every other failure is "failed" with a short,
- * scrubbed reason. Only the writer's own refusal (judgeJson, later) can stop the command.
+ * scrubbed reason. The part never stops the command: the caller passes it through ctaWritable, so text the scrub cannot
+ * clean fails the part, not the file.
  */
 function ctaFor(run: typeof runCta, c: Checkout, runDir: string, g: Graph, address: string | null): CtaPart {
   try {
     const entries = primaryEntries(readJsonBeside(runDir, 'contrast.json'), primaryThreshold(readMeasuresBeside(runDir)));
-    return withPrimaryFile(entries, (primary) => ctaPart(run(c, join(runDir, 'graph.json'), primary), g, address));
+    return withPrimaryFile(entries, (primary) => ctaPart(run(c, join(runDir, 'graph.json'), primary), g, address, [runDir, c.dir]));
   } catch (e) {
     if (e instanceof ToolUnavailable) return { status: 'skipped', reason: 'browser unavailable' };
     return { status: 'failed', reason: failReason((e as Error)?.message ?? String(e), address, [runDir, c.dir]) };
@@ -173,7 +174,7 @@ export async function judgeCommand(argv: string[], deps: JudgeDeps = {}): Promis
         schema: 1, kind: JUDGE_KIND, run: g.snapshot.id, target: g.snapshot.target,
         member: { name: vp.name, width: vp.width, height: vp.height },
         dostal_tools: checkout ? { repo: checkout.pin.repo, ref: checkout.pin.ref, head: checkout.head, pinned: checkout.pinned } : null,
-        compliance, motion: mp, cta: ctaSkip ?? ctaFor(cta, checkout!, runDirs[i], g, addr),
+        compliance, motion: mp, cta: ctaWritable(ctaSkip ?? ctaFor(cta, checkout!, runDirs[i], g, addr), addr),
       };
       out.push({ runDir: runDirs[i], text: judgeJson(file, addr), file });
     }

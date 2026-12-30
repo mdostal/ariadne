@@ -131,6 +131,11 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     When the cta part is built
     Then the part's note holds that note
 
+  Scenario: A path in the tool's note is cut to its last part, as in a failure reason
+    Given the CTA tool's notes name files in the run folder, the checkout and the home folder
+    When the cta part is built
+    Then each path in the note is cut to its last part
+
   # --- Privacy (test/judge-cta.test.ts) ---
 
   Scenario: Paths lose query strings and fragments
@@ -172,11 +177,26 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     And the name is cut at 300 characters
     And docs/judge.md names the 600-character hint cap
 
-  Scenario: Text the scrub cannot clean refuses the file
-    Given a CTA result whose hint still holds a credential after scrubbing
+  Scenario: Text the scrub cannot clean in a part other than cta refuses the file
+    Given a compliance result whose evidence still holds a credential after scrubbing
     When ariadne judge runs
     Then no tools-judge.json is written for any member
     And judge exits 1
+
+  Scenario Outline: Text the scrub cannot clean in the cta part fails only that part, and judge exits 0
+    Given the CTA tool gives <text> that still holds a credential after scrubbing
+    When ariadne judge runs
+    Then each member's cta part is "failed" with reason "<field> text could not be cleaned" and nothing else
+    And compliance and motion are written as they are
+    And judge exits 0
+
+    Examples:
+      | text                                       | field  |
+      | a hint (a bearer credential)               | hint   |
+      | an action name (an API key)                | name   |
+      | a route (a JWT)                            | path   |
+      | a note (a credential value)                | note   |
+      | a failure reason (an authorization header) | reason |
 
   # --- --primary from contrast.json (test/judge-cta.test.ts) ---
 

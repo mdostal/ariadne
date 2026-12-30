@@ -201,9 +201,10 @@ export function motionPart(audit: MotionAuditLike, g: Graph, address: string | n
  * { state (the screen id), path (the graph's route for that state, else the tool's, without query or fragment),
  * actions: [ { name, hint } ] }, and screens with nothing flagged are left out. Refuses another kind or schema, and
  * broken output (a screen without a string id or a findings list, a finding without a string name and hint, notes or
- * tool_version of another type): nothing is coerced.
+ * tool_version of another type): nothing is coerced. The note is made like a failure reason (failReason, with `roots`,
+ * the run folder and the checkout), so a path in it is cut to its last part.
  */
-export function ctaPart(result: unknown, g: Graph, address: string | null): CtaPart {
+export function ctaPart(result: unknown, g: Graph, address: string | null, roots: readonly (string | null | undefined)[] = []): CtaPart {
   const r = (result && typeof result === 'object' ? result : {}) as { kind?: unknown; schema?: unknown; tool_version?: unknown; screens?: unknown; notes?: unknown };
   if (r.kind !== CTA_KIND || r.schema !== 1 || !Array.isArray(r.screens)) {
     throw new JudgeRefused(`CTA result is not ${CTA_KIND} schema 1 (kind ${scrub(r.kind, address, 40) || 'none'}, schema ${scrub(r.schema, address, 10) || 'none'})`);
@@ -231,7 +232,8 @@ export function ctaPart(result: unknown, g: Graph, address: string | null): CtaP
   return {
     status: 'checked',
     ...(typeof r.tool_version === 'string' ? { tool_version: scrub(r.tool_version, null, 20) } : {}),
-    ...(notes.length ? { note: scrub(notes.join(' '), address) } : {}),
+    // The tool's notes may name files (the graph, the primary file): cut like a failure reason, with the same roots.
+    ...(notes.length ? { note: failReason(notes.join(' '), address, roots) } : {}),
     screens,
   };
 }
@@ -254,6 +256,25 @@ export function failReason(message: string, address: string | null, roots: reado
   s = s.replace(/(?<![\w:/.~-])(?:\/[^\s/:'"()]+)+\/([^\s/:'"()]+)/g, '$1');
   s = s.replace(/(?<![\w])[A-Za-z]:\\(?:[^\s\\:'"()]+\\)*([^\s\\:'"()]+)/g, '$1');
   return scrub(s, address);
+}
+
+/**
+ * The cta part as the writer will take it. The CTA check never fails judge: when any of the part's text is still
+ * secret- or credential-shaped after the scrub (the check judgeJson makes), the part becomes failed with the field
+ * named, e.g. "hint text could not be cleaned", and the rest of the file is written as it is.
+ */
+export function ctaWritable(k: CtaPart, address: string | null): CtaPart {
+  const unclean = (v: unknown) => {
+    if (v === undefined) return false;
+    const t = JSON.stringify(v, null, 2);
+    return Boolean(secretIn(t.replace(/<redacted>/g, ''), address) ?? credentialIn(t));
+  };
+  const fields: [string, unknown][] = [
+    ['reason', k.reason], ['tool_version', k.tool_version], ['note', k.note],
+    ...(k.screens ?? []).flatMap((s): [string, unknown][] => [['state', s.state], ['path', s.path], ...s.actions.flatMap((a): [string, unknown][] => [['name', a.name], ['hint', a.hint]])]),
+  ];
+  const bad = fields.find(([, v]) => unclean(v))?.[0] ?? (unclean(k) ? 'cta' : null);
+  return bad ? { status: 'failed', reason: `${bad} text could not be cleaned` } : k;
 }
 
 /** The file's text (2-space JSON, final newline). Refuses it when anything secret-shaped is left. */
