@@ -1,0 +1,6 @@
+step_id: verify
+status: completed
+timestamp: "2026-12-30T21:25:48Z"
+artifacts:
+  - verify evidence report (36 supported, 0 failed, 0 absent), local scratch
+skill_invoked: skills/verify/SKILL.md
