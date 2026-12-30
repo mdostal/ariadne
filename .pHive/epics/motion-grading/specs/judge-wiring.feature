@@ -15,6 +15,7 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     Then ref is e787555ea09d240089e744d5979bcf63c160ef10 and tag is motion-transitions-v0.1.5
     And cta is scripts/ui/cta_check.mjs beside the motion and compliance paths
     And a pin whose cta path is absolute or holds ".." is refused
+    And a pin whose motion, compliance or cta path is empty, holds a backslash or starts with a drive letter is refused
 
   Scenario: A checkout without the CTA script still gives motion and compliance
     Given a checkout that has the motion package and the compliance script but no CTA script
@@ -85,11 +86,11 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
   Scenario: real package at the pin
     Given ARIADNE_DOSTAL_TOOLS_DIR points at a dostal-tools-internal checkout at the pinned ref
     And the test is skipped with a reason when the variable is not set
-    When ariadne judge runs on the judge fixture with the real tools and no compliance URL
+    When ariadne judge runs on the judge fixture with the real tools and --no-compliance
     Then tools-judge.json has dostal_tools.pinned true
     And the motion package version is 0.1.5 and every motion option has a catalogueKind
     And the cta part is checked
-    And a generic main action in the fixture, such as "Learn more", is listed with a hint that names it
+    And a generic main action in the fixture, such as "Learn more", appears with a hint that quotes its label
 
   # --- The cta part (test/judge-cta.test.ts) ---
 
@@ -108,8 +109,8 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     And each action holds only name and hint
     And screens with no flagged actions are left out
 
-  Scenario: The medium-rule fallback note is kept
-    Given the CTA tool's result has a note that some screens had no --primary entry
+  Scenario: The tool's fallback note is kept
+    Given the CTA tool's result has a note (an invented string in the test)
     When the cta part is built
     Then the part's note holds that note
 
@@ -124,7 +125,20 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     Given a CTA result whose action names, hints and routes hold an e-mail address and the member's sign-in address
     When the cta part is built
     Then each of them reads "<redacted>"
+    And the path keeps its segments, as "/u/<redacted>/<redacted>"
     And tools-judge.json is written
+
+  Scenario: A path keeps its shape when one segment holds an e-mail
+    Given a screen the graph does not know, whose route is "/u/Ann.Lee@Example.com/home?x=1#top"
+    When the cta part is built
+    Then its path is "/u/<redacted>/home"
+
+  Scenario: The sign-in address is redacted in any letter case, so the member is still written
+    Given a member signed in as "tester@localhost"
+    And a CTA result whose name, hint and route hold that address in other letter cases
+    When ariadne judge runs
+    Then each of them reads "<redacted>"
+    And tools-judge.json is written and holds the address in no letter case
 
   Scenario: Hints are cut at 600 characters and names at 300
     Given a hint of 900 characters and a name of 400 characters
@@ -200,6 +214,24 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     Then the reason is at most 300 characters
     And it holds no e-mail address
 
+  Scenario: A crashed tool's reason keeps only the error line, never its source, location or stack
+    Given the stderr Node prints for an uncaught error in an ES module: a file:// location, the echoed source line, a caret, "TypeError: ...", stack lines and the Node version
+    When the reason is made
+    Then it holds only the "TypeError: ..." line
+    And a tool's own "cta_check: ..." line is kept as it is
+
+  Scenario: A real crash of the tool, in folders with spaces, gives a short and private reason
+    Given a checkout and a run folder whose paths hold spaces
+    And a CTA script that throws a TypeError naming the graph file
+    When ariadne judge runs
+    Then the cta part is "failed" with reason "CTA check exited 1: TypeError: cannot use graph.json"
+    And the reason holds no file:// URL, source text, folder name, caret, stack line or Node version
+
+  Scenario: Paths in a reason are cut to their last part: spaces, ~/, home, file:// and Windows
+    Given error texts naming a run folder with spaces, a ~/ path, a path in the home folder and in TMPDIR, a file:// URL and a Windows path
+    When the reason is made
+    Then each path is cut to its last part
+
   # --- ariadne summarize (test/judge-cta.test.ts) ---
 
   Scenario: The summary lists flagged calls to action after Motion options
@@ -219,6 +251,13 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     When ariadne summarize runs
     Then the section gives each screen's primary-action count from measures.json and cites PANT-3229
 
+  Scenario: The counts line follows the J1 path rule: no query, fragment, e-mail or sign-in address
+    Given a member signed in as "tester@localhost"
+    And a measures.json whose routes hold that address in another case, an e-mail address, a query and a fragment
+    When ariadne summarize runs
+    Then the counts line prints those routes as "/u/<redacted>/home" and "/team/<redacted>/library"
+    And a route the scrub cannot clean (a credential) leaves the whole line out
+
   Scenario: No measures.json, no counts line
     Given a checked cta part and no measures.json, or one written before PANT-3229 without UI laws
     When ariadne summarize runs
@@ -229,3 +268,9 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     When ariadne summarize runs
     Then the "Calls to action (suggestions)" section says the CTA check was not run
     And the Compliance and Motion options sections are as before
+
+  Scenario: A hand-edited cta part of another shape is refused as unsupported, and summarize still prints
+    Given a tools-judge.json whose cta part is not an object with a string status, or whose screens or actions are not lists of the right shape
+    When it is read
+    Then it is refused as not ariadne-tools-judge schema 1
+    And ariadne summarize notes that and prints without the judge sections

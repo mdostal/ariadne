@@ -322,6 +322,8 @@ test('A checkout at the pin gives pinned true, a catalogueKind on every option a
     });
     assert.equal(code, 0);
     const j = readJudge(d);
+    // fakeCheckout is built at the pin, so pinned is true by construction here; this checks that it is written.
+    // The real check that a checkout is at the pin is "real package at the pin" below.
     assert.equal(j.dostal_tools!.pinned, true);
     assert.equal(j.dostal_tools!.ref, PIN_REF);
     assert.equal(j.motion.status, 'checked');

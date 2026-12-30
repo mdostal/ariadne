@@ -150,7 +150,7 @@ test('The tool\'s result is mapped: the path is the graph\'s route for the state
   assert.deepEqual(at('lib', '/tool-route?x=1'), [['lib', '/library']]);
 });
 
-test('The medium-rule fallback note is kept', () => {
+test('The tool\'s fallback note is kept', () => {
   const note = 'fake note: 1 of 2 screens used the fallback';
   const p = ctaPart({ ...RESULT_CTA, confidence: 'mixed', primary: { given: true, file: 'primary.json' }, notes: [note] }, demo(), null);
   assert.equal(p.note, note);
