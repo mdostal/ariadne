@@ -54,8 +54,9 @@ export const RESULT_SIGNALS: readonly ResultSignal[] = ['liveRegion', 'selector'
  * - `blocked-by-safety`: the control is risky under the safety rules, or pressing it fired a write
  *   that safety.blockMutatingRequests refused (outside mutatingAllowPatterns);
  * - `not-reached`: the route part (start, via, goal) could not be found in the graph or replayed;
- * - `not-probed`: the flow has a result goal but no probe ran for it (no results.json, an interrupted
- *   crawl, or results.json probed another version of the goal);
+ * - `not-probed`: the flow has a result goal but no probe ran for it (no results.json: a crawl
+ *   stopped by a request or a refusal, not by its session limit; or results.json probed another
+ *   version of the goal);
  * - `route-only`: the flow has no result goal (measured from the graph as before).
  */
 export type ResultStatus = 'reached' | 'result-timeout' | 'final-action-not-found' | 'blocked-by-safety' | 'not-reached' | 'not-probed' | 'route-only';

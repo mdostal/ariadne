@@ -164,7 +164,8 @@ controls of the goal screen. Without `finalAction` nothing is pressed and the re
 the goal screen as loaded.
 
 **When it runs.** After a crawl session that ends by itself (the frontier is empty or a budget is
-spent; not a stop, nor the session limit of a chunked crawl), the crawler replays each result flow
+spent) or by its own limit (`--session-limit`, the chunk state cap: the snapshot is `interrupted`,
+resumable, and the probe runs on the graph crawled so far), the crawler replays each result flow
 on the graph it crawled: the start state, then the same shortest path the digest measures, then the
 press, with every safety layer of the crawl in force. It writes `results.json` next to
 `graph.json`. `ariadne digest`, `ariadne measure` (`scores.json`, field `results`) and the chart
@@ -188,7 +189,7 @@ never silently passed. Refused analytics requests and beacons are listed, not co
 | `final-action-not-found` | No visible, enabled control on the goal screen matches `finalAction` (or it could not be pressed). |
 | `blocked-by-safety` | Not pressed (risky), or its press sent a refused write. |
 | `not-reached` | The route part is not in the graph, or its replay failed. |
-| `not-probed` | No `results.json`, or none for this version of the flow (the crawl was interrupted, or ran before the goal was added). |
+| `not-probed` | No `results.json`, or none for this version of the flow (the crawl was stopped by a cancel, a signal or a refusal, or ran before the goal was added; the crawl log says why). |
 | `route-only` | The flow has no result goal: measured from the graph as before. |
 
 Every flow with a result goal stays in the digest whatever its status: one that is not `reached`
