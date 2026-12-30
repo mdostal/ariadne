@@ -1,0 +1,7 @@
+{
+  "repo": "https://github.com/mdostal/dostal-tools",
+  "tag": "motion-catalogue-v1",
+  "commit": "f394dc9760dd8b1c6d5a2bbcb40905fbf4a4b76d",
+  "catalogue": "motion-kit/catalogue/dist/catalogue.json",
+  "budget": "motion-kit/budget.json"
+}
