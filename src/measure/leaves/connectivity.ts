@@ -60,11 +60,16 @@ export function linksElsewhere(state: Pick<State, 'url' | 'controls'>): boolean 
     return false;
   }
   const isRoute = (hash: string) => hash.startsWith('#/') || hash.startsWith('#!');
-  return (state.controls ?? []).some((c) => {
-    if (c.risk || c.disabled || c.visibility === 'hidden' || !c.href || c.href.startsWith('javascript:')) return false;
+  // A damaged graph.json reaches here unchecked from the UI graph view: skip what is not a control.
+  const controls: unknown = state.controls;
+  if (!Array.isArray(controls)) return false;
+  return controls.some((c: unknown) => {
+    if (c === null || typeof c !== 'object') return false;
+    const { risk, disabled, visibility, href } = c as Record<string, unknown>;
+    if (risk || disabled || visibility === 'hidden' || typeof href !== 'string' || !href || href.startsWith('javascript:')) return false;
     let to: URL;
     try {
-      to = new URL(c.href, here);
+      to = new URL(href, here);
     } catch {
       return false;
     }

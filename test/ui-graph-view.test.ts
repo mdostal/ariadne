@@ -74,6 +74,26 @@ test('dead ends follow the Connectivity rule: complete only, explained exits cou
   assert.deepEqual(dead(3), ['risky', 'loop']);
 });
 
+test('PANT-4394: an explored state with no edge that links to another page is not a dead end', () => {
+  const nav = (href: string) => ({ href }) as unknown as State['controls'][number];
+  const states = [
+    state('a', { parent: null, depth: 0 }),
+    state('lost', { url: 'https://app.example/#/timeline', controls: [nav('#/home')] }), // edges lost
+    state('anchor', { controls: [nav('#top')] }), // only an in-page anchor: still a dead end
+    state('capped', { depthCapped: true, controls: [nav('/x')] }), // never expanded: nothing was lost
+  ];
+  const m = graphViewModel(graph(states, [edge('a', 'lost'), edge('a', 'anchor'), edge('a', 'capped')]), null);
+  assert.deepEqual(m.nodes.map((n) => [n.id, n.deadEnd]), [['a', false], ['lost', false], ['anchor', true], ['capped', false]]);
+});
+
+test('PANT-4394: damaged controls on an explored state with no edge are read safely', () => {
+  for (const controls of ['x', 5, {}, [null], [5], [{ href: 5 }], [{ href: {} }], [{ href: null }]]) {
+    const states = [state('a', { parent: null, depth: 0 }), state('b', { controls: controls as unknown as State['controls'] })];
+    const m = graphViewModel(graph(states, [edge('a', 'b')]), null);
+    assert.equal(m.nodes[1].deadEnd, true, JSON.stringify(controls));
+  }
+});
+
 test('coverage: scores.json when given, else the graph facts; counts add up', () => {
   const states = [state('a', { parent: null, depth: 0 }), state('b', { explored: false }), state('c', { depthCapped: true })];
   const fromGraph = graphViewModel(graph(states, []), null);
