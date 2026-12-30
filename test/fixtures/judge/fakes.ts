@@ -9,6 +9,9 @@ import type { Graph } from '../../../src/model.ts';
 import { readPin, type Checkout, type MotionAuditLike } from '../../../src/judge/dostal-tools.ts';
 import { ctl, graph, state } from '../../chart-helpers.ts';
 
+/** Every form of @ the scrub must catch (findings-format.ts AT_SIGN), in more than one letter case. */
+export const AT_FORMS = ['@', '%40', '%2540', '&#64;', '&#064;', '&#x40;', '&#X40;', '&#x0040;', '&commat;', '&COMMAT;', '\uFF20'];
+
 /** A compliance result-v1 document. */
 export const RESULT = {
   kind: 'dostal-compliance-result', schema: 1, tool: 'prelaunch-compliance-check', tool_version: '2.1.0',

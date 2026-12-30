@@ -18,7 +18,7 @@ import { readJudgeBeside, readMeasuresBeside } from '../src/judge/read.ts';
 import type { CrawlSetManifest } from '../src/crawl/crawl-set-types.ts';
 import { summaryMarkdown } from '../src/summary.ts';
 import { graph, state, ctl } from './chart-helpers.ts';
-import { ctaTool, demo, fakeCheckout, fakeMotion, RESULT, runDir, tmp, type CtaTool } from './fixtures/judge/fakes.ts';
+import { AT_FORMS, ctaTool, demo, fakeCheckout, fakeMotion, RESULT, runDir, tmp, type CtaTool } from './fixtures/judge/fakes.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -187,6 +187,17 @@ test('E-mail addresses and the sign-in address are redacted', async () => {
 test('A path keeps its shape when one segment holds an e-mail', () => {
   const r = { ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], id: 'gone', route: '/u/Ann.Lee@Example.com/home?x=1#top' }] };
   assert.equal(ctaPart(r, demo(), null).screens![0].path, '/u/<redacted>/home');
+});
+
+test('An e-mail or the sign-in address with its @ encoded is redacted in a path, a name and a hint', () => {
+  for (const at of AT_FORMS) {
+    const finding = { ...RESULT_CTA.screens[1].findings[0], name: `Mail ann${at}example.com`, hint: `Write to Ann${at}Example.COM; signed in as TESTER${at}localhost.` };
+    const r = { ...RESULT_CTA, screens: [{ ...RESULT_CTA.screens[1], id: 'gone', route: `/u/ann${at}example.com/tester${at}LOCALHOST/home?x=1`, findings: [finding] }] };
+    const p = ctaPart(r, demo(), 'tester@localhost');
+    assert.deepEqual(p.screens, [{ state: 'gone', path: '/u/<redacted>/<redacted>/home', actions: [{ name: 'Mail <redacted>', hint: 'Write to <redacted>; signed in as <redacted>.' }] }], at);
+    assert.equal(/ann|tester|example/i.test(JSON.stringify(p)), false, at);
+    assert.doesNotThrow(() => judgeJson(judgeFile(p), 'tester@localhost'), at);
+  }
 });
 
 test('The sign-in address is redacted in any letter case, so the member is still written', async () => {

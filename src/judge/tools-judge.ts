@@ -10,12 +10,12 @@
 // No part is a finding of `ariadne check`, a gate or part of the score.
 //
 // Version rule (as Q1): a reader refuses an unknown schema or kind; fields added later are optional.
-// Privacy: control names, evidence and URLs are scrubbed before writing (e-mail-shaped text and the sign-in
-// address redacted, query strings dropped, C12 characters removed, 300-character cap, 600 for a CTA hint), and the
-// writer refuses the file if anything secret-shaped is left (findings-format.ts).
+// Privacy: control names, evidence and URLs are scrubbed before writing (e-mail-shaped text and the sign-in address,
+// with the @ in any encoded form, redacted; query strings dropped; C12 characters removed; 300-character cap, 600 for a
+// CTA hint), and the writer refuses the file if anything secret-shaped is left (findings-format.ts).
 import { homedir, tmpdir } from 'node:os';
 import type { Graph } from '../model.ts';
-import { credentialIn, EVIDENCE_MAX, FORBIDDEN_CHAR_GLOBAL, secretIn } from '../quality/findings-format.ts';
+import { addressPattern, credentialIn, EMAIL_PATTERN, EVIDENCE_MAX, FORBIDDEN_CHAR_GLOBAL, secretIn } from '../quality/findings-format.ts';
 import type { MotionAuditLike, MotionOptionLike } from './dostal-tools.ts';
 
 export const JUDGE_FILE = 'tools-judge.json';
@@ -94,20 +94,25 @@ export interface MeasuresLike {
 
 export class JudgeRefused extends Error {}
 
-const EMAIL_GLOBAL = /[^\s@"'<>()]+@[^\s@"'<>()]+\.[a-z]{2,}/gi;
+/** EMAIL_PATTERN, every match: its @ may be in any form of AT_SIGN (%40, %2540, &#64;, &#x40;, &commat;, fullwidth). */
+const EMAIL_GLOBAL = new RegExp(EMAIL_PATTERN.source, 'gi');
 
 const lastPart = (p: string) => p.slice(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
 const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const cap = (s: string, max: number) => ([...s].length > max ? [...s].slice(0, max - 1).join('') + '…' : s);
 
+/** The sign-in address and every e-mail-shaped string in `s` replaced by `<redacted>` (the first step of scrub). */
+function redactEmails(s: string, address: string | null): string {
+  return (address ? s.replace(addressPattern(address, 'gi'), '<redacted>') : s).replace(EMAIL_GLOBAL, '<redacted>');
+}
+
 /**
- * Text safe to write: no sign-in address (in any letter case, as secretIn checks it) or e-mail-shaped text, no query
- * strings, no C12 characters, capped.
+ * Text safe to write: no sign-in address (in any letter case, as secretIn checks it) or e-mail-shaped text, with the @
+ * in any of its forms (findings-format.ts AT_SIGN: %40, %2540, &#64;, &#x40;, &commat;, fullwidth), no query strings,
+ * no C12 characters, capped.
  */
 export function scrub(text: unknown, address: string | null, max = EVIDENCE_MAX): string {
-  let s = String(text ?? '');
-  if (address) s = s.replace(new RegExp(reEscape(address), 'gi'), '<redacted>');
-  s = s.replace(EMAIL_GLOBAL, '<redacted>');
+  let s = redactEmails(String(text ?? ''), address);
   s = s.replace(/(https?:\/\/[^\s?#"'<>]*)[?#][^\s"'<>)]*/g, '$1');
   s = s.replace(/\?[^\s?=&#]+=[^\s]*/g, '');
   s = s.replace(/set-cookie/gi, 'set cookie').replace(/\bcookie(\s*)[:=]/gi, 'cookie$1-').replace(/__session\w*|__clerk\w*/g, '<cookie>');
@@ -122,10 +127,13 @@ export function pathOf(route: string): string {
 
 /**
  * A route made fit to print: query and fragment dropped, then each `/` segment scrubbed on its own (so an e-mail in
- * one segment gives `/u/<redacted>/home`, not `<redacted>/home`), capped at 200 characters.
+ * one segment gives `/u/<redacted>/home`, not `<redacted>/home`), capped at 200 characters. The # of a numeric
+ * character reference (`&#64;`, `&#x40;`) does not start the fragment, so an e-mail whose @ is written that way is
+ * redacted whole instead of being cut to a part of the address.
  */
 export function scrubPath(route: string, address: string | null): string {
-  return cap(pathOf(route).split('/').map((seg) => scrub(seg, address, 200)).join('/'), 200);
+  const bare = route.split(/\?|(?<!&)#|#(?![0-9]+;|x[0-9a-f]+;)/i)[0] || '/';
+  return cap(bare.split('/').map((seg) => scrub(seg, address, 200)).join('/'), 200);
 }
 
 /** The compliance part from a result-v1 document. Refuses another kind or schema. */
@@ -162,10 +170,10 @@ export function compliancePart(result: unknown, url: string, address: string | n
 function judgeOption(o: MotionOptionLike, address: string | null, kinds: Record<string, string>): JudgeOption {
   const kind = Object.hasOwn(kinds, o.transition) ? kinds[o.transition] : undefined;
   return {
-    transition: scrub(o.transition, null, 40), name: scrub(o.name, null, 60), impact: Number(o.impact) || 0,
+    transition: scrub(o.transition, null, 40), name: scrub(o.name, address, 60), impact: Number(o.impact) || 0,
     confidence: scrub(o.confidence, null, 8), score: Number(o.score) || 0, presence: scrub(o.presence, null, 12),
     controls: (o.controls ?? []).map((c) => ({ ...(c.key ? { key: scrub(c.key, address, 120) } : {}), role: scrub(c.role, null, 40), name: scrub(c.name, address, 60) })),
-    matched: Number(o.matched) || 0, why: scrub(o.why, null), use: scrub(o.use, null),
+    matched: Number(o.matched) || 0, why: scrub(o.why, address), use: scrub(o.use, address),
     ...(kind ? { catalogueKind: scrub(kind, null, 40) } : {}),
   };
 }
@@ -176,11 +184,13 @@ function judgeOption(o: MotionOptionLike, address: string | null, kinds: Record<
  */
 export function motionPart(audit: MotionAuditLike, g: Graph, address: string | null, kinds: Record<string, string> = {}): MotionPart {
   if (!audit || audit.kind !== MOTION_KIND || audit.schema !== 1) throw new JudgeRefused(`motion audit is not ${MOTION_KIND} schema 1`);
-  const routeOf = new Map(g.states.map((s) => [s.id, pathOf(s.route)]));
+  // The path follows the J1 path rule (scrubPath), as the cta part's does; the state id is scrubbed too.
+  const routeOf = new Map(g.states.map((s) => [s.id, s.route]));
+  const where = (screen: string, route: string | undefined) => ({ state: scrub(screen, address, 120), path: scrubPath(routeOf.get(screen) ?? route ?? '/', address) });
   const screens = audit.screens
     .filter((s) => s.options.length > 0)
-    .map((s) => ({ state: s.screen, path: routeOf.get(s.screen) ?? pathOf(s.route ?? '/'), options: s.options.map((o) => judgeOption(o, address, kinds)) }));
-  const ranked = audit.ranked.slice(0, RANKED_MAX).map((o) => ({ ...judgeOption(o, address, kinds), state: o.screen, path: routeOf.get(o.screen) ?? pathOf(o.route ?? '/') }));
+    .map((s) => ({ ...where(s.screen, s.route), options: s.options.map((o) => judgeOption(o, address, kinds)) }));
+  const ranked = audit.ranked.slice(0, RANKED_MAX).map((o) => ({ ...judgeOption(o, address, kinds), ...where(o.screen, o.route) }));
   return { status: 'checked', version: audit.version, detectors_version: audit.detectors_version, facts: audit.facts, screens, ranked, totals: audit.totals };
 }
 

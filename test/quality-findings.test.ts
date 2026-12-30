@@ -23,6 +23,7 @@ import { checkCommand } from '../src/quality/cli.ts';
 import {
   EVIDENCE_MAX, FINDINGS_KIND, FORBIDDEN_CHAR, findingId, parseFindingsFile, tileOf, type FindingsFile,
 } from '../src/quality/findings.ts';
+import { EMAIL_PATTERN, secretIn } from '../src/quality/findings-format.ts';
 import { CHROME_MAX_FRACTION, RULES_VERSION, TARGET_MIN_TOUCH_PX, TARGET_MIN_WCAG_PX } from '../src/quality/rules.ts';
 import { sampleGraph } from './helpers.ts';
 
@@ -399,6 +400,18 @@ test('SEC: the writer refuses a finding holding query text, an email-shaped stri
   const ok = runFolder(fixtureGraph({ controls: [ctl('Need help?', { box: { x: 10, y: 10, width: 20, height: 20 } }), ctl('Cookie settings', { box: { x: 40, y: 10, width: 20, height: 20 } })] }));
   assert.equal(check([ok]).code, 0);
   rmSync(dirname(ok), { recursive: true, force: true });
+});
+
+test('SEC: EMAIL_PATTERN and the sign-in address rule match an @ in every encoded form, in any letter case', () => {
+  const forms = ['@', '%40', '%2540', '&#64;', '&#064;', '&#x40;', '&#X40;', '&#x0040;', '&commat;', '&COMMAT;', '\uFF20'];
+  for (const at of forms) {
+    assert.ok(EMAIL_PATTERN.test(`write to Ann.Lee${at}Example.COM today`), at);
+    assert.equal(secretIn(`mail ann${at}example.com`, null), 'an email-shaped string', at);
+    // No top-level domain, so only the sign-in address rule can catch it.
+    assert.equal(secretIn(`hi TESTER${at}LocalHost`, 'tester@localhost'), 'the sign-in address', at);
+  }
+  // Not an @: a bare percent sign, another entity, prose "at".
+  for (const text of ['50%4 off example.com', 'a &#65; b.com', 'jane (at) example (dot) com']) assert.equal(EMAIL_PATTERN.test(text), false, text);
 });
 
 test('SEC: the sign-in address is read in memory only: signed_in is true and the address appears nowhere in the file', () => {

@@ -13,7 +13,7 @@ import { compliancePart, JUDGE_FILE, judgeJson, judgeMarkdown, JudgeRefused, mot
 import { DostalToolsError, findCheckout, loadMotion, readPin, type Checkout } from '../src/judge/dostal-tools.ts';
 import { checkCommand } from '../src/quality/cli.ts';
 import { summaryMarkdown } from '../src/summary.ts';
-import { ctaTool, demo, fakeCheckout, fakeMotion, fakeMotionWith, motionCheckout, RESULT, runDir, tmp, withEnv } from './fixtures/judge/fakes.ts';
+import { AT_FORMS, ctaTool, demo, fakeCheckout, fakeMotion, fakeMotionWith, motionCheckout, RESULT, runDir, tmp, withEnv } from './fixtures/judge/fakes.ts';
 
 const PIN_REF = 'e787555ea09d240089e744d5979bcf63c160ef10';
 
@@ -244,6 +244,25 @@ test('motion part: options keep the state id, the path drops the query; another 
   assert.equal(m.ranked![0].transition, 'hold-to-confirm');
   assert.equal(m.ranked![0].path, '/library');
   assert.throws(() => motionPart({ ...fakeMotion.auditMotion([]), kind: 'x' }, g, null), JudgeRefused);
+});
+
+test('motion part: an e-mail or the sign-in address with its @ encoded is redacted in a path, a control name and the why text', () => {
+  for (const at of AT_FORMS) {
+    const audit = fakeMotion.auditMotion([{ id: 'gone', route: `/u/ann${at}example.com/tester${at}LOCALHOST/home#top`, controls: [
+      { key: `button|Mail ann${at}example.com|0`, role: 'button', name: `Mail ann${at}example.com or TESTER${at}localhost`, risk: 'destructive' },
+    ] }]);
+    audit.ranked[0].why = `Asked for by ann${at}Example.COM`;
+    const m = motionPart(audit, demo(), 'tester@localhost');
+    assert.deepEqual(m.screens!.map((s) => [s.state, s.path]), [['gone', '/u/<redacted>/<redacted>/home']], at);
+    const o = m.ranked![0];
+    assert.equal(o.path, '/u/<redacted>/<redacted>/home', at);
+    assert.deepEqual(o.controls[0], { key: 'button|Mail <redacted>|0', role: 'button', name: 'Mail <redacted> or <redacted>' }, at);
+    assert.equal(o.why, 'Asked for by <redacted>', at);
+    assert.equal(/ann|tester|example/i.test(JSON.stringify(m)), false, at);
+    const f = { schema: 1, kind: 'ariadne-tools-judge', run: 'r', target: 't', member: { name: 'desktop', width: 1, height: 1 }, dostal_tools: null,
+      compliance: { status: 'skipped' }, motion: m } as ToolsJudgeFile;
+    assert.doesNotThrow(() => judgeJson(f, 'tester@localhost'), at);
+  }
 });
 
 test('ariadne judge writes tools-judge.json (0600), compliance once per set, and summarize shows the parts', async () => {

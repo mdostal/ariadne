@@ -81,6 +81,15 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     Then the second check exits with the same code as the first
     And findings.json is byte for byte the same
 
+  # --- Motion part privacy (test/judge.test.ts) ---
+
+  Scenario: The motion part redacts an e-mail or the sign-in address with its @ encoded
+    Given a motion audit whose screen route, control key, control name and why text hold an e-mail address and the sign-in address
+    And their @ is written as @, %40, %2540, &#64;, &#064;, &#x40;, &#X40;, &#x0040;, &commat;, &COMMAT; or the fullwidth ＠
+    When the motion part is built
+    Then each of them reads "<redacted>" and the path keeps its segments, as "/u/<redacted>/<redacted>/home"
+    And the writer accepts the file
+
   # --- The real package (test/judge.test.ts) ---
 
   Scenario: real package at the pin
@@ -132,6 +141,13 @@ Feature: ariadne judge wires the pinned dostal-tools at motion-transitions 0.1.5
     Given a screen the graph does not know, whose route is "/u/Ann.Lee@Example.com/home?x=1#top"
     When the cta part is built
     Then its path is "/u/<redacted>/home"
+
+  Scenario: An e-mail or the sign-in address with its @ encoded is redacted in a path, a name and a hint
+    Given a CTA result whose route, action name and hint hold an e-mail address and the sign-in address
+    And their @ is written as @, %40, %2540, &#64;, &#064;, &#x40;, &#X40;, &#x0040;, &commat;, &COMMAT; or the fullwidth ＠
+    When the cta part is built
+    Then each of them reads "<redacted>" and the path is "/u/<redacted>/<redacted>/home"
+    And the writer accepts the file
 
   Scenario: The sign-in address is redacted in any letter case, so the member is still written
     Given a member signed in as "tester@localhost"
