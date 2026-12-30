@@ -257,6 +257,15 @@ not use up the budget. It is read-only: it loads entry URLs and never clicks, ty
   `error`. The report's
   `skipped` holds the number of states per reason, and `ariadne contrast` prints it. The digest
   treats a skipped state like any other unaudited one: its contrast is `null`, not zero.
+- **Coverage is reported next to every failure count** (PANT-4396). The report's `coverage` holds
+  `states` (every state of the snapshot, including ones the pass skipped or never reached because
+  of `maxStates` or a session limit) and, per theme, `audited` (states audited `ok`) and `failures`
+  (failing elements over them). `ariadne contrast` prints it as
+  `light: 0 failing elements on 25 of 45 states (20 not audited)`, `measures.md` shows the same line
+  in its Contrast section, and `ariadne diff` shows `audited <theme> A/T` beside the failure count
+  and adds a caveat when a side did not audit every screen. So zero failures on half the screens
+  never reads as a clean result. Reports written before it have no `coverage`; the digest and the
+  diff compute it from `states` and the graph.
 - **Per failing element:** the axe target, an HTML snippet, its box in page coordinates,
   foreground and background, the WCAG 2 ratio and the required ratio, and the APCA Lc (colorjs.io,
   informational; WCAG 2 decides pass/fail). Every failure is counted; at most

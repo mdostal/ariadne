@@ -24,6 +24,11 @@ the CLI or the snapshot format; the change is listed here.
   `edgesNotRecorded[]` and `screens[].edgesNotRecorded` in `measures.json`; `connectivity.deadEnd` is
   'n/a' for it and the UI graph view no longer marks it as a dead end. A state whose only exits are
   buttons without an `href` still reads as a dead end.
+- **Contrast coverage** (PANT-4396): `contrast.json` records `coverage` (per theme, states audited
+  out of every state of the snapshot, and the failures over them). `ariadne contrast`, the
+  Contrast section of `measures.md` and the `ariadne diff` table print it next to the failure count,
+  and the diff adds a caveat when a side left screens unaudited. States reached only by a click
+  (`no-entry-url`) are still skipped; replaying their path is the `fr-contrast-replay` story.
 - **`ariadne judge`** (D23, docs/judge.md): the dostal-tools UI judge. It runs dostal-tools'
   prelaunch-compliance-check (the R1-R20 and E1-E10 legal items plus axe accessibility, from its stable
   `result-v1` JSON) and the `@dostal/motion-transitions` motion audit over the stored graph. The audit gives the
