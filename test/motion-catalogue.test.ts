@@ -180,6 +180,19 @@ test('motion-catalogue-pin: budget.json limits equal the guard\'s limits, and it
   assert.deepEqual(limit('properties').allowed, [...BUDGET_PROPS].filter((p) => p !== 'none'));
   assert.deepEqual(limit('hover-media'), { media: '(hover: hover)' });
   assert.deepEqual(limit('reduced-motion'), { media: '(prefers-reduced-motion: reduce)', set: 'transition: none' });
+  // Every limit as a whole: a field the guard does not check (or a limit on a rule that has none) fails here.
+  // scale-range's numbers are checked by behaviour in the next test.
+  assert.deepEqual(Object.fromEntries(budget.rules.map((r) => [r.id, r.limit])), {
+    'max-duration': { maxMs: MAX_MS },
+    'max-travel': { maxPx: MAX_TRAVEL_PX, unit: 'px' },
+    'scale-range': { min: 0.95, max: 1.05, lineDraw: [0, 1] },
+    properties: { allowed: [...BUDGET_PROPS].filter((p) => p !== 'none') },
+    'no-keyframes': {},
+    'no-view-transitions': {},
+    'no-rotate-skew-3d': {},
+    'hover-media': { media: '(hover: hover)' },
+    'reduced-motion': { media: '(prefers-reduced-motion: reduce)', set: 'transition: none' },
+  });
   // The ids, both ways (and in the same order): what motionBudget may emit is typed as BUDGET_RULES.
   const ids = budget.rules.map((r) => r.id);
   assert.equal(ids.length, 9);
