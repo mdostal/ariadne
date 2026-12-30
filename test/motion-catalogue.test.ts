@@ -1,0 +1,379 @@
+// Story motion-catalogue-pin (D24, motion grading, beta): the pinned public dostal-tools motion catalogue
+// (configs/motion-catalogue.json, tag motion-catalogue-v1), its vendored copy in test/fixtures/motion-catalogue/,
+// the strict reader src/motion/catalogue.ts, and the check that budget.json and every option's budget label agree
+// with Ariadne's own UI motion guard (motionBudget). Its label test is the story metric
+// motion.catalogue.label_mismatches (target 0). Spec: .pHive/epics/motion-grading/specs/motion-catalogue-pin.feature.
+//
+// motionBudget and its limits stay in test/ui-motion-guard.test.ts (dostal-tools reads them there by their text),
+// so this file imports that test file. Importing it registers its six guard tests in this process as well: they run
+// here a second time (about 6 s, most of it the planted copies of ui/), and their names appear in this file's report.
+// The ui/ copies they make are removed by that file's own after() hook.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  MOTION_CATALOGUE_KIND, MotionCatalogueError, parseMotionBudget, parseMotionCatalogue, readMotionCatalogue,
+  UnsupportedMotionBudgetError, UnsupportedMotionCatalogueError, type MotionOption,
+} from '../src/motion/catalogue.ts';
+import { homePath } from '../src/paths.ts';
+import { MOTION_FILE, MOTION_PREFERENCES, type MotionPreference } from './ui-guard-exceptions.ts';
+import { BUDGET_PROPS, BUDGET_RULES, MAX_MS, MAX_TRAVEL_PX, motionBudget } from './ui-motion-guard.test.ts';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const FIXTURES = join(REPO, 'test', 'fixtures', 'motion-catalogue');
+const CATALOGUE_FILE = join(FIXTURES, 'catalogue.json');
+const BUDGET_FILE = join(FIXTURES, 'budget.json');
+const PIN_FILE = join(REPO, 'configs', 'motion-catalogue.json');
+const SCRIPT = join(REPO, 'scripts', 'motion-catalogue.sh');
+const COMMIT = 'f394dc9760dd8b1c6d5a2bbcb40905fbf4a4b76d';
+/** The fixtures' sha256, as copied from the pinned commit (test/fixtures/motion-catalogue/README.md). */
+const SHA256 = {
+  catalogue: 'bb0b8d214cfa48397ee632d2690d376cbd83433cbf520bbe54e247e5bfa63258',
+  budget: 'ee33ee5d46b5a006e34b4da12e59e32cd119e7ad57c66705d10818fc0ef8c09d',
+};
+
+const catalogueText = readFileSync(CATALOGUE_FILE, 'utf8');
+const budgetText = readFileSync(BUDGET_FILE, 'utf8');
+const raw = () => JSON.parse(catalogueText) as Record<string, any>;
+const catalogue = parseMotionCatalogue(catalogueText, CATALOGUE_FILE);
+const budget = parseMotionBudget(budgetText, BUDGET_FILE);
+const sha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+const dirs: string[] = [];
+function tmp(): string {
+  const d = mkdtempSync(join(tmpdir(), 'motion-catalogue-'));
+  dirs.push(d);
+  return d;
+}
+after(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+
+/** A valid motion file (it keeps the budget) to plant one rule into. */
+const VALID = '.x { transition: transform 120ms ease-out; }\n@media (prefers-reduced-motion: reduce) { .x { transition: none; } }\n';
+
+/** The options whose guard finds a rule their label does not name, with those rules. */
+function labelMismatches(options: readonly MotionOption[]): { id: string; missing: string[] }[] {
+  const out: { id: string; missing: string[] }[] = [];
+  for (const o of options) {
+    const found = [...new Set(motionBudget(o.use.css, []).map((f) => f.rule))];
+    const missing = found.filter((r) => !o.budget.trips.includes(r));
+    if (missing.length > 0) out.push({ id: o.id, missing });
+  }
+  return out;
+}
+/** The label check: fails naming each option id and the rule ids missing from its budget.trips. */
+function assertLabels(options: readonly MotionOption[]): number {
+  const bad = labelMismatches(options);
+  assert.equal(bad.length, 0, `budget labels that miss a rule the guard finds (report upstream, never edit the fixture):\n${bad.map((b) => `${b.id}: ${b.missing.join(', ')}`).join('\n')}`);
+  return bad.length;
+}
+
+// ---------- the reader ----------
+
+test('motion-catalogue-pin: the vendored catalogue is accepted, with 15 core kinds of at least 10 options, and unknown fields dropped', () => {
+  assert.equal(catalogue.kind, MOTION_CATALOGUE_KIND);
+  assert.equal(catalogue.kind, 'dostal-motion-catalogue');
+  assert.equal(catalogue.schema, 1);
+  assert.equal(catalogue.options.length, 179);
+  const core = catalogue.kinds.filter((k) => k.core);
+  assert.equal(core.length, 15);
+  for (const k of core) {
+    const n = catalogue.options.filter((o) => o.kind === k.id).length;
+    assert.ok(n >= 10, `core kind ${k.id} has ${n} options`);
+  }
+  // Unknown fields, at the top, in an option, its spec and its history, are not in what the reader returns.
+  const r = raw();
+  r.extra = 1;
+  r.options[0].extra = 'x';
+  r.options[0].spec.extra = 2;
+  r.options[0].history[0].extra = true;
+  r.kinds[0].extra = null;
+  const parsed = parseMotionCatalogue(JSON.stringify(r), 'catalogue.json');
+  assert.deepEqual(Object.keys(parsed), ['schema', 'kind', 'version', 'budget', 'kinds', 'options']);
+  assert.ok(!('extra' in parsed.options[0]) && !('extra' in parsed.options[0].spec) && !('extra' in parsed.options[0].history[0]) && !('extra' in parsed.kinds[0]));
+  assert.deepEqual(parsed.options[0], catalogue.options[0]);
+});
+
+test('motion-catalogue-pin: another catalogue kind or schema is refused with the Unsupported error, naming the file first', () => {
+  const file = 'deps/x/catalogue.json';
+  for (const [field, value] of [['schema', 2], ['kind', 'dostal-motion-options'], ['schema', '1']] as const) {
+    const r = raw();
+    r[field] = value;
+    assert.throws(() => parseMotionCatalogue(JSON.stringify(r), file), (e: Error) => e instanceof UnsupportedMotionCatalogueError && e.message.startsWith(`${file}: `), `${field} ${value}`);
+  }
+  // The embedded budget and budget.json are held to their own kind and schema.
+  const r = raw();
+  r.budget.schema = 2;
+  assert.throws(() => parseMotionCatalogue(JSON.stringify(r), file), (e: Error) => e instanceof UnsupportedMotionCatalogueError && e.message.startsWith(`${file}: `));
+  const b = JSON.parse(budgetText);
+  b.kind = 'dostal-motion-catalogue';
+  assert.throws(() => parseMotionBudget(JSON.stringify(b), 'budget.json'), (e: Error) => e instanceof UnsupportedMotionBudgetError && e.message.startsWith('budget.json: '));
+});
+
+test('motion-catalogue-pin: a malformed catalogue is refused with an error that starts with the file name', () => {
+  const file = 'catalogue.json';
+  const cases: [string, (r: Record<string, any>) => unknown][] = [
+    ['no options array', (r) => delete r.options],
+    ['options not an array', (r) => (r.options = {})],
+    ['an option without id', (r) => delete r.options[3].id],
+    ['an option without kind', (r) => delete r.options[3].kind],
+    ['an option of an unknown kind', (r) => (r.options[3].kind = 'sliders')],
+    ['an option without budget.trips', (r) => delete r.options[3].budget.trips],
+    ['a trip that is not a budget.json rule id', (r) => (r.options[3].budget.trips = ['max-speed'])],
+    ['fits that disagrees with trips', (r) => (r.options[3].budget = { fits: true, trips: ['max-duration'] })],
+    ['two options with the same id', (r) => (r.options[4].id = r.options[3].id)],
+    ['a hover option without hoverTwin', (r) => delete r.options.find((o: any) => o.trigger.includes('hover')).hoverTwin],
+    ['use.css that is not a string', (r) => (r.options[3].use.css = null)],
+  ];
+  for (const [name, spoil] of cases) {
+    const r = raw();
+    spoil(r);
+    assert.throws(() => parseMotionCatalogue(JSON.stringify(r), file), (e: Error) => e instanceof MotionCatalogueError && !(e instanceof UnsupportedMotionCatalogueError) && e.message.startsWith(`${file}: `), name);
+  }
+  for (const text of ['{', '[]', 'null']) {
+    assert.throws(() => parseMotionCatalogue(text, file), (e: Error) => e instanceof MotionCatalogueError && e.message.startsWith(`${file}: `), text);
+  }
+});
+
+test('motion-catalogue-pin: real code fields are accepted unchanged: long multi-line use.css and use.js, and an empty use.css', () => {
+  const r = raw();
+  const longest = catalogue.options.reduce((a, o) => (o.use.css.length + (o.use.js ?? '').length > a.use.css.length + (a.use.js ?? '').length ? o : a));
+  assert.ok(longest.use.css.length > 1000 && longest.use.css.includes('\n') && (longest.use.js ?? '').length > 1000 && longest.use.js!.includes('\n'), longest.id);
+  const rawLongest = r.options.find((o: any) => o.id === longest.id);
+  assert.equal(longest.use.css, rawLongest.use.css);
+  assert.equal(longest.use.js, rawLongest.use.js);
+  const empty = catalogue.options.find((o) => o.id === 'kit-delete-collapse');
+  assert.ok(empty);
+  assert.equal(empty.use.css, '');
+  // Every option's code comes back exactly as published.
+  for (const [i, o] of catalogue.options.entries()) assert.deepEqual(o.use, r.options[i].use, o.id);
+});
+
+test('motion-catalogue-pin: an absent catalogue file means "not fetched" (null, not an error)', () => {
+  assert.equal(readMotionCatalogue(join(tmp(), 'deps', 'motion-catalogue', COMMIT, 'catalogue.json')), null);
+  assert.deepEqual(readMotionCatalogue(CATALOGUE_FILE), catalogue);
+  const bad = join(tmp(), 'catalogue.json');
+  writeFileSync(bad, '{"schema": 2}');
+  assert.throws(() => readMotionCatalogue(bad), (e: Error) => e instanceof UnsupportedMotionCatalogueError && e.message.startsWith(`${bad}: `));
+});
+
+test('motion-catalogue-pin: the embedded budget equals budget.json', () => {
+  assert.deepEqual(raw().budget, JSON.parse(budgetText));
+  assert.deepEqual(catalogue.budget, budget);
+});
+
+// ---------- the budget and the guard ----------
+
+test('motion-catalogue-pin: budget.json limits equal the guard\'s limits, and its rule ids are the ones motionBudget emits', () => {
+  const limit = (id: string) => budget.rules.find((r) => r.id === id)!.limit;
+  assert.equal(MAX_MS, 320);
+  assert.equal(limit('max-duration').maxMs, MAX_MS);
+  assert.equal(MAX_TRAVEL_PX, 4);
+  assert.equal(limit('max-travel').maxPx, MAX_TRAVEL_PX);
+  assert.equal(limit('max-travel').unit, 'px');
+  assert.deepEqual(limit('properties').allowed, [...BUDGET_PROPS].filter((p) => p !== 'none'));
+  assert.deepEqual(limit('hover-media'), { media: '(hover: hover)' });
+  assert.deepEqual(limit('reduced-motion'), { media: '(prefers-reduced-motion: reduce)', set: 'transition: none' });
+  // The ids, both ways (and in the same order): what motionBudget may emit is typed as BUDGET_RULES.
+  const ids = budget.rules.map((r) => r.id);
+  assert.equal(ids.length, 9);
+  assert.deepEqual([...BUDGET_RULES], ids);
+  // And it does emit each one: one planted break per rule.
+  const plants: Record<string, string> = {
+    'max-duration': `${VALID}.y { transition: opacity 600ms; }\n`,
+    'max-travel': `${VALID}@media (hover: hover) { .y:hover { transform: translateY(-12px); } }\n`,
+    'scale-range': `${VALID}@media (hover: hover) { .y:hover { transform: scale(1.2); } }\n`,
+    properties: `${VALID}.y { transition: width 100ms; }\n`,
+    'no-keyframes': `${VALID}@keyframes bob { to { opacity: 0.5; } }\n`,
+    'no-view-transitions': `${VALID}.y { view-transition-name: hero; }\n`,
+    'no-rotate-skew-3d': `${VALID}@media (hover: hover) { .y:hover { transform: rotate(2deg); } }\n`,
+    'hover-media': `${VALID}.y:hover { transform: translateY(-2px); }\n`,
+    'reduced-motion': '.x { transition: transform 120ms ease-out; }\n',
+  };
+  assert.deepEqual(motionBudget(VALID, []), []);
+  assert.deepEqual(Object.keys(plants).sort(), [...ids].sort());
+  for (const [id, css] of Object.entries(plants)) assert.deepEqual(motionBudget(css, []).map((f) => f.rule), [id], id);
+});
+
+test('motion-catalogue-pin: the scale range is checked by behaviour', () => {
+  assert.deepEqual(budget.rules.find((r) => r.id === 'scale-range')!.limit, { min: 0.95, max: 1.05, lineDraw: [0, 1] });
+  const hover = (t: string) => `@media (hover: hover) { .y:hover { transform: ${t}; } }\n`;
+  const examples: [string, string, boolean][] = [
+    ['scale(0.94)', hover('scale(0.94)'), true],
+    ['scale(1.06)', hover('scale(1.06)'), true],
+    ['scaleX(0.5)', '.y { transform: scaleX(0.5); }\n', true],
+    ['scale(0.95)', hover('scale(0.95)'), false],
+    ['scale(1.05)', hover('scale(1.05)'), false],
+    ['scaleX(0) to scaleX(1)', '.y { transform: scaleX(0); }\n.y.on { transform: scaleX(1); }\n', false],
+  ];
+  for (const [value, css, reported] of examples) {
+    const rules = motionBudget(VALID + css, []).map((f) => f.rule);
+    assert.equal(rules.includes('scale-range'), reported, `${value}: ${rules.join(', ') || 'nothing'}`);
+  }
+});
+
+test('motion-catalogue-pin: every rule the guard finds in an option\'s CSS is in its budget.trips (motion.catalogue.label_mismatches)', (t) => {
+  const mismatches = assertLabels(catalogue.options);
+  t.diagnostic(`motion.catalogue.label_mismatches: ${mismatches} of ${catalogue.options.length} options`);
+});
+
+test('motion-catalogue-pin: a label may name more rules than the guard finds (rules from the option\'s spec)', () => {
+  const specOnly = catalogue.options.filter((o) => {
+    const found = new Set<string>(motionBudget(o.use.css, []).map((f) => f.rule));
+    return o.budget.trips.some((r) => !found.has(r));
+  });
+  assert.ok(specOnly.length > 0, 'some option names a rule from its spec only');
+  assertLabels(specOnly);
+});
+
+test('motion-catalogue-pin: a wrong label is reported with the option id and the missing rule ids, never fixed', () => {
+  const o = catalogue.options.find((x) => motionBudget(x.use.css, []).length > 0);
+  assert.ok(o, 'an option whose CSS trips a rule');
+  const found = [...new Set(motionBudget(o.use.css, []).map((f) => f.rule))];
+  const wrong: MotionOption = { ...o, budget: { fits: true, trips: [] } };
+  assert.throws(() => assertLabels([wrong]), (e: Error) => e instanceof assert.AssertionError && e.message.includes(`${o.id}: ${found.join(', ')}`));
+  // The vendored files are the pinned bytes: nothing here edits them.
+  assert.equal(sha256(CATALOGUE_FILE), SHA256.catalogue);
+  assert.equal(sha256(BUDGET_FILE), SHA256.budget);
+});
+
+test('motion-catalogue-pin: the review UI\'s own guard result is unchanged by the { rule, message } refactor', () => {
+  const css = readFileSync(join(REPO, 'ui', MOTION_FILE.file), 'utf8');
+  const only = '(only transform, opacity, color, background-color, border-color, box-shadow, outline-color, background-size)';
+  const found = motionBudget(css, []);
+  assert.deepEqual(found.map((f) => f.message), [
+    '37: 520ms is over 320 ms',
+    '103: scale(0.96, 0.94) is outside 0.95-1.05',
+    '117: 380ms is over 320 ms',
+    '122: scale(0.96, 0.94) is outside 0.95-1.05',
+    `125: transition of "object-position" ${only}`,
+    '125: 500ms is over 320 ms',
+    `126: transition of "object-position" ${only}`,
+    '126: 2.2s is over 320 ms',
+  ]);
+  assert.deepEqual(found.map((f) => f.rule), ['max-duration', 'scale-range', 'max-duration', 'scale-range', 'properties', 'max-duration', 'properties', 'max-duration']);
+  assert.deepEqual(motionBudget(css, MOTION_PREFERENCES), []);
+});
+
+test('motion-catalogue-pin: a preference never excuses a whole-file finding', () => {
+  const pref = (allows: RegExp): MotionPreference => ({ id: 't', selector: /.*/, allows, pickedBy: 'owner', decided: '2026-12-30', panel: 'test', reason: 'test' });
+  const cases: [string, string, RegExp][] = [
+    ['no-keyframes', `${VALID}@keyframes bob { to { opacity: 0.5; } }\n`, /animations and keyframes/],
+    ['no-view-transitions', `${VALID}.y { view-transition-name: hero; }\n`, /view transitions/],
+    ['reduced-motion', '.x { transition: transform 120ms ease-out; }\n', /prefers-reduced-motion/],
+  ];
+  for (const [rule, css, allows] of cases) {
+    assert.ok(motionBudget(css, [pref(allows)]).some((f) => f.rule === rule && allows.test(f.message)), rule);
+  }
+});
+
+test('motion-catalogue-pin: preferences match the message text, not the rule id', () => {
+  const css = `${VALID}.y { transition: opacity 600ms; }\n`;
+  const byId: MotionPreference = { id: 't', selector: /^\.y$/, allows: /max-duration/, pickedBy: 'owner', decided: '2026-12-30', panel: 'test', reason: 'test' };
+  assert.deepEqual(motionBudget(css, [byId]).map((f) => f.rule), ['max-duration']);
+  // The same preference written against the message text excuses it.
+  assert.deepEqual(motionBudget(css, [{ ...byId, allows: /600ms is over 320 ms/ }]), []);
+});
+
+// ---------- the pin and the script ----------
+
+test('motion-catalogue-pin: the pin names one commit of the public repo, and neither pin nor script names the private repo', () => {
+  const pin = JSON.parse(readFileSync(PIN_FILE, 'utf8'));
+  assert.deepEqual(pin, {
+    repo: 'https://github.com/mdostal/dostal-tools',
+    tag: 'motion-catalogue-v1',
+    commit: COMMIT,
+    catalogue: 'motion-kit/catalogue/dist/catalogue.json',
+    budget: 'motion-kit/budget.json',
+  });
+  assert.match(pin.commit, /^[0-9a-f]{40}$/);
+  for (const f of [PIN_FILE, SCRIPT]) assert.doesNotMatch(readFileSync(f, 'utf8'), /dostal-tools-internal/i, f);
+});
+
+/** The script as a spawned process, with ARIADNE_HOME set; `script` may be a copy beside another pin. */
+const runScript = (home: string, args: string[] = [], script = SCRIPT) => spawnSync('bash', [script, ...args], { env: { ...process.env, ARIADNE_HOME: home }, encoding: 'utf8' });
+
+test('motion-catalogue-pin: --print echoes <ARIADNE_HOME>/deps/motion-catalogue/<commit>; a fetched folder holds the pinned files at the pinned HEAD', (t) => {
+  const home = tmp();
+  const r = runScript(home, ['--print']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${join(home, 'deps', 'motion-catalogue', COMMIT)}\n`);
+  assert.ok(!existsSync(join(home, 'deps')), '--print creates nothing');
+  // Fetching needs the network, so npm test does not run it (scripts/env.sh scripts/motion-catalogue.sh does).
+  // When this host has fetched the pin, its folder is checked here without the network.
+  const dir = homePath('deps', 'motion-catalogue', COMMIT);
+  if (!existsSync(dir)) {
+    t.diagnostic(`no fetched copy at ${dir}: run scripts/env.sh scripts/motion-catalogue.sh to check the fetched folder`);
+    return;
+  }
+  const head = spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  assert.equal(head.stdout.trim(), COMMIT);
+  for (const f of ['motion-kit/catalogue/dist/catalogue.json', 'motion-kit/budget.json', 'LICENSE']) assert.ok(existsSync(join(dir, f)), f);
+});
+
+test('motion-catalogue-pin: the script refuses a pin that is not 40 hex characters, and a folder whose HEAD is another commit', () => {
+  // A bad pin: the same script beside a pin with a short commit. It stops before any network or file access.
+  const repo = tmp();
+  mkdirSync(join(repo, 'scripts'));
+  mkdirSync(join(repo, 'configs'));
+  copyFileSync(SCRIPT, join(repo, 'scripts', 'motion-catalogue.sh'));
+  const pin = JSON.parse(readFileSync(PIN_FILE, 'utf8'));
+  for (const commit of ['f394dc9', COMMIT.toUpperCase(), '']) {
+    writeFileSync(join(repo, 'configs', 'motion-catalogue.json'), JSON.stringify({ ...pin, commit }));
+    const home = tmp();
+    const r = runScript(home, [], join(repo, 'scripts', 'motion-catalogue.sh'));
+    assert.equal(r.status, 2, commit);
+    assert.match(r.stderr, /commit must be a full 40-hex commit SHA/);
+    assert.ok(!existsSync(join(home, 'deps')), 'nothing is created');
+  }
+  // A wrong checkout: the pinned folder exists and its HEAD is another commit. Refused before any network.
+  const home = tmp();
+  const dir = join(home, 'deps', 'motion-catalogue', COMMIT);
+  mkdirSync(dir, { recursive: true });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, '-c', 'user.name=catalogue-test', '-c', 'user.email=catalogue-test@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' });
+  git('init', '--quiet');
+  git('commit', '--quiet', '--allow-empty', '-m', 'another commit');
+  const other = git('rev-parse', 'HEAD').stdout.trim();
+  const r = runScript(home);
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.includes(`HEAD is ${other}, not the pinned commit ${COMMIT}`), r.stderr);
+  // A folder that is not a git checkout is refused too.
+  rmSync(join(dir, '.git'), { recursive: true, force: true });
+  const r2 = runScript(home);
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /is not a git checkout/);
+});
+
+// ---------- the fixtures and the notice ----------
+
+const fetched = homePath('deps', 'motion-catalogue', COMMIT);
+test('motion-catalogue-pin: the fixtures are the pinned files, byte for byte', { skip: !existsSync(fetched) && `no fetched copy at ${fetched}: run scripts/env.sh scripts/motion-catalogue.sh` }, () => {
+  const pin = JSON.parse(readFileSync(PIN_FILE, 'utf8'));
+  assert.ok(readFileSync(CATALOGUE_FILE).equals(readFileSync(join(fetched, pin.catalogue))), 'catalogue.json');
+  assert.ok(readFileSync(BUDGET_FILE).equals(readFileSync(join(fetched, pin.budget))), 'budget.json');
+});
+
+test('motion-catalogue-pin: the fixtures name no private package', () => {
+  for (const re of [/@dostal\/motion-transitions/i, /dostal-tools-internal/i]) {
+    assert.doesNotMatch(catalogueText, re);
+    assert.doesNotMatch(budgetText, re);
+  }
+});
+
+test('motion-catalogue-pin: the notice credits the catalogue (MIT, copyright, tag, commit, paths)', () => {
+  const notices = readFileSync(join(REPO, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  const at = notices.indexOf('## dostal-tools motion catalogue');
+  assert.ok(at >= 0, 'the entry is there');
+  const entry = notices.slice(at, notices.indexOf('\n## ', at + 1));
+  for (const needle of ['https://github.com/mdostal/dostal-tools', 'Copyright (c) 2026 Mathew Dostal', 'Licence: MIT', `/blob/${COMMIT}/LICENSE`,
+    'motion-catalogue-v1', COMMIT, 'motion-kit/catalogue/dist/catalogue.json', 'motion-kit/budget.json', 'test/fixtures/motion-catalogue/']) {
+    assert.ok(entry.includes(needle), needle);
+  }
+  assert.ok(readFileSync(join(FIXTURES, 'README.md'), 'utf8').includes(COMMIT), 'the fixture README names the commit');
+});
