@@ -2,7 +2,7 @@ id: motion-catalogue-new-a2
 epic: motion-grading
 title: >-
   New options: dialogs and menus and form feedback (ten each)
-status: backlog
+status: done
 complexity: medium
 methodology: bdd
 slice: S9
@@ -24,7 +24,7 @@ metric:
   window: story test step
   source:
     kind: test
-    ref: motion-kit/test/catalogue.test.mjs
+    ref: motion-kit/test/catalogue-new-a2.test.mjs
   verify_at: test
   owner: tester
 description: >-

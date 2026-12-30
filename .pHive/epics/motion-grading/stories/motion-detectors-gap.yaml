@@ -3,7 +3,7 @@ epic: motion-grading
 title: >-
   Detectors for the catalogued transitions without one (swipe actions from stored data; odometer, toast stack, checkmark draw,
   avatar fan live only; text decode recorded as decoration) and catalogueKind on every transition; motion-transitions 0.1.5
-status: backlog
+status: done
 complexity: medium
 methodology: bdd
 slice: S9
