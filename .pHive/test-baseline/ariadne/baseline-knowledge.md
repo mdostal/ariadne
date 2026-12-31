@@ -74,3 +74,37 @@ Before you call one of these a bug, re-run the file alone or in a smaller run. C
 ## Regression Suite (added 2026-12-31)
 - "AC2 (metric motion.offer.page_saves): a save from the offer page holds a pick for every offered kind": `test/motion-offer-page.test.ts`, the story metric (from motion-grading/motion-offer-page).
 - "AC1 @edge @security: a message from another card's frame, or one not well formed, changes no card" and "AC4 @security: a demo frame cannot write": `ui/e2e/motion-offer-ac.spec.ts`.
+
+## motion-offer-page promotion (2026-12-31, test swarm step 8)
+
+### Test Frameworks (updated 2026-12-31)
+- node:test (tsx): confirmed again at `3527358` (story motion-grading/motion-offer-page). The 12 story files and guards: 153/153 pass. The full suite (143 files, 2728 tests) at `0ee1726`: every failure left is a known host failure (below).
+- Playwright ui e2e: the **full** ui e2e confirmed at `3527358`: `scripts/env.sh npm --prefix ui run test:e2e`, 457/457 passed in 13.7 min, 1 worker, retries 0.
+  - Last verified: 2026-12-31. Pass rate: 100%.
+
+### Running the suites (updated 2026-12-31)
+- Give each run its own sandbox HOME: `ARIADNE_SANDBOX_HOME=/pantheon/scratch/ariadne/sandbox-home/<run name>` (env.sh validates it under the root, creates it 0700 and exports it as HOME). Then `posttest:e2e` (`check-sandbox-home`) passes, because the stale `.local` and `.config` in the shared `/pantheon/scratch/ariadne/sandbox-home` are not in the run's folder. This replaces the "read the N passed line, not the exit code" advice above for runs that set it.
+- The serial `scripts/env.sh npm test` reached file 67 of 143 in about 100 minutes on a loaded host. What worked: stop it, then split the files it did not finish into four parts balanced by earlier per-file durations and run them in parallel, each with its own TMPDIR and sandbox HOME (`run-part.sh` in `/pantheon/scratch/ariadne/motion-intake-1228/offer-page/test/`). The four parts took about 14 minutes. Run pretest once before them and posttest (check-sandbox-home, check-tmp-spill) once after.
+- Repeat a suspect e2e file before calling it stable: `scripts/env.sh npm --prefix ui run test:e2e -- e2e/<file> --repeat-each=10 --reporter=line`.
+
+### Test Patterns (updated 2026-12-31)
+- A new route under `ui/app/` must have a view entry in `scenarios/ui-quality/views/` or be a named pending route in `test/ui-quality-manifest.test.ts` (as Offer, Quality and Sets are), and the file counts there move with it. Otherwise 4 of the 57 tests fail.
+  - Source: motion-offer-page (de92d4b). Framework: node:test. Example: `test/ui-quality-manifest.test.ts`.
+- No `requestAnimationFrame(` in `ui/app` or `ui/lib` except `app/components/LogoFold.tsx`: `test/ui-fold-guard.test.ts` matches any call, even one that animates nothing. Defer with a zero timeout, or do the work in the event handler.
+  - Source: motion-offer-page (0e53d4b, 3527358). Framework: node:test. Example: `ui/app/motion/offer/OfferForm.tsx` (`jumpTo`).
+- An exact-CSP e2e assertion lists every directive. When a decision adds one (D8 added `frame-src` for the motion demo host), update the expected map and the test title, and keep the rest exact. Re-run the whole spec file: `graph.spec.ts` is serial, so one failure skips 19 tests.
+  - Source: motion-offer-page (7571f09). Framework: Playwright. Example: `ui/e2e/graph.spec.ts:669`.
+- Keyboard e2e on a client form: wait for a hydration marker before pressing keys (OfferForm sets `data-ready` on `[data-save]` once mounted). A server-rendered form is visible before it hydrates, and keys pressed then do nothing. Chromium also defers its own fragment focus until the page has loaded (late iframes), which can pull focus back mid-test; jump links that focus their target synchronously avoid it.
+  - Source: motion-offer-page (3527358). Framework: Playwright. Example: `ui/e2e/motion-offer.spec.ts` `open()` and the keyboard test at line 440.
+
+### Regression Suite (added 2026-12-31, from motion-grading/motion-offer-page)
+- "every control is reached by keyboard: jump list, Pick, ratings, note, default and Save": covers motion-offer-page AC1 and AC2 keyboard reach. Was flaky before 3527358, 280/280 on repeat-10 after.
+  - Path: `ui/e2e/motion-offer.spec.ts:440`
+- "the graph page's CSP is ui-scaffold-guards' policy plus worker-src 'self' and the demo host's frame-src only": the app-wide CSP after D8.
+  - Path: `ui/e2e/graph.spec.ts:669`
+
+### Known host-setup failures (checked again 2026-12-31)
+- Still red, unchanged: `test/host-rule.test.ts` (ms-playwright symlink, 1 fail) and `test/ui-sandbox*.test.ts` (no node 24 on /usr/bin, 37 fail plus 11 cancelled). Records: `.pHive/test-artifacts/motion-grading/motion-offer-page/bugs.yaml` bug-004, bug-005.
+
+### Not promoted
+- The 3 gated skipped node tests (unverified here), the host-red expectations above, and frame.js's live `prefers-color-scheme` listener (no test exists; `ui/e2e/motion-offer.spec.ts:531`'s comment names a test that is not there).

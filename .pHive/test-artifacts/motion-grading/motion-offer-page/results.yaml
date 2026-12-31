@@ -144,3 +144,52 @@ execution_results:
     screenshots_dir: none (no screenshot-bearing failure)
     logs_dir: .pHive/test-artifacts/motion-grading/motion-offer-page/logs/
     results_file: .pHive/test-artifacts/motion-grading/motion-offer-page/results.yaml
+
+# Steps 4b, 4, 7 and 8 (test-inspector, test-architect), 2026-12-31T06:40:33-06:00. Added beside execution_results; the
+# envelope above is the step-3 record and is unchanged. Note: hive/lib/scenarios/load.mjs loadResults rejects this file
+# (VALIDATION_ERROR: unrecognized field 'execution_results.worktree'); the replay read it directly. Report: report.md.
+final_verdict:
+  story_id: motion-offer-page
+  epic_id: motion-grading
+  decided_at: "2026-12-31T06:40:33-06:00"
+  commit: 3527358
+  verdict: PASS WITH ISSUES
+  reason: >-
+    Every story test passes and the full ui e2e passes 457/457 at 3527358. AC coverage 5/5, no high-severity bug. Issues:
+    14 partial and 1 uncovered scenario (none critical) and two known host failures (bug-004, bug-005) in the node suite.
+  replay_status_step3: partial_pass   # 3 introduced failures (bug-001..003) plus known host
+  fixes_verified:
+    - { bug: bug-001, commit: 0e53d4b, then: 3527358, check: "test/ui-fold-guard.test.ts 3/3" }
+    - { bug: bug-002, commit: de92d4b, check: "test/ui-quality-manifest.test.ts 57/57 (offer route is a named pending route)" }
+    - { bug: bug-003, commit: 7571f09, check: "ui/e2e/graph.spec.ts:669 and its 19 serial followers pass in the full e2e" }
+    - { flaky: "ui/e2e/motion-offer.spec.ts:437 (now :440) keyboard order", commit: 3527358, check: "repeat-each=10: 280/280" }
+  final_runs:   # TMPDIR=/pantheon/scratch/tmp, per-run ARIADNE_SANDBOX_HOME, scripts/env.sh; logs in full_logs above
+    - { run: "npm --prefix ui run test:e2e -- e2e/motion-offer.spec.ts --repeat-each=10", total: 280, passed: 280, failed: 0, posttest: ok, log: e2e-offer-repeat10.log }
+    - { run: "npm --prefix ui run test:e2e", total: 457, passed: 457, failed: 0, duration: "13.7 min", posttest: ok, log: e2e-full-2.log }
+    - { run: "node --test test/ui-fold-guard.test.ts test/ui-quality-manifest.test.ts", total: 60, passed: 60, failed: 0, log: node-two-files-final.log }
+    - { run: "node --test <12 story files and guards>", total: 153, passed: 153, failed: 0, duration_ms: 23848, log: node-story-final.log }
+    - { run: "npm run typecheck && npm --prefix ui run typecheck", status: pass, log: typecheck-final.log }
+  node_suite_final:
+    basis: >-
+      Step-3 full suite (code 0ee1726) with the 5 introduced failures moved to pass; the fix commits touch only OfferForm.tsx,
+      test/ui-quality-manifest.test.ts, ui/e2e/graph.spec.ts and ui/e2e/motion-offer.spec.ts, and every node file reading
+      them passed again at 3527358. The full node suite was not re-run after the fixes.
+    files: 143
+    tests: 2728
+    pass: 2676
+    fail: 38          # known host: host-rule 1, ui-sandbox* 37
+    cancelled: 11     # known host: ui-sandbox.test.ts
+    skipped: 3        # gated by design
+  coverage:
+    acceptance_criteria: { total: 5, with_passing_tests: 5 }
+    scenarios: { total: 84, covered: 38, newly_covered: 31, partial: 14, uncovered: 1, with_a_test_pct: 98.8, fully_covered_pct: 82.1 }
+    gaps_by_severity: { critical: 0, moderate: 10, low: 6 }   # 15 scenario gaps plus the pending ui-quality view entry
+  metric:
+    name: motion.offer.page_saves
+    value: "2 of 2 offered kinds"
+    target: all offered kinds
+    met: true
+    source: test/motion-offer-page.test.ts
+  bugs: { total: 5, high: 0, medium: 3, low: 2, fixed: 3, open_known_host: 2 }
+  known_host_failures: [test/host-rule.test.ts (ms-playwright symlink), "test/ui-sandbox*.test.ts x4 (no node 24 on /usr/bin)"]
+  story_status_changed: false
