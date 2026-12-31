@@ -46,7 +46,9 @@ interface FieldError { which: Which; kind: string | null; option: string | null;
 
 const rk = (kind: string, option: string) => `${kind}/${option}`;
 const headingId = (kind: string) => `kh-${kind}`;
-const focusSoon = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
+// After the link's own hash jump, move focus to the target. A zero timeout, not requestAnimationFrame:
+// test/ui-fold-guard.test.ts keeps rAF to the logo fold alone.
+const focusSoon = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus(), 0);
 
 function emptyState(kinds: OfferPageKind[]): FormState {
   const s: FormState = { picks: {}, ratings: {}, notes: {}, defaults: {}, pickedBy: "owner" };
