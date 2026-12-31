@@ -82,8 +82,9 @@ export interface MotionModule {
   /**
    * The transition ids whose implementation lives in the private package itself: every CATALOG entry except those whose
    * implementation.package is 'dostal-tools/motion-kit' (public pieces the package also lists, D24). `ariadne motion
-   * offer` lists only these as private entries. Optional so an injected module may leave it out (then every id with a
-   * kind counts); loadMotion always sets it.
+   * offer` lists only these as private entries (it walks `kinds`, so an id here with no kind is never listed; an id on
+   * two rows counts as private if either row is the package's own). Optional so an injected module may leave it out
+   * (then every id with a kind counts); loadMotion always sets it.
    */
   privateIds?: string[];
   auditMotion(pages: unknown[]): MotionAuditLike;

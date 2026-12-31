@@ -795,6 +795,8 @@ test('AC4 The real loadMotion gives names from the package catalogue (additive; 
   const m = await loadMotion(checkoutAt(dir));
   assert.deepEqual(m.kinds, { [PRIVATE_ID]: 'solid-buttons', 'invented-noname': 'cards' });
   assert.deepEqual(m.names, { [PRIVATE_ID]: PRIVATE_NAME, 'invented-nokind': 'Invented no kind' });
+  // Rows with no implementation (an older package) all count as private, as before privateIds.
+  assert.deepEqual(m.privateIds, [PRIVATE_ID, 'invented-nokind', 'invented-noname']);
   const { f } = await offerOn(BUTTONS(), [], { loadCatalogue: () => CATALOGUE, findCheckout: () => checkoutAt(dir) });
   assert.deepEqual(kindIn(f, 'solid-buttons').private, [{ id: PRIVATE_ID, name: PRIVATE_NAME, source: 'private', kind: 'solid-buttons', spotted: 0 }]);
 });
