@@ -145,6 +145,12 @@ const TEXT_FACTS = (selector: string) => {
   return { boxes, text: text.trim().slice(0, 60), fg: [d[0], d[1], d[2], (d[3] / 255) * opacity] as [number, number, number, number], gradientText: c.backgroundClip === 'text' || c.webkitBackgroundClip === 'text', required: large ? 3 : 4.5 };
 };
 
+/** A constructed style sheet: a page whose content policy refuses `<style>` elements still takes it. */
+const ADD_STYLE = (css: string) => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+};
 const FREEZE = '*,*::before,*::after{transition:none!important;animation-play-state:paused!important;caret-color:transparent!important}';
 const HIDE_TEXT = '*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}svg text,svg tspan{fill:transparent!important;stroke:none!important}';
 
@@ -161,9 +167,9 @@ async function measureContrast(page: Page): Promise<ContrastFacts> {
   const facts = [];
   for (const n of undecided) facts.push({ row: shape(n), f: n.target.length === 1 ? await bounded(page.evaluate(TEXT_FACTS, String(n.target[0])), 'reading a text box') : null });
   const shot = async (what: string): Promise<Rgba> => decodePng(await bounded(page.screenshot({ fullPage: true, type: 'png', timeout: 30_000 }), what));
-  await bounded(page.addStyleTag({ content: FREEZE }), 'holding the page still');
+  await bounded(page.evaluate(ADD_STYLE, FREEZE), 'holding the page still');
   const withText = await shot('the picture with text');
-  await bounded(page.addStyleTag({ content: HIDE_TEXT }), 'hiding the text');
+  await bounded(page.evaluate(ADD_STYLE, HIDE_TEXT), 'hiding the text');
   const bare = await shot('the picture behind the text');
   for (const { row, f } of facts) {
     const ratios = f && !f.gradientText && f.fg[3] > 0 ? f.boxes.map((b) => worstRatio(bare, withText, b, f.fg)).filter((x) => x !== null) : [];

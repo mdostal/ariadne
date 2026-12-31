@@ -1,6 +1,7 @@
 // `ariadne pages`: it must find each planted fault in a real browser, and pass a page without any.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +12,9 @@ import { worstRatio } from '../src/pages/measure.ts';
 
 const html = (css: string, body: string, script = ''): string =>
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>t</title><style>:root{color-scheme:light dark}body{margin:8px;background:#fff;color:#111}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}${css}</style><body>${body}<script>${script}</script></body></html>`;
+
+const allowOnlyItsOwnStyle = (page: string): string =>
+  page.replace('sha256-POLICY', `sha256-${createHash('sha256').update(/<style>(.*?)<\/style>/s.exec(page)![1]!).digest('base64')}`);
 
 const PAGES: Record<string, string> = {
   'index.html': html(
@@ -24,6 +28,8 @@ const PAGES: Record<string, string> = {
   'sub/wide.html': html('div{width:700px;height:9px}', '<div></div><p>wide on a phone</p>'),
   'sub/shift.html': html('', '<b></b><p>pushed down</p>', 'setTimeout(()=>{document.querySelector("b").style.cssText="display:block;height:600px"},300)'),
   'sub/picture.html': html('p{color:#888;background:linear-gradient(#999,#777)}', '<p>text on a gradient</p>'),
+  // A strict content policy: the tool has to measure this page too.
+  'sub/policy.html': allowOnlyItsOwnStyle(html('p{color:#111;background:linear-gradient(#fff,#eee)}', '<p>text on a gradient</p>').replace('<title>', `<meta http-equiv="Content-Security-Policy" content="style-src 'sha256-POLICY'"><title>`)),
   'sub/chip.html': html('p{color:#333;background:linear-gradient(#fff,#eee)}code{border:3px solid #444;padding:4px 0}a{color:#333;text-decoration:underline 3px #444}', '<p>words<code>c</code>words <a href="#x">link</a></p>'),
   'sub/throws.html': html('', '<p>x</p>', 'throw new Error("planted")'),
   'dialog.html': html('dialog{color:#aaa;background:#fff}', '<button>open</button><dialog><p>pale words</p></dialog>', 'document.querySelector("button").onclick=()=>document.querySelector("dialog").showModal()'),
