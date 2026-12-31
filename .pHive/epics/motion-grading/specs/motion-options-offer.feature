@@ -404,6 +404,11 @@ Feature: D24 the motion offer, `ariadne motion offer` (motion grading, beta, CLI
       | an unknown kind id                              |
       | an unknown option id                            |
       | a kind status outside the three                 |
+      | an option preselected that is not a house default |
+      | a house default that is not preselected         |
+      | a house default when there is no house-defaults file |
+      | more options than perKind                       |
+      | more options than available                     |
 
   @Q8
   Scenario: An absent motion-offer.json reads as none

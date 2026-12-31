@@ -1068,7 +1068,8 @@ test('Q8 The reader refuses another kind or schema (UnsupportedMotionOfferError,
   }
 });
 
-const Q8_PROBLEMS: [string, (f: MotionOfferFile) => void, string | undefined][] = [
+const solidOptions = (f: MotionOfferFile) => kindIn(f, 'solid-buttons').options;
+const Q8_PROBLEMS: [string, (f: MotionOfferFile) => void, string | undefined, RegExp?][] = [
   ['a run that is not a snapshot id', (f) => { f.run = '../x'; }, undefined],
   ['a run that is not the expected snapshot id', () => {}, 'another-run'],
   ['an unknown kind id', (f) => { f.kinds[0].kind = 'sparkles'; }, undefined],
@@ -1077,14 +1078,20 @@ const Q8_PROBLEMS: [string, (f: MotionOfferFile) => void, string | undefined][] 
   ['a kind status outside the three', (f) => { (f.kinds[0] as { status: string }).status = 'maybe'; }, undefined],
   ['a kind listed twice', (f) => { f.kinds[1] = { ...f.kinds[0] }; }, undefined],
   ['a private entry of another source', (f) => { (kindIn(f, 'solid-buttons').private as unknown[]).push({ id: PRIVATE_ID, name: null, source: 'public', kind: 'solid-buttons', spotted: 0 }); }, undefined],
+  // D24: only the user's own house defaults are preselected; a hand-edited file may not preselect anything else.
+  ['an option preselected that is not a house default', (f) => { solidOptions(f)[1].preselected = true; }, undefined, /options\[1\]\.preselected must be false/],
+  ['a house default that is not preselected', (f) => { f.houseDefaults.present = true; solidOptions(f)[0].rank.houseDefault = 0; }, undefined, /options\[0\]\.preselected must be true/],
+  ['a house default when there is no house-defaults file', (f) => { const o = solidOptions(f)[0]; o.rank.houseDefault = 0; o.preselected = true; }, undefined, /options\[0\]\.rank\.houseDefault must be null when houseDefaults\.present is false/],
+  ['more options than perKind', (f) => { f.perKind = solidOptions(f).length - 1; }, undefined, /options holds \d+ options, more than perKind/],
+  ['more options than available', (f) => { kindIn(f, 'solid-buttons').available = solidOptions(f).length - 1; }, undefined, /options holds \d+ options, more than available/],
 ];
 
-for (const [problem, edit, expectedRun] of Q8_PROBLEMS) {
+for (const [problem, edit, expectedRun, field] of Q8_PROBLEMS) {
   test(`Q8 The reader refuses a file that breaks a rule: ${problem}`, async () => {
     const { f } = await offerOn(BUTTONS());
     const bad = structuredClone(f);
     edit(bad);
-    assert.throws(() => parseMotionOffer(JSON.stringify(bad), 'runs/x/motion-offer.json', CATALOGUE, expectedRun), (e: Error) => e instanceof MotionOfferError && !(e instanceof UnsupportedMotionOfferError) && e.message.startsWith('runs/x/motion-offer.json: '));
+    assert.throws(() => parseMotionOffer(JSON.stringify(bad), 'runs/x/motion-offer.json', CATALOGUE, expectedRun), (e: Error) => e instanceof MotionOfferError && !(e instanceof UnsupportedMotionOfferError) && e.message.startsWith('runs/x/motion-offer.json: ') && (!field || field.test(e.message)));
   });
 }
 

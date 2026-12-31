@@ -156,6 +156,9 @@ Rules for the reader:
 - `run` must be a snapshot id, and the expected one when the caller gives it.
 - Every catalogue kind appears exactly once.
 - Every option id is a catalogue option that fits its kind.
+- A kind holds no more options than `perKind` and no more than its `available`.
+- An option is `preselected` exactly when its `rank.houseDefault` is not null: only your own house defaults are
+  preselected (D24). A `rank.houseDefault` is null when `houseDefaults.present` is false.
 - A status is one of the three.
 - A private entry's `source` is `private` and its `kind` is the kind it is under.
 - An absent file reads as null.

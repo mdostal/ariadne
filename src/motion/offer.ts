@@ -307,6 +307,8 @@ export function parseMotionOffer(text: string, file: string, catalogue: MotionCa
   if (typeof cat.version !== 'string' || !SEMVER_RE.test(cat.version)) fail('catalogue.version', 'must be a semver string');
   const pv = obj(raw.private, 'private');
   const hd = obj(raw.houseDefaults, 'houseDefaults');
+  const hdPresent = bool(hd.present, 'houseDefaults.present');
+  const perKind = int(raw.perKind, 'perKind', 1, PER_KIND_MAX);
 
   const known = new Map(catalogue.kinds.map((k) => [k.id, k]));
   const seen = new Set<string>();
@@ -318,13 +320,23 @@ export function parseMotionOffer(text: string, file: string, catalogue: MotionCa
     if (seen.has(kind)) fail(`${f}.kind`, `repeats ${kind}`);
     seen.add(kind);
     const fitting = new Map(optionsFitting(catalogue, kind).map((o) => [o.id, o]));
-    const options = arr(k.options, `${f}.options`).map((x, j): OfferOption => {
+    const available = int(k.available, `${f}.available`);
+    const optionList = arr(k.options, `${f}.options`);
+    // Never more than N, and never more than the kind has.
+    if (optionList.length > perKind) fail(`${f}.options`, `holds ${optionList.length} options, more than perKind ${perKind}`);
+    if (optionList.length > available) fail(`${f}.options`, `holds ${optionList.length} options, more than available ${available}`);
+    const options = optionList.map((x, j): OfferOption => {
       const g = `${f}.options[${j}]`;
       const o = obj(x, g);
       if (typeof o.id !== 'string' || !fitting.has(o.id)) fail(`${g}.id`, `must be a catalogue option id that fits ${kind} (got ${JSON.stringify(o.id)})`);
       const sp = obj(o.spec, `${g}.spec`);
       const b = obj(o.budget, `${g}.budget`);
       const rk = obj(o.rank, `${g}.rank`);
+      const houseDefault = rk.houseDefault === null ? null : int(rk.houseDefault, `${g}.rank.houseDefault`);
+      const preselected = bool(o.preselected, `${g}.preselected`);
+      // D24: only the user's own house defaults are preselected; someone else's pick is a label, never a preselection.
+      if (houseDefault !== null && !hdPresent) fail(`${g}.rank.houseDefault`, 'must be null when houseDefaults.present is false');
+      if (preselected !== (houseDefault !== null)) fail(`${g}.preselected`, `must be ${houseDefault !== null} (only the user's own house defaults are preselected, D24)`);
       return {
         id: o.id as string, name: str(o.name, `${g}.name`), sees: str(o.sees, `${g}.sees`),
         liveliness: oneOf(o.liveliness, `${g}.liveliness`, MOTION_LIVELINESS),
@@ -335,9 +347,9 @@ export function parseMotionOffer(text: string, file: string, catalogue: MotionCa
           properties: arr(sp.properties, `${g}.spec.properties`).map((p, n) => str(p, `${g}.spec.properties[${n}]`)),
         },
         budget: { fits: bool(b.fits, `${g}.budget.fits`), trips: arr(b.trips, `${g}.budget.trips`).map((t, n) => str(t, `${g}.budget.trips[${n}]`)) },
-        demo: str(o.demo, `${g}.demo`), preselected: bool(o.preselected, `${g}.preselected`),
+        demo: str(o.demo, `${g}.demo`), preselected,
         rank: {
-          houseDefault: rk.houseDefault === null ? null : int(rk.houseDefault, `${g}.rank.houseDefault`),
+          houseDefault,
           pickedElsewhere: int(rk.pickedElsewhere, `${g}.rank.pickedElsewhere`), panelMean: numOrNull(rk.panelMean, `${g}.rank.panelMean`),
         },
         picked: arr(o.picked, `${g}.picked`).map((p, n) => {
@@ -357,7 +369,7 @@ export function parseMotionOffer(text: string, file: string, catalogue: MotionCa
         const at = `${f}.samples[${j}]`;
         return { state: str(o.state, `${at}.state`), path: str(o.path, `${at}.path`), key: str(o.key, `${at}.key`, true), role: str(o.role, `${at}.role`, true), name: str(o.name, `${at}.name`, true), css: str(o.css, `${at}.css`, true) };
       }),
-      available: int(k.available, `${f}.available`),
+      available,
       options,
       private: arr(k.private, `${f}.private`).map((x, j): OfferPrivateEntry => {
         const at = `${f}.private[${j}]`;
@@ -375,8 +387,8 @@ export function parseMotionOffer(text: string, file: string, catalogue: MotionCa
     schema: MOTION_OFFER_SCHEMA, kind: MOTION_OFFER_KIND, beta: true, run,
     target: str(raw.target, 'target'), ariadneVersion: str(raw.ariadneVersion, 'ariadneVersion'),
     catalogue: { tag: str(cat.tag, 'catalogue.tag'), commit: cat.commit as string, version: cat.version as string },
-    perKind: int(raw.perKind, 'perKind', 1, PER_KIND_MAX), measured: bool(raw.measured, 'measured'),
-    houseDefaults: { present: bool(hd.present, 'houseDefaults.present') },
+    perKind, measured: bool(raw.measured, 'measured'),
+    houseDefaults: { present: hdPresent },
     private: {
       status: oneOf(pv.status, 'private.status', PRIVATE_STATUSES), reason: strOrNull(pv.reason, 'private.reason'),
       pinned: pv.pinned === null ? null : bool(pv.pinned, 'private.pinned'), note: strOrNull(pv.note, 'private.note'),
