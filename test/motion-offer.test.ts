@@ -137,7 +137,7 @@ function fakeModule(kinds: Record<string, string>, names: Record<string, string>
 const checkoutAt = (dir: string, pinned = true): Checkout => ({ dir, pin: readPin(), head: pinned ? readPin().ref : 'a'.repeat(40), pinned });
 
 /** A checkout on disk with a built motion package whose CATALOG has these invented entries (for the real loadMotion). */
-function diskCheckout(entries: { id: string; catalogueKind?: string; name?: string }[]): string {
+function diskCheckout(entries: { id: string; catalogueKind?: string; name?: string; implementation?: { package: string } }[]): string {
   const dir = tmp('checkout');
   const pkg = join(dir, readPin().motion);
   mkdirSync(join(pkg, 'dist'), { recursive: true });
@@ -795,8 +795,25 @@ test('AC4 The real loadMotion gives names from the package catalogue (additive; 
   const m = await loadMotion(checkoutAt(dir));
   assert.deepEqual(m.kinds, { [PRIVATE_ID]: 'solid-buttons', 'invented-noname': 'cards' });
   assert.deepEqual(m.names, { [PRIVATE_ID]: PRIVATE_NAME, 'invented-nokind': 'Invented no kind' });
+  // Rows with no implementation (an older package) all count as private, as before privateIds.
+  assert.deepEqual(m.privateIds, [PRIVATE_ID, 'invented-nokind', 'invented-noname']);
   const { f } = await offerOn(BUTTONS(), [], { loadCatalogue: () => CATALOGUE, findCheckout: () => checkoutAt(dir) });
   assert.deepEqual(kindIn(f, 'solid-buttons').private, [{ id: PRIVATE_ID, name: PRIVATE_NAME, source: 'private', kind: 'solid-buttons', spotted: 0 }]);
+});
+
+test('AC4 Motion-kit pieces the package also lists are public, never private entries (D24)', async () => {
+  const dir = diskCheckout([
+    { id: PRIVATE_ID, catalogueKind: 'solid-buttons', name: PRIVATE_NAME, implementation: { package: '@dostal/motion-transitions' } },
+    { id: 'invented-kit-wipe', catalogueKind: 'theme-switch', name: 'Invented kit wipe', implementation: { package: 'dostal-tools/motion-kit' } },
+    { id: 'invented-kit-press', catalogueKind: 'solid-buttons', name: 'Invented kit press', implementation: { package: 'dostal-tools/motion-kit' } },
+  ]);
+  const { loadMotion } = await import('../src/judge/dostal-tools.ts');
+  const m = await loadMotion(checkoutAt(dir));
+  assert.deepEqual(m.privateIds, [PRIVATE_ID]);
+  assert.equal(m.kinds['invented-kit-wipe'], 'theme-switch', 'the judge still tags kit options with their kind');
+  const { f, r } = await offerOn(BUTTONS(), ['--kinds', 'solid-buttons,theme-switch'], { loadCatalogue: () => CATALOGUE, findCheckout: () => checkoutAt(dir) });
+  assert.deepEqual(f.kinds.flatMap((k) => k.private.map((e) => e.id)), [PRIVATE_ID]);
+  assert.doesNotMatch(r.out, /invented-kit/);
 });
 
 test('AC4 Private entries carry ids, kinds, names and counts, never code; an unpinned checkout warns', async () => {

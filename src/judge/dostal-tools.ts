@@ -79,6 +79,14 @@ export interface MotionModule {
    * offer` lists private entries by it). Optional so an injected module may leave it out; loadMotion always sets it.
    */
   names?: Record<string, string>;
+  /**
+   * The transition ids whose implementation lives in the private package itself: every CATALOG entry except those whose
+   * implementation.package is 'dostal-tools/motion-kit' (public pieces the package also lists, D24). `ariadne motion
+   * offer` lists only these as private entries (it walks `kinds`, so an id here with no kind is never listed; an id on
+   * two rows counts as private if either row is the package's own). Optional so an injected module may leave it out
+   * (then every id with a kind counts); loadMotion always sets it.
+   */
+  privateIds?: string[];
   auditMotion(pages: unknown[]): MotionAuditLike;
   fromAriadneGraph(g: unknown): unknown[];
 }
@@ -109,6 +117,9 @@ export interface MotionAuditLike {
   totals: Record<string, { screens: number; controls: number; present: number }>;
 }
 
+/** The implementation.package of the package's CATALOG entries that are public dostal-tools motion-kit pieces. */
+export const PUBLIC_KIT_PACKAGE = 'dostal-tools/motion-kit';
+
 /** Imports the motion package from the checkout (its built dist/, plain ESM). */
 export async function loadMotion(c: Checkout): Promise<MotionModule> {
   const entry = join(c.dir, c.pin.motion, 'dist', 'index.js');
@@ -120,11 +131,13 @@ export async function loadMotion(c: Checkout): Promise<MotionModule> {
   }
   const kinds: Record<string, string> = {};
   const names: Record<string, string> = {};
-  for (const t of Array.isArray(cat.CATALOG) ? (cat.CATALOG as { id?: unknown; catalogueKind?: unknown; name?: unknown }[]) : []) {
+  const privateIds: string[] = [];
+  for (const t of Array.isArray(cat.CATALOG) ? (cat.CATALOG as { id?: unknown; catalogueKind?: unknown; name?: unknown; implementation?: { package?: unknown } }[]) : []) {
     if (typeof t?.id === 'string' && typeof t.catalogueKind === 'string' && t.catalogueKind) kinds[t.id] = t.catalogueKind;
     if (typeof t?.id === 'string' && typeof t.name === 'string' && t.name.trim()) names[t.id] = t.name;
+    if (typeof t?.id === 'string' && t.implementation?.package !== PUBLIC_KIT_PACKAGE) privateIds.push(t.id);
   }
-  return { auditMotion: m.auditMotion, fromAriadneGraph: m.fromAriadneGraph, VERSION: String(cat.VERSION), DETECTORS_VERSION: String(cat.DETECTORS_VERSION), kinds, names };
+  return { auditMotion: m.auditMotion, fromAriadneGraph: m.fromAriadneGraph, VERSION: String(cat.VERSION), DETECTORS_VERSION: String(cat.DETECTORS_VERSION), kinds, names, privateIds };
 }
 
 /**

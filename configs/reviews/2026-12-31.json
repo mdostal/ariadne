@@ -1,0 +1,142 @@
+{
+  "date": "2026-12-31",
+  "passes": 3,
+  "workspace": "../..",
+  "viewports": ["390x844", "1280x900"],
+  "budget": { "maxStates": 1, "maxDepth": 0, "timeLimitSec": 60 },
+  "repos": [
+    {
+      "name": "oss-audit",
+      "ticket": "PANT-4655",
+      "changeNote": "Review found no actionable visual defect in the sampled landing-page states; retained the existing implementation.",
+      "method": "Three sequential passes of the local landing page at 390x844 and 1280x900, light and dark. Bounded audit: maxStates 1, maxDepth 0. No app UI.",
+      "adjudication": "Raw Ariadne counts from the saved findings. contrast-review means axe could not resolve text over gradients; it is not a numeric contrast certification.",
+      "outDir": "oss-audit/docs/ariadne/2026-12-31-rerun",
+      "targets": [
+        {
+          "surface": "page",
+          "url": "http://127.0.0.1:43905/",
+          "themeKey": "oss-audit-theme",
+          "server": {
+            "command": ["python3", "-m", "http.server", "43905", "--bind", "127.0.0.1", "--directory", "docs"],
+            "cwd": "oss-audit",
+            "readyUrl": "http://127.0.0.1:43905/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "auriga",
+      "ticket": "PANT-4655",
+      "changeNote": "Enlarged dashboard navigation, theme and documentation hit areas; raised small labels to 12px; enlarged landing-page controls and links.",
+      "method": "Three sequential passes of the local app and landing page at 390x844 and 1280x900. Bounded audit: maxStates 1, maxDepth 0. Empty board fixture.",
+      "adjudication": "Raw Ariadne counts. Clipped odometer digits on the landing page stay as reviewed false positives when the visible number is readable.",
+      "outDir": "auriga/docs/ariadne/2026-12-31-rerun",
+      "servers": [
+        {
+          "command": ["node", "--input-type=module", "-e", "import {createServer} from './index.mjs';createServer().listen(43910,'127.0.0.1')"],
+          "cwd": "auriga/src/server",
+          "readyUrl": "http://127.0.0.1:43910/",
+          "env": { "AURIGA_PHIVE_ROOT": "audit-runtime/auriga", "AURIGA_GIT_ROOT": "audit-runtime/auriga" }
+        }
+      ],
+      "targets": [
+        {
+          "surface": "app",
+          "url": "http://127.0.0.1:43911/",
+          "themeKey": "auriga.theme",
+          "server": {
+            "command": ["node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "43911", "--strictPort"],
+            "cwd": "auriga/src/ui",
+            "readyUrl": "http://127.0.0.1:43911/",
+            "env": { "AURIGA_API_PROXY_TARGET": "http://127.0.0.1:43910" }
+          }
+        },
+        {
+          "surface": "page",
+          "url": "http://127.0.0.1:43901/",
+          "themeKey": "auriga.theme",
+          "server": {
+            "command": ["python3", "-m", "http.server", "43901", "--bind", "127.0.0.1", "--directory", "docs"],
+            "cwd": "auriga",
+            "readyUrl": "http://127.0.0.1:43901/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "consus",
+      "ticket": "PANT-4655",
+      "changeNote": "Added the onboarding main landmark, reduced mobile welcome spacing, enlarged onboarding controls and text, and increased landing-page brand/link/tab hit areas without changing marks.",
+      "method": "Three sequential passes of the local app and landing page at 390x844 and 1280x900. Bounded audit: maxStates 1, maxDepth 0. Empty onboarding fixture.",
+      "outDir": "consus/docs/ariadne/2026-12-31-rerun",
+      "targets": [
+        {
+          "surface": "app",
+          "url": "http://127.0.0.1:43912/",
+          "themeKey": "consus:theme-preference",
+          "server": {
+            "command": ["node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "43912", "--strictPort"],
+            "cwd": "consus",
+            "readyUrl": "http://127.0.0.1:43912/"
+          }
+        },
+        {
+          "surface": "page",
+          "url": "http://127.0.0.1:43902/",
+          "themeKey": "consus-theme",
+          "server": {
+            "command": ["python3", "-m", "http.server", "43902", "--bind", "127.0.0.1", "--directory", "www"],
+            "cwd": "consus",
+            "readyUrl": "http://127.0.0.1:43902/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "rolodex",
+      "ticket": "PANT-4655",
+      "changeNote": "Enlarged contact-name and mobile navigation targets; allowed complete landing-page preview descriptions to wrap; enlarged footer and prose links.",
+      "method": "Three sequential passes of the local app and landing page at 390x844 and 1280x900. Bounded audit: maxStates 1, maxDepth 0. Two synthetic contacts.",
+      "outDir": "rolodex/docs/ariadne/2026-12-31-rerun",
+      "targets": [
+        {
+          "surface": "page",
+          "url": "http://127.0.0.1:43903/",
+          "server": {
+            "command": ["python3", "-m", "http.server", "43903", "--bind", "127.0.0.1", "--directory", "docs"],
+            "cwd": "rolodex",
+            "readyUrl": "http://127.0.0.1:43903/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "gigradar",
+      "ticket": "PANT-4655",
+      "changeNote": "Enlarged mobile command-strip and settings controls; prioritized the daily-send count on mobile; enlarged landing-page controls/links and small labels.",
+      "method": "Three sequential passes of the local app and landing page at 390x844 and 1280x900. Bounded audit: maxStates 1, maxDepth 0. Isolated Today dashboard.",
+      "outDir": "gigradar/docs/ariadne/2026-12-31-rerun",
+      "targets": [
+        {
+          "surface": "app",
+          "url": "http://127.0.0.1:43914/",
+          "server": {
+            "command": ["node", "--max-old-space-size=2048", "--experimental-sqlite", "node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", "43914"],
+            "cwd": "gigradar",
+            "readyUrl": "http://127.0.0.1:43914/"
+          }
+        },
+        {
+          "surface": "page",
+          "url": "http://127.0.0.1:43904/",
+          "server": {
+            "command": ["python3", "-m", "http.server", "43904", "--bind", "127.0.0.1", "--directory", "docs"],
+            "cwd": "gigradar",
+            "readyUrl": "http://127.0.0.1:43904/"
+          }
+        }
+      ]
+    }
+  ]
+}

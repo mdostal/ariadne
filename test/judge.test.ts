@@ -401,6 +401,10 @@ test('real package at the pin', { skip: REAL ? false : 'ARIADNE_DOSTAL_TOOLS_DIR
   const checkout = c as Checkout;
   const m = await loadMotion(checkout);
   assert.equal(m.VERSION, '0.1.5');
+  // D24: the package's own eleven transitions are private; the ten motion-kit pieces it also lists are not.
+  assert.equal(Object.keys(m.kinds).length, 21);
+  assert.equal(m.privateIds!.length, 11);
+  assert.ok(m.privateIds!.includes('hold-to-confirm') && m.privateIds!.includes('press-feedback'));
   const g = demo();
   const part = motionPart(m.auditMotion(m.fromAriadneGraph(g)), g, null, m.kinds);
   const ids = part.ranked!.map((o) => o.transition);
