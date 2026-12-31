@@ -36,8 +36,8 @@
 //
 // Paths are passed in or read at call time: nothing here computes a path from import.meta.url, because this module is
 // bundled into the UI server (test/tree.test.ts import-walk rule). The repo root (for configs/ and the frame assets)
-// comes from opts.repoRoot, else ARIADNE_REPO_ROOT (`ariadne ui` sets it), else the first of the working directory and
-// its parent that holds configs/motion-catalogue.json and src/motion/demo-host/frame.js.
+// comes from opts.repoRoot, else ARIADNE_REPO_ROOT (`ariadne ui` sets it), else the working directory or the nearest
+// folder above it that holds configs/motion-catalogue.json and src/motion/demo-host/frame.js.
 import { createHash } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -123,7 +123,8 @@ export function demoRepoRoot(given?: string): string {
   if (given) return resolve(/*turbopackIgnore: true*/ given);
   const env = process.env[REPO_ROOT_ENV];
   if (env && isAbsolute(env) && !env.includes('\0')) return resolve(/*turbopackIgnore: true*/ env);
-  for (const d of [process.cwd(), resolve(/*turbopackIgnore: true*/ process.cwd(), '..')]) if (looksLikeRoot(d)) return d;
+  // The working directory or the nearest folder above it (the standalone server runs in ui/.next/standalone/ui).
+  for (let d = process.cwd(), up = ''; d !== up; up = d, d = resolve(/*turbopackIgnore: true*/ d, '..')) if (looksLikeRoot(d)) return d;
   throw new Error(`demo host: no repo root (set ${REPO_ROOT_ENV})`);
 }
 
@@ -460,6 +461,15 @@ export function demoHandler(port: () => number, opts: DemoHostOptions = {}): (re
 export function startDemoHost(opts: DemoHostOptions = {}): Promise<DemoHost> {
   return new Promise((done, fail) => {
     let port = 0;
+    // No repo root, no host: the origin is never published for frames the host could not serve.
+    let repoRoot: string;
+    try {
+      repoRoot = demoRepoRoot(opts.repoRoot);
+    } catch (e) {
+      fail(e);
+      return;
+    }
+    opts = { ...opts, repoRoot };
     // requireHostHeader off: a request with no Host is this handler's 403, like any other wrong Host (not Node's 400).
     const server: Server = createServer({ requireHostHeader: false }, demoHandler(() => port, opts));
     server.on('error', fail);

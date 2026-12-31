@@ -54,10 +54,13 @@ function stub(): { bin: string; log: string; calls(): { argv: string[]; caller: 
   };
 }
 
-test('[SEC MOD-2] the allowlist is a table of (subcommand, verb) pairs: jobs cancel, measure (no verb, ui-measure-action), queue add (ui-crawl-progress), priorities set and rm (ui-priorities-editor), flows accept and reject (ui-suggestions-panel)', () => {
+test('[SEC MOD-2] the allowlist is a table of (subcommand, verb) pairs: jobs cancel, measure (no verb, ui-measure-action), queue add (ui-crawl-progress), priorities set and rm (ui-priorities-editor), flows accept and reject (ui-suggestions-panel), motion picks (motion-offer-page)', () => {
   assert.deepEqual(ALLOWED_COMMANDS.map((p) => [...p]), [
-    ['jobs', 'cancel'], ['measure', null], ['queue', 'add'], ['priorities', 'set'], ['priorities', 'rm'], ['flows', 'accept'], ['flows', 'reject'],
+    ['jobs', 'cancel'], ['measure', null], ['queue', 'add'], ['priorities', 'set'], ['priorities', 'rm'], ['flows', 'accept'], ['flows', 'reject'], ['motion', 'picks'],
   ]);
+  // `motion offer` (and any other motion verb) is not allowed: the page only saves.
+  assert.throws(() => buildArgv(['motion', 'offer'], {}, ['snap-1']), ArgvError);
+  assert.throws(() => buildArgv(['motion', null], {}, ['snap-1']), ArgvError);
   // `priorities list` is not allowed: the page reads through loadOverlay.
   assert.throws(() => buildArgv(['priorities', 'list'], { target: 'fixture' }), ArgvError);
   assert.throws(() => buildArgv(['priorities', null]), ArgvError);
