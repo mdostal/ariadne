@@ -82,7 +82,7 @@ test('pages: finds each planted fault, on every page of the folder, and only tho
   assert.ok(r.contrast.failures >= 4);
   assert.equal(r.contrast.undecidedOpen, 0);
   const text = reportText(r);
-  assert.match(text, /\*\*Fails: 9 open findings\.\*\*/);
+  assert.match(text, /\*\*Fails: 10 open findings\.\*\*/);
   assert.match(text, /\| docs\/ \| `in` on `h1`, 300 ms \|/);
 });
 
