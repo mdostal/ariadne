@@ -51,17 +51,23 @@ export const NO_CONTRAST_NOTE = 'the contrast pass did not run (no contrast.json
 const usable = (c: Control): boolean => c.visibility !== 'hidden' && (c as { ignored?: unknown }).ignored !== true;
 
 /** Per state id, the action names of every ok UI-law sample (all themes the report lists). Empty when none. */
-function sampledActions(contrast: unknown): Map<string, Set<string>> {
+/**
+ * Per state with an ok UI-law sample: the names of its ActionFills and the sampled viewport height (the tallest over
+ * the themes). ActionFill covers the first viewport only, so a button lower down is unknown, not outline.
+ */
+function sampledActions(contrast: unknown): Map<string, { names: Set<string>; height: number }> {
   const c = (contrast ?? {}) as ContrastLike;
   const themes = Array.isArray(c.themes) ? c.themes.filter((t): t is string => typeof t === 'string') : [];
-  const out = new Map<string, Set<string>>();
+  const out = new Map<string, { names: Set<string>; height: number }>();
   for (const [id, byTheme] of Object.entries(c.states && typeof c.states === 'object' ? c.states : {})) {
     for (const t of themes) {
       const r = byTheme?.[t];
       if (r?.status !== 'ok' || !r.uiLaws || !Array.isArray(r.uiLaws.actions)) continue;
-      const names = out.get(id) ?? new Set<string>();
-      for (const a of r.uiLaws.actions) if (typeof a?.name === 'string') names.add(a.name);
-      out.set(id, names);
+      const s = out.get(id) ?? { names: new Set<string>(), height: 0 };
+      for (const a of r.uiLaws.actions) if (typeof a?.name === 'string') s.names.add(a.name);
+      const h = r.uiLaws.viewport?.height;
+      if (typeof h === 'number' && Number.isFinite(h) && h > s.height) s.height = h;
+      out.set(id, s);
     }
   }
   return out;
@@ -105,7 +111,12 @@ export function detectKinds(g: Graph, contrast: unknown, threshold: number, judg
       return named.length ? named : [{ state: s, control: null }];
     });
     add('solid-buttons', 'contrast.json ActionFill', solid);
-    add('outline-buttons', 'Control.role=button named in no ActionFill', buttons.filter((b) => sampled.has(b.state.id) && !sampled.get(b.state.id)!.has(b.control.name)));
+    // Outline: a button inside the sampled first viewport whose name is in no ActionFill. One below the fold was not
+    // sampled (ActionFill covers the first viewport only), so it counts as neither.
+    add('outline-buttons', 'Control.role=button named in no ActionFill', buttons.filter((b) => {
+      const s = sampled.get(b.state.id);
+      return !!s && b.control.box.y < s.height && !s.names.has(b.control.name);
+    }));
   }
 
   add('text-links', 'Control.role=link outside nav', controls((c) => c.role === 'link' && c.navLandmark === null));
