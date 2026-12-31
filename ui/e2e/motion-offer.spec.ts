@@ -62,6 +62,9 @@ async function open(page: Page, id = MO_MAIN): Promise<void> {
   const res = await page.goto(page$(id));
   expect(res?.status(), id).toBe(200);
   await expect(page.locator("[data-save]")).toBeVisible();
+  // The server-rendered form is visible before it hydrates; keys pressed then do nothing (a fragment jump still
+  // focuses its tabIndex -1 heading natively). OfferForm sets data-ready once it has mounted.
+  await expect(page.locator("[data-save]")).toHaveAttribute("data-ready", "");
 }
 
 const kind = (page: Page, k: string): Locator => page.locator(`section[data-kind="${k}"]`);

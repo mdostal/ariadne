@@ -46,9 +46,20 @@ interface FieldError { which: Which; kind: string | null; option: string | null;
 
 const rk = (kind: string, option: string) => `${kind}/${option}`;
 const headingId = (kind: string) => `kh-${kind}`;
-// After the link's own hash jump, move focus to the target. A zero timeout, not requestAnimationFrame:
+// A jump link (the jump list, "Next: ...") moves to its heading and focuses it at once, and records the hash with
+// pushState. The browser's own fragment jump is prevented: Chromium defers its fragment focus until the page has
+// finished loading (the demo frames load late), so focus jumped back to the heading while the user was already
+// tabbing on. Clicks with a modifier keep the browser's behaviour (a new tab or window). No requestAnimationFrame:
 // test/ui-fold-guard.test.ts keeps rAF to the logo fold alone.
-const focusSoon = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus(), 0);
+function jumpTo(e: React.MouseEvent<HTMLAnchorElement>, id: string): void {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const el = document.getElementById(id);
+  if (!el) return;
+  e.preventDefault();
+  el.scrollIntoView({ block: "start" });
+  el.focus({ preventScroll: true });
+  if (window.location.hash !== `#${id}`) window.history.pushState(null, "", `#${id}`);
+}
 
 function emptyState(kinds: OfferPageKind[]): FormState {
   const s: FormState = { picks: {}, ratings: {}, notes: {}, defaults: {}, pickedBy: "owner" };
@@ -544,7 +555,7 @@ function ChipList({ title, kinds, which }: { title: string; kinds: OfferPageKind
 function JumpRow({ href, title, sub, data }: { href: string; title: string; sub: React.ReactNode; data?: string }) {
   return (
     <li>
-      <a className="row" href={`#${href}`} onClick={() => focusSoon(href)} data-jump={data}>
+      <a className="row" href={`#${href}`} onClick={(e) => jumpTo(e, href)} data-jump={data}>
         <span className="row-text">
           <span className="row-title">{title}</span>
           <span className="row-sub mono">{sub}</span>
@@ -950,7 +961,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
                         {defErr}
                       </p>
                     )}
-                    <a className="mo-next" href={`#${nextId}`} onClick={() => focusSoon(nextId)}>
+                    <a className="mo-next" href={`#${nextId}`} onClick={(e) => jumpTo(e, nextId)}>
                       Next: {nextLabel} ↓
                     </a>
                   </div>
@@ -980,7 +991,8 @@ export function OfferForm({ data }: { data: OfferPageData }) {
           </section>
         )}
 
-        <section className="panel mo-save" aria-labelledby="kh-save" aria-busy={saving} id="save" data-save>
+        {/* data-ready marks the form once it has hydrated (mounted is set in an effect): before that, Pick and Save do nothing. */}
+        <section className="panel mo-save" aria-labelledby="kh-save" aria-busy={saving} id="save" data-save data-ready={mounted ? "" : undefined}>
           <h2 className="section-heading mo-save-title" id="kh-save" tabIndex={-1}>
             Save picks{" "}
             <span className="count">
