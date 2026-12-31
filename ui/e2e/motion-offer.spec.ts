@@ -99,6 +99,9 @@ test("the page shows the offered kinds, their options in rank order and a sandbo
   expect(await kind(page, "solid-buttons").locator("li[data-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-option")))).toEqual(["kit-press", "kit-bounce"]);
   expect(await kind(page, "rows-lists").locator("li[data-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-option")))).toEqual(["new-rows-undo-strip", "new-rows-hover-edge"]);
   await expect(kind(page, "rows-lists").locator(`li[data-private="${MO_PRIVATE_ID}"]`)).toBeVisible();
+  // No judge's checkout on this machine: the private card says so and has no frame.
+  await expect(page.locator(`li[data-private="${MO_PRIVATE_ID}"] [data-demo-none]`)).toHaveText("No demo: the private package's demo page is not on this machine.");
+  await expect(page.locator(`li[data-private="${MO_PRIVATE_ID}"] iframe`)).toHaveCount(0);
 
   // The budget label: kit-bounce trips two rules, kit-press fits.
   await expect(card(page, "kit-bounce").locator("[data-budget]")).toHaveAttribute("data-tone", "warn");
@@ -154,6 +157,22 @@ test("preselection comes only from the user's own house defaults; a pick elsewhe
   await open(page);
   await expect(pick(page, "solid-buttons", "kit-press")).toHaveAttribute("aria-pressed", "true");
   await expect(card(page, "kit-press").locator("[data-house-default]")).toHaveText("Your house default");
+  // O1: the label stays "Pick" (name: the word plus the option); the card's badge says Picked.
+  const kitPressName = (await card(page, "kit-press").locator(".card-title").innerText()).trim();
+  await expect(pick(page, "solid-buttons", "kit-press")).toHaveAccessibleName(`Pick ${kitPressName}`);
+  await expect(pick(page, "solid-buttons", "kit-press")).not.toHaveAttribute("aria-label", /.*/);
+  await expect(card(page, "kit-press").locator("[data-badge-picked]")).toHaveText("Picked, not saved");
+  await expect(card(page, "kit-bounce").locator("[data-badge-picked]")).toHaveCount(0);
+  // The words do not change with the state: "Pick" plus the hidden option name, pressed or not.
+  const bounceName = (await card(page, "kit-bounce").locator(".card-title").innerText()).trim();
+  await expect(pick(page, "solid-buttons", "kit-bounce")).toHaveText(`Pick ${bounceName}`);
+  await pick(page, "solid-buttons", "kit-bounce").click();
+  await expect(pick(page, "solid-buttons", "kit-bounce")).toHaveAttribute("aria-pressed", "true");
+  await expect(pick(page, "solid-buttons", "kit-bounce")).toHaveText(`Pick ${bounceName}`);
+  await expect(pick(page, "solid-buttons", "kit-press")).toHaveAttribute("aria-pressed", "false");
+  await expect(pick(page, "solid-buttons", "kit-press")).toHaveText(`Pick ${kitPressName}`);
+  await expect(card(page, "kit-bounce").locator("[data-badge-picked]")).toHaveText("Picked, not saved");
+  await open(page);
   await expect(pick(page, "solid-buttons", "kit-bounce")).toHaveAttribute("aria-pressed", "false");
   for (const id of ["new-rows-undo-strip", "new-rows-hover-edge"]) await expect(pick(page, "rows-lists", id)).toHaveAttribute("aria-pressed", "false");
   await expect(kind(page, "rows-lists").locator("[data-summary]")).toContainText("No pick yet");
@@ -224,6 +243,24 @@ test("Save posts the Q7 body to the CLI on stdin and says Saved", async ({ page 
   await open(page);
   await expect(pick(page, "rows-lists", "new-rows-undo-strip")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#picked-by")).toHaveValue("team");
+});
+
+test("Clear pick is a plain button: it clears the kind's pick, keeps focus and is then aria-disabled", async ({ page }) => {
+  await open(page);
+  const clear = kind(page, "solid-buttons").locator("[data-clear-pick]");
+  await expect(clear).toHaveAccessibleName("Clear pick for Solid buttons");
+  await expect(clear).not.toHaveAttribute("aria-pressed", /.*/);
+  await expect(clear).not.toHaveAttribute("aria-disabled", /.*/);
+  await clear.focus();
+  await page.keyboard.press("Enter");
+  await expect(pick(page, "solid-buttons", "kit-press")).toHaveAttribute("aria-pressed", "false");
+  await expect(kind(page, "solid-buttons").locator("[data-summary]")).toContainText("No pick yet");
+  await expect(clear).toBeFocused();
+  await expect(clear).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await expect(clear).toBeFocused();
+  await expect(pick(page, "solid-buttons", "kit-press")).toHaveAttribute("aria-pressed", "false");
+  await expect(kind(page, "rows-lists").locator("[data-clear-pick]")).toHaveAttribute("aria-disabled", "true");
 });
 
 test("a private pick is counted outside the budget and cannot be a default", async ({ page }) => {
@@ -334,6 +371,69 @@ test.describe("with the OS asking for reduced motion", () => {
   });
 });
 
+test("Tab goes from the control before a demo into the frame (its target or Play) and out to the next control, both ways", async ({ page }) => {
+  await open(page);
+  await framesReady(page);
+  const demo = page.frames().find((f) => f.url().includes("/embed/kit-press"));
+  expect(demo, "kit-press's frame").toBeTruthy();
+  const inFrame = async (): Promise<string> =>
+    demo!.evaluate(() => {
+      const a = document.activeElement;
+      return a && a !== document.body ? a.tagName.toLowerCase() : "";
+    });
+  const mainActive = (): Promise<string> =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      if (!a) return "";
+      if (a.tagName === "IFRAME") return `iframe:${a.getAttribute("data-demo-frame")}`;
+      if (a.hasAttribute("data-clear-pick")) return "clear-pick";
+      return a.id || a.tagName.toLowerCase();
+    });
+  // The control just before kit-press's frame in the Tab order is the kind's Clear pick button.
+  const clear = kind(page, "solid-buttons").locator("[data-clear-pick]");
+  await clear.focus();
+  await page.keyboard.press("Tab");
+  await expect.poll(mainActive).toBe("iframe:kit-press");
+  await expect.poll(inFrame, "focus is on a control inside the frame").not.toBe("");
+  // Out of the frame: within a few presses the page's next control (kit-press's rating group) has focus.
+  let out = "";
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press("Tab");
+    out = await mainActive();
+    if (!out.startsWith("iframe:")) break;
+  }
+  expect(out, "Tab leaves the frame to the rating group").toBe("rate-solid-buttons-kit-press-0");
+  // And back: Shift+Tab re-enters the frame, then leaves it to Clear pick (no trap either way).
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(mainActive).toBe("iframe:kit-press");
+  let back = "";
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press("Shift+Tab");
+    back = await mainActive();
+    if (!back.startsWith("iframe:")) break;
+  }
+  expect(back).toBe("clear-pick");
+  await expect(clear).toBeFocused();
+});
+
+test("each embed document has its own axe scan, opened at the demo host", async ({ page }) => {
+  await open(page);
+  await framesReady(page);
+  const urls: string[] = [];
+  for (const id of PUBLIC_IDS) urls.push((await card(page, id).locator("iframe").getAttribute("src")) ?? "");
+  for (const url of urls) {
+    for (const u of [url, `${url}?motion=reduce`]) {
+      const res = await page.goto(u);
+      expect(res?.status(), u).toBe(200);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        expect(await axe(page), `${u} (${colorScheme})`).toEqual([]);
+      }
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+});
+
 test("every control is reached by keyboard: jump list, Pick, ratings, note, default and Save", async ({ page }) => {
   await open(page);
   await page.locator('[data-jump="rows-lists"]').focus();
@@ -388,6 +488,10 @@ for (const [width, colorScheme] of [[390, "light"], [390, "dark"], [320, "light"
       expect(overflow, "no sideways scroll").toBeLessThanOrEqual(0);
       await expect(page.locator("details#kinds")).toHaveAttribute("open", "");
       await expect(card(page, "new-rows-hover-edge").locator("[data-touch]")).toBeVisible();
+      // A hover demo without Play never shows its motion on a touch screen, and the line says so.
+      await card(page, "new-rows-hover-edge").locator("[data-demo-status]").scrollIntoViewIfNeeded();
+      await expect(card(page, "new-rows-hover-edge").locator("[data-demo-status]")).toHaveAttribute("data-demo-status", "ready", { timeout: 20_000 });
+      await expect(card(page, "new-rows-hover-edge").locator("[data-touch]")).toHaveText("Hover demo: runs on hover or keyboard focus. A touch screen never shows it, here or on your site.");
       // One column of cards, each frame the card's full width and 312 px tall.
       const [a, b] = await Promise.all([card(page, "kit-press").boundingBox(), card(page, "kit-bounce").boundingBox()]);
       expect(Math.round(a?.x ?? -1)).toBe(Math.round(b?.x ?? -2));
