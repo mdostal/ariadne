@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { buildConfig, DEFAULTS, type DigestConfig } from '../src/config.ts';
 import { SCHEMA_VERSION, type Control, type Edge, type Graph, type State } from '../src/model.ts';
-import { deadEnds, measure, measureFlow, measureScreens, scoreTerms } from '../src/digest.ts';
+import { deadEnds, lostEdges, measure, measureFlow, measureScreens, scoreTerms } from '../src/digest.ts';
+import { EDGES_LOST_NOTE, REACH_FAILED_NOTE } from '../src/measure/leaves/connectivity.ts';
 import { measuresMarkdown, writeMeasuresSqlite } from '../src/digest-out.ts';
 import { writeGraphSqlite } from '../src/store.ts';
 import type { ContrastReport } from '../src/contrast.ts';
-import { apcaLc, countSkipped, themeInitScript } from '../src/contrast.ts';
+import { apcaLc, contrastCoverage, countSkipped, coverageIncomplete, coverageText, themeInitScript } from '../src/contrast.ts';
 
 function ctl(name: string, over: Partial<Control> = {}): Control {
   const role = over.role ?? 'button';
@@ -144,6 +145,46 @@ test('dead ends: explored, below the depth cap, no edge onward (a blocked submit
   assert.deepEqual([...deadEnds(graph())], ['about']);
 });
 
+/** PANT-4394: a hash-routed screen (Sosia's `#/timeline` after "Months") explored with every nav link, no edge recorded. */
+function lostGraph(unreachableStates = 0): Graph {
+  const g = graph();
+  const nav = (name: string, href: string) => ctl(name, { role: 'link', href });
+  g.states.push(
+    st('timeline', '/', 1, [nav('Home', 'https://app.test/#/'), nav('Timeline', 'https://app.test/#/timeline'), ctl('Weeks')], { url: 'https://app.test/#/timeline' }),
+    // Only an in-page anchor and a link to itself: nothing leads elsewhere, so a real dead end.
+    st('faq', '/faq', 1, [ctl('Top', { role: 'link', href: 'https://app.test/faq#top' }), ctl('Self', { role: 'link', href: 'https://app.test/faq' })]),
+    // Links elsewhere but a self-loop was recorded: its edges were recorded, so a real dead end.
+    st('toggle', '/toggle', 1, [ctl('Docs', { role: 'link', href: 'https://app.test/docs' })]),
+  );
+  g.edges.push(edge('toggle', 'toggle', 'click Expand'));
+  g.snapshot.stats.unreachableStates = unreachableStates;
+  return g;
+}
+
+test('PANT-4394: an explored state with no recorded edge that links elsewhere is "edges not recorded", not a dead end', () => {
+  const g = lostGraph();
+  assert.deepEqual([...lostEdges(g)], [['timeline', EDGES_LOST_NOTE]]);
+  assert.deepEqual([...deadEnds(g)].sort(), ['about', 'faq', 'toggle']);
+  const r = measure(g, cfg());
+  assert.deepEqual(r.edgesNotRecorded, ['timeline']);
+  assert.ok(!r.deadEnds.includes('timeline'));
+  const screen = r.screens.find((m) => m.stateId === 'timeline')!;
+  assert.equal(screen.deadEnd, false);
+  assert.equal(screen.edgesNotRecorded, EDGES_LOST_NOTE);
+  assert.equal(r.screens.find((m) => m.stateId === 'about')!.edgesNotRecorded, null);
+  const md = measuresMarkdown(r);
+  assert.match(md, /- Dead ends: 3; edges not recorded: \*\*1\*\*/);
+  assert.match(md, /### Edges not recorded[^\n]*\n\n- `\/` timeline \(`timeline`\): no edge recorded although/);
+  // A graph with no lost edges keeps the old summary line and no section.
+  assert.doesNotMatch(measuresMarkdown(measure(graph(), cfg())), /edges not recorded/i);
+});
+
+test('PANT-4394: with unreachable states logged, every explored state with no edge at all is "edges not recorded" (t-034)', () => {
+  const g = lostGraph(1);
+  assert.deepEqual([...lostEdges(g)].sort(), [['about', REACH_FAILED_NOTE], ['faq', REACH_FAILED_NOTE], ['timeline', REACH_FAILED_NOTE]]);
+  assert.deepEqual([...deadEnds(g)], ['toggle']);
+});
+
 test('flow by goal: shortest path, typing, screens, branches, dead ends', () => {
   const g = graph();
   const f = measureFlow(g, { name: 'signup', goal: { route: '^/signup' } }, cfg());
@@ -172,6 +213,37 @@ test('flow finalAction adds the never-pressed step and can make it long', () => 
   const missing = measureFlow(graph(), { name: 'x', goal: { route: '^/signup' }, finalAction: 'publish' }, c);
   assert.equal(missing.found, false);
   assert.match(missing.reason!, /final action/);
+});
+
+test('flow finalAction finds a listed control by name, with or without an edge (PANT-4395)', () => {
+  // The crawl recorded no edge for Publish, and the real label is `click button "Publish"`, so an
+  // anchored name pattern matches only the control's name.
+  const g = graph();
+  g.states.find((s) => s.id === 'pricing')!.controls.push(ctl('Publish'), ctl('Archive', { disabled: true }));
+  const f = measureFlow(g, { name: 'publish', goal: { route: '^/pricing$' }, finalAction: '^publish$' }, cfg());
+  assert.equal(f.found, true, f.reason ?? '');
+  assert.equal(f.steps, 2);
+  assert.deepEqual(f.path[1], { from: 'pricing', to: null, label: 'click button "Publish"', type: 'click', activated: false });
+  // An edge whose label does not match is still found through its control's name.
+  g.edges.push(edge('pricing', null, 'click button "Sign up"', { activated: false }));
+  const s = measureFlow(g, { name: 'signup', goal: { route: '^/pricing$' }, finalAction: '^sign up$' }, cfg());
+  assert.equal(s.found, true, s.reason ?? '');
+  // Not found: the reason names the pattern, the state, and what it lists or why the match is out.
+  const gone = measureFlow(g, { name: 'x', goal: { route: '^/pricing$' }, finalAction: 'delete' }, cfg());
+  assert.equal(gone.found, false);
+  assert.equal(gone.reason, 'final action /delete/ not found on state pricing (/pricing): no control\'s name or click label matches; it lists "Sign up", "Publish", "Archive"');
+  const off = measureFlow(g, { name: 'x', goal: { route: '^/pricing$' }, finalAction: 'archive' }, cfg());
+  assert.equal(off.reason, 'final action /archive/ not found on state pricing (/pricing): button "Archive" is disabled');
+});
+
+test('flow finalAction prefers the goal state that carries it', () => {
+  // home and menu both match route ^/$; only menu has Checkout.
+  const g = graph();
+  g.states.find((s) => s.id === 'menu')!.controls.push(ctl('Checkout'));
+  const f = measureFlow(g, { name: 'checkout', goal: { route: '^/$' }, finalAction: 'checkout' }, cfg());
+  assert.equal(f.found, true, f.reason ?? '');
+  assert.deepEqual(f.states, ['home', 'menu']);
+  assert.equal(f.steps, 2);
 });
 
 test('flow by steps and via; a modal on the same route is not a new screen', () => {
@@ -224,6 +296,8 @@ test('measures markdown and SQLite tables', () => {
   assert.match(md, /\| signup \| yes \| 3 \|/);
   assert.match(md, /Create account \(not pressed\)/);
   assert.match(md, /#777777/);
+  // The failure count is never shown without how many screens it covers (PANT-4396).
+  assert.match(md, /- Coverage: light: 3 failing elements on 2 of 6 states \(4 not audited\); dark: 0 failing elements on 1 of 6 states \(5 not audited\)/);
   const d = mkdtempSync(join(tmpdir(), 'ariadne-measure-'));
   const db = join(d, 'graph.sqlite');
   writeGraphSqlite(g, db);
@@ -248,6 +322,19 @@ test('contrast helpers: APCA, theme init script, skip counts', () => {
   const counts = countSkipped({ ...r.states, menu: { light: skip('no-entry-url'), dark: skip('no-entry-url') }, priv: { light: skip('robots'), dark: skip('no-entry-url') } });
   assert.deepEqual(counts, { 'no-entry-url': 2, 'off-origin': 0, 'excluded-route': 0, robots: 1, blocked: 0 });
   assert.deepEqual(countSkipped(r.states), { 'no-entry-url': 0, 'off-origin': 0, 'excluded-route': 0, robots: 0, blocked: 0 });
+});
+
+test('contrast coverage (PANT-4396): per theme, states audited ok out of every state of the snapshot', () => {
+  const c = contrastCoverage(['home', 'pricing', 'menu', 'home'], contrast());
+  assert.deepEqual(c, { states: 3, themes: { light: { audited: 2, failures: 3 }, dark: { audited: 1, failures: 0 } } });
+  assert.equal(coverageIncomplete(c), true);
+  assert.equal(coverageText(c), 'light: 3 failing elements on 2 of 3 states (1 not audited); dark: 0 failing elements on 1 of 3 states (2 not audited)');
+  // A state the report has but the snapshot does not is not counted.
+  const full = contrastCoverage(['home'], contrast());
+  assert.deepEqual(full, { states: 1, themes: { light: { audited: 1, failures: 2 }, dark: { audited: 1, failures: 0 } } });
+  assert.equal(coverageIncomplete(full), false);
+  assert.equal(coverageText(full), 'light: 2 failing elements on 1 of 1 states; dark: 0 failing elements on 1 of 1 states');
+  assert.equal(coverageText({ states: 4, themes: {} }), 'no theme audited');
 });
 
 test('config validates measure and contrast settings', () => {

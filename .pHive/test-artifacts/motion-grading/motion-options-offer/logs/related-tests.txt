@@ -1,0 +1,230 @@
+✔ ariadne --help: the full usage on stdout, exit 0 (2152.900163ms)
+✔ ariadne -h: the full usage on stdout, exit 0 (2016.150231ms)
+✔ ariadne help: the full usage on stdout, exit 0 (1891.325149ms)
+✔ ariadne crawl --help: only that command's usage, exit 0 (1915.651126ms)
+✔ ariadne measure -h: only that command's usage, exit 0 (1894.93541ms)
+✔ ariadne help chart: only that command's usage, exit 0 (2198.243986ms)
+✔ ariadne chart runs/x --help: only that command's usage, exit 0 (2516.953391ms)
+✔ a --help after -- is an argument, not a help request (2972.808351ms)
+✔ an unknown command still prints the usage on stderr and exits 2 (2163.568489ms)
+demo-desktop-20261230T000000Z (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-0NiS3F/runs/demo-desktop-20261230T000000Z/tools-judge.json
+demo-mobile-20261230T000000Z (mobile 390x844): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 2 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-0NiS3F/runs/demo-mobile-20261230T000000Z/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-4cb4jZ/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-dkMyV3/tools-judge.json
+judge refused: tools-judge.json for demo-desktop-20261230T000000Z would hold a bearer credential; nothing written
+demo-desktop-20261230T000000Z (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-wxt7wS/runs/demo-desktop-20261230T000000Z/tools-judge.json
+demo-mobile-20261230T000000Z (mobile 390x844): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-wxt7wS/runs/demo-mobile-20261230T000000Z/tools-judge.json
+demo-desktop-20261230T000000Z (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-6NSHz6/runs/demo-desktop-20261230T000000Z/tools-judge.json
+demo-mobile-20261230T000000Z (mobile 390x844): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-6NSHz6/runs/demo-mobile-20261230T000000Z/tools-judge.json
+demo-desktop-20261230T000000Z (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-LUO1be/runs/demo-desktop-20261230T000000Z/tools-judge.json
+demo-mobile-20261230T000000Z (mobile 390x844): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-LUO1be/runs/demo-mobile-20261230T000000Z/tools-judge.json
+demo-desktop-20261230T000000Z (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-otE3yZ/runs/demo-desktop-20261230T000000Z/tools-judge.json
+demo-mobile-20261230T000000Z (mobile 390x844): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-otE3yZ/runs/demo-mobile-20261230T000000Z/tools-judge.json
+demo-desktop-20261230T000000Z (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-g9LvMH/runs/demo-desktop-20261230T000000Z/tools-judge.json
+demo-mobile-20261230T000000Z (mobile 390x844): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-set-g9LvMH/runs/demo-mobile-20261230T000000Z/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-DI2S86/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-FTnyDW/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-3ZZ57x/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-R6R2Ry/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-eY3SX9/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-igyiJc/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-DvoIiS/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-zy5r5X/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta skipped; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-LvD2Ib/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-OI9lQZ/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-NZRxi8/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-7aGLQP/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-fqmW11/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-OA7sia/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-0ForbF/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-K2SkwA/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-S5JJOT/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-DQzJVQ/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-3U3Awr/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-Zy6cDX/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-v0ERzM/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-HpsKuB/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-YWViKD/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-rnVdYH/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-xiXUTA/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-6XX828/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-10Xo41/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-ZmjWvq/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-g86bRV/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta failed; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-crash-zcjv8A/acme corp runs/snap-1/tools-judge.json
+✔ The CTA tool runs on each member's own graph, never on a URL (110.329236ms)
+✔ The tool's result is mapped, not passed through (1.114514ms)
+✔ The tool's result is mapped: the path is the graph's route for the state, not the tool's (0.609571ms)
+✔ The tool's fallback note is kept (1.417216ms)
+✔ Broken tool output is refused, not coerced (1.330673ms)
+✔ A path in the tool's note is cut to its last part, as in a failure reason (0.450351ms)
+✔ Paths lose query strings and fragments (0.215277ms)
+✔ E-mail addresses and the sign-in address are redacted (42.074521ms)
+✔ A path keeps its shape when one segment holds an e-mail (0.319042ms)
+✔ An e-mail or the sign-in address with its @ encoded is redacted in a path, a name and a hint (2.452782ms)
+✔ The sign-in address is redacted in any letter case, so the member is still written (36.287532ms)
+✔ Hints are cut at 600 characters and names at 300 (2.688588ms)
+✔ Text the scrub cannot clean in a part other than cta refuses the file (37.04393ms)
+✔ Text the scrub cannot clean in the cta part fails only that part, and judge exits 0: a hint holding a bearer credential (79.609279ms)
+✔ Text the scrub cannot clean in the cta part fails only that part, and judge exits 0: a name holding an API key (69.835781ms)
+✔ Text the scrub cannot clean in the cta part fails only that part, and judge exits 0: a route holding a JWT (85.956807ms)
+✔ Text the scrub cannot clean in the cta part fails only that part, and judge exits 0: a note holding a credential value (79.676706ms)
+✔ Text the scrub cannot clean in the cta part fails only that part, and judge exits 0: a failure reason holding an authorization header (81.32513ms)
+✔ ctaWritable keeps a clean part as it is (0.46636ms)
+✔ --primary names the primary-styled actions per state, across themes (45.183874ms)
+✔ measures.json sets the threshold (38.208871ms)
+✔ A state with no primary action is left out of the primary file (50.566069ms)
+✔ No contrast.json means no --primary (36.084449ms)
+✔ The primary file is private, under TMPDIR and removed (77.662042ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: exits 0 with a valid result (43.068017ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: exits 2 (37.756526ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: exits 3 (36.450019ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: exits 1 (35.373165ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: crashes (29.490876ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: cannot be started (4.994853ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: runs past its time limit (304.064743ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints text that is not JSON (45.78535ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a result of another kind (36.181932ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a result of another schema (37.281189ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a finding name that is not a string (34.012305ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a finding without a name (36.512887ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a hint that is not a string (34.392583ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a finding without a hint (32.885217ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a finding that is not an object (34.282806ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: findings that is not a list (39.739361ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a screen without findings (33.562235ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a screen that is not an object (36.367594ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a screen id that is not a string (41.24768ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a route that is not a string (31.254928ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: notes that are not strings (36.043341ms)
+✔ The CTA tool's outcome sets the cta part, and judge still exits 0: prints a broken result: a tool_version that is not a string (36.258047ms)
+✔ A failure reason is short and private (31.931736ms)
+✔ A crashed tool's reason keeps only the error line, never its source, location or stack (0.459949ms)
+✔ A real crash of the tool, in folders with spaces, gives a short and private reason (37.516242ms)
+✔ Paths in a reason are cut to their last part: spaces, ~/, home, file:// and Windows (0.421566ms)
+✔ The summary lists flagged calls to action after Motion options (1.774852ms)
+✔ The summary says why the CTA check did not give results (0.410465ms)
+✔ The summary cites measures.json's primary-action counts instead of measuring (1858.51815ms)
+✔ The counts line follows the J1 path rule: no query, fragment, e-mail or sign-in address (0.854754ms)
+✔ No measures.json, no counts line (0.648074ms)
+✔ An old tools-judge.json without cta says the CTA check was not run (0.297041ms)
+✔ A hand-edited cta part of another shape is refused as unsupported, and summarize still prints (2213.743073ms)
+warning: dostal-tools checkout is at an unknown commit, not the pinned e787555ea09d240089e744d5979bcf63c160ef10
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 2 on 1 states; cta skipped; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-RgXcpH/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta skipped; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-HlJuSg/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-ACKFfm/tools-judge.json
+snap-1 (desktop 1280x800): compliance skipped; motion skipped; cta skipped; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-0ic26p/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta skipped; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-dlEkKj/tools-judge.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-svoEWa/tools-judge.json
+snap-1 (desktop 1280x800): 2 states; findings: decisive 8, judge-confirms 0; undecided: chrome-share/landmarks 2, missing-h1/heading-level 2, missing-main/landmarks 2, nav-drift/landmarks 2, page-overflow/screenshot 2; excluded 0; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-wNAXTS/findings.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-wNAXTS/tools-judge.json
+snap-1 (desktop 1280x800): 2 states; findings: decisive 8, judge-confirms 0; undecided: chrome-share/landmarks 2, missing-h1/heading-level 2, missing-main/landmarks 2, nav-drift/landmarks 2, page-overflow/screenshot 2; excluded 0; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-wNAXTS/findings.json
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; cta skipped; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-Uitw4y/tools-judge.json
+snap-1 (desktop 1280x800): compliance failed; motion skipped; cta skipped; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-D49Utr/tools-judge.json
+Usage:
+  ariadne judge <run-dir|set-dir|set-id> [--compliance-url <url>] [--profile sells,kids,ugc,email,ai,accounts]
+                [--no-compliance] [--no-motion] [--no-cta] [--no-browser]
+                (tools-judge.json per member run, docs/judge.md: dostal-tools' prelaunch-compliance-check
+                 (legal items and axe accessibility, on the site's start URL origin; headless Chromium, read only,
+                 not legal advice), the @dostal/motion-transitions motion audit over the stored graph
+                 (missing high-craft transitions per screen, ranked by impact: options, not failures) and the
+                 CTA check over the stored graph (generic main-action labels, with a hint each: suggestions).
+                 From the pinned dostal-tools checkout (configs/dostal-tools.json, scripts/dostal-tools.sh);
+                 a missing checkout skips the part. `ariadne summarize` adds all three beside dead clicks)
+Unknown option '--bogus'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- "--bogus"
+Usage:
+  ariadne judge <run-dir|set-dir|set-id> [--compliance-url <url>] [--profile sells,kids,ugc,email,ai,accounts]
+                [--no-compliance] [--no-motion] [--no-cta] [--no-browser]
+                (tools-judge.json per member run, docs/judge.md: dostal-tools' prelaunch-compliance-check
+                 (legal items and axe accessibility, on the site's start URL origin; headless Chromium, read only,
+                 not legal advice), the @dostal/motion-transitions motion audit over the stored graph
+                 (missing high-craft transitions per screen, ranked by impact: options, not failures) and the
+                 CTA check over the stored graph (generic main-action labels, with a hint each: suggestions).
+                 From the pinned dostal-tools checkout (configs/dostal-tools.json, scripts/dostal-tools.sh);
+                 a missing checkout skips the part. `ariadne summarize` adds all three beside dead clicks)
+judge refused: no graph.json in /pantheon/scratch/tmp/offer-swarm/ariadne-judge-empty-J61ExB
+snap-1 (desktop 1280x800): compliance: not found 1, issues 1, needs a person 1; motion options: 1 on 1 states; calls to action: 1 flagged on 1 states; /pantheon/scratch/tmp/offer-swarm/ariadne-judge-run-qCM8kL/tools-judge.json
+✔ The pin names the commit that has both tools (6.515385ms)
+✔ A checkout without the CTA script still gives motion and compliance (19.431268ms)
+✔ Each motion option carries its catalogue kind (3.597995ms)
+✔ An option with no catalogue entry has no catalogueKind (3.819824ms)
+✔ An older motion package without catalogue kinds writes options without the field (6.076837ms)
+✔ An old tools-judge.json without cta or catalogueKind is accepted (0.682349ms)
+✔ A new tools-judge.json with a cta part round trips (59.7373ms)
+✔ No checkout skips all three parts with the reason (4.357039ms)
+✔ --no-cta skips only the cta part (37.510182ms)
+✔ ariadne check gives the same findings and exit code after a judge run (54.780298ms)
+✔ A spawned tool sees only the allow-listed environment, never a planted secret (207.357254ms)
+✔ scrub: e-mail, sign-in address, query strings, cookie names, C12 characters, the cap (0.730209ms)
+✔ compliance part: result-v1 mapped, scrubbed; another kind refused (0.476329ms)
+✔ motion part: options keep the state id, the path drops the query; another kind refused (0.323701ms)
+✔ motion part: an e-mail or the sign-in address with its @ encoded is redacted in a path, a control name and the why text (4.093551ms)
+✔ ariadne judge writes tools-judge.json (0600), compliance once per set, and summarize shows the parts (3.041404ms)
+✔ a failing compliance run is "failed", motion still checked; --no-motion skips motion (1.743943ms)
+✔ the writer refuses a file that would still hold the sign-in address; usage errors exit 2 (0.867539ms)
+✔ a run folder without graph.json is refused (exit 1, nothing written) (0.763653ms)
+✔ A checkout at the pin gives pinned true, a catalogueKind on every option and a checked cta part (fakes) (66.289634ms)
+﹣ real package at the pin (0.146998ms) # ARIADNE_DOSTAL_TOOLS_DIR not set (dostal-tools-internal is private)
+✔ motion budget: nothing under ui/ animates outside app/motion.css beyond the progress bar (109.415312ms)
+ℹ motion guard walked 231 files under ui/
+✔ hive-wiring-and-guards: each motion pattern planted in a temp copy of ui/ is caught and named with its file (8270.662583ms)
+✔ hive-wiring-and-guards: React transitions, reduced-motion queries and disabled screenshot animations are not motion (214.206573ms)
+✔ motion budget: app/motion.css exists, is loaded by the layout, and keeps the budget (6.95731ms)
+✔ motion budget: the owner's picks are allowed by name, each one used, and nothing else rides on them (6.22714ms)
+✔ motion budget: each way to break it, planted in a copy of the motion file, is caught (163.731816ms)
+✔ motion-catalogue-pin: the vendored catalogue is accepted, with 15 core kinds of at least 10 options, and unknown fields dropped (20.042343ms)
+✔ motion-catalogue-pin: another catalogue kind or schema is refused with the Unsupported error, naming the file first (40.730945ms)
+✔ motion-catalogue-pin: a malformed catalogue is refused with an error that starts with the file name (173.053621ms)
+✔ motion-catalogue-pin: real code fields are accepted unchanged: long multi-line use.css and use.js, and an empty use.css (4.176367ms)
+✔ motion-catalogue-pin: an absent catalogue file means "not fetched" (null, not an error) (17.946494ms)
+✔ motion-catalogue-pin: the embedded budget equals budget.json (3.018251ms)
+✔ motion-catalogue-pin: budget.json limits equal the guard's limits, and its rule ids are the ones motionBudget emits (1.074219ms)
+✔ motion-catalogue-pin: the scale range is checked by behaviour (0.728847ms)
+✔ motion-catalogue-pin: every rule the guard finds in an option's CSS is in its budget.trips (motion.catalogue.label_mismatches) (18.249487ms)
+ℹ motion.catalogue.label_mismatches: 0 of 179 options
+✔ motion-catalogue-pin: a label may name more rules than the guard finds (rules from the option's spec) (16.095969ms)
+✔ motion-catalogue-pin: a wrong label is reported with the option id and the missing rule ids, never fixed (17.524928ms)
+✔ motion-catalogue-pin: the review UI's own guard result keeps the { rule, message } shape, and its preferences excuse every finding (1.961815ms)
+✔ motion-catalogue-pin: a preference never excuses a whole-file finding (0.457575ms)
+✔ motion-catalogue-pin: preferences match the message text, not the rule id (0.600935ms)
+✔ motion-catalogue-pin: the pin names one commit of the public repo, and neither pin nor script names the private repo (0.845748ms)
+✔ motion-catalogue-pin: --print echoes <ARIADNE_HOME>/deps/motion-catalogue/<commit>; a fetched folder holds the pinned files at the pinned HEAD (342.427554ms)
+✔ motion-catalogue-pin: the script refuses a pin that is not 40 hex characters, and a folder whose HEAD is another commit (1821.433879ms)
+✔ motion-catalogue-pin: the script refuses a repo that is not https:// or file://, a bad tag name, and a path that leaves the repo, before fetching (12659.765104ms)
+✔ motion-catalogue-pin: the script fetches the pinned commit once, checks that the tag peels to it, accepts a folder another run put in place first, and leaves nothing when a fetch fails (5702.286519ms)
+✔ motion-catalogue-pin: the fixtures are the pinned files, byte for byte (3.977182ms)
+✔ motion-catalogue-pin: the fixtures name no private package (2.063768ms)
+✔ motion-catalogue-pin: the notice credits the catalogue (MIT, copyright, tag, commit, paths) (0.362023ms)
+✔ Q5: a valid motion.json written and read back is equal, and the file is 0600 (11.906898ms)
+✔ Q6: a valid motion-edges.json written and read back is equal, and the file is 0600 (2.011399ms)
+✔ an absent file reads as "motion not measured" (null), not an error (0.409784ms)
+✔ Q5: schema 2 or another kind is refused with UnsupportedMotionError naming the file (3.55283ms)
+✔ Q6: schema 2 or another kind is refused with UnsupportedMotionEdgesError naming the file (1.157015ms)
+✔ a file for another run, or one that is not JSON, is refused naming the file (0.690454ms)
+✔ Q5 refuses a probe that breaks its type rules (5.205482ms)
+✔ Q5 refuses measures that are not finite, ranges out of order, and unknown enum values (5.143164ms)
+✔ Q5 frame paths stay inside motion/<state>/<probe>/ (1.400044ms)
+✔ Q5 findings point at a probe, except motion-flight, which points at a Q6 edge (2.924964ms)
+✔ free text holding private data or control characters is refused, and the writer then writes nothing (2.25527ms)
+✔ Q6 refuses a press without its control, a repeated record and a bad state id (0.840036ms)
+✔ fields a later revision adds are ignored (version rule), so a newer minor file still reads (0.75209ms)
+✔ a probe carries the control's computed transitions; a file written before they were added reads them as null (1.096401ms)
+✔ Q5 refuses computed transitions on a load probe, and entries with no property, a long one or a negative duration (1.444318ms)
+✔ motion-transition-all is a probe check: its finding names a hover or focus probe and no edge (0.8576ms)
+✔ probe and edge ids are stable and safe as path segments (0.4606ms)
+✔ motion is off by default (beta), with the planned defaults (2.613386ms)
+✔ configHash leaves the whole motion section out, enabled included (2.25053ms)
+✔ an unknown motion key is refused, naming the known ones (0.747883ms)
+✔ a config file with an unknown motion key does not load (3.582436ms)
+✔ motion values are checked: booleans, bounds, the beta switch, and the panel runs on the user's own key and limit (2.513137ms)
+✔ D22 states the beta boundary and that thresholds change only by owner decision (1.590264ms)
+ℹ tests 138
+ℹ suites 0
+ℹ pass 137
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 58525.689632
+scripts/env.sh node --import tsx --test --test-concurrency=1       45.16s user 14.99s system 102% cpu 58.660 total
+exit=0

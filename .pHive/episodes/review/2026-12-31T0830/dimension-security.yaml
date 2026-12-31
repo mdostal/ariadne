@@ -1,0 +1,22 @@
+step_id: dimension-security
+agent: security-reviewer
+skill_invoked: skills/security-review/SKILL.md
+status: completed
+timestamp: "2026-12-31T14:20:25Z"
+branch: motion-offer-page
+base: origin/dev
+head: cb57cf0
+verdict: passed
+plan_audit_verdict: approved
+counts:
+  critical: 0
+  informational: 8
+output_path: /pantheon/scratch/ariadne/motion-intake-1228/offer-page/review/security.md
+artifacts:
+  - /pantheon/scratch/ariadne/motion-intake-1228/offer-page/review/security.md
+evidence:
+  tests: "scripts/env.sh node --import tsx --test test/motion-demo-host.test.ts test/ui-motion-picks.test.ts test/ui-motion-demo-host-guard.test.ts test/ui-ariadne-argv.test.ts -> 40 pass, 0 fail"
+  live_probes: "demo host http://127.0.0.1:39979 (read-only GET/HEAD): traversal 404, foreign/portless Host 403, POST 405, private headers on 404, ACAO only on public files"
+notes:
+  - "Forward risk: private frames are same-site with the app; ui-per-launch-token must not be a script-readable cookie"
+  - "Hardening: title rewrite uses $-pattern replacement string; CSP hashes taken from output; embed build ~100ms sync per request"

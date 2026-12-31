@@ -205,3 +205,69 @@ test('result goals: the probe presses each final action, waits for its signal, a
   assert.equal(cf.get('missing')!.resultStatus, 'final-action-not-found');
   assert.equal(cf.get('go to settings')!.resultStatus, 'route-only');
 });
+
+// PANT-4393: a crawl the session limit ends is `interrupted`, but its result goals are still probed
+// on the graph it left (the kit's pass.sh always passes --session-limit). A stop request is not.
+const WIDE_PAGES = 40;
+const WIDE_HOME = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Wide fixture</title></head>
+<body><main><h1>Wide fixture</h1><button id="reveal" type="button">Show status</button><p id="status" hidden>Ready</p>
+<nav>${Array.from({ length: WIDE_PAGES }, (_, i) => `<a href="/p/${i}">Page ${i}</a>`).join(' ')}</nav></main>
+<script>document.getElementById('reveal').onclick = function () { document.getElementById('status').hidden = false; };</script></body></html>`;
+const widePage = (i: number) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Page ${i}</title></head>
+<body><main><h1>Page ${i}</h1><a href="/">Home</a><a href="/p/${i}/more">More ${i}</a></main></body></html>`;
+
+async function startWideApp(): Promise<{ url: string; close(): Promise<void> }> {
+  const server: Server = createServer((req, res) => {
+    const path = new URL(req.url ?? '/', 'http://x').pathname;
+    req.resume();
+    if (path === '/') return void res.writeHead(200, { 'content-type': 'text/html' }).end(WIDE_HOME);
+    const m = /^\/p\/(\d+)/.exec(path);
+    if (m) return void res.writeHead(200, { 'content-type': 'text/html' }).end(widePage(Number(m[1])));
+    res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}/`, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test('result goals: a crawl the session limit ends still probes them; a stop request does not', { timeout: 300_000 }, async (t) => {
+  const app = await startWideApp();
+  t.after(() => app.close());
+  const outDir = mkdtempSync(join(tmpdir(), 'ariadne-result-goal-limit-'));
+  t.after(() => rmSync(outDir, { recursive: true, force: true }));
+  const config = buildConfig({
+    target: 'result-limit-fixture',
+    startUrl: app.url,
+    budget: { maxStates: 200, maxDepth: 4, timeLimitSec: 900, perRouteCap: 8, maxActionsPerState: 60, maxSelectOptions: 1 },
+    politeness: { actionDelayMs: 250, settleTimeoutMs: 1000, navigationTimeoutMs: 20000, maxLoadAvg: 0, loadWaitSec: 1 },
+    safety: { respectRobots: false, robotsOptOutReason: 'local test fixture' },
+    screenshots: { enabled: false },
+    outDir,
+    measure: { flows: [{ name: 'reveal status', goal: { result: { selector: '#status' } }, finalAction: 'show status' }] },
+  });
+
+  const lines: string[] = [];
+  const { graph, runDir } = await new Crawler({ config, viewport: 'desktop', mode: 'full', sessionLimitSec: 3, log: (m) => lines.push(m) }).run();
+  const log = lines.join('\n');
+  assert.equal(graph.snapshot.status, 'interrupted', log);
+  assert.match(graph.snapshot.stopReason ?? '', /^session limit 3s/, log);
+  assert.ok(graph.states.length < WIDE_PAGES, `the limit cut the crawl short (${graph.states.length} states)`);
+  const results = readResults(runDir, graph.snapshot.id) as ResultsFile;
+  assert.ok(results, `${RESULTS_FILE} was written after the session-limit stop\n${log}`);
+  const o = results.flows.find((x) => x.name === 'reveal status')!;
+  assert.equal(o.status, 'reached', `${JSON.stringify(o)}\n${log}`);
+  assert.equal(o.steps, 1);
+  assert.equal(measure(graph, config.measure, null, [], results).flows[0]!.resultStatus, 'reached');
+
+  // A stop request (a cancel, a signal) still skips the probe, and the log says why.
+  const lines2: string[] = [];
+  const crawler = new Crawler({ config, viewport: 'desktop', mode: 'full', sessionLimitSec: 600, log: (m) => {
+    lines2.push(m);
+    if (m.startsWith('explore ')) crawler.requestStop();
+  } });
+  const stopped = await crawler.run();
+  const log2 = lines2.join('\n');
+  assert.equal(stopped.graph.snapshot.status, 'interrupted', log2);
+  assert.equal(readResults(stopped.runDir, stopped.graph.snapshot.id), null, log2);
+  assert.match(log2, /result goals: 1 flow\(s\) not probed \(stop requested\)/);
+});

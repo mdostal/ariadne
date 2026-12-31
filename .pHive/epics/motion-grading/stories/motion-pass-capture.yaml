@@ -34,6 +34,8 @@ description: >-
   same way, restore playbackRate 1 and wait out the exit bounded, detach. Measures: total_ms, properties, easings,
   iterations/infinite, travel_px by centre from rest, snap_px, overshoot_px, scale_range relative to rest, opacity_range,
   rotate/skew/3d, pointer_tracking, animates_layout, neighbour_shift_px, feedback, and the reduce-mode numbers.
+  Each hover and focus probe also records computed_transitions (PANT-3585): the control's getComputedStyle
+  transition-property paired with transition-duration at rest, read in the same probe, with no extra press.
   frequency_class by the precedence table in 3.4. rAF or canvas motion is `not-measurable`. Writes motion.json (Q5)
   atomically, resumes from it, never touches graph.json or CrawlStats. Add `motion` to USAGE (beta). Each prototype
   lesson (research brief section 4) becomes a regression test.
@@ -52,6 +54,9 @@ acceptance_criteria:
 - >-
   Given /v2/motion/neighbour-shift, when hovered, then neighbour_shift_px equals the declared margin growth
 - Given /v2/motion/no-feedback, when hovered and focused, then feedback is false for both
+- >-
+  Given /v2/motion/transition-all, when hovered, then computed_transitions is [{all, 160}]; given
+  /v2/motion/transition-explicit, it lists transform, box-shadow and background-color at 160
 - Given /v2/motion/raf-only, when probed, then the probe is listed not-measurable, not "no motion"
 - >-
   Given a list row and a dialog trigger and a load probe, when classed, then they are frequent, occasional and once

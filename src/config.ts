@@ -311,6 +311,22 @@ export interface DigestConfig {
     flow: Partial<Record<FlowMeasureKey | ResultMeasureKey, number>>;
   };
   flows: FlowSpec[];
+  /** The UI-law measures (PANT-3229; docs/measures.md "UI laws"). Reported, not scored. */
+  laws: UiLawsConfig;
+}
+
+/** `measure.laws`: the thresholds the digest judges the UI-law measures by. */
+export interface UiLawsConfig {
+  /** Von Restorff: primary-styled actions a screen should have in its first viewport (more is flagged). */
+  primaryActionsTarget: number;
+  /** An action is primary-styled when its fill reaches this WCAG ratio against its surround. */
+  primaryMinRatio: number;
+  /** 60-30-10: a colour beyond the top two counts as accent when its OKLCH chroma reaches this. */
+  accentMinChroma: number;
+  /** 60-30-10: the accent share above which a screen is flagged (the rule says about 10%). */
+  accentMaxShare: number;
+  /** Zeigarnik: a flow with more steps than this must show its progress on every step. */
+  progressMinSteps: number;
 }
 
 export interface ThemeConfig {
@@ -335,6 +351,9 @@ export interface ContrastConfig {
    * honour it, so axe sees settled colours. Scroll-driven opacity (flayr's home card stack) is not
    * affected: axe measures what is on screen at the audit's scroll position. */
   reducedMotion: 'reduce' | 'no-preference';
+  /** Also take one viewport screenshot per state and theme and read the action fills and colour
+   * share off it, for the UI-law measures (PANT-3229). On by default. */
+  uiLaws: boolean;
 }
 
 /**
@@ -390,6 +409,19 @@ export interface DiffConfig {
   maxListed: number;
   /** Route patterns (regex source against the route without its query) the new snapshot must reach. */
   expectRoutes: string[];
+  /** Pixel change per screen from the two runs' own screenshots (PANT-3584, D19 amendment). Report only: never scored or gated. */
+  pixels: DiffPixelsConfig;
+}
+
+/** `diff.pixels`: compare the stored screenshots of screens present in both snapshots with odiff. */
+export interface DiffPixelsConfig {
+  enabled: boolean;
+  /** 'changed': only the screens listed as more complex or simpler; 'all': every screen in both snapshots. */
+  scope: 'changed' | 'all';
+  /** odiff's colour difference threshold, 0-1 (smaller is stricter). */
+  threshold: number;
+  /** A screen looks different when at least this share of its pixels (0-100) changed. */
+  minPercent: number;
 }
 
 /** A named thing a person may ask how to do ("connect an ad account"). Read by the guide (PANT-1391). */
@@ -636,6 +668,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
       flow: { steps: 10, clicks: 10, typingFields: 8, screens: 6, resultMs: 3000 },
     },
     flows: [],
+    laws: { primaryActionsTarget: 1, primaryMinRatio: 3, accentMinChroma: 0.06, accentMaxShare: 0.15, progressMinSteps: 3 },
   },
   contrast: {
     themes: [
@@ -646,6 +679,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     maxStates: 200,
     maxNodesPerState: 25,
     reducedMotion: 'reduce',
+    uiLaws: true,
   },
   guide: {
     goals: [],
@@ -664,6 +698,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     minStepsDelta: 1,
     maxListed: 50,
     expectRoutes: [],
+    pixels: { enabled: true, scope: 'changed', threshold: 0.1, minPercent: 0.05 },
   },
   motion: {
     enabled: false,
@@ -703,7 +738,8 @@ const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
 const FRONTIER_SETTINGS = [...FRONTIER_KEYS, 'plateau'];
 const SUGGEST_KEYS = ['enabled', 'betweennessEvery'];
 const QUALITY_KEYS = ['facts', 'axe'];
-const DIFF_KEYS = ['minScoreDelta', 'minControlsDelta', 'minStepsDelta', 'maxListed', 'expectRoutes'];
+const DIFF_KEYS = ['minScoreDelta', 'minControlsDelta', 'minStepsDelta', 'maxListed', 'expectRoutes', 'pixels'];
+const DIFF_PIXELS_KEYS = ['enabled', 'scope', 'threshold', 'minPercent'];
 const MOTION_KEYS = ['enabled', 'observeCrawl', 'maxProbesPerState', 'maxStates', 'settleCapMs', 'panel'];
 const MOTION_PANEL_KEYS = ['keyEnv', 'maxUsd', 'judges', 'command'];
 /** An environment variable name, as motion.panel.keyEnv must give it. */
@@ -756,6 +792,15 @@ function diffConfigErrors(d: unknown): string[] {
     } catch {
       errs.push(`diff.expectRoutes: invalid regex: ${p}`);
     }
+  }
+  const px = d.pixels;
+  if (!isPlainObject(px)) errs.push('diff.pixels must be an object');
+  else {
+    for (const k of Object.keys(px)) if (!DIFF_PIXELS_KEYS.includes(k)) errs.push(`diff.pixels.${k} is not a setting (known: ${DIFF_PIXELS_KEYS.join(', ')})`);
+    if (typeof px.enabled !== 'boolean') errs.push('diff.pixels.enabled must be true or false');
+    if (px.scope !== 'changed' && px.scope !== 'all') errs.push("diff.pixels.scope must be 'changed' or 'all'");
+    if (typeof px.threshold !== 'number' || !(px.threshold >= 0 && px.threshold <= 1)) errs.push('diff.pixels.threshold must be a number from 0 to 1');
+    if (typeof px.minPercent !== 'number' || !(px.minPercent >= 0 && px.minPercent <= 100)) errs.push('diff.pixels.minPercent must be a number from 0 to 100');
   }
   return errs;
 }
@@ -813,6 +858,14 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   for (const k of Object.keys(cfg.measure.weights)) if (!(SCREEN_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.weights.${k}: unknown measure`);
   for (const k of Object.keys(cfg.measure.thresholds.screen)) if (k !== 'score' && !(SCREEN_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.thresholds.screen.${k}: unknown measure`);
   for (const k of Object.keys(cfg.measure.thresholds.flow)) if (![...FLOW_MEASURE_KEYS, ...RESULT_MEASURE_KEYS].includes(k as FlowMeasureKey)) errs.push(`measure.thresholds.flow.${k}: unknown measure`);
+  const laws = cfg.measure.laws;
+  if (!(Number.isInteger(laws.primaryActionsTarget) && laws.primaryActionsTarget >= 0)) errs.push('measure.laws.primaryActionsTarget must be a non-negative integer');
+  if (!(typeof laws.primaryMinRatio === 'number' && laws.primaryMinRatio >= 1 && laws.primaryMinRatio <= 21)) errs.push('measure.laws.primaryMinRatio must be 1..21');
+  if (!(typeof laws.accentMinChroma === 'number' && laws.accentMinChroma >= 0 && laws.accentMinChroma <= 0.5)) errs.push('measure.laws.accentMinChroma must be 0..0.5');
+  if (!(typeof laws.accentMaxShare === 'number' && laws.accentMaxShare > 0 && laws.accentMaxShare <= 1)) errs.push('measure.laws.accentMaxShare must be in (0, 1]');
+  if (!(Number.isInteger(laws.progressMinSteps) && laws.progressMinSteps >= 1)) errs.push('measure.laws.progressMinSteps must be a positive integer');
+  for (const k of Object.keys(laws)) if (!['primaryActionsTarget', 'primaryMinRatio', 'accentMinChroma', 'accentMaxShare', 'progressMinSteps'].includes(k)) errs.push(`measure.laws.${k}: unknown setting`);
+  if (typeof cfg.contrast.uiLaws !== 'boolean') errs.push('contrast.uiLaws must be true or false');
   const flowNames = new Set<string>();
   for (const f of cfg.measure.flows) {
     if (!f.name) errs.push('measure.flows: every flow needs a name');

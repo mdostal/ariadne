@@ -1,0 +1,85 @@
+# plugin-hive test swarm, steps 0-1 (test-scout), story motion-offer-page. Local substrate: web + node only (no devices).
+story: motion-offer-page
+epic: motion-grading
+generated_at: "2026-12-31"
+worktree: /pantheon/code/worktrees/ariadne/motion-offer-page
+branch: motion-offer-page
+logs: /pantheon/scratch/ariadne/motion-intake-1228/offer-page/test/
+
+build_report:   # step 0: "rebuild" is the UI production build
+  commit: 92700fe50202212450f4043766653fe32eeabc6b (2026-12-31T02:35:51-06:00)
+  command: TMPDIR=/pantheon/scratch/tmp scripts/env.sh npm --prefix ui run build
+  log: ui-build.log
+  status: pass (exit 0; postbuild copy-standalone-assets and check-trace ok)
+  freshness: ui/.next/BUILD_ID 02:36:36, after the commit
+  warning: >-
+    Turbopack warns that ui/instrumentation.ts:14 uses process.stderr, which the Edge runtime lacks. register() starts the
+    demo host for the nodejs runtime only, so this does not fail the build. It is a candidate for the reviewer.
+  platforms: { web_ui: built, backend_node: n/a (tsx at run time), mobile: n/a }
+  status: READY FOR TESTING
+
+context_source:
+  type: story
+  story_spec: .pHive/epics/motion-grading/stories/motion-offer-page.yaml
+  behaviour_spec: .pHive/epics/motion-grading/specs/motion-offer-page.feature (84 scenarios, @ac1..@ac5, @node, @e2e)
+  overrides: >-
+    The design brief rev 3 section 0b (.pHive/design/motion-offer-page/brief.md), docs/decisions.md D8 (2026-12-31) and
+    the lane's CONTRACT.md (/pantheon/scratch/ariadne/motion-intake-1228/offer-page/) settle points where the feature's
+    wording is older: there is no theme query, frame-ancestors has no [::1], Pick has a constant label plus a Picked
+    badge, "Clear pick" is a plain button, and the route answers 409 for a refused file.
+
+what_was_built: >-
+  /motion/offer/<snapshot id> (beta) in the review UI, ui/app/motion/offer/. A demo host (src/motion/demo-host.ts,
+  frame.css, frame.js) runs inside the UI server (ui/instrumentation.ts) on 127.0.0.1:<ephemeral>. It serves the pinned
+  catalogue's dist and LICENSE, a one-option embed view and, while the judge's checkout is present, the private demo
+  files. The app's CSP gains frame-src for that origin. POST /api/motion/picks spawns `ariadne motion picks --json --
+  <id>` with the body on stdin. The CLI writes motion-picks.json (Q7) and, for picks marked as a default,
+  house-defaults.yaml. The named guard exception is MOTION_DEMO_HOST.
+
+acceptance_criteria:
+  - { id: AC1, text: "Given an offer, when the page opens, then each offered kind shows its options with live demos in the sandboxed frame and the page passes test/ui-motion-guard.test.ts" }
+  - { id: AC2, text: "Given ratings, a pick and a note per kind, when saved, then motion-picks.json holds them with history beside each pick and outsideBudget where it applies" }
+  - { id: AC3, text: "Given 'my default' on a pick, when saved, then house-defaults.yaml names it for that kind" }
+  - { id: AC4, text: "Given a POST from another origin or without the UI's token, when sent, then it is refused like the existing routes" }
+  - { id: AC5, text: "Given reduced motion, when a demo shows, then it shows its end state and says so" }
+
+frameworks_detected:   # detection commands were run, not assumed
+  - name: node:test (tsx)
+    config: package.json scripts.test = node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'
+    run: scripts/env.sh npm test (split runs: scripts/env.sh node --import tsx --test <files>)
+  - name: Playwright (ui e2e)
+    config: ui/playwright.config.ts (production standalone build, stub CLI ui/e2e/fixtures/bin/ariadne, slots 1-3)
+    run: scripts/env.sh npm --prefix ui run test:e2e -- <spec files>   (ARIADNE_E2E_SLOT=3 used here; all slots were free)
+    browsers: /pantheon/scratch/ms-playwright (chromium-1259, headless shell present)
+  - none: no Maestro, Cypress, pytest, Jest or Vitest
+
+story_test_files:   # git diff --name-only origin/dev..HEAD -- test ui/e2e, plus the guards the spec names
+  developer:
+    - test/motion-demo-host.test.ts (18 tests)
+    - test/motion-picks-cli.test.ts (22)
+    - test/ui-motion-picks.test.ts (8)
+    - test/ui-motion-demo-host-guard.test.ts (4)
+    - test/ui-ariadne-argv.test.ts (10; one pair added)
+    - test/helpers/motion-catalogue-home.ts, test/fixtures/motion-catalogue/dist/ (fixtures)
+    - ui/e2e/motion-offer.spec.ts (28 tests), ui/e2e/fixtures/make-motion-offer.ts, motion-offer-set.ts, bin/ariadne (stub)
+  guards_named_by_the_spec: [test/ui-motion-guard.test.ts, test/ui-source-guards.test.ts, test/ui-network-surface-guard.test.ts, test/ui-read-bridge.test.ts]
+  added_by_this_swarm:
+    - test/motion-offer-page.test.ts (the story metric motion.offer.page_saves)
+    - ui/e2e/motion-offer-ac.spec.ts (32 tests)
+
+known_host_failures:   # not story bugs (baseline-knowledge.md)
+  - test/ui-sandbox*.test.ts: ui-sandbox.sh refuses with no-node-on-path (no node 24 in /usr/bin)
+  - test/host-rule.test.ts "env.sh exports the defaults under the root": /pantheon/scratch/ms-playwright is a symlink
+  - >-
+    posttest:e2e (scripts/check-sandbox-home.mjs) exits 1 because /pantheon/scratch/ariadne/sandbox-home holds .local
+    (2026-12-09) and .config (2026-12-09, 2026-12-18). These predate this run, so they were left in place. Every e2e run
+    here passes its tests and then fails only this posttest check.
+
+cross_cutting:
+  - The guard test/ui-motion-demo-host-guard.test.ts forbids motion-kit, options.css, catalogue.html and data-cat- in every file under ui/, ui/e2e included.
+  - Fixture states have screenshot null. The reader takes only screens/<name>.webp|png (src/read/validate.ts SCREENSHOT_PATH_RE).
+  - Stub plan ARIADNE_HOME/stub-motion.json steers `motion picks` (delayMs, outcome, field).
+
+baseline:
+  status: updated
+  path: .pHive/test-baseline/ariadne/baseline-knowledge.md

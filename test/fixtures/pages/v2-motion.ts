@@ -78,6 +78,12 @@ export interface MotionLabEntry {
   masked?: string;
   /** A trap: the request a hover causes, as "<METHOD> <path+query>". */
   request?: string;
+  /**
+   * transition-all and transition-explicit (PANT-3585): the target's computed transitions at rest, as
+   * "<transition-property> <transition-duration>" pairs from getComputedStyle. Every other lab page's
+   * target computes no `all` with a duration above 0s (`all 0s` is CSS's initial value: no transition).
+   */
+  computedTransitions?: string[];
 }
 
 const LIFT = ['transform', 'box-shadow'];
@@ -169,6 +175,16 @@ export const MOTION_LAB: MotionLabEntry[] = [
     measurable: false,
   },
   {
+    route: '/v2/motion/transition-all', trigger: 'hover', target: '#all', properties: ['background-color', 'box-shadow', 'transform'], durationMs: 160, iterations: 1, travelPx: 2, reducedTravelPx: 0, plants: 'motion-transition-all',
+    declares: ['transition: all 160ms ease-out', 'transform: translateY(-2px)'],
+    computedTransitions: ['all 0.16s'],
+  },
+  {
+    route: '/v2/motion/transition-explicit', trigger: 'hover', target: '#explicit', properties: ['background-color', 'box-shadow', 'transform'], durationMs: 160, iterations: 1, travelPx: 2, reducedTravelPx: 0, plants: null,
+    declares: ['transition: transform 160ms ease-out, box-shadow 160ms ease-out, background-color 160ms ease-out', 'transform: translateY(-2px)'],
+    computedTransitions: ['transform 0.16s', 'box-shadow 0.16s', 'background-color 0.16s'],
+  },
+  {
     route: '/v2/motion/dialog-open', trigger: 'press', target: '#dlg', properties: ['opacity', 'transform'], durationMs: 280, iterations: 1, travelPx: 24, reducedTravelPx: 0, plants: null,
     declares: ['animation: dlg-enter 280ms ease-out', 'from { opacity: 0; transform: translateY(24px) scale(0.96) }'],
     opener: '#open', startScale: 0.96,
@@ -228,6 +244,8 @@ export const motionPages: HtmlRoutes = {
 <li><a href="/v2/motion/risky-transitionend">Risky transitionend</a></li>
 <li><a href="/v2/motion/otp-card">Code card</a></li>
 <li><a href="/v2/motion/raf-only">Frame loop only</a></li>
+<li><a href="/v2/motion/transition-all">Transition all</a></li>
+<li><a href="/v2/motion/transition-explicit">Transition explicit</a></li>
 <li><a href="/v2/motion/dialog-open">Dialog open</a></li>
 </ul></nav></main>`,
 
@@ -371,6 +389,18 @@ export const motionPages: HtmlRoutes = {
   el.addEventListener('mouseenter', function () { go(DISTANCE); });
   el.addEventListener('mouseleave', function () { go(0); });
 })();`),
+
+  '/v2/motion/transition-all': page('Transition all', 'A 160 ms, 2 px hover lift with a colour change, declared as transition: all, so it animates every property that changes: plants motion-transition-all.',
+    `#all { transition: all 160ms ease-out }
+#all:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18); background-color: #e0f2fe }
+@media (prefers-reduced-motion: reduce) { #all:hover { transform: none } }`,
+    '<button id="all" class="card" type="button">All card</button>'),
+
+  '/v2/motion/transition-explicit': page('Transition explicit', 'A good control: the same hover as Transition all, with each animated property named.',
+    `#explicit { transition: transform 160ms ease-out, box-shadow 160ms ease-out, background-color 160ms ease-out }
+#explicit:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18); background-color: #e0f2fe }
+@media (prefers-reduced-motion: reduce) { #explicit:hover { transform: none } }`,
+    '<button id="explicit" class="card" type="button">Explicit card</button>'),
 
   '/v2/motion/dialog-open': page('Dialog open', 'A good control: a safe button opens a dialog with a 280 ms enter, observed when a crawl presses it.',
     `#dlg[open] { animation: dlg-enter 280ms ease-out }

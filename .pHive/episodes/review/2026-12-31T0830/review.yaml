@@ -1,0 +1,24 @@
+step_id: review
+agent: reviewer
+skill_invoked: skills/review/SKILL.md
+status: completed
+verdict: needs_revision
+completed_at: "2026-12-31T14:40:00Z"
+target: motion-offer-page vs origin/dev (head cb57cf0)
+findings:
+  critical: 1
+  improvement: 4
+  nit: 4
+critical_items:
+  - >-
+    src/motion/cli.ts:433-441 + route.ts:50,52 + OfferForm.tsx:183,188: motion-picks.json is written before
+    house-defaults.yaml; a house-defaults write failure afterwards (HouseDefaultsError -> 409, any I/O error -> 500)
+    is shown as "Nothing was written", and the CLI's own refusal message appends "; nothing written". Untested.
+tests_run:
+  command: >-
+    TMPDIR=/pantheon/scratch/tmp ARIADNE_SANDBOX_HOME=/pantheon/scratch/ariadne/sandbox-home/offer-page scripts/env.sh
+    node --import tsx --test test/motion-picks-cli.test.ts test/motion-demo-host.test.ts test/ui-motion-picks.test.ts
+    test/motion-offer-page.test.ts test/ui-motion-demo-host-guard.test.ts test/ui-ariadne-argv.test.ts
+  result: 63 pass, 0 fail
+  benchmark: buildEmbed on the 1.0 MB dostal-tools catalogue.html, 179 options, 82.2 ms each (14.7 s total), sync on the UI event loop
+output_path: /pantheon/scratch/ariadne/motion-intake-1228/offer-page/review/review.md

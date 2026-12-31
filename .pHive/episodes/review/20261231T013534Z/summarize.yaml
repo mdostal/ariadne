@@ -1,0 +1,8 @@
+step_id: summarize
+agent: researcher
+status: completed
+timestamp: "2026-12-31T01:35:34Z"
+artifacts:
+  - /pantheon/scratch/ariadne/motion-intake-1228/options-offer/review/review.md
+verdict: needs_optimization
+summary: No blockers; D22/D23/D24, public/private, offline and contract rules hold. Four improvements, chiefly the Q8 reader not enforcing the preselected invariant and the Q7 private-pick id check.

@@ -1,0 +1,114 @@
+id: motion-offer-page
+epic: motion-grading
+title: >-
+  The offer page in the review UI: live demos in a sandboxed frame served from the pinned catalogue, ratings, one pick and
+  a note per kind, 'my default'; picks saved as Q7
+status: backlog
+complexity: high
+methodology: bdd
+slice: S8
+depends_on:
+- motion-options-offer
+metric:
+  applies: true
+  name: motion.offer.page_saves
+  direction: up
+  unit: kinds saved on the lab
+  baseline: 0
+  target: all offered kinds
+  window: story test step
+  source:
+    kind: test
+    ref: test/motion-offer-page.test.ts
+  verify_at: test
+  owner: tester
+description: >-
+  /motion/offer/<id> (beta label). The page's own chrome stays inside Ariadne's UI motion guard; the demos run in a sandboxed
+  iframe whose document is served by a new route outside ui/ from the pinned catalogue checkout (or the private package's
+  demo page for private entries, when present), with one named guard exception for that route. Each option shows what it does,
+  spec, liveliness, budget fit, history (picked elsewhere, panel mean) and the site's screenshot of the element kind beside
+  the neutral demo. People rate 1-5, pick one per kind, write a note, mark 'my default' (written to their house-defaults.yaml).
+  Save writes motion-picks.json (Q7) through a POST route that reuses the guards of the existing POST routes (ui/app/api).
+  motion.json measures show when present. With reduced motion the demo shows its end state and says so.
+acceptance_criteria:
+- >-
+  Given an offer, when the page opens, then each offered kind shows its options with live demos in the sandboxed frame and
+  the page passes test/ui-motion-guard.test.ts
+- >-
+  Given ratings, a pick and a note per kind, when saved, then motion-picks.json holds them with history beside each pick and
+  outsideBudget where it applies
+- >-
+  Given 'my default' on a pick, when saved, then house-defaults.yaml names it for that kind
+- >-
+  Given a POST from another origin or without the UI's token, when sent, then it is refused like the existing routes
+- >-
+  Given reduced motion, when a demo shows, then it shows its end state and says so
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: ui-design
+  description: >-
+    Wireframe the page; it must pass Ariadne's UI motion guard and the accessibility floor.
+  agent: ui-designer
+  depends_on:
+  - behavior-spec
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - ui-design
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/ariadne (public)
+  base: dev
+  worktree: /pantheon/code/worktrees/ariadne/<branch>
+  tech_stack:
+    language: TypeScript
+    runtime: Node 24
+    browser: Playwright Chromium
+    ui: Next.js review UI under ui/
+    tests: scripts/env.sh npm test; npm run typecheck; npm run lint; npm run build; npm run ui:build if ui/ changes
+  key_files:
+  - path: ui/app/motion.css
+    purpose: The UI's own motion budget
+  - path: test/ui-guard-exceptions.ts
+    purpose: Where the named exception goes
+  - path: ui/app/api/
+    purpose: Guards of existing POST routes
+  - path: /pantheon/scratch/ariadne/motion-passes/options/
+    purpose: 'The 12/19 options page: the prototype'
+cross_cutting:
+- concern: documentation
+  action: docs/motion-offer.md
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.

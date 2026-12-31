@@ -1,0 +1,13 @@
+step_id: analyze
+agent: researcher
+status: completed
+timestamp: "2026-12-31T01:35:34Z"
+target: motion-options-offer vs origin/dev (cf51d64)
+artifacts:
+  - /pantheon/scratch/ariadne/motion-intake-1228/options-offer/review/review.md
+summary: >-
+  61 files (+4356/-2): 6 new src/motion modules (offer, kinds, picks, house-defaults, cli, usage), additive changes to
+  src/motion/catalogue.ts (pin reader) and src/judge/dostal-tools.ts (loadMotion names), CLI wiring, one 1223-line
+  test file, docs (motion-offer.md new, reference.md, graph-schema.md, CHANGELOG) and test-swarm .pHive logs.
+  High-risk areas: Q8/Q7 public contracts, private-entry handling, scrub of sample text, house-defaults parsing.
+notes: Status projection (skill Process items 2 and 7) skipped; the orchestrator owns .pHive status fields. Multica down; local path.

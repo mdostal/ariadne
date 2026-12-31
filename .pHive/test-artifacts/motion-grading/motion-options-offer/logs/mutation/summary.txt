@@ -1,0 +1,29 @@
+control-unmutated.old: exit 0; pass 111 fail 0 skipped 0; SURVIVED (no test failed)
+control-unmutated.new: exit 0; pass 115 fail 0 skipped 0; SURVIVED (no test failed)
+rank-hd-after-picked-and-panel.old: exit 0; pass 111 fail 0 skipped 0; SURVIVED (no test failed)
+rank-hd-after-picked-and-panel.new: exit 1; pass 114 fail 1 skipped 0; caught by: AC3 A house default outranks picks elsewhere, panel means and liveliness (pure, and through the offer)
+rank-liveliness-lively-playful-swapped.old: exit 0; pass 111 fail 0 skipped 0; SURVIVED (no test failed)
+rank-liveliness-lively-playful-swapped.new: exit 1; pass 114 fail 1 skipped 0; caught by: AC3 Liveliness orders calm, lively, playful when picks and panel means tie
+rank-panel-none-first.old: exit 1; pass 110 fail 1 skipped 0; caught by: AC3 With no house-defaults file, history then panel then liveliness decide (c, d, e, b, a, f)
+rank-picked-ascending.old: exit 1; pass 109 fail 2 skipped 0; caught by: AC3 With no house-defaults file, history then panel then liveliness decide (c, d, e, b, a, f) | AC3 Every picked entry counts as a pick elsewhere (three, one on this same target)
+private-counted-toward-n.old: exit 1; pass 109 fail 2 skipped 0; caught by: AC4 Private entries are listed with "spotted here" outside the ten | AC4 Private entries stay outside a smaller N too (--per-kind 5)
+private-listed-under-unoffered-kind.old: exit 1; pass 110 fail 1 skipped 0; caught by: AC4 A private entry is listed only under a kind that is offered (not an unoffered kind, not one with no kind)
+spotted-counts-every-option.old: exit 0; pass 111 fail 0 skipped 0; SURVIVED (no test failed)
+spotted-counts-every-option.new: exit 1; pass 114 fail 1 skipped 0; caught by: AC4 "spotted here" counts the screens[].options[] entries for that transition only (not screens, other options or ranked)
+spotted-counts-screens.old: exit 0; pass 111 fail 0 skipped 0; SURVIVED (no test failed)
+spotted-counts-screens.new: exit 0; pass 115 fail 0 skipped 0; SURVIVED (no test failed)
+spotted-adds-ranked.old: exit 0; pass 111 fail 0 skipped 0; SURVIVED (no test failed)
+spotted-adds-ranked.new: exit 1; pass 114 fail 1 skipped 0; caught by: AC4 "spotted here" counts the screens[].options[] entries for that transition only (not screens, other options or ranked)
+q7-kind-not-checked.old: exit 1; pass 110 fail 1 skipped 0; caught by: AC6 Q7 A file of another kind or schema is refused (UnsupportedMotionPicksError, message starts with the file name)
+q7-schema-not-checked.old: exit 1; pass 110 fail 1 skipped 0; caught by: AC6 Q7 A file of another kind or schema is refused (UnsupportedMotionPicksError, message starts with the file name)
+q8-kind-not-checked.old: exit 1; pass 110 fail 1 skipped 0; caught by: Q8 The reader refuses another kind or schema (UnsupportedMotionOfferError, message starts with the file name)
+q7-public-outsideBudget-not-checked.old: exit 1; pass 109 fail 2 skipped 0; caught by: Q7 A file that breaks a rule is refused: a public pick with outsideBudget true and trips [] | Q7 A file that breaks a rule is refused: a public pick with outsideBudget false and trips ["max-duration"]
+q7-trips-label-not-checked.old: exit 0; pass 111 fail 0 skipped 0; SURVIVED (no test failed)
+q7-trips-label-not-checked.new: exit 1; pass 114 fail 1 skipped 0; caught by: Q7 A public pick whose trips are not its option's budget label is refused
+q7-private-outsideBudget-not-checked.old: exit 1; pass 110 fail 1 skipped 0; caught by: Q7 A file that breaks a rule is refused: a private pick with outsideBudget false
+network-fetch-in-offer.old: exit 1; pass 110 fail 1 skipped 0; caught by: AC7 The offer makes no network call and starts no browser (run folder and set)
+network-https-get-in-offer.old: exit 1; pass 110 fail 1 skipped 0; caught by: AC7 The offer makes no network call and starts no browser (run folder and set)
+q8-written-without-0600.old: exit 1; pass 110 fail 1 skipped 0; caught by: Q8 motion-offer.json has its own kind and schema and is written safely
+q7-written-without-0600.old: exit 1; pass 110 fail 1 skipped 0; caught by: Q7 A valid file is accepted and round-trips
+kinds-adds-instead-of-replaces.old: exit 1; pass 109 fail 2 skipped 0; caught by: AC2 --kinds cards --per-kind 5 offers cards with five options though they cannot be detected | AC2 --kinds can name a detected, a not-seen and an ask-the-person kind together
+house-defaults-file-order-lost.old: exit 1; pass 110 fail 1 skipped 0; caught by: AC3 Several house defaults keep the file's order ahead of everything else

@@ -1,0 +1,12 @@
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run
+  ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin, so the stubs could not run

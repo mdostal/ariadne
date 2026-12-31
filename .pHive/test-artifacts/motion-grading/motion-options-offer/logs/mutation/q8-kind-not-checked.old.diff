@@ -1,0 +1,11 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/offer.ts	2026-12-30 19:03:48.428190088 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/q8-kind-not-checked.old/repo/src/motion/offer.ts	2026-12-30 19:23:48.089728501 -0600
+@@ -277,7 +277,7 @@
+   }
+   if (!isObj(raw)) throw new MotionOfferError(`${file}: must be a JSON object`);
+   if (raw.schema !== MOTION_OFFER_SCHEMA) throw new UnsupportedMotionOfferError(`${file}: unsupported schema ${JSON.stringify(raw.schema)} (expected ${MOTION_OFFER_SCHEMA})`);
+-  if (raw.kind !== MOTION_OFFER_KIND) throw new UnsupportedMotionOfferError(`${file}: unsupported kind ${JSON.stringify(raw.kind)} (expected ${MOTION_OFFER_KIND})`);
++  if (false) throw new UnsupportedMotionOfferError(`${file}: unsupported kind ${JSON.stringify(raw.kind)} (expected ${MOTION_OFFER_KIND})`);
+ 
+   const obj = (v: unknown, f: string): Obj => (isObj(v) ? v : fail(f, 'must be an object'));
+   const arr = (v: unknown, f: string): unknown[] => (Array.isArray(v) ? v : fail(f, 'must be an array'));

@@ -635,6 +635,8 @@ How a shot is taken (`src/crawl/screenshot.ts`):
 | `ariaCurrentStep` | `boolean` | An element with `aria-current="step"` is in the document. | `collector-structure-facts` (1b) |
 | `text` | `string \| null` | The first match of `/Step\s+(\d+)\s+of\s+(\d+)/i` in `document.body.innerText`, whitespace collapsed, e.g. `Step 2 of 3`; `null` when there is none. | `collector-structure-facts` (1b) |
 | `current`, `total` | `number \| null` | The two numbers of that match; `null` when there is none. | `collector-structure-facts` (1b) |
+| `progressbar` | `boolean`, optional | A visible element with `role="progressbar"`, or a visible `<progress>`. Absent in snapshots taken before PANT-3229. | PANT-3229 |
+| `stepList` | `boolean`, optional | A visible `ol`, `ul`, `role="list"` or `nav` that holds an `aria-current="step"` element, or whose `aria-label` (or first `aria-labelledby` target) matches `/\b(steps?\|progress)\b/i` and that has at least 2 `li`/`role="listitem"` items. Absent in older snapshots. | PANT-3229 |
 
 **StyleSample.** Each record maps a computed value to the number of elements that use it.
 
@@ -988,10 +990,11 @@ directory, or `--contrast <file>`), and is empty when there is none.
 screen_measures(snapshot_id, state_id, route, score, heavy, heavy_reasons_json, controls,
                 controls_above_fold, controls_hidden, words, words_estimated, sections, fields,
                 required_fields, optional_fields, depth, modals, links_out, contrast_json,
-                contrast_failures, dead_end, terms_json,  PK(snapshot_id, state_id))
+                contrast_failures, dead_end, terms_json, ui_laws_json, ui_law_flags_json,
+                PK(snapshot_id, state_id))
 flow_measures(snapshot_id, name, found, reason, steps, clicks, typing_fields, screens, branches,
               dead_ends, long, long_reasons_json, path_json, result_status, result_ms,
-              time_to_result_ms, result_json,  PK(snapshot_id, name))
+              time_to_result_ms, result_json, progress_json, progress_flagged,  PK(snapshot_id, name))
               -- result_status: 'route-only' or the result goal's status (docs/measures.md "Result goals")
 contrast_failures(snapshot_id, state_id, theme, target, html, x, y, width, height, fg, bg, ratio,
                   required, apca)
@@ -1021,6 +1024,9 @@ to `graph.sqlite`, see [Measures tables](#measures-tables)).
 | `measures.json` (`measuresVersion` 1) | `ariadne digest` (PANT-1388, D13; `ariadne measure` on main before the merge) | `MeasuresReport` in `src/digest.ts`: per-screen measures and score terms, per-flow measures, dead ends. [measures.md](measures.md). It also adds the [Measures tables](#measures-tables) to `graph.sqlite` |
 | `motion.json` (`schema` 1, Q5; beta, D22) | `ariadne motion` only (the motion pass, off by default: `motion.enabled`), atomically; it resumes from the file | below (Q5) |
 | `motion-edges.json` (`schema` 1, Q6; beta, D22) | the crawler only, when `motion.observeCrawl` is on, atomically at checkpoints and at the end of every session; preserved across `--resume` | below (Q6) |
+| `tools-judge.json` (`schema` 1, J1, mode 0600) | `ariadne judge` (D23), atomically | [judge.md](judge.md#the-file-contract-j1): the dostal-tools compliance result (legal and accessibility items), the motion options (missing high-craft transitions per state, ranked; suggestions, not failures) and, optionally, the cta part (main actions with a generic label, each with a hint; suggestions) |
+| `motion-offer.json` (`schema` 1, Q8, mode 0600; beta, D24) | `ariadne motion offer` only, atomically | [motion-offer.md](motion-offer.md#q8-motion-offerjson): every catalogue kind with its status and the stored fields it came from, scrubbed sample controls, the ranked public options per offered kind and the private entries listed apart |
+| `motion-picks.json` (`schema` 1, Q7, mode 0600; beta, D24) | the offer page (story motion-offer-page; the types, reader and writer are in `src/motion/picks.ts`) | [motion-offer.md](motion-offer.md#q7-motion-picksjson): at most one pick per kind, with its budget label, and ratings 1 to 5 |
 | `contrast.json` (`contrastVersion` 2, mode 0600) | `ariadne contrast` (D13): a read-only revisit of each state's entry URL inside the crawl safety layers | `ContrastReport` in `src/contrast.ts`: `skipped` (states per skip reason), `blockedRequests`, and `states[stateId][theme]` = status (`ok`, `skipped` with its `skip` reason, `unreachable`, `theme-not-applied`, `error`), failure count and failing elements with box, colours, WCAG ratio and APCA Lc. [measures.md](measures.md#contrast-pass) |
 
 The guide (`ariadne guide`, [guide.md](guide.md), D15) reads `graph.json` only. Its drift reports go
@@ -1208,7 +1214,7 @@ and writers (`writeMotionFile`, `writeMotionEdgesFile`): `src/motion/contract.ts
 ```ts
 type MotionProbeType = 'load' | 'hover' | 'focus';
 type MotionCheckId = 'motion-reduced-motion' | 'motion-autoplay' | 'motion-slow' | 'motion-far' | 'motion-wild'
-  | 'motion-snap' | 'motion-layout' | 'motion-no-feedback' | 'motion-flight';
+  | 'motion-snap' | 'motion-layout' | 'motion-no-feedback' | 'motion-flight' | 'motion-transition-all';
 
 interface DeclaredAnimation {              // getTiming()/getKeyframes(): declared, never wall-clock
   type: 'css-transition' | 'css-animation' | 'web-animation';
@@ -1249,6 +1255,11 @@ interface MotionProbe {
   exit: MotionPhase | null;                // null for load
   reduce: MotionPhase | null;              // enter under prefers-reduced-motion: reduce
   frames: { phase: 'enter' | 'exit'; at_ms: number; path: string }[];   // motion/<state>/<probe id>/<name>.png|webp
+  computed_transitions: ComputedTransition[] | null;   // hover/focus control at rest; null for load or not read
+}
+interface ComputedTransition {             // getComputedStyle transition-property paired with transition-duration
+  property: string;                        // a longhand, or 'all'; the duration list repeats as CSS repeats it
+  duration_ms: number;                     // 'all' with 0 is the CSS initial value, not a declared transition
 }
 interface MotionPhase { declared: DeclaredAnimation[]; measures: MotionMeasures }
 interface MotionMeasures {                 // px, ms; scale and opacity relative to rest
@@ -1288,6 +1299,16 @@ interface MotionEdgesFile {                // runs/<id>/motion-edges.json; singl
 }
 ```
 
+**`motion-transition-all` (PANT-3585):** a decisive probe check that flags a hover or focus control
+whose `computed_transitions` holds `all` with a duration over 0. Its evidence is the control key and
+the computed transition, read by the same probe that records declared timing, so it needs no press of
+its own. A control with no transition computes `all 0s` (the CSS initial value) and is not flagged.
+`getAnimations()` cannot show it: each running transition names one expanded longhand. Source: the
+[Vercel Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines) (MIT),
+Animations: "Never `transition: all`." (THIRD_PARTY_NOTICES.md). Like every motion check it is beta:
+in `motion.json` only, never in the score, `findings.json`, triage or gates. Lab pages:
+`/v2/motion/transition-all` (flagged) and `/v2/motion/transition-explicit` (its good twin).
+
 **Version rule:** a reader refuses an unknown `schema` (anything other than `1`) or `kind` with
 `UnsupportedMotionError` (Q5) or `UnsupportedMotionEdgesError` (Q6), naming the file. A field added
 later is optional with a default, so a reader ignores fields it does not know. The writers check the
@@ -1296,12 +1317,13 @@ file with their own reader first and write nothing it would refuse, then write a
 error.
 
 **Checked by the readers:** state ids are signatures; a probe id fits its type (`load` has no control,
-no exit and is always `once`); probe ids are unique per state; a frame path is
+no exit, no computed transitions and is always `once`); probe ids are unique per state; a frame path is
 `motion/<state>/<probe id>/<name>.png|webp`, so it can never point outside its probe's folder; every
 finding but `motion-flight` names a probe, and `motion-flight` names a Q6 record; ranges are
 `[min, max]`; every number is finite.
 
-**Privacy:** the only free strings are CSS names and easings, roles, sanitised control keys
+**Privacy:** the only free strings are CSS names (computed transition properties at most 64
+characters) and easings, roles, sanitised control keys
 (`sanitizeQualityControlKey`, as in Q2), reasons and evidence. Each is bounded, carries no control or
 format character, and is refused when it holds an e-mail address, query text, a cookie name or a
 credential. No page text, input value, URL query or image is in either file. Frames are image files

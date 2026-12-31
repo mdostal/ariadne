@@ -1,0 +1,22 @@
+head=5a6428fcfc9ec37b93cf5ebf5dbb44bf4bab33f3 start=2026-12-31T05:08:45-06:00
+== PRETEST RC 0
+== RC 0 test/quality-live-rules.test.ts 05:08:47
+== RC 0 test/read-same-route.test.ts 05:08:50
+== RC 0 test/schema-v2.test.ts 05:09:36
+== RC 0 test/signed-in-probe.test.ts 05:09:38
+== RC 0 test/store.test.ts 05:09:46
+== RC 0 test/tree.test.ts 05:09:48
+== RC 0 test/ui-laws.test.ts 05:09:50
+== RC 0 test/ui-motion-demo-host-guard.test.ts 05:09:50
+== RC 0 test/ui-quality-capture.test.ts 05:10:54
+== RC 0 test/ui-quality-code-calibration.test.ts 05:11:05
+== RC 0 test/ui-quality-flayr-judge.test.ts 05:14:30
+== RC 0 test/ui-quality-scenario-lint.test.ts 05:14:30
+== RC 0 test/ui-read-bridge.test.ts 05:14:32
+== RC 1 test/ui-sandbox-viewer-guide.test.ts 05:14:35
+== RC 0 test/ws-relay.test.ts 05:15:16
+check-sandbox-home: /pantheon/scratch/ariadne/sandbox-home/offer-page-part4 is empty
+check-tmp-spill: no new Chromium or Playwright entries in /tmp, /var/tmp
+== POSTTEST RC sandbox=0 spill=0
+end=2026-12-31T05:15:16-06:00
+failed_files=1

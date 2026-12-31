@@ -14,7 +14,7 @@ for (const args of [['--help'], ['-h'], ['help']]) {
     const r = cli(...args);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /^Usage:\n {2}ariadne crawl /);
-    for (const cmd of ['measure', 'chart', 'diff', 'probe', 'ui']) assert.match(r.stdout, new RegExp(`\\n {2}ariadne ${cmd} `));
+    for (const cmd of ['measure', 'chart', 'diff', 'probe', 'review', 'ui']) assert.match(r.stdout, new RegExp(`\\n {2}ariadne ${cmd} `));
   });
 }
 

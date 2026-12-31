@@ -1,0 +1,211 @@
+# plugin-hive test swarm, step 2 (test-architect). AC -> feature scenarios -> tests, with an assertion review of each.
+test_manifest:
+  story_id: judge-wiring
+  epic: motion-grading
+  generated_at: "2026-12-30"
+  inputs: [scout.yaml, .pHive/test-baseline/ariadne/baseline-knowledge.md, stories/judge-wiring.yaml, specs/judge-wiring.feature]
+  frameworks_used:
+    - name: node:test + node:assert/strict via tsx
+      config_path: package.json (scripts.test)
+  files:
+    J: test/judge.test.ts
+    C: test/judge-cta.test.ts
+    F: test/fixtures/judge/fakes.ts
+  run_commands:
+    default: TMPDIR=/pantheon/scratch/tmp scripts/env.sh node --import tsx --test --test-concurrency=1 test/judge.test.ts test/judge-cta.test.ts
+    real_package: ARIADNE_DOSTAL_TOOLS_DIR=/pantheon/code/worktrees/dostal-tools-internal/judge-pin-e787555 scripts/env.sh node --import tsx --test --test-name-pattern='real package at the pin' test/judge.test.ts
+    full_suite_for_worker: scripts/env.sh npm test && scripts/env.sh npm run typecheck
+
+  # Verdicts: strong = asserts what the scenario claims; ok = asserts it with a minor caveat; weak = fixed in step 2 (see gaps).
+  acceptance_criteria:
+    - id: AC-1
+      text: new pin + checkout at it -> dostal_tools.pinned true, every motion option has catalogueKind, cta checked
+      scenarios:
+        - scenario: The pin names the commit that has both tools
+          test: "J: The pin names the commit that has both tools"
+          verdict: strong (ref, tag, repo, motion, compliance, cta paths; absolute, '..' and missing cta refused)
+        - scenario: A checkout without the CTA script still gives motion and compliance
+          test: "J: A checkout without the CTA script still gives motion and compliance"
+          verdict: strong (real findCheckout via ARIADNE_DOSTAL_TOOLS_DIR on a motionCheckout; reason names scripts/ui/cta_check.mjs; exit 0)
+        - scenario: Each motion option carries its catalogue kind
+          test: "J: Each motion option carries its catalogue kind"
+          verdict: strong (screens and ranked, >= 2 options)
+        - scenario: An option with no catalogue entry has no catalogueKind
+          test: "J: An option with no catalogue entry has no catalogueKind"
+          verdict: strong (key absent via 'in', part still checked, real loadMotion over a built fake dist)
+        - scenario: An older motion package without catalogue kinds writes options without the field
+          test: "J: An older motion package without catalogue kinds writes options without the field"
+          verdict: strong
+        - scenario: real package at the pin (AC-1 against the real tools)
+          test: "J: real package at the pin"
+          verdict: strong but gated (skipped without ARIADNE_DOSTAL_TOOLS_DIR)
+        - scenario: (AC-1 in the default suite, added in step 2)
+          test: "J: A checkout at the pin gives pinned true, a catalogueKind on every option and a checked cta part (fakes)"
+          verdict: added
+    - id: AC-2
+      text: old tools-judge.json without cta or catalogueKind is accepted
+      scenarios:
+        - scenario: An old tools-judge.json without cta or catalogueKind is accepted
+          test: "J: An old tools-judge.json without cta or catalogueKind is accepted"
+          verdict: strong (old ref, no catalogueKind anywhere in the text, cta undefined)
+        - scenario: A new tools-judge.json with a cta part round trips
+          test: "J: A new tools-judge.json with a cta part round trips"
+          verdict: weak before step 2 (cta content never checked, so deepEqual could pass on an empty part); strengthened
+        - scenario: An old tools-judge.json without cta says the CTA check was not run
+          test: "C: An old tools-judge.json without cta says the CTA check was not run"
+          verdict: strong (section order, wording, Compliance and Motion rows as before)
+    - id: AC-3
+      text: no checkout -> all three parts skipped with the reason, exit 0
+      scenarios:
+        - scenario: No checkout skips all three parts with the reason
+          test: "J: No checkout skips all three parts with the reason"
+          verdict: strong (real findCheckout with an empty ARIADNE_HOME; one shared reason; file written; exit 0)
+    - id: AC-4
+      text: --no-cta -> cta skipped with the reason
+      scenarios:
+        - scenario: --no-cta skips only the cta part
+          test: "J: --no-cta skips only the cta part"
+          verdict: strong (exact {status skipped, reason --no-cta}; tool call count 0 then 1; compliance and motion deepEqual a run without the flag)
+    - id: AC-5
+      text: ariadne check unchanged after a judge run
+      scenarios:
+        - scenario: ariadne check gives the same findings and exit code after a judge run
+          test: "J: ariadne check gives the same findings and exit code after a judge run"
+          verdict: strong (same exit code, findings.json byte for byte, cta checked in between)
+    - id: AC-6
+      text: real-package test passes with ARIADNE_DOSTAL_TOOLS_DIR set
+      scenarios:
+        - scenario: real package at the pin
+          test: "J: real package at the pin"
+          verdict: >-
+            strong (pinned true, ref, motion 0.1.5, every option /^[a-z-]+$/ catalogueKind, cta checked, "Learn more" on home
+            with a hint naming it; --no-compliance stands for "no compliance URL"). Not run in step 2: the worker runs it
+            with run_commands.real_package.
+
+  # Scenarios in the feature that implement the story description (cta part, --primary, privacy, summary) rather than
+  # one AC. They support AC-1 ("the cta part is checked") and the description's J1 privacy and summarize clauses.
+  description_scenarios:
+    - scenario: The CTA tool runs on each member's own graph, never on a URL
+      test: "C: The CTA tool runs on each member's own graph, never on a URL"
+      verdict: strong (2 calls, each --graph = that member's graph.json, no --url or http arg, per-member actions differ)
+    - scenario: The tool's result is mapped, not passed through
+      tests:
+        - "C: The tool's result is mapped, not passed through"
+        - "C: The tool's result is mapped: the path is the graph's route for the state, not the tool's (added)"
+      verdict: weak before step 2 (tool route and graph route were equal, so "path from the graph's route" was not proved); added
+    - scenario: The medium-rule fallback note is kept
+      test: "C: The medium-rule fallback note is kept"
+      verdict: strong (note kept; no note key without notes)
+    - scenario: Paths lose query strings and fragments
+      test: "C: Paths lose query strings and fragments"
+      verdict: strong
+    - scenario: E-mail addresses and the sign-in address are redacted
+      test: "C: E-mail addresses and the sign-in address are redacted"
+      verdict: strong (tester@localhost is not e-mail-shaped, so its redaction proves the sign-in path; raw file text checked)
+    - scenario: Hints are cut at 600 characters and names at 300
+      test: "C: Hints are cut at 600 characters and names at 300"
+      verdict: strong (900 -> 600 ending in ellipsis, 420 kept, 400 -> 300, docs/judge.md names 600)
+    - scenario: Text the scrub cannot clean refuses the file
+      test: "C: Text the scrub cannot clean refuses the file"
+      verdict: ok (two members, exit 1, no file for either; does not assert the stderr reason)
+    - scenario: --primary names the primary-styled actions per state, across themes
+      test: "C: --primary names the primary-styled actions per state, across themes"
+      verdict: strong (3.0 boundary inclusive, 1.5 excluded, light and dark merged)
+    - scenario: measures.json sets the threshold
+      test: "C: measures.json sets the threshold"
+      verdict: strong (3.5 out, 5.0 in at 4.5)
+    - scenario: A state with no primary action is left out of the primary file
+      test: "C: A state with no primary action is left out of the primary file"
+      verdict: strong (keys exactly ['pick'])
+    - scenario: No contrast.json means no --primary
+      test: "C: No contrast.json means no --primary"
+      verdict: strong
+    - scenario: The primary file is private, under TMPDIR and removed
+      test: "C: The primary file is private, under TMPDIR and removed"
+      verdict: strong (0600 seen by the running tool, under tmpdir(), file and folder gone, run folder gains only tools-judge.json; success and failure)
+    - scenario: "Scenario Outline: The CTA tool's outcome sets the cta part, and judge still exits 0 (8 rows)"
+      tests: "C: The CTA tool's outcome sets the cta part, and judge still exits 0: <outcome> (10 cases)"
+      verdict: >-
+        strong for 9 cases; "runs past its time limit" was weak (/could not run|ETIMEDOUT|time/i also accepted a spawn
+        failure); tightened to /ran past its time limit \(300 ms\)/
+    - scenario: A failure reason is short and private
+      test: "C: A failure reason is short and private"
+      verdict: strong (<= 300 code points, no e-mail, no absolute tmp path)
+    - scenario: The summary lists flagged calls to action after Motion options
+      test: "C: The summary lists flagged calls to action after Motion options"
+      verdict: strong (section right after Motion options; three rows)
+    - scenario: The summary says why the CTA check did not give results
+      test: "C: The summary says why the CTA check did not give results"
+      verdict: weak before step 2 (read judgeMarkdown only, not ariadne summarize's output); now checks summaryMarkdown too
+    - scenario: The summary cites measures.json's primary-action counts instead of measuring
+      test: "C: The summary cites measures.json's primary-action counts instead of measuring"
+      verdict: strong (real CLI spawn and the library path agree; contrast.json counts not used)
+    - scenario: No measures.json, no counts line
+      test: "C: No measures.json, no counts line"
+      verdict: strong (absent and pre-PANT-3229 files)
+
+  regression_tests_kept:   # from the first judge story, still mapped to J1 behaviour; not new ACs
+    - "J: scrub: e-mail, sign-in address, query strings, cookie names, C12 characters, the cap"
+    - "J: compliance part: result-v1 mapped, scrubbed; another kind refused"
+    - "J: motion part: options keep the state id, the path drops the query; another kind refused"
+    - "J: ariadne judge writes tools-judge.json (0600), compliance once per set, and summarize shows the parts"
+    - "J: a failing compliance run is \"failed\", motion still checked; --no-motion skips motion"
+    - "J: the writer refuses a file that would still hold the sign-in address; usage errors exit 2"
+    - "J: a run folder without graph.json is refused (exit 1, nothing written)"
+
+  gaps_found:
+    - id: G1
+      ref: AC-1
+      gap: AC-1 was proved only by the gated real-package test, so the default suite never checked pinned true + catalogueKind on every option + cta checked in one run
+      action: >-
+        added test "A checkout at the pin gives pinned true, a catalogueKind on every option and a checked cta part (fakes)"
+    - id: G2
+      ref: scenario "The tool's result is mapped, not passed through"
+      gap: tool route equal to graph route in every fixture; "path from the graph's route" was untested
+      action: >-
+        added test "The tool's result is mapped: the path is the graph's route for the state, not the tool's"
+    - id: G3
+      ref: AC-2 / scenario "A new tools-judge.json with a cta part round trips"
+      gap: cta content never asserted (vacuous if the part were empty)
+      action: assert tool_version 9.9.9 and the home/Learn more screen, and the whole file reads back as written
+    - id: G4
+      ref: outline row "runs past its time limit"
+      gap: regex alternative 'could not run' accepted a spawn failure as a timeout
+      action: regex tightened to the real reason text
+    - id: G5
+      ref: scenario "The summary says why the CTA check did not give results"
+      gap: When ariadne summarize runs, but only judgeMarkdown was read
+      action: loop over summaryMarkdown and judgeMarkdown
+  open_notes:
+    - >-
+      'Text the scrub cannot clean refuses the file' does not check the refusal message (acceptable; exit 1 plus no files is the scenario's claim)
+    - The feature has 30 scenario headings (29 + 1 outline), not 31 as cited
+    - No root lint or build script exists, although the story's tech_stack names npm run lint and npm run build; the worker should note this rather than report a pass
+    - parseJudge is a cast after schema/kind/part checks, so a round trip cannot catch field loss inside parts; acceptable under J1's "fields added later are optional"
+    - "testIds: none apply (no UI change)"
+
+  tests_added_or_changed:
+    commit: fa9eedf (pushed to origin/motion-judge-wiring)
+    added:
+      - "J: A checkout at the pin gives pinned true, a catalogueKind on every option and a checked cta part (fakes)  [AC-1, happy_path, regression_candidate]"
+      - "C: The tool's result is mapped: the path is the graph's route for the state, not the tool's  [description, edge_case]"
+    strengthened:
+      - "J: A new tools-judge.json with a cta part round trips  [AC-2]"
+      - "C: The CTA tool's outcome sets the cta part, and judge still exits 0: runs past its time limit  [error_state]"
+      - "C: The summary says why the CTA check did not give results  [description]"
+    smoke_check: >-
+      the two judge files only (not the full suite): 48 tests, 47 pass, 0 fail, 1 skipped (real package, env not set);
+      tsc --noEmit exit 0
+
+  coverage_summary:
+    total_criteria: 6
+    criteria_with_tests: 6
+    criteria_with_default_suite_tests: 6 (AC-6 is by definition the gated test)
+    feature_scenarios: 30
+    scenarios_with_tests: 30
+    total_tests: 48 (judge.test.ts 19, judge-cta.test.ts 29)
+    by_type:
+      happy_path: 12
+      edge_case: 17
+      error_state: 12
+      regression: 7

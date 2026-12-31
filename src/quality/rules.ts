@@ -14,7 +14,7 @@ import { DEFAULTS } from '../config.ts';
 import { measureScreens, MEASURES_VERSION, type MeasuresReport } from '../digest.ts';
 import type { Box, ContrastSample, Control, Graph, Landmark, State } from '../model.ts';
 import { structuralContext } from '../measure/graph.ts';
-import { measureConnectivity, REACH_FAILED_NOTE } from '../measure/leaves/connectivity.ts';
+import { EDGES_LOST_NOTE, measureConnectivity, REACH_FAILED_NOTE } from '../measure/leaves/connectivity.ts';
 import {
   controlFacts, safeControlKey, safeControlName, safeRoutePath, stateFacts,
   type ClippedTextFact, type QualityControlFacts, type QualityFactsFile, type StateQualityFacts,
@@ -274,7 +274,7 @@ export function measureFacts(g: Graph, measures: Pick<MeasuresReport, 'screens'>
   for (const s of g.states) {
     const v = conn.states[s.id]?.['connectivity.deadEnd'];
     if (v && v.status === 'ok' && (v.value === 0 || v.value === 1)) deadEnd.set(s.id, { value: v.value });
-    else deadEnd.set(s.id, { value: null, fact: v?.error === REACH_FAILED_NOTE ? 'reach' : 'coverage' });
+    else deadEnd.set(s.id, { value: null, fact: v?.error === REACH_FAILED_NOTE || v?.error === EDGES_LOST_NOTE ? 'reach' : 'coverage' });
   }
   const screens = measures?.screens ?? measureScreens(g, DEFAULTS.measure, null, []);
   const heavy = new Map<string, string[]>();

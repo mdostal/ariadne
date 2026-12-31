@@ -1,0 +1,89 @@
+# plugin-hive test swarm, step 6 (triage), story motion-offer-page (epic motion-grading).
+# Input: bugs.yaml (step 5). Categories: transient (retry), story_issue (back to development/planning), human_blocker (escalate).
+# Multica was down at triage time, so markNeedsRework and the escalations are recorded here, not sent.
+# No references/error-handling.md in this repo or the plugin step inputs, so no project taxonomy to map to.
+routing_decisions:
+  story_id: motion-offer-page
+  epic_id: motion-grading
+  decided_at: "2026-12-31T05:32:00-06:00"
+  total_bugs: 5
+  decisions:
+    - bug_id: bug-001
+      category: story_issue
+      action: back_to_planning   # back to the developer; the spec is clear, no spec change
+      affected_criterion: "AC1 'The page's own CSS and markup pass the UI motion guard unchanged' (existing guards pass unchanged)"
+      reason: >-
+        Not transient: deterministic source-text guard, fails alone, passes on origin/dev. The code breaks a guard the
+        story says must pass unchanged.
+      expected_vs_actual: "rAF only in LogoFold.tsx vs rAF also in OfferForm.tsx:49 (focusSoon)"
+      fix_target: >-
+        ui/app/motion/offer/OfferForm.tsx:49: move focus after the jump without requestAnimationFrame (setTimeout 0 /
+        queueMicrotask, or focus in the click handler). Do not widen test/ui-fold-guard.test.ts.
+      verify: "scripts/env.sh node --import tsx --test test/ui-fold-guard.test.ts -> 3/3; e2e/motion-offer-*.spec.ts keyboard jump tests still pass"
+
+    - bug_id: bug-002
+      category: story_issue
+      action: back_to_planning   # back to the developer; one small call (a) or (b) inside story scope
+      affected_criterion: "ui-quality-passes C1/C15 route walk (view-manifest.feature); AC1 existing guards pass unchanged"
+      reason: >-
+        Not transient: deterministic file walk, fails alone, passes on origin/dev. The new route is neither claimed by a view
+        entry nor listed as pending.
+      expected_vs_actual: "17 route files, unclaimed = [Quality, Sets] vs 18 files, unclaimed also lists ui/app/motion/offer/[id]/page.tsx"
+      fix_target: >-
+        Preferred (a): add a motion-offer view entry under scenarios/ui-quality/views/ with its sizes row, and update
+        test/ui-quality-manifest.test.ts IDS (18 -> 19) and counts (17/16/15 -> 18/17/16). Fallback (b): add the route to the
+        test's `pending` list (test/ui-quality-manifest.test.ts:98-102) with a dated reason and bump the file counts.
+      verify: "scripts/env.sh node --import tsx --test test/ui-quality-manifest.test.ts -> 57/57 (or more with a new entry)"
+
+    - bug_id: bug-003
+      category: story_issue
+      action: back_to_planning   # back to the developer; test update follows settled D8, reviewer checks the security delta
+      affected_criterion: "AC1 @security 'The app's CSP gains frame-src for the demo origin only' (ac-map row 27)"
+      reason: >-
+        Not transient: deterministic header assertion, fails alone, passes on origin/dev. The header is correct per D8
+        (amended 2026-12-31); the e2e spec's exact policy was not updated with it. Not a human blocker: the decision is
+        already settled.
+      expected_vs_actual: "exact CSP without frame-src vs CSP with frame-src http://127.0.0.1:<demo port>"
+      fix_target: >-
+        ui/e2e/graph.spec.ts:676-688: add "frame-src": [<demo origin>] (read from the e2e server's demo origin, or match
+        ^http://127\.0\.0\.1:\d+$), keep every other directive exact, rename the test to name frame-src. No change to
+        ui/lib/security-headers.ts.
+      verify: "scripts/env.sh npm --prefix ui run build && scripts/env.sh npm --prefix ui run test:e2e -- e2e/graph.spec.ts -> 39 passed (all 19 serial followers run)"
+
+    - bug_id: bug-004
+      category: human_blocker
+      action: escalate
+      escalation_target: "host owner (dragon /pantheon/scratch layout; Cardea owns the shared browser store). Multica down: record only."
+      reason: >-
+        Known host failure, not introduced: /pantheon/scratch/ms-playwright is a symlink to /pantheon/scratch/cardea/browsers,
+        and env.sh's realpath canonicalization exports the target. Needs a host layout decision (real folder vs symlink) or a
+        host-rule test change outside this story. Not retried: deterministic, not timing.
+      blocks_story: false
+      context: "scripts/env.sh:49-50, 83-95, 101; test/host-rule.test.ts:254, 295; logs/host-rule-fail.txt"
+
+    - bug_id: bug-005
+      category: human_blocker
+      action: escalate
+      escalation_target: "host owner (dragon system packages). Multica down: record only."
+      reason: >-
+        Known host failure, not introduced: /usr/bin/node is v22.23.5 and nvm's node 24 lives under a home folder, which
+        ui-sandbox.sh rightly refuses as a server PATH. Needs node >= 24 installed on /usr/bin (or under /pantheon outside
+        home/temp). Not retried: deterministic.
+      blocks_story: false
+      context: "scripts/ui-sandbox.sh:1847-1855; 4 ui-sandbox test files, 37 fail + 11 cancelled; logs/ui-sandbox-no-node24.txt"
+
+  needs_rework:
+    emitted: false   # Multica down; emit when it is back
+    pending_call: "markNeedsRework({ id: motion-offer-page, reason: 'OfferForm uses rAF outside the fold guard; new offer route has no view-manifest entry; graph.spec exact CSP lacks D8 frame-src' })"
+    note: "The developer was already fixing bug-001..003 in this worktree when triage ran."
+
+  summary:
+    transient_retry: 0
+    story_issues: 3
+    human_blockers: 2
+    auto_resolvable: 3
+    needs_human: 2
+    needs_rework_emitted: false   # would be true; deferred only because the tracker is down
+    story_gate: >-
+      The story passes test once bug-001..003 are fixed and their verify commands pass. bug-004 and bug-005 are host
+      issues that do not block this story.

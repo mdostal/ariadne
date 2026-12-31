@@ -1,0 +1,14 @@
+test/parity.test.ts
+test/quality-findings.test.ts
+test/quality-rules.test.ts
+test/queue-ui-add.test.ts
+test/queue-waits.test.ts
+test/result-goal-config.test.ts
+test/result-goal.test.ts
+test/screenshot.test.ts
+test/test-shard.test.ts
+test/ui-flows-argv.test.ts
+test/ui-quality-calibration.test.ts
+test/ui-quality-scorecard.test.ts
+test/ui-quality-simman-public.test.ts
+test/ui-sandbox.test.ts

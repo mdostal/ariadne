@@ -700,6 +700,53 @@ the pre-exec security verdict
   `ui/.next/cache/config`. The e2e keeps `ARIADNE_HOME`, `ARIADNE_RUNS`, its logs and the stub log
   under `$TMPDIR`, and the sandbox HOME stays empty.
 
+### D8, the motion offer page: the demo host, frame-src and a stdin body (2026-12-31, motion-offer-page)
+
+- **The demo host is a second listener in the UI server process.** `ui/instrumentation.ts` (Next's `register()`,
+  nodejs runtime only) starts `src/motion/demo-host.ts` on `127.0.0.1` with an ephemeral port, however the server is
+  started. Its origin, `http://127.0.0.1:<port>`, is a different origin from the app; it is published in
+  `ARIADNE_MOTION_DEMO_ORIGIN` (`src/motion/demo-origin.ts`). It answers GET and HEAD only (405), a loopback Host with
+  its own port only (403), and only the pinned public catalogue's dist files and `LICENSE`, the one-option embed view,
+  `/host/frame.css`, `/host/frame.js` and, while the judge's checkout is present, the private package's demo page
+  (`demo/index.html`, served at `/private/embed/<entry id>` for every entry) and its `demo/` and `dist/` files, read
+  in place (404 otherwise; no dotfile, no `.git`, no `%`, no symbolic link below a served folder).
+  Every response has `default-src 'none'`, `script-src 'self'` plus the sha256 of the served document's inline
+  scripts, `connect-src 'none'`, `form-action 'none'`, `base-uri 'none'`,
+  `frame-ancestors http://127.0.0.1:<app port> http://localhost:<app port>` and a `sandbox` directive, with nosniff
+  and no-referrer. frame-ancestors names the app's own origin only (the UI answers both Host names), never another
+  loopback port: the app port is PORT (`ariadne ui`, `npm run start:standalone` and the e2e server set it, and Next's
+  start-server sets it to the listening port before `register()`). With no known app port it is `'none'` and the
+  host logs a warning: it fails closed, never to a wildcard (review 2026-12-31, N1).
+  `[::1]` is not in frame-ancestors: CSP has no IPv6 literal source and the UI binds 127.0.0.1 only.
+- **Public and private answers differ in three headers.**
+  - Public (`/public/`, `/host/`): `sandbox allow-scripts`, so a public document always has an opaque origin.
+    `Access-Control-Allow-Origin: *` on the pinned dist files and `LICENSE` only (the opaque frames load the
+    catalogue's modules and stylesheets in CORS mode). Those files are fixed per pinned commit, so they carry
+    `Cache-Control: private, max-age=86400, immutable` and every frame shares one copy; the embed HTML, `/host/*` and
+    every refusal are `no-store`. With `no-store` on everything, 179 frames on one page made Chromium refuse over
+    6000 loads (`net::ERR_INSUFFICIENT_RESOURCES`); cached, all 179 report in under a second.
+  - Private (every `/private/*` answer, refusals included): `sandbox allow-scripts allow-same-origin`, so the private
+    demo page runs with the demo host's own origin (never the app's, which the story allows) and loads its modules
+    same-origin; `Cross-Origin-Resource-Policy: same-origin` (so no other loopback port, which is the same site, can include a private file); `no-store`; and never `Access-Control-Allow-Origin`.
+    With ACAO, any website could create a sandboxed (origin `null`) frame and read the private code from the
+    loopback port. The page uses `privateDemoSandbox` (`src/motion/demo-origin.ts`) for private frames only and asks
+    `privateDemoAvailable()` (synchronous: the checkout is found and holds `demo/index.html`) before it shows one.
+- `ariadne ui` passes `ARIADNE_REPO_ROOT` so the host finds `configs/` and its frame assets without any path computed
+  from `import.meta.url` in the bundle.
+- **frame-src.** The app's CSP (`ui/lib/security-headers.ts`, still the one place) gains `frame-src <demo origin>`,
+  read per request, or `frame-src 'none'` when no host runs. Every other directive is unchanged, the app's own
+  `frame-ancestors 'none'` and `X-Frame-Options: DENY` included. The page's public frames are
+  `sandbox="allow-scripts"` without `allow-same-origin`: a frame cannot read the app, and a POST it sends carries
+  `Origin: null`, which the proxy refuses. A private frame adds `allow-same-origin` and so runs with the demo host's
+  origin: a different origin from the app (another port), so it cannot read the app either, and its POST carries the
+  demo origin, which the proxy refuses as cross-origin.
+- **stdin carries the body for one verb.** `POST /api/motion/picks` runs `ariadne motion picks --json -- <snapshot
+  id>` with the JSON body on stdin: `runAriadne` takes an optional `stdin` (at most 1 MiB, a pipe only when given;
+  every other call keeps stdin ignored). The argv rules (pair allowlist, `--name=value`, `--json`, `--` then the
+  positionals) do not change, and `ALLOWED_COMMANDS` grows by `["motion", "picks"]` only. The route reads at most
+  256 KiB, checks the body's shape before any spawn, and answers with the envelope's code and field only. The CLI
+  reads at most 1 MiB, takes an id only, checks everything again and never echoes stdin.
+
 ### D8, packaging half: the read library in the standalone build (2026-11-21, ui-read-lib-bridge)
 
 - **Path taken: Turbopack tracing config. No `packages/read` workspace.** The UI imports the read
@@ -2034,6 +2081,21 @@ and B-1 to B-7), fixed so a 12-hour unattended signed-in job is not ended early 
 - **No new baselines of our own for pixels or aria.** Playwright `toHaveScreenshot` /
   `toMatchAriaSnapshot` and IBM checker baselines stay the wrap option for per-screen detail when a
   release diff points at a screen. Argos is optional. Lost Pixel and Applitools are avoided (D0).
+  - **Amended 2026-12-26 (PANT-3584): pixel change between the two runs' own screenshots.** Every
+    run already stores one screenshot per state (`screens/<stateId>.webp`), so comparing the old
+    run's image of a matched screen with the new run's needs no baseline store, and none is added.
+    `ariadne diff` counts changed pixels with odiff (`odiff-bin`, MIT, SIMD; pixelmatch was the
+    alternative) on the states the diff lists as more complex or simpler (`diff.pixels.scope`
+    `changed`), or on every matched state (`all`). It writes the diff image into the new run's
+    `pixel-diff/` (dir 0700, files 0600) and reports a "Looks different" section in the markdown.
+    It is a report only, like motion (D22): not in the score, the headline, "notable" or
+    `--fail-on-notable`. Masking stays at capture (D8): `screenshots.maskSelectors`,
+    `signature.ignoreSelectors` and the always-masked fields are painted over in both runs' images
+    before they are stored, so clocks and avatars are already masked; a files-only diff cannot
+    resolve selectors and masks nothing itself. Snapshots with a different target, role or
+    viewport, or images of different width or kind (full page vs viewport), are reported as not
+    comparable; a height change on a full-page shot is reported as resized. Playwright and IBM
+    baselines stay the per-screen wrap option as above.
 - **Scheduling is a board ticket per release, run by a Pantheon agent on dragon, never a cron.**
   How flayr announces a release is not settled (no GitHub releases or tags on 2026-12-05). An
   autopilot that opens the ticket is the operator's call; until then the ticket is opened from the
@@ -2133,3 +2195,76 @@ rev 3, sections 1, 3.1, 3.5, 3.6, 3.9 and 3.10).
   preference may stand in for a threshold for what it names, and is reported as class `preference`. It
   never does so for accessibility (`motion-reduced-motion`, `motion-layout`, focus parity). Until that
   story lands there are no preferences.
+
+## D23. The dostal-tools UI judge (2026-12-28)
+
+The owner's order (12/28): UI tools are built in dostal-tools first, then wired into Ariadne as a UI-judge check
+and as motion options, and only then used by apps. `ariadne judge` ([judge.md](judge.md)) is that wiring.
+
+- **A dependency, not a copy.** `configs/dostal-tools.json` pins mdostal/dostal-tools-internal by full commit
+  SHA. `scripts/dostal-tools.sh` fetches it into `<ARIADNE_HOME>/deps/`, or `ARIADNE_DOSTAL_TOOLS_DIR` names a
+  checkout. Ariadne imports the motion package's built ESM and runs the compliance script from there. The repo
+  is private, so a missing checkout skips the part with its reason. Nothing in `npm test` or CI needs it: one
+  test runs against it only when `ARIADNE_DOSTAL_TOOLS_DIR` is set.
+- **Its own file, outside the score.** `tools-judge.json` (contract J1) sits beside `graph.json`. It is not
+  `findings.json`, triage, a gate or part of the score, and it changes no other file. `ariadne summarize` shows it
+  after the dead clicks.
+- **Motion options are suggestions.** They come from the package's detector specs over the stored graph. They are
+  ranked by impact × confidence, and presence is `not-checked` because stored data cannot show a class or a
+  computed transition. They complement D22's motion grading, which measures motion that exists; these options
+  name motion that is missing.
+- **Compliance runs outside the crawl safety layers, and only when asked.** No crawl or default path runs it:
+  only the explicit `ariadne judge` verb does, and `--no-compliance` turns it off. It renders the site signed out
+  in its own headless Chromium. It sends GETs only, never fills or submits, never renders social platforms, and
+  follows the site's legal links across domains. These are the tool's own rules (its SKILL.md). It is not legal
+  advice.
+
+## D24. The motion option catalogue and the offer (2026-12-28, epic motion-grading rev 4.1)
+
+The owner asked (12/28) to pull the new dostal-tools motion and UI-judging work into Ariadne so it can suggest good
+motion pieces on any product, with new options where a kind has few. Plan: design discussion 3.12, slice S9.
+
+- **One public catalogue, pinned.** The option sets live in public dostal-tools, `motion-kit/catalogue/` (MIT),
+  built into `catalogue.json` (kind `dostal-motion-catalogue`, schema 1) and tagged. Ariadne pins it by tag and
+  commit (`configs/motion-catalogue.json`) and keeps a vendored copy only for tests. Fifteen core kinds hold at
+  least ten options with a public demo each; extra kinds (toggles, search, counters, avatars, carousels, text
+  effects) have no minimum.
+- **Private transitions are named at runtime, never copied.** The eleven `@dostal/motion-transitions` transitions
+  (dostal-tools-internal, private) have no entry in the public catalogue, neither code nor text. When the judge's
+  pinned checkout is present, the offer adds them from that checkout beside the public options, with "spotted
+  here" counts from `tools-judge.json`; they never count toward the ten.
+- **One budget.** `motion-kit/budget.json` holds the rules and limits of Ariadne's UI motion guard as data, with a
+  stable id per rule. An option's `budget.trips` names those ids. Ariadne tests that the limits are equal and that
+  each label is true: every rule `motionBudget` finds in the option's CSS is in `trips`, and `trips` may add rules
+  from the option's spec for motion a script drives (owner decision 2026-12-28, after review of dostal-tools #21).
+- **History ranks; the person decides.** Each option keeps where it was offered, the panel's mean and whether it was
+  picked, with `pickedBy` as a role ("owner"), never a name. The offer ranks by the user's own
+  `house-defaults.yaml`, then picks elsewhere, then panel means, then liveliness. Only the user's own defaults are
+  preselected; someone else's pick is a label.
+- **Contracts.** Q7 `motion-picks.json` (kind `ariadne-motion-picks`) and Q8 `motion-offer.json` (kind
+  `ariadne-motion-offer`), schema 1, strict readers, in `src/motion/`. An out-of-budget pick is marked
+  `outsideBudget`; it becomes a named preference only when `motion-human-preference` (S6) lands. Until then D22's
+  "there are no preferences" holds. `ariadne motion apply` writes public catalogue code only; a private pick is
+  written as its package import and class names, never its code.
+- **The offer does not wait for S2 to S6.** It needs a snapshot and the pinned catalogue. Motion measures
+  (`motion.json`) and the panel are shown when present. Kinds the stored graph cannot show (cards, thumbnails,
+  images, reveals, theme, toasts) are offered when the person names them. The live-only detectors (odometer, toast
+  stack, checkmark draw, avatar fan) reach people through `motion-audit --url` in dostal-tools-internal; `ariadne
+  judge` reads stored data and does not see them until it gains a live mode.
+- **The house budget is the strict one.** The catalogue's labels use Ariadne's UI guard limits (320 ms, 4 px, no
+  keyframes). motion-vocabulary keeps its wider advice for marketing pages and marks the difference.
+- **The offer page's demos run outside the guarded UI.** The review UI's own chrome stays inside the UI motion
+  guard. The demos play in a sandboxed frame served by a route outside `ui/` from the pinned catalogue, with one
+  named exception in `test/ui-guard-exceptions.ts`.
+  Built (motion-offer-page, 2026-12-31): the route is the demo host, `src/motion/demo-host.ts`, a second loopback
+  listener inside the UI server process on its own origin (D8 amendment above); the named exception is
+  `MOTION_DEMO_HOST`, checked by `test/ui-motion-demo-host-guard.test.ts`. Each frame shows one option (the embed
+  view). Under reduced motion the frame shows the option's end state: `played` (its `play()` run once, focus moves
+  and modal traps off), `forced` (a hover or focus option's hover and focus rules copied onto the target) or `rest`
+  (press, change and scroll demos, and private demos, show their resting state). At the pin, 118 of the 179 options
+  are played, 57 forced and 4 rest. A frame reports whether or not it is in view (Chromium runs no animation frames
+  in an out-of-view cross-origin frame, so frame.js waits two frames or 100 ms). A private entry's frame is the
+  package's one demo page at `#<entry id>`, in the private sandbox (D8 amendment).
+- **The CTA check follows D23's order.** It is built in dostal-tools-internal (`scripts/ui/cta_check.mjs`,
+  `dostal-cta-result` schema 1) and wired into `ariadne judge` as a third part of J1 (an added optional part).
+  "More than one primary action" is not re-measured: the summary cites `measures.json` (PANT-3229).

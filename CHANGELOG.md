@@ -5,8 +5,105 @@ the CLI or the snapshot format; the change is listed here.
 
 ## Unreleased
 
+### Fixed
+
+- **`finalAction` no longer reports "not found" for a control the state lists** (PANT-4395). The digest
+  and the guide matched it only against recorded edge labels, so a control the crawl mapped but recorded
+  no edge for, or a name-anchored pattern like `^publish$` (the label is `click button "Publish"`), left
+  the flow with no step count. They now match the click label or the control's name, as the result probe
+  does, and fall back to the state's visible, enabled controls. A `goal` flow prefers a goal state that
+  carries the control. When nothing matches, the reason names the regex, the state and its route, and the
+  controls the state lists (or says the match is disabled or hidden).
+
 ### Added
 
+- **`ariadne motion offer` (beta)** (D24, motion-grading S8, docs/motion-offer.md). The command reads a stored
+  run or crawl set and the pinned public motion catalogue. It writes `motion-offer.json` (Q8, schema 1, mode
+  0600) beside each member's `graph.json` and changes nothing else. Every catalogue kind gets one status:
+  `detected` (from a named stored field, such as `Control.role=button` or `Control.groupId`, or a
+  `tools-judge.json` `catalogueKind`), `not-seen`, or `ask-the-person`. With `contrast.json`, solid or outline
+  buttons follow its ActionFill; without it, both are offered. Each offered kind gets N options
+  (`--per-kind`, 1 to 50, default 10). They are ranked by your own
+  `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml` (the only preselected options), then picks elsewhere,
+  panel means, liveliness and catalogue order. `--kinds` replaces the offered set. When the judge's
+  dostal-tools checkout is there, its motion-transitions entries are listed apart with "spotted here: n"
+  (names from the checkout; `loadMotion` now also returns `names`, an additive change). Without the checkout,
+  the offer says why. The command is offline, with no browser and no clock in its output, and it writes no
+  preferences. It also defines Q7 `motion-picks.json` (types, a strict reader and a self-checked writer) for
+  the offer page, and `readMotionCataloguePin`.
+- **`ariadne judge` gains the CTA check and catalogue kinds** (D24, motion-grading S9, docs/judge.md). The
+  dostal-tools pin moves to `e787555` (motion-transitions 0.1.5 plus the CTA check). `tools-judge.json` (J1, still
+  schema 1) gains two optional fields: `catalogueKind` on each motion option, from the package's catalogue, and a
+  `cta` part. The cta part runs the CTA check in graph mode on each member's own `graph.json` (no browser, never a
+  URL), with `--primary` built from `contrast.json`'s primary-styled actions when they exist (a 0600 file under
+  `TMPDIR`, removed afterwards), and keeps per screen only each flagged action's name and hint (hints cut at 600
+  characters). Any tool failure, and any cta text the scrub cannot clean (the part is then failed with, e.g., `hint
+  text could not be cleaned`), is recorded in the part and leaves the exit code at 0; `--no-cta` skips it. `ariadne
+  summarize` adds "Calls to action (suggestions)" after the motion options and cites `measures.json`'s primary-action
+  counts (PANT-3229) rather than measuring them again, printing their routes by the J1 path rule. Older files without
+  `cta` are still read; a `cta` part of another shape (a status other than checked, skipped or failed, a text field
+  that is not a string) is refused, and broken CTA output fails the part instead of being coerced. J1 privacy: a path
+  (cta and motion) is scrubbed per segment, e-mail addresses and the sign-in address are redacted in any letter case
+  and with the @ in any encoded form (`%40`, `%2540`, `&#64;`, `&#x40;`, `&commat;`, fullwidth), which the writer's
+  check and `findings-format.ts` know too, a spawned tool gets only an allow-list of the environment (no
+  `CLERK_SECRET_KEY`, `GITHUB_TOKEN` or other secret), and a tool's failure `reason` keeps only the error's own line;
+  it and the CTA tool's note have every path cut to its last part. The pin's script paths must be non-empty, relative
+  paths in `/` form. Hints quote page text, from which Ariadne removes only e-mail addresses and the sign-in address
+  (docs/judge.md).
+- **Motion catalogue pin** (D24, motion grading, beta): `configs/motion-catalogue.json` pins the public
+  dostal-tools motion catalogue (tag `motion-catalogue-v1`), `scripts/motion-catalogue.sh` fetches it into
+  `<ARIADNE_HOME>/deps/motion-catalogue/<commit>`, and `catalogue.json` and `budget.json` are vendored as test fixtures
+  (MIT, THIRD_PARTY_NOTICES.md). `src/motion/catalogue.ts` reads them strictly. The UI motion guard's `motionBudget`
+  now returns `{ rule, message }` with budget.json rule ids (its messages are unchanged), and a test checks that
+  budget.json equals its limits and that every option's budget label holds.
+- **Edges not recorded** (PANT-4394): an explored state with no edge of any kind that still links to
+  another page of the app (another path or query, or another hash route `#/...`), or that sits in a crawl
+  which logged unreachable states, is no longer called a dead end. Its edges were lost, not missing.
+  `ariadne digest` lists it under its own "edges not recorded" section in `measures.md`, as
+  `edgesNotRecorded[]` and `screens[].edgesNotRecorded` in `measures.json`; `connectivity.deadEnd` is
+  'n/a' for it and the UI graph view no longer marks it as a dead end. A state whose only exits are
+  buttons without an `href` still reads as a dead end.
+- **Contrast coverage** (PANT-4396): `contrast.json` records `coverage` (per theme, states audited
+  out of every state of the snapshot, and the failures over them). `ariadne contrast`, the
+  Contrast section of `measures.md` and the `ariadne diff` table print it next to the failure count,
+  and the diff adds a caveat when a side left screens unaudited. States reached only by a click
+  (`no-entry-url`) are still skipped; replaying their path is the `fr-contrast-replay` story.
+- **`ariadne judge`** (D23, docs/judge.md): the dostal-tools UI judge. It runs dostal-tools'
+  prelaunch-compliance-check (the R1-R20 and E1-E10 legal items plus axe accessibility, from its stable
+  `result-v1` JSON) and the `@dostal/motion-transitions` motion audit over the stored graph. The audit gives the
+  missing high-craft transitions per screen, ranked by impact; they are options, not failures. Both are written to
+  `tools-judge.json` (J1), and `ariadne summarize` shows them after the dead clicks. dostal-tools-internal is pinned
+  by commit in `configs/dostal-tools.json` and fetched by `scripts/dostal-tools.sh`. No code is copied in, and a
+  missing checkout skips the part. `ariadne summarize` also accepts a run folder now.
+- **UI-law measures** (PANT-3229) for the "seven UI/UX laws" checklist, reported in `ariadne
+  digest`, not scored. Thresholds are `measure.laws`. Rules: docs/measures.md "UI laws".
+  - Primary-action count (Von Restorff): the contrast pass now takes one viewport screenshot per
+    state and theme (`contrast.uiLaws`, default true) and the boxes of the actions in it. An action
+    whose solid fill is at least `primaryMinRatio` (3:1) against its surround is primary. Each
+    screen gets the count and how far the top one stands out. More than `primaryActionsTarget` (1)
+    is flagged.
+  - Colour share (60-30-10): the top three colours of the same screenshot with their shares, and
+    the accent share (coloured clusters beyond the top two). Over `accentMaxShare` (15%) is flagged.
+  - Progress on long flows (Zeigarnik): the collector records a visible progress bar
+    (`stepMarkers.progressbar`) and step list (`stepMarkers.stepList`). A flow with more than
+    `progressMinSteps` (3) steps is flagged when a step shows neither, nor "step N of M" text.
+  - Shown in `measures.json` (`screens[].uiLaws`, `flows[].progress`), `measures.md` (a UI laws
+    table, a Progress column and a summary line) and SQLite (`screen_measures.ui_laws_json`,
+    `ui_law_flags_json`, `flow_measures.progress_json`, `progress_flagged`). Old snapshots and
+    contrast reports give `null` or `unknown`, never a flag.
+- Motion grading (beta, D22): the Q5 check id `motion-transition-all` and the optional probe field
+  `computed_transitions` (computed `transition-property` paired with `transition-duration`), plus
+  the lab pages `/v2/motion/transition-all` and `/v2/motion/transition-explicit`. The rule flags a
+  hover or focus control that transitions `all`; its source is the Vercel Web Interface Guidelines
+  (MIT). It stays outside the score, `findings.json`, triage and gates. Rules: docs/graph-schema.md.
+- **Looks different** in `ariadne diff` (PANT-3584, D19 amended): for screens in both snapshots
+  that got more complex or simpler (or every matched screen with `diff.pixels.scope: "all"`), the
+  diff compares the two runs' own stored screenshots with odiff and reports the changed-pixel
+  percentage per screen in a "Looks different" table, with a diff image in the new run's
+  `pixel-diff/` (mode 0600). Viewport, width or capture-kind mismatches are reported as not
+  comparable and height changes as resized. Report only: not in the score, the headline or
+  `--fail-on-notable`. New config `diff.pixels` (`enabled`, `scope`, `threshold`, `minPercent`) and
+  flag `--no-pixels`. New dependency `odiff-bin` 4.5.1 (MIT). Rules: docs/diff.md "Looks different".
 - **Result goals** for key flows (`measure.flows[].goal.result`): a flow can now end on a result
   that changes neither the route nor the page's structure, such as a camera preview starting, an
   `aria-live` status line, an `aria-pressed` toggle, a toast or a same-page `#quickstart` anchor.
@@ -150,6 +247,11 @@ start as written, both typechecks, the whole unit suite, the site build and its 
 - Node 24 or later is required (was 22.5). CI runs on Node 24 only, in three parallel shards.
 
 ### Fixed
+
+- **Result goals after a session-limit stop** (PANT-4393): a crawl the session limit or the chunk state cap
+  ended (`interrupted`, resumable) reported every `goal.result` flow `not-probed`, and the kit's `pass.sh`
+  always passes `--session-limit`. The probe now runs on the graph that session left; only a stop request, a
+  refusal or an error skip it, and the crawl log says why.
 
 - `ariadne --help`, `-h` and `ariadne help` print the usage on stdout and exit 0 (they exited 2).
   `ariadne <command> --help` and `ariadne help <command>` print that command's usage; they were an

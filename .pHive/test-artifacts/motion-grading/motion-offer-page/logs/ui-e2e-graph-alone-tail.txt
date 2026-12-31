@@ -1,0 +1,4 @@
+  1 failed
+    [chromium] › e2e/graph.spec.ts:669:7 › [SEC MAJ-1] CSP › the graph page's CSP is ui-scaffold-guards' policy plus worker-src 'self' only 
+  19 did not run
+  19 passed (3.1m)

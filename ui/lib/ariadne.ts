@@ -11,6 +11,10 @@
 // The executable is the absolute path in ARIADNE_BIN (`ariadne ui` sets it to its own CLI entry;
 // the e2e sets it to the stub). There is no PATH lookup. Every spawn sets ARIADNE_CALLER=ui so the
 // CLI can refuse person-only verbs.
+//
+// stdin (motion-offer-page, D8 amended): a call may hand the CLI a body on stdin (`motion picks` reads
+// its JSON body there). Only then is stdin a pipe; it is written once, at most MAX_STDIN bytes, and
+// closed. Every other call keeps stdin "ignore". The argv rules above do not change.
 import { spawn } from "node:child_process";
 import path from "node:path";
 import type { CliEnvelope, JobErrorCode } from "../../src/jobs.ts";
@@ -30,6 +34,7 @@ export const ALLOWED_COMMANDS: readonly (readonly [string, string | null])[] = [
   ["priorities", "rm"], // ui-priorities-editor: `priorities rm --target=<t> --json -- <id>`
   ["flows", "accept"], // ui-suggestions-panel: `flows accept --set=<setId> [--priority=<n>] --json -- <suggestionId>`
   ["flows", "reject"], // ui-suggestions-panel: `flows reject --set=<setId> --json -- <suggestionId>` (flows export, rename and list stay refused)
+  ["motion", "picks"], // motion-offer-page: `motion picks --json -- <snapshot id>`, the JSON body on stdin (motion offer stays refused)
 ];
 
 export const MAX_ARG_LENGTH = 512;
@@ -78,6 +83,14 @@ function failure(code: JobErrorCode, message: string): CliEnvelope<never> {
 
 /** Collected output beyond this is dropped; an envelope is small. */
 const MAX_OUTPUT = 1024 * 1024;
+/** The most a call may write to the CLI's stdin (the CLI itself reads at most 1 MiB). */
+export const MAX_STDIN = 1024 * 1024;
+
+export interface RunOptions {
+  signal?: AbortSignal;
+  /** A body for the CLI's stdin (UTF-8, at most MAX_STDIN bytes); stdin is a pipe only when this is given. */
+  stdin?: string;
+}
 
 /**
  * Runs one allowlisted CLI call and returns its --json envelope. Never throws for a CLI failure:
@@ -88,13 +101,20 @@ export function runAriadne<T>(
   pair: readonly (string | null)[],
   options: CliOptions = {},
   positionals: readonly string[] = [],
-  signal?: AbortSignal,
+  run?: AbortSignal | RunOptions,
 ): Promise<CliEnvelope<T>> {
+  const { signal, stdin } = run instanceof AbortSignal ? { signal: run, stdin: undefined } : (run ?? {});
   let argv: string[];
   try {
     argv = buildArgv(pair, options, positionals);
   } catch (e) {
     return Promise.resolve(failure("internal", (e as Error).message));
+  }
+  let input: Buffer | null = null;
+  if (stdin !== undefined) {
+    if (typeof stdin !== "string") return Promise.resolve(failure("internal", "stdin is not a string"));
+    input = Buffer.from(stdin, "utf8");
+    if (input.length > MAX_STDIN) return Promise.resolve(failure("internal", `stdin is over ${MAX_STDIN} bytes`));
   }
   const bin = process.env.ARIADNE_BIN;
   if (!bin || !path.isAbsolute(bin)) {
@@ -107,18 +127,24 @@ export function runAriadne<T>(
         shell: false,
         signal,
         env: { ...process.env, ARIADNE_CALLER: "ui" },
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: [input === null ? "ignore" : "pipe", "pipe", "pipe"],
       });
     } catch (e) {
       resolve(failure("internal", `cannot start the CLI: ${(e as Error).message}`));
       return;
     }
+    if (input !== null && child.stdin) {
+      // A CLI that exits before reading it all closes the pipe: that is its answer, not an error here.
+      child.stdin.on("error", () => {});
+      child.stdin.end(input);
+    }
     let stdout = "";
-    child.stdout.on("data", (chunk: Buffer) => {
+    // stdout and stderr are always pipes (stdio above), so they are never null here.
+    child.stdout!.on("data", (chunk: Buffer) => {
       if (stdout.length < MAX_OUTPUT) stdout += chunk.toString("utf8");
     });
     // stderr is drained and dropped: it never reaches the UI.
-    child.stderr.on("data", () => {});
+    child.stderr!.on("data", () => {});
     let settled = false;
     const settle = (env: CliEnvelope<T>) => {
       if (!settled) {

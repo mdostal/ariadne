@@ -1,0 +1,111 @@
+id: cta-check-tool
+epic: motion-grading
+title: >-
+  A CTA check in dostal-tools-internal: generic primary-action labels from PR #16's list, with an outcome rewrite hint, over
+  an Ariadne graph or a URL
+status: done
+complexity: medium
+methodology: bdd
+slice: S9
+depends_on: []
+parallel_allowed: true
+parallel_rationale: bounded-slice
+files_to_modify:
+- scripts/ui/**
+- skills/web-ui/cta-check/**
+metric:
+  applies: true
+  name: cta.fixture_recall
+  direction: up
+  unit: expected labels found on the fixture
+  baseline: 0
+  target: all, with no false positive on small actions
+  window: story test step
+  source:
+    kind: test
+    ref: scripts/ui/test/cta_check.test.mjs
+  verify_at: test
+  owner: tester
+description: >-
+  D23's order: built in dostal-tools first, then wired into Ariadne. In private dostal-tools-internal add scripts/ui/cta_check.mjs
+  (and skills/web-ui/cta-check/SKILL.md): input an Ariadne graph.json (like fromAriadneGraph: states and controls) or a URL
+  (headless Chromium, GETs only); output kind dostal-cta-result, schema 1: per screen, actions whose visible name is on PR
+  #16's generic list (Get started, Learn more, Sign up, Submit, Click here, Contact us, Book a call, Join now, View pricing)
+  when they are a main action, each with a hint to name the outcome from nearby context (heading, section). Plain verbs stay
+  plain on small in-app actions (Save, Next, Cancel) and are never flagged. Which actions are main: with --primary FILE (per
+  state, the names of primary-styled actions; Ariadne builds it from contrast.json's ActionFill when the contrast pass ran)
+  only those; without it, every button or link outside a nav landmark that is not on the plain-verb list, reported with confidence
+  medium. The word list is data in the script's folder; --words FILE overrides it. Graph mode is what Ariadne uses; URL mode
+  is for people. More than one primary action per screen is not part of this tool: Ariadne's measures already report it (PANT-3229).
+  Leave REGISTRY.yaml to motion-intake-docs.
+acceptance_criteria:
+- >-
+  Given a graph fixture whose screens have 'Learn more' and 'Click here' as main actions and 'Save' as a small action, when
+  the check runs, then the first two are listed with hints and 'Save' is not
+- >-
+  Given a label holding an e-mail address, when output, then it is replaced by <redacted>
+- >-
+  Given --words FILE, when run, then that list is used instead
+- >-
+  Given --primary FILE naming one action per screen, when run, then only those are checked; without it, findings carry confidence
+  medium
+- >-
+  Given the result, when validated, then kind is dostal-cta-result and schema is 1
+steps:
+- id: research
+  description: >-
+    Read the sources this story names and re-pin every cited line on the current base.
+  agent: researcher
+- id: behavior-spec
+  description: >-
+    Write .pHive/epics/motion-grading/specs/<story-id>.feature from the acceptance criteria before any code (in Ariadne, even
+    when the code is in another repo).
+  agent: tester
+  depends_on:
+  - research
+- id: implement
+  description: Implement to satisfy the behavior spec.
+  agent: developer
+  depends_on:
+  - behavior-spec
+- id: test
+  description: >-
+    Derive tests from the spec; run the repo's full local suite (tests, lint, typecheck, build) and cite the commands and
+    results.
+  agent: tester
+  depends_on:
+  - implement
+- id: review
+  description: Independent review against D22, D23, D24 and the cross-cutting concerns.
+  agent: reviewer
+  depends_on:
+  - test
+- id: integrate
+  description: Commit, push, open the PR to the repo's working branch.
+  agent: developer
+  depends_on:
+  - review
+context:
+  codebase: /pantheon/code/dostal-tools-internal (private)
+  base: 'main (the local checkout has someone''s uncommitted changes: use a worktree, never that checkout)'
+  worktree: /pantheon/code/worktrees/dostal-tools-internal/<branch>
+  tech_stack:
+    language: plain ES modules (.mjs), Node 24; Playwright only for URL mode
+    tests: node --test scripts/ui/test/*.test.mjs, then python3 -m pytest tests (repo suite)
+  key_files:
+  - path: packages/motion-transitions/src/adapters.ts
+    purpose: How a tool reads an Ariadne graph
+  - path: scripts/compliance/prelaunch_check.py
+    purpose: 'The other judge tool: CLI and result-v1 style'
+  - path: 'dostal-tools skills/ariadne-ui-overhaul/SKILL.md (PR #16, merged)'
+    purpose: The CTA check's rules and word list
+cross_cutting:
+- concern: documentation
+  action: motion-kit/catalogue/README.md (dostal-tools) or docs/motion-offer.md (Ariadne) where the story changes behaviour
+references:
+- path: .pHive/epics/motion-grading/docs/design-discussion.md
+  relevant_excerpt: >-
+    Section 3.12 (rev 4.1, 2026-12-28): one public catalogue in dostal-tools motion-kit/catalogue/ with fifteen core kinds
+    (ten options with a public demo each) and extra kinds; no private entries in it (Ariadne merges the private catalogue
+    at runtime from the judge's pin); one budget, published as data; history records who picked what by role; the offer needs
+    only a snapshot and the pinned catalogue; the CTA checker is built in dostal-tools-internal first (D23 order). D24.
