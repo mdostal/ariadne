@@ -5,7 +5,9 @@
 // (argv and the stdin body asserted), Saving..., Saved, a refused field and a refused file; cross-origin and
 // wrong-type POSTs refused before any spawn; the reduced-motion toggle and the OS setting (reduce src and the copy);
 // keyboard reach; axe in light and dark with the frames excluded; 390 px wide; the no-offer, refused, unreadable
-// picks and catalogue-not-fetched states; the snapshot page's link.
+// picks and catalogue-not-fetched states; the snapshot page's link. The fold (orchestrator ruling 2026-12-31): each
+// kind is a <details>; the open set on load, no frame in a closed kind, the keyboard toggle, the summary's pick and
+// rating, a save that carries a closed kind's changes, a jump that opens its kind, and a refused field that does.
 // Spec: .pHive/epics/motion-grading/specs/motion-offer-page.feature
 //
 // beforeAll runs fixtures/make-motion-offer.ts: it seeds the pinned fixture catalogue into E2E_HOME and writes the
@@ -72,9 +74,28 @@ const card = (page: Page, id: string): Locator => page.locator(`li[data-option="
 const pick = (page: Page, k: string, id: string): Locator => page.locator(`#pick-${k}-${id}`);
 const saveButton = (page: Page): Locator => page.locator("[data-save-button]");
 const status = (page: Page): Locator => page.locator('[data-save] [role="status"]');
+const KINDS = ["solid-buttons", "rows-lists"];
+const fold = (page: Page, k: string): Locator => page.locator(`details[data-fold="${k}"]`);
+const foldSummary = (page: Page, k: string): Locator => fold(page, k).locator(":scope > summary");
+const isOpen = (page: Page, k: string): Promise<boolean> => fold(page, k).evaluate((el) => (el as HTMLDetailsElement).open);
 
-/** Waits until every public frame on the page has posted its message (data-demo-status="ready"). */
+/** Opens a kind's fold (a click on its summary) unless it is open already. */
+async function openKind(page: Page, k: string): Promise<void> {
+  if (!(await isOpen(page, k))) await foldSummary(page, k).click();
+  await expect(fold(page, k)).toHaveAttribute("open", "");
+}
+/** Closes a kind's fold unless it is closed already. */
+async function closeKind(page: Page, k: string): Promise<void> {
+  if (await isOpen(page, k)) await foldSummary(page, k).click();
+  await expect(fold(page, k)).not.toHaveAttribute("open", /.*/);
+}
+async function openAll(page: Page): Promise<void> {
+  for (const k of KINDS) await openKind(page, k);
+}
+
+/** Opens every kind, then waits until every public frame has posted its message (data-demo-status="ready"). */
 async function framesReady(page: Page): Promise<void> {
+  await openAll(page);
   for (const id of PUBLIC_IDS) {
     // A frame reports once it is on screen (the browser holds an unseen frame's rendering): each is brought into view.
     const slot = card(page, id).locator("[data-demo-status]");
@@ -101,6 +122,8 @@ test("the page shows the offered kinds, their options in rank order and a sandbo
   expect(await page.locator("section[data-kind]").evaluateAll((els) => els.map((e) => e.getAttribute("data-kind")))).toEqual(["solid-buttons", "rows-lists"]);
   expect(await kind(page, "solid-buttons").locator("li[data-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-option")))).toEqual(["kit-press", "kit-bounce"]);
   expect(await kind(page, "rows-lists").locator("li[data-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-option")))).toEqual(["new-rows-undo-strip", "new-rows-hover-edge"]);
+  // rows-lists starts closed (the fold): opened, its cards show.
+  await openKind(page, "rows-lists");
   await expect(kind(page, "rows-lists").locator(`li[data-private="${MO_PRIVATE_ID}"]`)).toBeVisible();
   // No judge's checkout on this machine: the private card says so and has no frame.
   await expect(page.locator(`li[data-private="${MO_PRIVATE_ID}"] [data-demo-none]`)).toHaveText("No demo: the private package's demo page is not on this machine.");
@@ -226,6 +249,7 @@ test("every offer string is shown as text, never as markup", async ({ page }) =>
 
 test("Save posts the Q7 body to the CLI on stdin and says Saved", async ({ page }) => {
   await open(page);
+  await openKind(page, "rows-lists");
   await pick(page, "rows-lists", "new-rows-undo-strip").click();
   await expect(pick(page, "rows-lists", "new-rows-undo-strip")).toHaveAttribute("aria-pressed", "true");
   await page.locator("label:has(#rate-solid-buttons-kit-bounce-3)").click();
@@ -287,6 +311,7 @@ test("Clear pick is a plain button: it clears the kind's pick, keeps focus and i
 
 test("a private pick is counted outside the budget and cannot be a default", async ({ page }) => {
   await open(page);
+  await openKind(page, "rows-lists");
   await pick(page, "rows-lists", MO_PRIVATE_ID).click();
   await expect(kind(page, "rows-lists").locator("[data-outside]")).toContainText("No public budget label");
   await expect(page.locator("#default-rows-lists")).toBeDisabled();
@@ -404,6 +429,7 @@ test.describe("with the OS asking for reduced motion", () => {
     await expect(page.locator("#mo-toggle-why")).toHaveText("On, because your system asks for reduced motion.");
     await toggle.click({ force: true });
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await openAll(page);
     for (const id of PUBLIC_IDS) await expect(card(page, id).locator("iframe")).toHaveAttribute("src", /\?motion=reduce$/);
     await framesReady(page);
     await expect(card(page, "new-rows-hover-edge").locator("[data-case]")).toHaveText("End state shown");
@@ -505,6 +531,7 @@ test("every control is reached by keyboard: jump list, Pick, ratings, note, defa
 
 test("axe finds nothing in light and dark (frames excluded), for every state of the page", async ({ page }) => {
   await open(page);
+  await expectAxeClean(page, "offer, rows-lists closed");
   await framesReady(page);
   await expectAxeClean(page, "offer");
   await pick(page, "rows-lists", "new-rows-undo-strip").click();
@@ -526,6 +553,7 @@ for (const [width, colorScheme] of [[390, "light"], [390, "dark"], [320, "light"
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, "no sideways scroll").toBeLessThanOrEqual(0);
       await expect(page.locator("details#kinds")).toHaveAttribute("open", "");
+      await openKind(page, "rows-lists");
       await expect(card(page, "new-rows-hover-edge").locator("[data-touch]")).toBeVisible();
       // A hover demo without Play never shows its motion on a touch screen, and the line says so.
       await card(page, "new-rows-hover-edge").locator("[data-demo-status]").scrollIntoViewIfNeeded();
@@ -633,4 +661,172 @@ test("the snapshot page links to the offer when there is one", async ({ page }) 
   await expect(link).toHaveAttribute("href", page$(MO_MAIN));
   await page.goto(`/snapshots/${MO_NO_OFFER}/overview`);
   await expect(page.locator("[data-motion-offer-link]")).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------- the fold (orchestrator ruling 2026-12-31)
+
+const titleOf = async (page: Page, id: string): Promise<string> => ((await card(page, id).locator(".card-title").textContent()) ?? "").trim();
+
+test("fold: the first kind and any kind with a house default or a saved pick start open; the rest start closed", async ({ page }) => {
+  // MO_MAIN: solid-buttons is first and holds the house default; rows-lists has neither.
+  await open(page);
+  await expect(fold(page, "solid-buttons")).toHaveAttribute("open", "");
+  await expect(fold(page, "rows-lists")).not.toHaveAttribute("open", /.*/);
+  // MO_PLAIN: no house default and no picks: only the first kind is open.
+  await open(page, MO_PLAIN);
+  await expect(fold(page, "solid-buttons")).toHaveAttribute("open", "");
+  await expect(fold(page, "rows-lists")).not.toHaveAttribute("open", /.*/);
+  // A saved pick in rows-lists opens it on the next load.
+  await openKind(page, "rows-lists");
+  await pick(page, "rows-lists", "new-rows-undo-strip").click();
+  await saveButton(page).click();
+  await expect(status(page)).toContainText("Saved at");
+  await open(page, MO_PLAIN);
+  await expect(fold(page, "rows-lists")).toHaveAttribute("open", "");
+  await expect(pick(page, "rows-lists", "new-rows-undo-strip")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("fold: a closed kind holds no iframe and loads no demo; opening loads its frames, closing removes them", async ({ page }) => {
+  const rowsDemos: string[] = [];
+  page.on("request", (r) => {
+    if (/\/embed\/new-rows-/.test(new URL(r.url()).pathname)) rowsDemos.push(r.url());
+  });
+  await open(page);
+  // The open kind's frames are drawn once the form has mounted; the closed kind has none in the DOM at all.
+  await expect(kind(page, "solid-buttons").locator("iframe")).toHaveCount(2);
+  await expect(kind(page, "rows-lists").locator("iframe")).toHaveCount(0);
+  await expect(page.locator("iframe")).toHaveCount(2);
+  await expect(kind(page, "rows-lists").locator("[data-kind-shot], img")).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  expect(rowsDemos, "no request for a closed kind's demo").toEqual([]);
+  // Opened: its two public frames load (the private entry has no demo here) and report.
+  await openKind(page, "rows-lists");
+  await expect(kind(page, "rows-lists").locator("iframe")).toHaveCount(2);
+  for (const id of ["new-rows-undo-strip", "new-rows-hover-edge"]) {
+    const slot = card(page, id).locator("[data-demo-status]");
+    await slot.scrollIntoViewIfNeeded();
+    await expect(slot, id).toHaveAttribute("data-demo-status", "ready", { timeout: 20_000 });
+  }
+  expect(rowsDemos.length).toBeGreaterThan(0);
+  // Closed again: the frames are gone; reopened, they load again.
+  await closeKind(page, "rows-lists");
+  await expect(kind(page, "rows-lists").locator("iframe")).toHaveCount(0);
+  await expect(page.locator("iframe")).toHaveCount(2);
+  const loads = rowsDemos.length;
+  await openKind(page, "rows-lists");
+  await expect(kind(page, "rows-lists").locator("iframe")).toHaveCount(2);
+  await expect.poll(() => rowsDemos.length).toBeGreaterThan(loads);
+});
+
+test("fold: the summary toggles with Enter and Space, shows the focus ring (forced colours too), and nothing animates", async ({ page }) => {
+  await open(page);
+  const s = foldSummary(page, "rows-lists");
+  // The heading stays a heading inside the summary; the region keeps its name.
+  await expect(s.locator("h2#kh-rows-lists")).toHaveCount(1);
+  await expect(kind(page, "rows-lists")).toHaveAttribute("aria-labelledby", "kh-rows-lists");
+  await s.focus();
+  await page.keyboard.press("Enter");
+  await expect(fold(page, "rows-lists")).toHaveAttribute("open", "");
+  await expect(kind(page, "rows-lists").locator("iframe")).toHaveCount(2);
+  expect(await page.evaluate(() => document.getAnimations().length), "opening animates nothing").toBe(0);
+  await page.keyboard.press("Space");
+  await expect(fold(page, "rows-lists")).not.toHaveAttribute("open", /.*/);
+  await expect(kind(page, "rows-lists").locator("iframe")).toHaveCount(0);
+  expect(await page.evaluate(() => document.getAnimations().length), "closing animates nothing").toBe(0);
+  await expect(s).toBeFocused();
+  for (const forcedColors of ["none", "active"] as const) {
+    await page.emulateMedia({ forcedColors });
+    const ring = await s.evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(ring, `focus ring (forced colours ${forcedColors})`).not.toBe("none");
+    await expect(s.locator("svg")).toBeVisible();
+  }
+  await page.emulateMedia({ forcedColors: "none" });
+});
+
+test("fold: the summary shows the kind's pick and its rating, and follows each edit", async ({ page }) => {
+  await open(page);
+  const state = (k: string) => foldSummary(page, k).locator("[data-fold-state]");
+  const pressName = await titleOf(page, "kit-press");
+  await expect(state("solid-buttons")).toHaveText(`Picked: ${pressName} · not rated · not saved`);
+  await expect(state("rows-lists")).toHaveText("No pick");
+  await openKind(page, "rows-lists");
+  const stripName = await titleOf(page, "new-rows-undo-strip");
+  await pick(page, "rows-lists", "new-rows-undo-strip").click();
+  await expect(state("rows-lists")).toHaveText(`Picked: ${stripName} · not rated · not saved`);
+  await page.locator("label:has(#rate-rows-lists-new-rows-undo-strip-4)").click();
+  await expect(state("rows-lists").locator("[data-fold-rating]")).toHaveText("rated 4");
+  // Another option's rating is not the pick's.
+  await page.locator("label:has(#rate-rows-lists-new-rows-hover-edge-2)").click();
+  await expect(state("rows-lists").locator("[data-fold-rating]")).toHaveText("rated 4");
+  await page.locator("label:has(#rate-rows-lists-new-rows-undo-strip-0)").click();
+  await expect(state("rows-lists").locator("[data-fold-rating]")).toHaveText("not rated");
+  await kind(page, "rows-lists").locator("[data-clear-pick]").click();
+  await expect(state("rows-lists")).toHaveText("No pick");
+  // Saved picks: the summary says the saved pick and its saved rating, with no "not saved".
+  await open(page, MO_SAVED);
+  await expect(state("solid-buttons")).toHaveText(`Picked: ${await titleOf(page, "kit-bounce")} · rated 4`);
+});
+
+test("fold: Save keeps and sends a closed kind's unsaved pick, rating and note", async ({ page }) => {
+  await open(page);
+  await openKind(page, "rows-lists");
+  await pick(page, "rows-lists", "new-rows-undo-strip").click();
+  await page.locator("label:has(#rate-rows-lists-new-rows-hover-edge-2)").click();
+  await page.locator("#note-rows-lists").fill("Calm rows");
+  await closeKind(page, "rows-lists");
+  await expect(kind(page, "rows-lists").locator("iframe")).toHaveCount(0);
+  // The closed kind's changes are still counted and still shown in its summary.
+  await expect(page.locator("[data-save] [data-unsaved]")).toHaveText("Unsaved changes: 3");
+  await expect(foldSummary(page, "rows-lists").locator("[data-fold-pick]")).toContainText("Picked: ");
+  const before = picksCalls().length;
+  await saveButton(page).click();
+  await expect(status(page)).toContainText(/Saved at \d\d:\d\d: 2 picks, 1 rating, 0 defaults\./);
+  const body = JSON.parse(picksCalls().slice(before)[0].stdin ?? "") as { picks: unknown[]; ratings: unknown[] };
+  expect(body.picks).toContainEqual({ kind: "rows-lists", option: "new-rows-undo-strip", source: "public", myDefault: false, note: "Calm rows" });
+  expect(body.ratings).toEqual([{ kind: "rows-lists", option: "new-rows-hover-edge", rating: 2 }]);
+  // Still closed after the save, and reopened it holds what was sent.
+  await expect(fold(page, "rows-lists")).not.toHaveAttribute("open", /.*/);
+  await openKind(page, "rows-lists");
+  await expect(page.locator("#note-rows-lists")).toHaveValue("Calm rows");
+  await expect(page.locator("#rate-rows-lists-new-rows-hover-edge-2")).toBeChecked();
+});
+
+test("fold: a jump link (the kinds list, Next) opens a closed kind before focusing its heading", async ({ page }) => {
+  await open(page);
+  await page.locator('[data-jump="rows-lists"]').click();
+  await expect(fold(page, "rows-lists")).toHaveAttribute("open", "");
+  await expect(page.locator("#kh-rows-lists")).toBeFocused();
+  await expect(kind(page, "rows-lists").locator("iframe")).toHaveCount(2);
+  await closeKind(page, "rows-lists");
+  await page.locator("#foot-solid-buttons a.mo-next", { hasText: "Next:" }).click();
+  await expect(fold(page, "rows-lists")).toHaveAttribute("open", "");
+  await expect(page.locator("#kh-rows-lists")).toBeFocused();
+});
+
+test.describe("fold on a 390 px phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test("fold: the Kinds sheet's link opens a closed kind before focusing its heading", async ({ page }) => {
+    await open(page);
+    await expect(fold(page, "rows-lists")).not.toHaveAttribute("open", /.*/);
+    await page.locator(".mo-kinds-link").click();
+    await expect(page.locator("details#kinds")).toHaveAttribute("open", "");
+    await page.locator('[data-jump="rows-lists"]').click();
+    await expect(fold(page, "rows-lists")).toHaveAttribute("open", "");
+    await expect(page.locator("#kh-rows-lists")).toBeFocused();
+    await expect(kind(page, "rows-lists").locator("iframe")).toHaveCount(2);
+  });
+});
+
+test("fold: a refused note in a closed kind opens the kind and focuses the note", async ({ page }) => {
+  await open(page);
+  await openKind(page, "rows-lists");
+  await pick(page, "rows-lists", "new-rows-undo-strip").click();
+  await page.locator("#note-rows-lists").fill("mail me at someone@example.test");
+  await closeKind(page, "rows-lists");
+  await saveButton(page).click();
+  await expect(status(page)).toContainText(/Not saved: 1 note needs a change \(.+\)\. Nothing was written\./);
+  await expect(fold(page, "rows-lists")).toHaveAttribute("open", "");
+  await expect(page.locator("#note-rows-lists")).toBeFocused();
+  await expect(page.locator("#note-rows-lists")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#note-rows-lists-error")).toContainText("e-mail address");
 });

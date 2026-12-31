@@ -69,14 +69,27 @@ async function open(page: Page, id = MO_MAIN): Promise<void> {
   const res = await page.goto(page$(id));
   expect(res?.status(), id).toBe(200);
   await expect(page.locator("[data-save]")).toBeVisible();
+  // Hydrated: a fold toggled before that would not reach the form's open state until the mount effect reads it.
+  await expect(page.locator("[data-save]")).toHaveAttribute("data-ready", "");
 }
 
 const kind = (page: Page, k: string): Locator => page.locator(`section[data-kind="${k}"]`);
 const card = (page: Page, id: string): Locator => page.locator(`li[data-option="${id}"]`);
 const pick = (page: Page, k: string, id: string): Locator => page.locator(`#pick-${k}-${id}`);
 const fact = (page: Page, label: string): Locator => page.locator(`[data-fact="${label}"] dd`);
+const fold = (page: Page, k: string): Locator => page.locator(`details[data-fold="${k}"]`);
+
+/** Opens a kind's fold (rows-lists starts closed: only the first kind and kinds with a default or a saved pick open). */
+async function openKind(page: Page, k: string): Promise<void> {
+  if (!(await fold(page, k).evaluate((el) => (el as HTMLDetailsElement).open))) await fold(page, k).locator(":scope > summary").click();
+  await expect(fold(page, k)).toHaveAttribute("open", "");
+}
+async function openAll(page: Page): Promise<void> {
+  for (const k of ["solid-buttons", "rows-lists"]) await openKind(page, k);
+}
 
 async function framesReady(page: Page): Promise<void> {
+  await openAll(page);
   for (const id of PUBLIC_IDS) {
     const slot = card(page, id).locator("[data-demo-status]");
     await slot.scrollIntoViewIfNeeded();
@@ -220,6 +233,8 @@ test("AC1: each kind shows the site's screenshot once, through the screenshot ro
 
 async function shotChecks(page: Page): Promise<void> {
   await open(page);
+  // "Your site" is drawn only while its kind is open.
+  await openAll(page);
   for (const k of ["solid-buttons", "rows-lists"]) {
     const shot = kind(page, k).locator("[data-kind-shot]");
     await expect(shot).toHaveCount(1);
@@ -393,6 +408,7 @@ test("AC1 @edge @security: a sample state that is not a state id builds no scree
   await expect(sec.locator("li[data-option]")).toHaveCount(2);
   await expect(sec.locator("[data-pick]")).toHaveCount(2);
   // The other kind's sample is a state id: its screenshot is asked for through the route, and it is the only kind that is.
+  await openKind(page, "rows-lists");
   await expect(kind(page, "rows-lists").locator("[data-kind-shot]")).toHaveCount(1);
   await page.waitForLoadState("networkidle");
   for (const u of shots) expect(u, "no request for the bad state").toMatch(new RegExp(`/api/screenshot/${EDGE_OFFERS.badState}/${MO_STATE}$`));
@@ -513,6 +529,7 @@ test("AC2: a save for a snapshot with no offer is not found", async () => {
 
 test("AC3: the default checkbox is offered only once a public option is picked", async ({ page }) => {
   await open(page);
+  await openKind(page, "rows-lists");
   await expect(page.locator("#default-rows-lists")).toBeDisabled();
   await expect(page.locator("#default-rows-lists-why")).toContainText("Pick an option first");
   await pick(page, "rows-lists", "new-rows-hover-edge").click();
@@ -521,6 +538,7 @@ test("AC3: the default checkbox is offered only once a public option is picked",
 
 test("AC2 @a11y: a rating group is a radio group, Not rated by default, arrow keys stay in it, and focus shows the ring", async ({ page }) => {
   await open(page);
+  await openKind(page, "rows-lists");
   const name = (await card(page, "new-rows-undo-strip").locator(".card-title").innerText()).trim();
   const group = card(page, "new-rows-undo-strip").locator("fieldset[data-rate]");
   await expect(group.locator("legend")).toHaveText(`Rate ${name} (1 to 5)`);
@@ -540,6 +558,7 @@ test("AC2 @a11y: a rating group is a radio group, Not rated by default, arrow ke
 
 test("AC2 @a11y: Pick is a toggle button described by the card's budget badge, and the summary announces the pick", async ({ page }) => {
   await open(page);
+  await openKind(page, "rows-lists");
   const b = pick(page, "rows-lists", "new-rows-hover-edge");
   await expect(b).toHaveAttribute("type", "button");
   await expect(b).toHaveAttribute("aria-pressed", "false");
@@ -703,6 +722,7 @@ test.describe("on a 1440 px desktop", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   test("AC1: each demo slot is 312 px tall at the card's full width, with no transform or zoom", async ({ page }) => {
     await open(page);
+    await openAll(page);
     for (const id of PUBLIC_IDS) {
       await card(page, id).locator("[data-demo-status]").scrollIntoViewIfNeeded();
       const slot = await card(page, id).locator(".mo-demo").boundingBox();
