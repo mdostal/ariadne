@@ -75,7 +75,7 @@ export async function runPages(config: PagesConfig, opts: { widths: number[]; jo
     await Promise.all(children.map((c) => stop(c)));
     await Promise.all(closers.map((c) => c()));
   }
-  return buildReport(config, rows, { measuredAt: new Date().toISOString(), ...git, widths: opts.widths, schemes: SCHEMES });
+  return buildReport(config, rows, { measuredAt: new Date().toISOString(), ...git, widths: opts.widths, schemes: SCHEMES, partial: opts.only ?? null });
 }
 
 /** Exit codes: 0 every page measured and no finding open, 1 a finding is open, 2 usage or config. */

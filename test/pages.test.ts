@@ -1,0 +1,102 @@
+// `ariadne pages`: it must find each planted fault in a real browser, and pass a page without any.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runPages, pagesCommand } from '../src/cli/pages.ts';
+import { parsePagesConfig } from '../src/pages/config.ts';
+import { reportText, type PagesReport } from '../src/pages/report.ts';
+import { worstRatio } from '../src/pages/measure.ts';
+
+const html = (css: string, body: string, script = ''): string =>
+  `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>t</title><style>:root{color-scheme:light dark}body{margin:8px;background:#fff;color:#111}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}${css}</style><body>${body}<script>${script}</script></body></html>`;
+
+const PAGES: Record<string, string> = {
+  'index.html': html(
+    '@keyframes in{from{transform:translateY(20px)}}h1{animation:in .3s}a{transition:color .25s}@media(prefers-reduced-motion:reduce){h1{animation:none}}',
+    '<h1>Fine</h1><a href="#x" style="color:inherit">link</a>',
+  ),
+  'sub/dim.html': html('p{color:#111}@media(prefers-color-scheme:dark){p{color:#444}}', '<p>only bad in dark</p>'),
+  'sub/loop.html': html('@keyframes spin{to{transform:rotate(1turn)}}i{display:block;width:9px;height:9px;animation:spin 1s linear infinite}', '<i></i><p>text</p>'),
+  'sub/script.html': html('i{position:absolute}', '<i>o</i>', 'let n=0;const f=()=>{document.querySelector("i").style.left=(n++%50)+"px";requestAnimationFrame(f)};f()'),
+  'sub/slide.html': html('html{scroll-behavior:smooth}@keyframes in{from{transform:translateX(9px)}}p{animation:in .4s}', '<p>slides for everyone</p>'),
+  'sub/wide.html': html('div{width:700px;height:9px}', '<div></div><p>wide on a phone</p>'),
+  'sub/shift.html': html('', '<b></b><p>pushed down</p>', 'setTimeout(()=>{document.querySelector("b").style.cssText="display:block;height:600px"},300)'),
+  'sub/picture.html': html('p{color:#888;background:linear-gradient(#999,#777)}', '<p>text on a gradient</p>'),
+  'sub/throws.html': html('', '<p>x</p>', 'throw new Error("planted")'),
+  'dialog.html': html('dialog{color:#aaa;background:#fff}', '<button>open</button><dialog><p>pale words</p></dialog>', 'document.querySelector("button").onclick=()=>document.querySelector("dialog").showModal()'),
+};
+
+function site(t: { after(f: () => void): void }): string {
+  const root = mkdtempSync(join(tmpdir(), 'ariadne-pages-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'docs/sub'), { recursive: true });
+  for (const [f, text] of Object.entries(PAGES)) writeFileSync(join(root, 'docs', f), text);
+  return root;
+}
+const config = (extra = {}) => JSON.stringify({ repo: 'fixture', sites: [{ name: 'docs', static: 'docs', pages: [{ path: 'dialog.html', name: 'the open dialog', click: ['button'], waitFor: 'button' }] }], ...extra });
+
+test('pages: finds each planted fault, on every page of the folder, and only those', async (t) => {
+  const root = site(t);
+  const cfg = parsePagesConfig(config({ reviewed: [{ page: 'docs/sub/wide.html', kind: 'overflow', why: 'a planted table' }] }), root);
+  const r: PagesReport = await runPages(cfg, { widths: [390, 1280], jobs: 4, log: () => {} });
+  const found = r.findings.map((f) => `${f.kind} ${f.page}`).sort();
+  assert.deepEqual([...new Set(found)], [
+    'contrast docs/sub/dim.html',
+    'contrast docs/the open dialog',
+    'contrast-pixels docs/sub/picture.html',
+    'layout-shift docs/sub/shift.html',
+    'overflow docs/sub/wide.html',
+    'page-error docs/sub/throws.html',
+    'reduced-loop docs/sub/loop.html',
+    'reduced-loop docs/sub/script.html',
+    'reduced-motion docs/sub/slide.html',
+    'reduced-smooth-scroll docs/sub/slide.html',
+  ]);
+  const by = (k: string, p: string) => r.findings.find((f) => f.kind === k && f.page === p)!;
+  assert.deepEqual(by('contrast', 'docs/sub/dim.html').at, ['390 dark', '1280 dark']);
+  assert.ok(by('overflow', 'docs/sub/wide.html').at.every((a) => a.startsWith('390')));
+  assert.equal(by('overflow', 'docs/sub/wide.html').accepted, 'a planted table');
+  assert.equal(r.ok, false);
+  assert.equal(r.pages.length, Object.keys(PAGES).length + 1);
+  assert.equal(r.motion.endlessLoops, 2);
+  assert.equal(r.motion.longestTransitionMs, 250);
+  assert.equal(r.motion.longestAnimationMs, 400);
+  assert.ok(r.contrast.failures >= 4);
+  const text = reportText(r);
+  assert.match(text, /\*\*Fails: 9 open findings\.\*\*/);
+  assert.match(text, /\| docs\/ \| `in` on `h1`, 300 ms \|/);
+});
+
+test('pages: the command writes both files, exits 0 on a clean page and 1 on a fault', async (t) => {
+  const root = site(t);
+  const file = join(root, 'pages.json');
+  writeFileSync(file, config());
+  const out = join(root, 'out');
+  const run = (only: string) => pagesCommand(['--config', file, '--root', root, '--out', out, '--only', only, '--widths', '390']);
+  assert.equal(await run('docs/sub/dim'), 1);
+  const partial = JSON.parse(readFileSync(join(out, 'results.json'), 'utf8')) as PagesReport;
+  assert.deepEqual([partial.ok, partial.partial], [false, 'docs/sub/dim']);
+  writeFileSync(file, JSON.stringify({ repo: 'fixture', sites: [{ name: 'docs', static: 'docs' }], leftOut: Object.keys(PAGES).filter((p) => p !== 'index.html').map((p) => ({ page: `docs/${p}`, why: 'not in this test' })) }));
+  assert.equal(await run('docs/'), 0);
+  const saved = JSON.parse(readFileSync(join(out, 'results.json'), 'utf8')) as PagesReport;
+  assert.equal(saved.kind, 'ariadne-pages');
+  assert.deepEqual(saved.pages, ['docs/']);
+  assert.match(readFileSync(join(out, 'report.md'), 'utf8'), /\*\*Passes\.\*\*[\s\S]*## Left out/);
+  assert.equal(await pagesCommand(['--config', file]), 2);
+});
+
+test('pages config: a contrast failure cannot be accepted, and a site stays inside the repo', (t) => {
+  const root = site(t);
+  assert.throws(() => parsePagesConfig(config({ reviewed: [{ kind: 'contrast', why: 'no' }] }), root), /fixed, not accepted/);
+  assert.throws(() => parsePagesConfig(JSON.stringify({ repo: 'x', sites: [{ name: 'a', static: '../..' }] }), root), /inside the repo/);
+  assert.throws(() => parsePagesConfig(JSON.stringify({ repo: 'x', sites: [{ name: 'a' }] }), root), /either static or url/);
+});
+
+test('worstRatio: the pixels behind the text decide, and text outside the picture has no ratio', () => {
+  const img = { width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]) } as unknown as Parameters<typeof worstRatio>[0];
+  assert.equal(worstRatio(img, { x: 0, y: 0, w: 1, h: 1 }, [0, 0, 0, 1]), 21);
+  assert.equal(worstRatio(img, { x: 0, y: 0, w: 2, h: 1 }, [0, 0, 0, 1]), 1);
+  assert.equal(worstRatio(img, { x: 5, y: 0, w: 2, h: 1 }, [0, 0, 0, 1]), null);
+});

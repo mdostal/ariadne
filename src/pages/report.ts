@@ -32,6 +32,8 @@ export interface PagesReport {
   commit: string | null;
   dirty: boolean;
   ok: boolean;
+  /** The --only text of a partial run, else null. A partial run is no report of the repo. */
+  partial: string | null;
   widths: number[];
   schemes: string[];
   pages: string[];
@@ -47,6 +49,8 @@ export interface PagesReport {
     reducedMoving: number;
     reducedEndless: number;
   };
+  /** Pages with the same background in light and dark: they have one theme, whatever the visitor asked for. */
+  oneTheme: string[];
   findings: Finding[];
   rows: PageRow[];
 }
@@ -96,7 +100,7 @@ export function findingsOf(rows: PageRow[], reviewed: PagesConfig['reviewed'] = 
 const names = (rows: PageRow[], keep: (m: Moving) => boolean): Set<string> =>
   new Set(rows.flatMap((r) => (r.motion?.seen ?? []).filter(keep).map((m) => `${pageId(r)}|${m.kind}|${m.name}|${m.on}`)));
 
-export function buildReport(config: PagesConfig, rows: PageRow[], meta: { measuredAt: string; commit: string | null; dirty: boolean; widths: number[]; schemes: string[] }): PagesReport {
+export function buildReport(config: PagesConfig, rows: PageRow[], meta: { measuredAt: string; commit: string | null; dirty: boolean; widths: number[]; schemes: string[]; partial?: string | null }): PagesReport {
   const findings = findingsOf(rows, config.reviewed);
   const full = rows.filter((r) => r.motionPreference !== 'reduce');
   const reduced = rows.filter((r) => r.motionPreference === 'reduce');
@@ -110,6 +114,7 @@ export function buildReport(config: PagesConfig, rows: PageRow[], meta: { measur
     commit: meta.commit,
     dirty: meta.dirty,
     ok: rows.length > 0 && findings.every((f) => f.accepted !== null),
+    partial: meta.partial ?? null,
     widths: meta.widths,
     schemes: meta.schemes,
     pages: [...new Set(rows.map(pageId))],
@@ -132,6 +137,7 @@ export function buildReport(config: PagesConfig, rows: PageRow[], meta: { measur
       reducedMoving: findings.filter((f) => f.kind === 'reduced-motion').length,
       reducedEndless: findings.filter((f) => f.kind === 'reduced-loop').length,
     },
+    oneTheme: [...new Set(rows.map(pageId))].filter((p) => new Set(reduced.filter((r) => pageId(r) === p && r.motion).map((r) => r.motion!.declared.background)).size === 1),
     findings,
     rows,
   };
@@ -181,7 +187,7 @@ export function reportText(r: PagesReport, notes = ''): string {
 
 Measured ${r.measuredAt.slice(0, 10)} at commit \`${r.commit?.slice(0, 12) ?? 'unknown'}\`${r.dirty ? ' with uncommitted changes' : ''}, with \`ariadne pages\`.
 
-**${r.ok ? 'Passes' : `Fails: ${open.length} open finding${open.length === 1 ? '' : 's'}`}.** ${r.pages.length} page${r.pages.length === 1 ? '' : 's'}, ${r.widths.join(' and ')} px wide, ${r.schemes.join(' and ')}.
+${r.partial ? `**Partial run: only pages matching "${cell(r.partial)}".** ` : ''}**${r.ok ? 'Passes' : `Fails: ${open.length} open finding${open.length === 1 ? '' : 's'}`}.** ${r.pages.length} page${r.pages.length === 1 ? '' : 's'}, ${r.widths.join(' and ')} px wide, ${r.schemes.join(' and ')}.
 
 | Figure | Value |
 |---|---|
@@ -193,7 +199,7 @@ Measured ${r.measuredAt.slice(0, 10)} at commit \`${r.commit?.slice(0, 12) ?? 'u
 | Longest transition | ${m.longestTransitionMs} ms |
 | Endless loops | ${m.endlessLoops} |
 | Left with reduced motion | ${m.reducedMoving} movement${m.reducedMoving === 1 ? '' : 's'}, ${m.reducedEndless} endless loop${m.reducedEndless === 1 ? '' : 's'} |
-${notes ? `\n${notes.trim()}\n` : ''}
+${r.oneTheme.length ? `\nOne theme only (same background in light and dark): ${r.oneTheme.map(cell).join(', ')}.\n` : ''}${notes ? `\n${notes.trim()}\n` : ''}
 ## Open findings
 
 ${open.length ? head + open.map(line).join('\n') : 'None.'}
