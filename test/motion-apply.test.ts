@@ -411,9 +411,15 @@ describe('AC1 patch contents', () => {
     const js = files['motion.js'];
     const kit = readFileSync(KIT, 'utf8').replace(/^(\s*)export\s+/gm, '$1').trimEnd();
     assert.equal(js.split(kit).length - 1, 1, 'the kit once, exports removed');
+    const kitAt = js.indexOf(kit);
     for (const p of ps) {
       const at = js.indexOf(`// ${p.kind}: ${p.option}\n{\n`);
       assert.ok(at > 0, `${p.option} in its own block`);
+      assert.ok(at > kitAt, `${p.option}'s block comes after the inlined kit`);
+      // Each named import is a top-level declaration of the inlined kit, so the block's free name is bound to it.
+      const names = [...(optionOf(p.option).use.js ?? '').matchAll(/^\s*import\s*\{([^}]*)\}\s*from\s*'\.\/motion-kit\.js'/gm)].flatMap((m) => m[1].split(',').map((x) => x.trim()).filter(Boolean));
+      assert.ok(names.length > 0, `${p.option} imports from the kit`);
+      for (const n of names) assert.match(js.slice(0, at), new RegExp(`^(?:async\\s+)?(?:function\\*?|const|let|class)\\s+${n}\\b`, 'm'), `${p.option}: ${n} is declared by the inlined kit`);
     }
     assert.ok(!/^\s*(import|export)\b/m.test(js), 'no import or export statement');
     const dir = tmp('js');
@@ -421,6 +427,22 @@ describe('AC1 patch contents', () => {
     assert.equal(spawnSync(process.execPath, ['--check', join(dir, 'motion.mjs')], { env: childEnv() }).status, 0);
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(`file://${join(dir, 'motion.mjs')}`)})`], { env: childEnv(), encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
+  });
+
+  test('AC1.5 A pick whose script imports ./motion-kit.js gets motion-kit.js inlined once: an aliased named import is bound to the inlined name', async () => {
+    const base = optionOf('kit-drag-lift');
+    const aliased = base.use.js!.replace("import { dragLift } from './motion-kit.js';", "import { dragLift as lift } from './motion-kit.js';").replace(/\bdragLift\(/g, 'lift(');
+    assert.notEqual(aliased, base.use.js, 'the alias changed the script');
+    const cat = withOption('kit-drag-lift', { id: 'invented-alias', name: 'Invented alias', use: { css: base.use.css, js: aliased } });
+    const { files } = await applied([{ kind: 'rows-lists', option: 'invented-alias' }], [], { cat });
+    const js = files['motion.js'];
+    const at = js.indexOf('// rows-lists: invented-alias\n{\n');
+    assert.ok(at > 0, 'invented-alias in its own block');
+    assert.ok(js.slice(at).startsWith('// rows-lists: invented-alias\n{\nconst lift = dragLift;\n'), js.slice(at, at + 200));
+    assert.ok(!/^\s*(import|export)\b/m.test(js), 'no import or export statement');
+    const dir = tmp('js');
+    writeFileSync(join(dir, 'motion.mjs'), js);
+    assert.equal(spawnSync(process.execPath, ['--check', join(dir, 'motion.mjs')], { env: childEnv() }).status, 0);
   });
 
   for (const form of [
@@ -549,12 +571,13 @@ describe('AC1 patch contents', () => {
   ] as const) {
     test(`AC1.12 A pick whose accessibility or whole-file findings can never pass is refused: ${option}`, async () => {
       const out = join(SCRATCH, 'p');
-      const before = shaTree(SCRATCH);
-      const ran = await cli([writePicks([{ kind, option }]), '--out', out]);
+      const picks = writePicks([{ kind, option }]);
+      const before = { scratch: shaTree(SCRATCH), run: shaTree(RUN), home: shaTree(HOME) };
+      const ran = await cli([picks, '--out', out]);
       assert.equal(ran.code, 1, ran.err);
       assert.ok(ran.err.includes(option) && ran.err.includes(reason), ran.err);
       assert.ok(!existsSync(out));
-      assert.deepEqual(shaTree(SCRATCH), before);
+      assert.deepEqual({ scratch: shaTree(SCRATCH), run: shaTree(RUN), home: shaTree(HOME) }, before, 'no file is written anywhere');
     });
   }
 
@@ -719,36 +742,36 @@ html[data-motion="reduce"] .inv-b {
     });
   }
 
-  const unsafe: [string, () => string][] = [
+  const unsafe: [string, () => string, RegExp][] = [
     ['--out is an existing folder holding a file "keep.txt" (it is left unchanged)', () => {
       const d = join(SCRATCH, 'full');
       mkdirSync(d);
       writeFileSync(join(d, 'keep.txt'), 'keep');
       return d;
-    }],
-    ['--out is the run folder itself', () => RUN],
-    ['--out is <run>/patch, inside the run folder', () => join(RUN, 'patch')],
-    ['--out is inside the repo root (resolved from the module\'s own location)', () => join(REPO, `motion-apply-out-${process.pid}`)],
+    }, /--out is not empty/],
+    ['--out is the run folder itself', () => RUN, /--out is the run folder/],
+    ['--out is <run>/patch, inside the run folder', () => join(RUN, 'patch'), /--out is the run folder or inside it/],
+    ['--out is inside the repo root (resolved from the module\'s own location)', () => join(REPO, `motion-apply-out-${process.pid}`), /--out is inside the Ariadne repo/],
     ['--out is an existing regular file', () => {
       const f = join(SCRATCH, 'file');
       writeFileSync(f, 'x');
       return f;
-    }],
+    }, /--out exists and is not a folder/],
     ['--out is a symbolic link to an empty folder', () => {
       mkdirSync(join(SCRATCH, 'empty'));
       symlinkSync(join(SCRATCH, 'empty'), join(SCRATCH, 'link'));
       return join(SCRATCH, 'link');
-    }],
-    ['--out cannot be resolved by writeTarget', () => `${SCRATCH}/a/../p`],
+    }, /--out is a symbolic link/],
+    ['--out cannot be resolved by writeTarget', () => `${SCRATCH}/a/../p`, /--out cannot be resolved/],
   ];
-  for (const [what, make] of unsafe) {
+  for (const [what, make, problem] of unsafe) {
     test(`AC1.16 An unsafe --out is refused and nothing is written: ${what}`, async () => {
       const picks = writePicks(AC1);
       const out = make();
       const before = { scratch: shaTree(SCRATCH), run: shaTree(RUN), git: execFileSync('git', ['-C', REPO, 'status', '--porcelain'], { encoding: 'utf8' }) };
       const ran = await cli([picks, '--out', out, '--map', 'cards=.card']);
       assert.equal(ran.code, 1, ran.err);
-      assert.match(ran.err, /--out/);
+      assert.match(ran.err, problem, 'the message names the problem');
       homeFree(ran.err);
       assert.deepEqual(shaTree(SCRATCH), before.scratch);
       assert.deepEqual(shaTree(RUN), before.run);
@@ -787,6 +810,25 @@ html[data-motion="reduce"] .inv-b {
     homeFree(ran.err);
     for (const p of seen) assert.match(p.slice(out.length + 1), /^[\w.-]+\.check-\d+-[0-9a-f]+$/, 'written to a .check- name');
     assert.deepEqual(readdirSync(out).sort(), [...PATCH_FILES.slice(0, 3)].sort(), 'no .check- or temporary file left');
+    // The three renamed files hold the built text: the same bytes a normal apply of the same picks writes.
+    const whole = join(SCRATCH, 'whole');
+    assert.equal((await cli([join(RUN, MOTION_PICKS_FILE), '--out', whole, '--map', 'cards=.card'])).code, 0);
+    for (const f of PATCH_FILES.slice(0, 3)) assert.equal(readFileSync(join(out, f), 'utf8'), readFileSync(join(whole, f), 'utf8'), `${f} is the built text`);
+  });
+
+  test('AC1.18 Every file is built and checked before the first write: a write that reads back different is refused', async () => {
+    const out = join(SCRATCH, 'p');
+    let writes = 0;
+    const writeFile = (path: string, text: string) => {
+      writes++;
+      writeFileSync(path, writes === 2 ? `${text}/* changed on disk */\n` : text, { mode: 0o600 });
+    };
+    const ran = await cli([writePicks(AC1), '--out', out, '--map', 'cards=.card'], { writeFile });
+    assert.equal(ran.code, 1, ran.err);
+    assert.match(ran.err, new RegExp(PATCH_FILES[1].replace('.', '\\.')), ran.err);
+    homeFree(ran.err);
+    assert.ok(!readdirSync(out).some((f) => /\.check-/.test(f)), `no .check- file left: ${readdirSync(out).join(', ')}`);
+    assert.ok(!existsSync(join(out, PATCH_FILES[1])), `${PATCH_FILES[1]} is not renamed into place`);
   });
 
   test('AC1.19 apply only reads the run, changes no Ariadne state and pushes nothing', async () => {
