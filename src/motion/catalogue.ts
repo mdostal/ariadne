@@ -451,7 +451,7 @@ export function readMotionCataloguePin(file = MOTION_CATALOGUE_PIN_FILE): Motion
   const name = 'configs/motion-catalogue.json';
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(file, 'utf8'));
+    raw = JSON.parse(readFileSync(/*turbopackIgnore: true*/ file, 'utf8'));
   } catch (e) {
     throw new MotionCatalogueError(`${name}: cannot be read: ${(e as Error).message}`);
   }
