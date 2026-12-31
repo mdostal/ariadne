@@ -14,10 +14,9 @@ counts:
 by_section:
   acceptance_criteria: { supported: 5, failed: 0, absent: 1 }
   fallback_claims: { supported: 10, failed: 0, absent: 0 }
-  command_test_results: { supported: 13, failed: 0, absent: 2 }
+  command_test_results: { supported: 14, failed: 0, absent: 1 }
 absent:
   - "AC-4 token half: no per-launch UI token exists (backlog ui-per-launch-token); ui/proxy.ts:7 is a placeholder comment"
-  - "C8: ui-quality-scorecard 48/48 re-run after 31b11cc has no log file"
   - "C9: /tmp/playwright-artifacts-NfD7je not attributable; created 15:30:21Z during this lane's p1 run"
 failed: []
 notes:
