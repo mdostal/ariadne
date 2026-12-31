@@ -12,13 +12,13 @@ commands:
   typecheck: scripts/env.sh npm run typecheck
   lint: scripts/env.sh npm run lint   # no "lint" script in package.json (pre-existing); no "build" script either
   metric: scripts/env.sh node --import tsx logs/metric/metric.mts   # the AC1 lab crawl again, printing the metric's parts
-  full_suite: pending — orchestrator's background run (scratch logs/full-suite.txt); not run here
+  full_suite: "138/138 files at ae26a6b in split parts (scratch logs/part2-5.txt, rerun-alone.txt, suite-summary.txt): 2658 tests, 2587 pass, 57 fail, 3 skipped; every failure is a known host failure (ui-sandbox* x4 no node 24 on /usr/bin, host-rule env.sh defaults); modes, queue, ui-quality-capture failed only under load and pass alone"
 totals:
   story_file: { tests: 116, pass: 116, fail: 0, skipped: 0, duration_ms: 86441 }   # 112 committed + 4 added in 3c0dbcf
   related: { tests: 138, pass: 137, fail: 0, skipped: 1, duration_ms: 58526 }   # the skip: judge.test.ts "real package at the pin" (ARIADNE_DOSTAL_TOOLS_DIR not set; gated by design)
   typecheck: pass
   lint: not-applicable (no script)
-  full_suite: pending — orchestrator's background run
+  full_suite: "138/138 files at ae26a6b in split parts (scratch logs/part2-5.txt, rerun-alone.txt, suite-summary.txt): 2658 tests, 2587 pass, 57 fail, 3 skipped; every failure is a known host failure (ui-sandbox* x4 no node 24 on /usr/bin, host-rule env.sh defaults); modes, queue, ui-quality-capture failed only under load and pass alone"
   metric:
     name: motion.offer.detected_kinds_with_full_set
     value: 1.0

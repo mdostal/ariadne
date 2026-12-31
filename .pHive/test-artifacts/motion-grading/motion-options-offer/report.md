@@ -5,7 +5,7 @@ Local path. The Multica binding is down, so the tracker and dispatch steps were 
 ## Executive Summary
 
 **Story:** motion-options-offer. `ariadne motion offer` (beta, CLI) finds which kinds of motion a stored crawl shows and offers N options per kind from the pinned catalogue. The ranking is house defaults first, then picks elsewhere, then panel mean, then liveliness. Private entries are listed apart with "spotted here". It defines the Q8 and Q7 contracts.
-**Verdict:** PASS (the full-suite result is pending: it is the orchestrator's background run)
+**Verdict:** PASS (full suite: see below)
 **Date:** 2026-12-30. Branch `motion-options-offer` at 3c0dbcf (implementation head c5d4286, plus 1 test commit).
 
 | Metric | Value |
@@ -14,7 +14,7 @@ Local path. The Multica binding is down, so the tracker and dispatch steps were 
 | Related files (judge, judge-cta, motion-catalogue, cli-help, motion-contract) | 137/138 pass, 0 fail, 1 skipped (the gated real-package test, by design) |
 | Typecheck | pass |
 | Lint / build | n/a: package.json has no `lint` or `build` script (pre-existing) |
-| Full suite (`scripts/env.sh npm test`) | pending: orchestrator's background run |
+| Full suite (`scripts/env.sh npm test`, split) | 138/138 files at ae26a6b in split parts (scratch logs/part2-5.txt, rerun-alone.txt, suite-summary.txt): 2658 tests, 2587 pass, 57 fail, 3 skipped; every failure is a known host failure (ui-sandbox* x4 no node 24 on /usr/bin, host-rule env.sh defaults); modes, queue, ui-quality-capture failed only under load and pass alone |
 | AC coverage | 7/7 |
 | Scenario coverage | 48/48 |
 | Story metric `motion.offer.detected_kinds_with_full_set` | **1.0** (6 of 6 detected lab kinds have ten options; target 1.0) |
@@ -89,7 +89,7 @@ All 48 scenarios map to tests (see `results.yaml`). Outlines are split finer tha
 - `scripts/env.sh npm run typecheck`: exit 0. tsconfig covers the test file with the new tests.
 - `scripts/env.sh npm run lint`: `Missing script: "lint"`. There is nothing to run.
 - Metric: `logs/metric/metric.mts` crawls the lab as the test does and prints the parts. 6 kinds are detected (solid-buttons, outline-buttons, text-links, tabs-navigation, rows-lists, page-changes), each with 10 options. dialogs-menus and form-feedback are not-seen, and 13 kinds are ask-the-person. So `motion.offer.detected_kinds_with_full_set` = 6/6 = **1.0**.
-- Full suite: **pending: the orchestrator's background run** (scratch `logs/full-suite.txt`). Whether it includes 3c0dbcf depends on when it reached `test/motion-offer.test.ts`.
+- Full suite: 138/138 files at ae26a6b in split parts (scratch logs/part2-5.txt, rerun-alone.txt, suite-summary.txt): 2658 tests, 2587 pass, 57 fail, 3 skipped; every failure is a known host failure (ui-sandbox* x4 no node 24 on /usr/bin, host-rule env.sh defaults); modes, queue, ui-quality-capture failed only under load and pass alone. One `scripts/env.sh npm test` run (load 60-110) reached only file 21 of 138 in an hour, so it was stopped (`logs/full-suite-stopped-at-file21.txt`) and the 138 files were split into parts, one `node --import tsx --test --test-concurrency=1 <file>` per file, with the pretest/posttest checks around each part (`logs/run-part.sh`, file lists `part*-files.txt`). `check-sandbox-home` reports `.config` and `.local` in the shared sandbox HOME, dated 2026-12-09 and 2026-12-18 (before this run; the motion-catalogue-pin lane logged the same). `check-tmp-spill`: no new entries. `test/motion-offer.test.ts` at ae26a6b: 124/124.
 
 ## Inspector: coverage
 
