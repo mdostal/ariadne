@@ -12,6 +12,9 @@
 // multi-line and thousands of characters long (and `use.css` may be empty), so they are checked as strings
 // under a length cap only, not as the bounded single-line text of the Q5 contract.
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { homePath } from '../paths.ts';
 
 export const MOTION_CATALOGUE_SCHEMA = 1;
 export const MOTION_CATALOGUE_KIND = 'dostal-motion-catalogue';
@@ -417,4 +420,60 @@ function readIfPresent(path: string): string | null {
 export function readMotionCatalogue(path: string): MotionCatalogue | null {
   const text = readIfPresent(path);
   return text === null ? null : parseMotionCatalogue(text, path);
+}
+
+// ---------- The pin (configs/motion-catalogue.json) ----------
+
+/** configs/motion-catalogue.json: where the public catalogue comes from (scripts/motion-catalogue.sh fetches it). */
+export interface MotionCataloguePin {
+  repo: string;
+  tag: string;
+  commit: string;
+  /** The catalogue file's path in the repo (motion-kit/catalogue/dist/catalogue.json). */
+  catalogue: string;
+  /** The budget file's path in the repo (motion-kit/budget.json). */
+  budget: string;
+}
+
+export const MOTION_CATALOGUE_PIN_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'configs', 'motion-catalogue.json');
+/** The fetch command a refusal names when the pinned catalogue is not there. */
+export const MOTION_CATALOGUE_FETCH = 'scripts/env.sh scripts/motion-catalogue.sh';
+
+/** A relative path in the repo, as scripts/motion-catalogue.sh allows it: letters, digits, . _ - and /, no `..`, no .git part. */
+const REPO_PATH_RE = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/;
+
+/**
+ * Reads configs/motion-catalogue.json (or `file`) with the checks scripts/motion-catalogue.sh makes before it fetches:
+ * every key a string, `commit` a full 40-hex SHA, `catalogue` and `budget` relative paths in the repo without `..` or a
+ * `.git` part, and the catalogue in a folder. Throws MotionCatalogueError naming the pin file and the key.
+ */
+export function readMotionCataloguePin(file = MOTION_CATALOGUE_PIN_FILE): MotionCataloguePin {
+  const name = 'configs/motion-catalogue.json';
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new MotionCatalogueError(`${name}: cannot be read: ${(e as Error).message}`);
+  }
+  if (!isPlainObject(raw)) throw new MotionCatalogueError(`${name}: must be a JSON object`);
+  const str = (k: keyof MotionCataloguePin): string => {
+    const v = raw[k];
+    if (typeof v !== 'string') throw new MotionCatalogueError(`${name}: ${k} must be a string`);
+    return v;
+  };
+  const pin: MotionCataloguePin = { repo: str('repo'), tag: str('tag'), commit: str('commit'), catalogue: str('catalogue'), budget: str('budget') };
+  if (!SHA_RE.test(pin.commit)) throw new MotionCatalogueError(`${name}: commit must be a full 40-hex commit SHA, not ${JSON.stringify(pin.commit)}`);
+  for (const k of ['catalogue', 'budget'] as const) {
+    const p = pin[k];
+    if (!REPO_PATH_RE.test(p) || p.includes('..') || `/${p.toLowerCase()}/`.includes('/.git/')) {
+      throw new MotionCatalogueError(`${name}: ${k} must be a relative path in the repo, without ".." (letters, digits, . _ - /), not ${JSON.stringify(p)}`);
+    }
+  }
+  if (!pin.catalogue.includes('/')) throw new MotionCatalogueError(`${name}: catalogue must sit in a folder, not ${JSON.stringify(pin.catalogue)}`);
+  return pin;
+}
+
+/** Where scripts/motion-catalogue.sh puts the pinned catalogue: <ARIADNE_HOME>/deps/motion-catalogue/<commit>/<catalogue>. */
+export function pinnedCataloguePath(pin: MotionCataloguePin): string {
+  return homePath('deps', 'motion-catalogue', pin.commit, ...pin.catalogue.split('/'));
 }
