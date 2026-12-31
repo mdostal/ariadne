@@ -190,8 +190,10 @@ function DemoSlot({ optionId, name, demo, reduce, mounted, none, onStatus }: {
   onStatus: (s: FrameStatus) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const timer = useRef<number | null>(null);
+  const slot = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<FrameStatus>({ kind: "loading" });
+  const [loaded, setLoaded] = useState(false);
+  const [onScreen, setOnScreen] = useState(false);
   const src = demo ? (reduce ? demo.reduceSrc : demo.src) : null;
   const report = useRef(onStatus);
   useEffect(() => {
@@ -201,30 +203,39 @@ function DemoSlot({ optionId, name, demo, reduce, mounted, none, onStatus }: {
   useEffect(() => {
     if (!src || !mounted) return;
     setStatus({ kind: "loading" });
+    setLoaded(false);
     report.current({ kind: "loading" });
     const onMessage = (e: MessageEvent) => {
       const win = frame.current?.contentWindow;
       if (!win || e.source !== win) return;
       const d = e.data as { type?: unknown; id?: unknown; endState?: unknown; hasPlay?: unknown } | null;
       if (!d || typeof d !== "object" || d.type !== "ariadne-demo" || d.id !== optionId || typeof d.endState !== "string" || !END_STATES.has(d.endState)) return;
-      if (timer.current !== null) window.clearTimeout(timer.current);
       const next: FrameStatus = { kind: "ready", endState: d.endState, hasPlay: typeof d.hasPlay === "boolean" ? d.hasPlay : null };
       setStatus(next);
       report.current(next);
     };
     window.addEventListener("message", onMessage);
-    return () => {
-      window.removeEventListener("message", onMessage);
-      if (timer.current !== null) window.clearTimeout(timer.current);
-    };
+    return () => window.removeEventListener("message", onMessage);
   }, [src, mounted, optionId]);
 
-  const onLoad = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      setStatus((s) => (s.kind === "loading" ? { kind: "timeout" } : s));
-    }, DEMO_TIMEOUT_MS);
-  };
+  // A browser may hold a frame's rendering while it is off screen, so the frame reports only once it is seen: the
+  // timeout counts only while the slot is on screen, after the frame has loaded.
+  useEffect(() => {
+    const el = slot.current;
+    if (!el || typeof IntersectionObserver !== "function") {
+      setOnScreen(true);
+      return;
+    }
+    const io = new IntersectionObserver((entries) => setOnScreen(entries.some((x) => x.isIntersecting)));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [src]);
+  useEffect(() => {
+    if (!loaded || !onScreen || status.kind !== "loading") return;
+    const t = window.setTimeout(() => setStatus((s) => (s.kind === "loading" ? { kind: "timeout" } : s)), DEMO_TIMEOUT_MS);
+    return () => window.clearTimeout(t);
+  }, [loaded, onScreen, status.kind]);
+  const onLoad = () => setLoaded(true);
   useEffect(() => {
     if (status.kind === "timeout") report.current(status);
   }, [status]);
@@ -237,7 +248,7 @@ function DemoSlot({ optionId, name, demo, reduce, mounted, none, onStatus }: {
     );
   }
   return (
-    <div className="mo-demo" data-demo-status={status.kind}>
+    <div className="mo-demo" ref={slot} data-demo-status={status.kind}>
       {status.kind === "loading" && <p className="mo-demo-note">Loading demo…</p>}
       {status.kind === "timeout" ? (
         <p className="mo-demo-note">The demo did not load. The rest of this card still works; reload the page to try again.</p>
@@ -331,12 +342,12 @@ function PickToggle({ id, name, pressed, describedBy, onPress, error }: {
         id={id}
         className="mo-pick"
         aria-pressed={pressed}
-        aria-label={`Pick this (${name})`}
         aria-describedby={error ? `${describedBy} ${id}-error` : describedBy}
         aria-invalid={error ? true : undefined}
         onClick={onPress}
         data-pick
       >
+        {/* The name holds the visible words (WCAG 2.5.3) and then the option, for a screen reader's list of buttons. */}
         {pressed ? (
           <>
             <Icon name="check" />
@@ -345,6 +356,7 @@ function PickToggle({ id, name, pressed, describedBy, onPress, error }: {
         ) : (
           "Pick this"
         )}
+        <span className="sr-only"> ({name})</span>
       </button>
       {error && (
         <p className="mo-error" id={`${id}-error`}>
