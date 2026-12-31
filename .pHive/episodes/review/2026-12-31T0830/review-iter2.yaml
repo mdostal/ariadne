@@ -1,0 +1,30 @@
+step_id: review
+iteration: 2
+agent: reviewer
+skill_invoked: skills/review/SKILL.md
+status: completed
+verdict: needs_optimization
+completed_at: "2026-12-31T16:00:00Z"
+target: motion-offer-page fixes cb57cf0..14befd4 (abdbfb0, 5b49811, 679b88f, 14befd4)
+findings:
+  critical: 0
+  improvement: 1
+  nit: 3
+iteration_1_critical: fixed
+critical_items: []
+improvement_items:
+  - >-
+    .pHive/epics/motion-grading/specs/motion-offer-page.feature:471,512-513 still require CORP "same-site" on
+    /private/* (code and tests now send same-origin); no feature/story scenario for the partial-save contract or the
+    pre-write folder checks.
+tests_run:
+  command: >-
+    TMPDIR=/pantheon/scratch/tmp ARIADNE_SANDBOX_HOME=/pantheon/scratch/ariadne/sandbox-home/offer-page scripts/env.sh
+    node --import tsx --test test/motion-picks-cli.test.ts test/motion-demo-host.test.ts test/ui-motion-picks.test.ts
+    test/motion-offer-page.test.ts test/ui-motion-demo-host-guard.test.ts test/ui-ariadne-argv.test.ts
+  result: 74 pass, 0 fail
+  extra: test/motion-offer.test.ts test/tree.test.ts -> 160 pass, 0 fail
+  benchmark: >-
+    review/bench/bench2.ts on the real pin f394dc9 catalogue.html: 1074 embeds (179 ids x reduce x theme), 0 refused
+    by the new inline-script check, 2.3 ms each (was 82 ms)
+output_path: /pantheon/scratch/ariadne/motion-intake-1228/offer-page/review/review-2.md
