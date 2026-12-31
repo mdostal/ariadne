@@ -28,6 +28,45 @@ the CLI or the snapshot format; the change is listed here.
   labels".
 - `Control.primary` / `RawControl.primary`: the collector records whether a button or link is
   styled as the main action. Absent in older snapshots.
+- **`ariadne motion offer` (beta)** (D24, motion-grading S8, docs/motion-offer.md). The command reads a stored
+  run or crawl set and the pinned public motion catalogue. It writes `motion-offer.json` (Q8, schema 1, mode
+  0600) beside each member's `graph.json` and changes nothing else. Every catalogue kind gets one status:
+  `detected` (from a named stored field, such as `Control.role=button` or `Control.groupId`, or a
+  `tools-judge.json` `catalogueKind`), `not-seen`, or `ask-the-person`. With `contrast.json`, solid or outline
+  buttons follow its ActionFill; without it, both are offered. Each offered kind gets N options
+  (`--per-kind`, 1 to 50, default 10). They are ranked by your own
+  `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml` (the only preselected options), then picks elsewhere,
+  panel means, liveliness and catalogue order. `--kinds` replaces the offered set. When the judge's
+  dostal-tools checkout is there, its motion-transitions entries are listed apart with "spotted here: n"
+  (names from the checkout; `loadMotion` now also returns `names`, an additive change). Without the checkout,
+  the offer says why. The command is offline, with no browser and no clock in its output, and it writes no
+  preferences. It also defines Q7 `motion-picks.json` (types, a strict reader and a self-checked writer) for
+  the offer page, and `readMotionCataloguePin`.
+- **`ariadne judge` gains the CTA check and catalogue kinds** (D24, motion-grading S9, docs/judge.md). The
+  dostal-tools pin moves to `e787555` (motion-transitions 0.1.5 plus the CTA check). `tools-judge.json` (J1, still
+  schema 1) gains two optional fields: `catalogueKind` on each motion option, from the package's catalogue, and a
+  `cta` part. The cta part runs the CTA check in graph mode on each member's own `graph.json` (no browser, never a
+  URL), with `--primary` built from `contrast.json`'s primary-styled actions when they exist (a 0600 file under
+  `TMPDIR`, removed afterwards), and keeps per screen only each flagged action's name and hint (hints cut at 600
+  characters). Any tool failure, and any cta text the scrub cannot clean (the part is then failed with, e.g., `hint
+  text could not be cleaned`), is recorded in the part and leaves the exit code at 0; `--no-cta` skips it. `ariadne
+  summarize` adds "Calls to action (suggestions)" after the motion options and cites `measures.json`'s primary-action
+  counts (PANT-3229) rather than measuring them again, printing their routes by the J1 path rule. Older files without
+  `cta` are still read; a `cta` part of another shape (a status other than checked, skipped or failed, a text field
+  that is not a string) is refused, and broken CTA output fails the part instead of being coerced. J1 privacy: a path
+  (cta and motion) is scrubbed per segment, e-mail addresses and the sign-in address are redacted in any letter case
+  and with the @ in any encoded form (`%40`, `%2540`, `&#64;`, `&#x40;`, `&commat;`, fullwidth), which the writer's
+  check and `findings-format.ts` know too, a spawned tool gets only an allow-list of the environment (no
+  `CLERK_SECRET_KEY`, `GITHUB_TOKEN` or other secret), and a tool's failure `reason` keeps only the error's own line;
+  it and the CTA tool's note have every path cut to its last part. The pin's script paths must be non-empty, relative
+  paths in `/` form. Hints quote page text, from which Ariadne removes only e-mail addresses and the sign-in address
+  (docs/judge.md).
+- **Motion catalogue pin** (D24, motion grading, beta): `configs/motion-catalogue.json` pins the public
+  dostal-tools motion catalogue (tag `motion-catalogue-v1`), `scripts/motion-catalogue.sh` fetches it into
+  `<ARIADNE_HOME>/deps/motion-catalogue/<commit>`, and `catalogue.json` and `budget.json` are vendored as test fixtures
+  (MIT, THIRD_PARTY_NOTICES.md). `src/motion/catalogue.ts` reads them strictly. The UI motion guard's `motionBudget`
+  now returns `{ rule, message }` with budget.json rule ids (its messages are unchanged), and a test checks that
+  budget.json equals its limits and that every option's budget label holds.
 - **Edges not recorded** (PANT-4394): an explored state with no edge of any kind that still links to
   another page of the app (another path or query, or another hash route `#/...`), or that sits in a crawl
   which logged unreachable states, is no longer called a dead end. Its edges were lost, not missing.

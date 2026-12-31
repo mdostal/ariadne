@@ -2,7 +2,7 @@ id: motion-catalogue-new-a1
 epic: motion-grading
 title: >-
   New options: text links and tabs and navigation (ten each)
-status: backlog
+status: done
 complexity: medium
 methodology: bdd
 slice: S9

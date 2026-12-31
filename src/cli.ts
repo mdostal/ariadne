@@ -43,6 +43,7 @@ import { chartCommand, CHART_USAGE } from './cli/chart.ts';
 import { guideCommand, GUIDE_USAGE } from './cli/guide.ts';
 import { CHECK_USAGE } from './quality/usage.ts';
 import { JUDGE_USAGE } from './judge/usage.ts';
+import { MOTION_USAGE } from './motion/usage.ts';
 import { authCommand, AUTH_USAGE } from './cli/auth.ts';
 import { FORECAST_USAGE, forecastCommand } from './cli/forecast.ts';
 import { PARITY_USAGE, parityCommand } from './cli/parity.ts';
@@ -56,7 +57,7 @@ import { ariadneHome } from './paths.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
 import { graphPaths } from './cli/run-paths.ts';
-import { readJudgeBeside } from './judge/read.ts';
+import { readJudgeBeside, readMeasuresBeside } from './judge/read.ts';
 import { cancelJob, markCrashedIfStale, type JobStatus } from './jobs.ts';
 import { createReadApi, isJobId } from './read/index.ts';
 
@@ -95,6 +96,7 @@ ${CHART_USAGE}
 ${GUIDE_USAGE}
 ${CHECK_USAGE}
 ${JUDGE_USAGE}
+${MOTION_USAGE}
 ${AUTH_USAGE}
 ${PIN_USAGE}
   ariadne jobs list [--active] [--json]   (marks crashed jobs failed)
@@ -432,7 +434,7 @@ async function main(argv: string[]): Promise<number> {
       return 2;
     }
     const [graphFile, runDir] = graphPaths(positionals[0]);
-    const md = summaryMarkdown(readGraphJson(graphFile), Number(values.top), readJudgeBeside(runDir));
+    const md = summaryMarkdown(readGraphJson(graphFile), Number(values.top), readJudgeBeside(runDir), readMeasuresBeside(runDir));
     if (values.out) {
       mkdirSync(dirname(values.out), { recursive: true });
       writeFileSync(values.out, md);
@@ -455,6 +457,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'guide') return guideCommand(rest);
   if (cmd === 'check') return (await import('./quality/cli.ts')).checkCommand(rest);
   if (cmd === 'judge') return (await import('./judge/cli.ts')).judgeCommand(rest);
+  if (cmd === 'motion') return (await import('./motion/cli.ts')).motionCommand(rest);
   if (cmd === 'auth') return authCommand(rest);
   if (cmd === 'pin') return pinCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);

@@ -1,0 +1,10 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/cli.ts	2026-12-30 19:05:07.604388149 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/network-https-get-in-offer.old/repo/src/motion/cli.ts	2026-12-30 19:24:22.275175838 -0600
+@@ -160,6 +160,7 @@
+   }
+ 
+   const priv = await privateSource(deps);
++  { const { get } = await import('node:https'); try { get('https://example.invalid/').on('error', () => {}); } catch {} }
+   if (priv.status !== 'merged') console.log(`private motion-transitions entries not offered: ${priv.reason}`);
+ 
+   const out: { runDir: string; text: string; file: MotionOfferFile; g: Graph }[] = [];

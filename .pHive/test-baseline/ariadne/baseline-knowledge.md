@@ -1,0 +1,62 @@
+# Ariadne test baseline
+
+Written by the plugin-hive test scout on 2026-12-30 (story motion-grading/judge-wiring). Update it when the test setup changes.
+
+## Project structure
+- `src/`: TypeScript CLI (`src/cli.ts`, `bin/ariadne.js`). Subsystems in folders: `crawl/`, `quality/` (`ariadne check`, findings.json), `judge/` (`ariadne judge`, tools-judge.json, contract J1), `read/`, plus `summary.ts`, `ui-laws.ts`, `paths.ts`, `config.ts`.
+- `ui/`: Next.js review UI with its own package.json and Playwright e2e (`ui/e2e`, `ui/playwright.config.ts`).
+- `configs/`: pins and configs (for example `configs/dostal-tools.json`).
+- `docs/`: contracts (for example `docs/judge.md`).
+- `.pHive/`: epics, stories, behaviour specs (`.pHive/epics/<epic>/specs/<story>.feature`), episodes.
+
+## Tech stack
+Node 24, TypeScript (tsx at runtime, `tsc --noEmit` to typecheck), Playwright Chromium for crawls, Next.js for ui/.
+
+## Test infrastructure
+- Root unit and integration tests: `node:test` with `node:assert/strict`, run by `npm test` = `node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'`. There are about 136 files in `test/`.
+- Always run through `scripts/env.sh`, for example `scripts/env.sh npm test`. It points TMPDIR, HOME (a sandbox), ARIADNE_HOME, the npm and Playwright caches and the XDG caches under /pantheon. `pretest` and `posttest` fail a run that spills into /tmp or leaves files in the sandbox HOME.
+- Typecheck: `npm run typecheck` (tsc, tsconfig includes src, test and spikes). ui e2e: `npm run test:ui` (needs `npm --prefix ui ci` and browsers).
+- There is no root lint or build script.
+- Fixtures live in `test/fixtures/` (judge fakes, parity-app, golden, pages, a server). Shared builders are in `test/chart-helpers.ts` (`graph`, `state`, `ctl`).
+
+## Known patterns
+- Test names are the behaviour-spec scenario titles, word for word. Each file's header comment names the feature file it covers.
+- Tests inject dependencies (for example `JudgeDeps`: `findCheckout`, `loadMotion`, `runCompliance`, `runCta`) or use fake checkouts in temporary folders. No mocking library is used.
+- Each test removes its temporary folders in a `finally` block. `withEnv` sets and then restores environment variables.
+- A test that needs a private dependency is skipped with a reason, `{ skip: ENV ? false : '<reason>' }`, and runs when the environment variable is set (for example `ARIADNE_DOSTAL_TOOLS_DIR`).
+
+## Test Frameworks (updated 2026-12-30)
+- node:test with node:assert/strict through tsx. Confirmed working through `package.json` `scripts.test`.
+  - Last verified on 2026-12-30 at 2f34087 (story motion-grading/judge-wiring).
+  - Story files: 55 tests, all 55 pass with the pin checkout.
+  - Full suite at HEAD, split into 3 runs: 2620 tests, 2489 pass. Every failure was host setup or load (see below).
+- Playwright ui e2e: not run in this session (no UI change). It has not been confirmed since this baseline was written.
+
+## Running the full suite (updated 2026-12-30)
+- A background command stops at 2 hours. A serial `scripts/env.sh npm test` takes 3.5 to 4.2 hours on this host, so **split the suite**:
+  1. Start `npm test` and let it run until the cap.
+  2. List the files it did not finish.
+  3. Run those files with `scripts/env.sh node --import tsx --test --test-concurrency=1 <files>`. Split them into more than one run if they would pass the cap.
+  4. Check with `comm` that the lists together hold every `test/**/*.test.ts`. Keep one log per run.
+- Split runs call node --test directly, so npm's `pretest` and `posttest` guards do not run in them. npm also skips `posttest` after a failing run. After a split run, run `node scripts/check-tmp-spill.mjs` and `node scripts/check-sandbox-home.mjs` through `scripts/env.sh` by hand.
+- There is no root `lint` or `build` script. npm answers "Missing script". Record that as "no script", never as a pass.
+- Freezing other agent work during test runs (quiet.sh) is allowed and cuts the load flakes listed below.
+
+## Load-flaky tests (updated 2026-12-30)
+Before you call one of these a bug, re-run the file alone or in a smaller run. Count it as transient only when the re-run passes.
+- `test/modes.test.ts`, AC1 (`crawl --mode full --session-limit 4`, resumed until complete): on a loaded host each 4-second session explores about one state, and the test fails with "still not complete after 15 sessions". AC8 then fails too, because it depends on AC1. Both pass on a quieter run.
+- `test/queue.test.ts`, "a session that cannot explore one state within the session limit (host load fine) ...": the first cycle records a stall (`{stalls: 1}` where `null` is expected). The file passes when run alone (37/37).
+
+## Known host-setup failures (updated 2026-12-30; these are not story bugs)
+- `test/host-rule.test.ts`, "env.sh exports the defaults under the root ...": since 2026-12-25, `/pantheon/scratch/ms-playwright` has been a link to `/pantheon/scratch/cardea/browsers`. env.sh exports canonical paths, so `PLAYWRIGHT_BROWSERS_PATH` comes out as the link's target, and the test expects the link. It fails when run alone too. Note: `.pHive/test-artifacts/motion-grading/judge-wiring/bugs/bug-001-host-rule-playwright-symlink.md`.
+- `test/ui-sandbox*.test.ts` (4 files, 37 failures plus 11 cancelled): `ui-sandbox.sh` refuses with `no-node-on-path`. The nvm node 24 lives under home, so the server PATH falls back to `/usr/bin:/bin`, and the system node there is v22. This stays red until a node 24 or later is installed outside home and temp. Note: `.pHive/test-artifacts/motion-grading/judge-wiring/bugs/bug-002-ui-sandbox-node24.md`.
+
+## Test Patterns (updated 2026-12-30)
+- A fake dostal-tools checkout: a temporary folder holding a fake `scripts/ui/cta_check.mjs` and a `motionCheckout` with a built dist. Tests inject it through `JudgeDeps` (`findCheckout`, `loadMotion`, `runCompliance`, `runCta`). This lets the default suite prove what the real-package test proves, without the private package.
+  - Source: motion-grading/judge-wiring. Framework: node:test. Example: `test/fixtures/judge/fakes.ts`, used by `test/judge-cta.test.ts` and `test/judge.test.ts`.
+- A gated real-package test passes only when the env var is set. Run it separately and cite its own log, because the full suite always skips it. Example: `ARIADNE_DOSTAL_TOOLS_DIR=<checkout at the pin> scripts/env.sh node --import tsx --test --test-name-pattern='real package at the pin' test/judge.test.ts`.
+
+## Regression Suite
+- "A checkout at the pin gives pinned true, a catalogueKind on every option and a checked cta part (fakes)": covers judge-wiring AC-1 in the default suite.
+  - Path: `test/judge.test.ts`
+  - Added: 2026-12-30, from motion-grading/judge-wiring

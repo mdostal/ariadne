@@ -1,0 +1,6 @@
+
+> ariadne@0.3.1 typecheck
+> tsc --noEmit
+
+scripts/env.sh npm run typecheck  27.45s user 1.49s system 159% cpu 18.203 total
+exit=0

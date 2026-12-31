@@ -1,0 +1,9 @@
+load-only: test/modes.test.ts failed in ['part1'], passed alone in rerun-alone
+load-only: test/queue.test.ts failed in ['part1'], passed alone in rerun-alone
+load-only: test/ui-quality-capture.test.ts failed in ['part3'], passed alone in rerun-alone
+files 138 covered 138; tests 2658 pass 2587 fail 57 skipped 3
+('KNOWN-HOST', 'test/host-rule.test.ts', 'part3', 1)
+('KNOWN-HOST', 'test/ui-sandbox-build.test.ts', 'part4', 6)
+('KNOWN-HOST', 'test/ui-sandbox-seed.test.ts', 'part3', 11)
+('KNOWN-HOST', 'test/ui-sandbox.test.ts', 'part4', 34)
+('KNOWN-HOST', 'test/ui-sandbox-viewer-guide.test.ts', 'part2', 5)

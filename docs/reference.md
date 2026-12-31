@@ -327,13 +327,85 @@ and never clicks: a state without an entry URL is skipped and counted
 ### dostal-tools UI judge
 
 ```sh
-# Compliance (legal items + axe) and motion options from the pinned dostal-tools checkout; writes runs/<id>/tools-judge.json.
+# Compliance (legal items + axe), motion options and the CTA check from the pinned dostal-tools checkout; writes runs/<id>/tools-judge.json.
 scripts/env.sh scripts/dostal-tools.sh
-npx tsx src/cli.ts judge runs/<snapshot-id> [--compliance-url https://site/] [--profile sells,email,ai]
-npx tsx src/cli.ts summarize runs/<snapshot-id>   # the report then has "Compliance" and "Motion options" after the dead clicks
+npx tsx src/cli.ts judge runs/<snapshot-id> [--compliance-url https://site/] [--profile sells,email,ai] [--no-cta]
+npx tsx src/cli.ts summarize runs/<snapshot-id>   # the report then has "Compliance", "Motion options" and "Calls to action" after the dead clicks
 ```
 
-Rules, the file format (J1) and what it touches: [docs/judge.md](judge.md) (D23).
+Rules, the file format (J1) and what it touches: [docs/judge.md](judge.md) (D23, and D24 for the CTA check).
+
+### Motion catalogue pin
+
+The public motion option catalogue of dostal-tools (MIT, D24) is pinned by tag and commit in
+`configs/motion-catalogue.json` (`repo`, `tag`, `commit`, and the `catalogue` and `budget` paths in that repo).
+
+```sh
+# Shallow, sparse fetch of the pinned commit into <ARIADNE_HOME>/deps/motion-catalogue/<commit> (ARIADNE_HOME must
+# be absolute; env.sh sets it). Checked out: the catalogue's folder motion-kit/catalogue/dist/ (the built catalogue
+# and its demos, for the offer), the budget file and LICENSE. The pinned files must be `100644 blob` in the commit
+# (never a symlink) and match their blobs on disk, and the checkout must be clean, on a fresh fetch and on every
+# later run: a folder from an earlier layout, or one changed since, is checked out again from its own objects (no
+# network), and refused if it still does not match. A folder on another commit is refused. When the remote answers,
+# the tag must peel (^{}) to the commit; offline, the script warns and relies on HEAD (a fresh fetch offline fails
+# with a clear message and writes nothing). If another run puts the folder in place first, it is accepted when its
+# HEAD and files are the pin's, and this run's temporary folder is removed. git never prompts and uses no
+# credential helper. The pin is refused (exit 2) unless commit is 40 hex, repo is https:// or file://, tag passes
+# git check-ref-format, and both paths are relative without `..` or a `.git` part. git may use only https and file.
+scripts/env.sh scripts/motion-catalogue.sh
+scripts/env.sh scripts/motion-catalogue.sh --print   # the folder, and nothing else
+```
+
+- **Fixtures.** `test/fixtures/motion-catalogue/catalogue.json` and `budget.json` are byte-for-byte copies of the
+  pinned files, for the tests only (notice: THIRD_PARTY_NOTICES.md). They are never edited by hand; a wrong label is
+  reported upstream. When the fetched folder is present, the tests check the bytes against it.
+- **Reader.** `src/motion/catalogue.ts`: `parseMotionCatalogue`, `parseMotionBudget` and `readMotionCatalogue`
+  (null when the file is absent; any other read error is a `MotionCatalogueError` naming the path). Strict: kind
+  `dostal-motion-catalogue` (and `dostal-motion-budget`), schema 1; every error starts with the file name; a trip
+  that is not a rule id names the option and quotes the value; history follows dostal-tools' `validate.mjs`
+  (`panelMean` 0 to 10, `pickedBy` a role exactly when `picked`); unknown fields are dropped.
+- **Budget-label check.** `motionBudget` (test/ui-motion-guard.test.ts) returns `{ rule, message }` findings whose
+  `rule` is a budget.json rule id. `test/motion-catalogue.test.ts` checks that budget.json holds the guard's limits
+  and rule ids, and that every rule the guard finds in an option's `use.css` is in its `budget.trips` (trips may
+  name more, from the option's spec): `motion.catalogue.label_mismatches` is 0.
+- **Bumping the pin.** Change `tag` and `commit`, run `scripts/env.sh scripts/motion-catalogue.sh`, copy the two
+  files from the folder it prints into the fixtures (and update the sha256 values in their README and the test),
+  update the commit in THIRD_PARTY_NOTICES.md, then run `scripts/env.sh npm test`.
+
+### Motion offer (beta)
+
+`ariadne motion offer` (beta, D24) reads a stored crawl and the pinned catalogue, works out which kinds of motion
+the site has, and offers options per kind. It writes `motion-offer.json` (contract Q8) beside each member's
+`graph.json` and touches nothing else. It is offline and read only. There is no browser, no network and no
+crawl lock, and it writes no preferences.
+
+```sh
+# Fetch the pinned public catalogue once (above), then offer options for a run or a crawl set:
+scripts/env.sh scripts/motion-catalogue.sh
+npx tsx src/cli.ts motion offer runs/<snapshot-id> [--kinds solid-buttons,cards] [--per-kind 5]
+```
+
+- **Kinds.** Each kind comes from a named stored field (`Control.role=button`, `Control.groupId`,
+  `graph.states`, and so on), or from a `catalogueKind` in `tools-judge.json` when its motion part was checked.
+  Each kind gets one status. `detected` kinds are offered. `not-seen` kinds could be detected but are absent
+  here. `ask-the-person` kinds are ones the graph cannot show (cards, thumbnails, images, reveals, theme,
+  toasts, loading progress and the extra kinds). Not-seen and ask-the-person kinds are listed without options
+  unless `--kinds` names them. `--kinds` replaces the offered set; an unknown id exits 2.
+- **Ranking.** N options per offered kind (`--per-kind`, 1 to 50, default 10). The order: your own
+  `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml` (the only preselected options), then picks elsewhere
+  (catalogue history), then the panel's mean, then liveliness (calm, lively, playful), then catalogue order.
+- **Private entries.** When the judge's pinned dostal-tools checkout is there, its motion-transitions entries are
+  listed per offered kind by id, name and "spotted here: n" (from `tools-judge.json`). They are listed apart and
+  never count toward N. Without the checkout, the offer prints why and offers public options only.
+- **Refusals (exit 1, nothing written).** A catalogue that was never fetched (the message names
+  `scripts/env.sh scripts/motion-catalogue.sh`), a malformed catalogue or pin
+  (`readMotionCataloguePin` makes the script's checks), a malformed `house-defaults.yaml` (named without its
+  path), no `graph.json`, or text that would still be secret-shaped after the scrub. An unknown kind or option id
+  in `house-defaults.yaml` is a warning, printed escaped, and is skipped.
+- **Contracts.** Q8 `motion-offer.json` (`src/motion/offer.ts`) and Q7 `motion-picks.json`
+  (`src/motion/picks.ts`, for the offer page), both schema 1 with strict readers that read only a regular file
+  under a size cap (no symbolic link, no FIFO). Rules and shapes:
+  [docs/motion-offer.md](motion-offer.md).
 
 ### Release diff
 

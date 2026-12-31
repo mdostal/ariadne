@@ -1,0 +1,221 @@
+# plugin-hive test swarm outputs for steps 4b, 4, 5, 6 and 8. Story motion-grading/judge-wiring, HEAD 2f34087.
+# Local substrate. The DAG executor was not used, so these outputs live here and not in .pHive/dag-outputs/
+# (dag-outputs is not gitignored in this repo).
+# The inputs are results.yaml (it loads with hive loadResults), scout.yaml, test-plan.yaml and logs/.
+
+replay_summary:   # step 4b
+  story_id: "judge-wiring"
+  epic_id: "motion-grading"
+  replayed_at: "2026-12-30T15:16:00-06:00"
+  platform: "backend-node"
+  device: "local host, linux, node v24.18.1, HEAD 2f34087"
+  loader: "hive/lib/scenarios/load.mjs loadResults: ok (no VALIDATION_ERROR)"
+  replay_status: "partial_pass"   # summary.failed 53 > 0, summary.passed 56 > 0
+  summary: { total: 111, passed: 56, failed: 53, skipped: 2, total_duration_ms: 284375 }
+  by_requirement_ref:
+    AC-1: { pass: 6 }
+    AC-2: { pass: 4 }
+    AC-3: { pass: 1 }
+    AC-4: { pass: 1 }
+    AC-5: { pass: 1 }
+    AC-6: { pass: 1 }
+    REG-J1: { pass: 7 }
+    DESC-cta-part: { pass: 4 }
+    DESC-cta-outcome: { pass: 10 }
+    DESC-privacy: { pass: 10 }
+    DESC-primary: { pass: 5 }
+    DESC-summary: { pass: 5 }
+    GATE-typecheck: { pass: 1 }
+    GATE-lint: { skipped: 1 }    # no root lint script
+    GATE-build: { skipped: 1 }   # no root build script
+    FULL-SUITE: { fail: 53 }
+  failed_test_ids:   # every status-fail item in results.yaml; all have requirement_ref FULL-SUITE, none are story tests
+    test/host-rule.test.ts: 1
+    test/modes.test.ts: 2
+    test/queue.test.ts: 1
+    test/ui-sandbox.test.ts: 27
+    test/ui-sandbox-seed.test.ts: 11
+    test/ui-sandbox-build.test.ts: 6
+    test/ui-sandbox-viewer-guide.test.ts: 5
+  pre_inspection_warning: "53 failed items, all in the full suite outside the story's files; the story's 55 tests all pass"
+  artifacts:
+    screenshots_dir: ".pHive/test-artifacts/motion-grading/judge-wiring/screenshots/ (none: no UI in this story)"
+    logs_dir: ".pHive/test-artifacts/motion-grading/judge-wiring/logs/"
+    results_file: ".pHive/test-artifacts/motion-grading/judge-wiring/results.yaml"
+
+coverage_report:   # step 4
+  story_id: "judge-wiring"
+  validated_at: "2026-12-30T15:16:00-06:00"
+  source_of_criteria: ".pHive/epics/motion-grading/stories/judge-wiring.yaml (6 ACs); .pHive/epics/motion-grading/specs/judge-wiring.feature (30 scenario headings)"
+  summary:
+    total_criteria: 6
+    fully_covered: 3       # AC-1, AC-2, AC-6
+    partially_covered: 3   # AC-3, AC-4, AC-5: one test each; the AC passes, and the edge variants are low gaps
+    not_covered: 0
+    coverage_pct: 100      # (fully + partially) / total
+  by_type:
+    happy_path: 6     # every AC has a passing test that drives the real judgeCommand / checkCommand / summarize path
+    edge_case: 3      # AC-1 (no catalogue entry, older package, checkout without the CTA script), AC-2 (summary of an old file, round trip), AC-4 (only cta skipped; the other parts deepEqual a run without the flag)
+    error_state: 3    # AC-1 (pin refusals: absolute path, '..', missing cta), AC-2 (a hand-edited cta part is refused), AC-3 (no checkout)
+  map:
+    AC-1:
+      tests: ["The pin names the commit that has both tools", "A checkout without the CTA script still gives motion and compliance", "Each motion option carries its catalogue kind", "An option with no catalogue entry has no catalogueKind", "An older motion package without catalogue kinds writes options without the field", "A checkout at the pin gives pinned true, a catalogueKind on every option and a checked cta part (fakes)", "real package at the pin"]
+      supporting: "DESC-cta-part 4 and DESC-cta-outcome 10 (the cta part is checked; judge exits 0 for each tool outcome)"
+      status: COVERED
+    AC-2:
+      tests: ["An old tools-judge.json without cta or catalogueKind is accepted", "A new tools-judge.json with a cta part round trips", "An old tools-judge.json without cta says the CTA check was not run", "A hand-edited cta part of another shape is refused as unsupported, and summarize still prints"]
+      status: COVERED
+    AC-3:
+      tests: ["No checkout skips all three parts with the reason"]
+      checked: "real findCheckout with an empty ARIADNE_HOME; all three parts skipped; one shared reason; file written; exit 0; the markdown reason"
+      status: PARTIAL (one test; gap G1)
+    AC-4:
+      tests: ["--no-cta skips only the cta part"]
+      checked: "cta exactly {skipped, --no-cta}; CTA tool call count 0, then 1 without the flag; compliance and motion deepEqual a run without the flag"
+      status: PARTIAL (one test; gap G2)
+    AC-5:
+      tests: ["ariadne check gives the same findings and exit code after a judge run"]
+      checked: "same exit code; findings.json byte for byte; the cta part checked by the judge run in between"
+      status: PARTIAL (one fixture; gap G3)
+    AC-6:
+      tests: ["real package at the pin"]
+      evidence: "logs/judge-pin-2f34087.log pass (257 ms). Skipped in logs/judge-nopin-2f34087.log and in full-suite part A (the env var is not set), as designed"
+      status: COVERED (by definition, the one named test)
+  gaps:
+    - id: G1
+      criterion: AC-3
+      severity: low
+      reason: "Only one test. No test runs no checkout together with --no-cta (or --no-motion), so the reason that wins on the cta part is not asserted."
+      recommendation: "Add a test: judgeCommand([d, '--no-cta']) with findCheckout returning null. Assert cta is {skipped, reason} with the chosen reason, and compliance and motion still carry the no-checkout reason."
+    - id: G2
+      criterion: AC-4
+      severity: low
+      reason: "--no-cta is checked on a run with a working checkout only. With a checkout that has no CTA script, which reason the flag gives is not checked."
+      recommendation: "Add a row to the test: a motionCheckout without scripts/ui/cta_check.mjs plus --no-cta. Assert cta.reason is '--no-cta'."
+    - id: G3
+      criterion: AC-5
+      severity: low
+      reason: "One fixture, and the test does not fix the value of checkCommand's exit code. If the fixture exits 0, nothing shows that a non-zero check exit stays the same."
+      recommendation: "Add a second run folder whose findings make ariadne check exit non-zero. Assert the exit code is the same before and after the judge run, and findings.json is byte for byte the same."
+    - id: G4
+      criterion: AC-6 (cross-cutting)
+      severity: moderate
+      reason: "The full suite never runs the real-package test, because the env var is not set. The only AC-6 evidence is the separate pin run."
+      recommendation: "At the verify and ship gates, re-run with ARIADNE_DOSTAL_TOOLS_DIR set to the e787555 checkout (test-plan run_commands.real_package), and cite that log."
+    - id: G5
+      criterion: cross-cutting (host rule)
+      severity: low
+      reason: "npm's posttest guards (check-tmp-spill end, check-sandbox-home) did not run at HEAD. Part A stopped at the 2-hour cap, the gap and B runs called node --test directly, and npm skips posttest after a failing run. The story's own temp file is covered by 'The primary file is private, under TMPDIR and removed'."
+      recommendation: "After the next complete run, run scripts/env.sh node scripts/check-tmp-spill.mjs and scripts/check-sandbox-home.mjs, or the posttest line, and log the result."
+  cross_cutting:
+    shared_flows_covered: "yes: J1 privacy (scrub, sign-in redaction, writer refusal) in DESC-privacy 10 and REG-J1; ariadne check unchanged (AC-5)"
+    regression_areas_covered: "yes: the 7 J1 regression tests from the first judge story pass (REG-J1)"
+    tag_compliance: "n/a (the repo uses no test tags; test names are the scenario titles word for word)"
+    integration_points: "summarize (src/summary.ts) through a real CLI spawn in 'The summary cites measures.json's primary-action counts instead of measuring'"
+    full_suite_at_head: "the story's files also ran inside full-suite part A and all passed there (real package skipped)"
+
+triage_summary:   # step 5 (test-sentinel)
+  story_id: "judge-wiring"
+  triaged_at: "2026-12-30T15:16:00-06:00"
+  total_failures: 53   # failed items in results.yaml, in 4 groups
+  groups: 4
+  by_severity: { high: 0, medium: 1, low: 3 }
+  routing: { auto_routed: 2, escalated: 2 }
+  bugs:
+    - bug_id: "bug-001"
+      title: "env.sh reports the Playwright browsers folder by its link target, and host-rule expects the link"
+      severity: low
+      routing: escalated
+      test_id: "test/host-rule.test.ts: env.sh exports the defaults under the root, creates them and keeps the caller HOME for reference"
+      requirement_ref: "FULL-SUITE"
+      note: "bugs/bug-001-host-rule-playwright-symlink.md (pre-existing host setup)"
+    - bug_id: "bug-002"
+      title: "ui-sandbox refuses to start because no node 24 is on the server PATH"
+      severity: medium
+      routing: escalated
+      test_id: "test/ui-sandbox*.test.ts (37 tests + 1 suite + 11 cancelled)"
+      requirement_ref: "FULL-SUITE"
+      note: "bugs/bug-002-ui-sandbox-node24.md (pre-existing host setup)"
+    - bug_id: "flake-001"
+      title: "modes.test.ts AC1 crawl not complete after 15 sessions under host load; AC8 depends on its checkpoint"
+      severity: low
+      routing: auto-routed
+      test_id: "test/modes.test.ts: AC1 ... and AC8 ..."
+      requirement_ref: "FULL-SUITE"
+      note: "no bug note (transient). Each 4 s session explored about 1 state on a loaded host (loadavg 20-66 in logs/loadavg*.log; the worker reported about 80). Both tests pass in logs/npm-test-final-gap.log (AC1 45.8 s)"
+    - bug_id: "flake-002"
+      title: "queue.test.ts stall test: the first cycle recorded a stall"
+      severity: low
+      routing: auto-routed
+      test_id: "test/queue.test.ts: a session that cannot explore one state within the session limit (host load fine) backs off and fails after 3 in a row, saying so"
+      requirement_ref: "FULL-SUITE"
+      note: "no bug note (transient). The first cycle wrote {stalls 1} where null was expected, a timing race under load. The file re-run alone gives 37/37 (logs/queue-rerun.log)"
+
+routing_decisions:   # step 6
+  story_id: "judge-wiring"
+  decided_at: "2026-12-30T15:16:00-06:00"
+  total_bugs: 4
+  decisions:
+    - bug_id: "flake-001"
+      category: transient
+      action: retry
+      max_retries: 2
+      retries_used: 1
+      retry_result: "pass (logs/npm-test-final-gap.log: modes.test.ts AC1 and AC8 pass)"
+      reason: "A session-budget crawl test (4 s per session, 15 sessions) on a loaded host. No story file is involved (the diff touches only src/judge, src/summary.ts, src/cli.ts, configs, docs and the judge tests)"
+    - bug_id: "flake-002"
+      category: transient
+      action: retry
+      max_retries: 2
+      retries_used: 1
+      retry_result: "pass (logs/queue-rerun.log: 37/37)"
+      reason: "A timing assertion on the first queue cycle. It passes alone. The story does not touch src/queue or test/queue.test.ts"
+    - bug_id: "bug-001"
+      category: human_blocker
+      action: escalate
+      escalation_target: "file note (the Multica tracker was down): bugs/bug-001-host-rule-playwright-symlink.md"
+      reason: "A host change (the ms-playwright link made on 2026-12-25) against a test of env.sh. The owner decides between a canonical comparison in the test and a real folder on the host. Pre-existing; not this story"
+    - bug_id: "bug-002"
+      category: human_blocker
+      action: escalate
+      escalation_target: "file note (the Multica tracker was down): bugs/bug-002-ui-sandbox-node24.md"
+      reason: "The host's system node is v22 (nodejs-lts-jod), and ui-sandbox will not run a node from under home by design. A node 24 has to be installed. Pre-existing; not this story"
+  summary:
+    transient_retry: 2
+    story_issues: 0
+    human_blockers: 2
+    auto_resolvable: 2
+    needs_human: 2
+    needs_rework_emitted: false   # no story-issue classification, so no markNeedsRework; the story status is unchanged
+
+promotion_summary:   # step 8
+  story_id: "judge-wiring"
+  promoted_at: "2026-12-30T15:16:00-06:00"
+  baseline_path: ".pHive/test-baseline/ariadne/baseline-knowledge.md"
+  promoted:
+    frameworks:
+      - name: "node:test + node:assert/strict via tsx"
+        config_path: "package.json scripts.test"
+        tests_passed: "55/55 story tests (pin run); 2489 passing tests across full-suite parts A, gap and B"
+    patterns:
+      - name: "fake dostal-tools checkout (fake CTA script in a temp checkout, motionCheckout with a built dist), injected through JudgeDeps"
+        source_test: "test/judge-cta.test.ts, test/judge.test.ts"
+        source_story: "judge-wiring"
+      - name: "split the full suite into file lists when one run would pass the 2-hour background cap"
+        source_test: "logs/npm-test-final*.log"
+        source_story: "judge-wiring"
+    regression_candidates:
+      - test_id: "A checkout at the pin gives pinned true, a catalogueKind on every option and a checked cta part (fakes)"
+        description: "AC-1 in the default suite without the private package"
+        script_path: "test/judge.test.ts"
+    host_notes: ["2-hour background cap", "load-flaky tests: modes.test.ts AC1/AC8, queue.test.ts stall test", "host-rule ms-playwright link", "ui-sandbox node 24", "posttest guards skipped in split runs"]
+  skipped:
+    - item: "the ui-sandbox and host-rule tests as patterns"
+      reason: "failing (host setup); recorded only as known host failures"
+    - item: "modes.test.ts / queue.test.ts patterns"
+      reason: "transient failure in this session; recorded only as load-flaky"
+    - item: "Playwright ui e2e as confirmed"
+      reason: "not run for this story (no UI change)"
+  artifacts_archived:
+    archive_path: ".pHive/test-artifacts/motion-grading/judge-wiring/archive/"
+    files_archived: 1   # results-20261230T151600-0600.yaml

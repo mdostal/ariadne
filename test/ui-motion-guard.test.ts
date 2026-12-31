@@ -219,10 +219,23 @@ test('hive-wiring-and-guards: React transitions, reduced-motion queries and disa
 
 // ---------- the motion budget of app/motion.css ----------
 
+// The limits and rule ids below are dostal-tools' motion-kit/budget.json (D24): test/motion-catalogue.test.ts
+// checks that they are equal. dostal-tools' motion-kit/test/catalogue.test.mjs also reads the three limit
+// lines below and the scale test in motionBudget by their text, so keep that text as it is.
+
 /** Properties a transition in the motion file may move. */
-const BUDGET_PROPS = new Set(['transform', 'opacity', 'color', 'background-color', 'border-color', 'box-shadow', 'outline-color', 'background-size', 'none']);
-const MAX_MS = 320;
-const MAX_TRAVEL_PX = 4;
+export const BUDGET_PROPS = new Set(['transform', 'opacity', 'color', 'background-color', 'border-color', 'box-shadow', 'outline-color', 'background-size', 'none']);
+export const MAX_MS = 320;
+export const MAX_TRAVEL_PX = 4;
+
+/** The rule ids a finding of motionBudget carries: the ids of budget.json's rules, in its order. */
+export const BUDGET_RULES = [
+  'max-duration', 'max-travel', 'scale-range', 'properties', 'no-keyframes', 'no-view-transitions', 'no-rotate-skew-3d',
+  'hover-media', 'reduced-motion',
+] as const;
+export type BudgetRule = (typeof BUDGET_RULES)[number];
+/** One break of the budget: its budget.json rule id and its message, "<line>: <what>". */
+export interface BudgetFinding { rule: BudgetRule; message: string }
 
 interface CssRule { prelude: string; body: string; context: string[]; line: number }
 
@@ -256,23 +269,25 @@ const decls = (body: string) => body.split(';').map((d) => d.trim()).filter(Bool
 const toMs = (v: string) => (v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000);
 
 /**
- * Every way the motion file breaks the budget, as "<line>: <what>". Empty when it keeps it. A finding in
- * a rule that a preference names, of a kind it allows, is the owner's pick, not a break.
+ * Every way the motion file breaks the budget, as { rule, message }: `rule` is the budget.json rule id and
+ * `message` is "<line>: <what>". Empty when it keeps it. A finding in a CSS rule that a preference names, of
+ * a kind it allows (matched against the message text, never the rule id), is the owner's pick, not a break.
+ * The three whole-file findings (keyframes, view transitions, no reduced-motion block) are never excused.
  */
-export function motionBudget(css: string, prefs: readonly MotionPreference[] = MOTION_PREFERENCES): string[] {
-  const bad: string[] = [];
-  let rule: CssRule | null = null;
-  const push = (msg: string) => {
-    const what = msg.replace(/^\d+: /, '');
-    if (rule && prefs.some((p) => p.selector.test(rule!.prelude) && p.allows.test(what))) return;
-    bad.push(msg);
+export function motionBudget(css: string, prefs: readonly MotionPreference[] = MOTION_PREFERENCES): BudgetFinding[] {
+  const bad: BudgetFinding[] = [];
+  let cssRule: CssRule | null = null;
+  const push = (rule: BudgetRule, message: string) => {
+    const what = message.replace(/^\d+: /, '');
+    if (cssRule && prefs.some((p) => p.selector.test(cssRule!.prelude) && p.allows.test(what))) return;
+    bad.push({ rule, message });
   };
-  if (/@(?:-[a-z]+-)?keyframes\b|(?<![\w-])animation(?:-[a-z-]+)?\s*:/i.test(css)) bad.push('0: animations and keyframes are not in the budget (transitions only)');
-  if (/view-transition|scroll-behavior\s*:\s*smooth/i.test(css)) bad.push('0: view transitions and smooth scrolling are not in the budget');
+  if (/@(?:-[a-z]+-)?keyframes\b|(?<![\w-])animation(?:-[a-z-]+)?\s*:/i.test(css)) bad.push({ rule: 'no-keyframes', message: '0: animations and keyframes are not in the budget (transitions only)' });
+  if (/view-transition|scroll-behavior\s*:\s*smooth/i.test(css)) bad.push({ rule: 'no-view-transitions', message: '0: view transitions and smooth scrolling are not in the budget' });
   const rules = cssRules(css);
   let reducedOff = false;
   for (const r of rules) {
-    rule = r;
+    cssRule = r;
     const inHover = r.context.some((c) => /^@media[^{]*\(\s*hover\s*:\s*hover\s*\)/i.test(c));
     const inReduce = r.context.some((c) => /prefers-reduced-motion\s*:\s*reduce/i.test(c));
     for (const { prop, value } of decls(r.body)) {
@@ -282,31 +297,31 @@ export function motionBudget(css: string, prefs: readonly MotionPreference[] = M
           const words = part.trim().split(/\s+/);
           if (prop !== 'transition-duration') {
             const name = words.find((w) => /^[a-z-]+$/i.test(w) && !/^(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)$/i.test(w));
-            if (name && !BUDGET_PROPS.has(name.toLowerCase())) push(`${r.line}: transition of "${name}" (only ${[...BUDGET_PROPS].filter((p) => p !== 'none').join(', ')})`);
+            if (name && !BUDGET_PROPS.has(name.toLowerCase())) push('properties', `${r.line}: transition of "${name}" (only ${[...BUDGET_PROPS].filter((p) => p !== 'none').join(', ')})`);
           }
-          for (const d of part.match(/(?<![\w.(-])\d*\.?\d+m?s\b/g) ?? []) if (toMs(d) > MAX_MS) push(`${r.line}: ${d} is over ${MAX_MS} ms`);
+          for (const d of part.match(/(?<![\w.(-])\d*\.?\d+m?s\b/g) ?? []) if (toMs(d) > MAX_MS) push('max-duration', `${r.line}: ${d} is over ${MAX_MS} ms`);
         }
       }
       if (prop === 'transform' && !/^none$/i.test(value)) {
         for (const m of value.matchAll(/translate[XY]?\(([^)]*)\)/gi)) for (const n of m[1].split(',')) {
           const px = parseFloat(n);
-          if (!/px\s*$/.test(n.trim()) && px !== 0) push(`${r.line}: ${m[0]} travels in a unit other than px`);
-          else if (Math.abs(px) > MAX_TRAVEL_PX) push(`${r.line}: ${m[0]} travels over ${MAX_TRAVEL_PX} px`);
+          if (!/px\s*$/.test(n.trim()) && px !== 0) push('max-travel', `${r.line}: ${m[0]} travels in a unit other than px`);
+          else if (Math.abs(px) > MAX_TRAVEL_PX) push('max-travel', `${r.line}: ${m[0]} travels over ${MAX_TRAVEL_PX} px`);
         }
         for (const m of value.matchAll(/scale\(([^)]*)\)/gi)) for (const n of m[1].split(',')) {
           const k = parseFloat(n);
-          if (k < 0.95 || k > 1.05) push(`${r.line}: ${m[0]} is outside 0.95-1.05`);
+          if (k < 0.95 || k > 1.05) push('scale-range', `${r.line}: ${m[0]} is outside 0.95-1.05`);
         }
         for (const m of value.matchAll(/scale([XY])\(([^)]*)\)/gi)) {
           const k = parseFloat(m[2]);
-          if (k !== 0 && k !== 1) push(`${r.line}: ${m[0]} (a line draws from scale${m[1]}(0) to scale${m[1]}(1); nothing else scales on one axis)`);
+          if (k !== 0 && k !== 1) push('scale-range', `${r.line}: ${m[0]} (a line draws from scale${m[1]}(0) to scale${m[1]}(1); nothing else scales on one axis)`);
         }
-        if (/\brotate|skew|perspective|matrix/i.test(value)) push(`${r.line}: ${value} (no rotation, skew or 3D)`);
-        if (/:hover/.test(r.prelude) && !inHover && !inReduce) push(`${r.line}: a hover that moves (${r.prelude}) outside @media (hover: hover)`);
+        if (/\brotate|skew|perspective|matrix/i.test(value)) push('no-rotate-skew-3d', `${r.line}: ${value} (no rotation, skew or 3D)`);
+        if (/:hover/.test(r.prelude) && !inHover && !inReduce) push('hover-media', `${r.line}: a hover that moves (${r.prelude}) outside @media (hover: hover)`);
       }
     }
   }
-  if (!reducedOff) bad.push('0: no @media (prefers-reduced-motion: reduce) block that sets transition: none');
+  if (!reducedOff) bad.push({ rule: 'reduced-motion', message: '0: no @media (prefers-reduced-motion: reduce) block that sets transition: none' });
   return bad;
 }
 
@@ -322,7 +337,7 @@ test('motion budget: the owner\'s picks are allowed by name, each one used, and 
   // Without the preferences the picks are breaks of the budget: every preference allows something real.
   const raw = motionBudget(css, []);
   for (const p of MOTION_PREFERENCES) {
-    assert.ok(raw.some((f) => p.allows.test(f)), `${p.id} allows a finding the file has`);
+    assert.ok(raw.some((f) => p.allows.test(f.message)), `${p.id} allows a finding the file has`);
     assert.ok(p.reason.length > 20 && p.panel.length > 20 && /^\d{4}-\d{2}-\d{2}$/.test(p.decided) && p.pickedBy, `${p.id} says who, when, why and what the panel thought`);
   }
   assert.deepEqual(motionBudget(css), []);
@@ -335,7 +350,7 @@ test('motion budget: the owner\'s picks are allowed by name, each one used, and 
   ];
   for (const [add, want] of plants) {
     const found = motionBudget(css + add);
-    assert.ok(found.some((f) => want.test(f)), `${add.trim()} -> ${found.join(' | ') || 'nothing'}`);
+    assert.ok(found.some((f) => want.test(f.message)), `${add.trim()} -> ${found.map((f) => f.message).join(' | ') || 'nothing'}`);
   }
 });
 
@@ -355,12 +370,12 @@ test('motion budget: each way to break it, planted in a copy of the motion file,
   ];
   for (const [add, want] of plants) {
     const found = motionBudget(base + add);
-    assert.ok(found.some((f) => want.test(f)), `${add.trim()} -> ${found.join(' | ') || 'nothing'}`);
+    assert.ok(found.some((f) => want.test(f.message)), `${add.trim()} -> ${found.map((f) => f.message).join(' | ') || 'nothing'}`);
   }
   // Without its reduced-motion block the file breaks the budget.
   const noReduce = base.replace(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}\n?/, '');
   assert.notEqual(noReduce, base);
-  assert.ok(motionBudget(noReduce).some((f) => /prefers-reduced-motion/.test(f)));
+  assert.ok(motionBudget(noReduce).some((f) => /prefers-reduced-motion/.test(f.message)));
   // Motion written anywhere else under ui/ is still caught by the guard above.
   const copy = cleanCopy();
   writeFileSync(join(copy, 'app', 'planted-elsewhere.css'), '.y { transition: opacity 100ms; }\n');

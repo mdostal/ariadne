@@ -1,0 +1,18 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/offer.ts	2026-12-30 19:03:48.428190088 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/q8-written-without-0600.old/repo/src/motion/offer.ts	2026-12-30 19:24:27.023238118 -0600
+@@ -14,7 +14,7 @@
+ // (OfferRefused, nothing written). No timestamp: the same inputs give the same bytes.
+ //
+ // buildOffer is pure (no I/O, no clock, no network); src/motion/cli.ts reads the files and writes the result.
+-import { readFileSync } from 'node:fs';
++import { readFileSync, writeFileSync } from 'node:fs';
+ import { join } from 'node:path';
+ import type { Graph } from '../model.ts';
+ import { writePrivateAtomic } from '../paths.ts';
+@@ -412,5 +412,5 @@
+ 
+ /** Writes `<runDir>/motion-offer.json` atomically, mode 0600, from motionOfferText. */
+ export function writeMotionOffer(runDir: string, text: string): void {
+-  writePrivateAtomic(join(runDir, MOTION_OFFER_FILE), text);
++  writeFileSync(join(runDir, MOTION_OFFER_FILE), text);
+ }

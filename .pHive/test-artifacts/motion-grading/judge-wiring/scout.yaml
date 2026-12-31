@@ -1,0 +1,96 @@
+# plugin-hive test swarm, steps 0-1 (test-scout). Local substrate: the Multica DAG front door was down.
+story: judge-wiring
+epic: motion-grading
+generated_at: "2026-12-30"
+worktree: /pantheon/code/worktrees/ariadne/motion-judge-wiring
+branch: motion-judge-wiring
+
+build_report:   # step 0: no devices or deploys; "rebuild" means the dependencies are current for HEAD
+  commit: c0181cc6455565365e2974fb3425b23586c82e68 (2026-12-30 08:39:21 -0600)
+  root_node_modules:
+    command: scripts/env.sh npm ci (run before this step)
+    status: current
+    evidence: node_modules/.package-lock.json 08:28:24 is newer than package-lock.json 08:16:06; package-lock.json last changed in 45640f8 (2026-12-26)
+  ui_node_modules:
+    command: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 TMPDIR=/pantheon/scratch/tmp scripts/env.sh npm --prefix ui ci
+    status: pass (exit 0; added 38 packages, 0 vulnerabilities; npm retried 8 corrupted cache tarballs and recovered)
+    browsers: not downloaded (skipped on purpose)
+  typecheck_after_install: "scripts/env.sh npx tsc --noEmit: exit 0"
+  platforms: { backend_node: built, ui: deps installed, mobile: n/a }
+  status: READY FOR TESTING
+
+context_source:
+  type: story
+  story_spec: .pHive/epics/motion-grading/stories/judge-wiring.yaml
+  behaviour_spec: .pHive/epics/motion-grading/specs/judge-wiring.feature
+  commits: [b66bfda (spec), 6a87a1d (implementation and tests), c0181cc (docs, CHANGELOG)]
+
+what_was_built: >-
+  configs/dostal-tools.json pinned at e787555 (motion-transitions-v0.1.5) with a cta path; readPin requires and confines
+  it. loadMotion reads catalogue kinds; each motion option gets catalogueKind when its transition has one. runCta runs
+  the CTA check in graph mode per member on graph.json, with --primary from contrast.json (threshold from measures.json,
+  else 3) in a 0600 file under TMPDIR, removed afterwards; exit 3 skips, other failures fail with a scrubbed reason,
+  judge still exits 0; --no-cta skips. J1 stays schema 1 (cta and catalogueKind optional). ariadne summarize adds
+  "Calls to action (suggestions)" after Motion options and cites measures.json primary-action counts (PANT-3229).
+
+affected_areas:
+  - configs/dostal-tools.json
+  - src/judge/cli.ts
+  - src/judge/cta-primary.ts (new)
+  - src/judge/dostal-tools.ts
+  - src/judge/read.ts
+  - src/judge/tools-judge.ts
+  - src/judge/usage.ts
+  - src/summary.ts, src/cli.ts (pass measures.json through)
+  - docs/judge.md, CHANGELOG.md
+
+acceptance_criteria:
+  - id: AC-1
+    text: Given the new pin and a checkout at it, when ariadne judge runs on the judge fixture, then tools-judge.json has dostal_tools.pinned true, every motion option has a catalogueKind and the cta part is checked
+  - id: AC-2
+    text: Given an old tools-judge.json without cta or catalogueKind, when read, then it is accepted
+  - id: AC-3
+    text: Given no checkout, when judge runs, then all three parts are skipped with the reason and it exits 0
+  - id: AC-4
+    text: Given --no-cta, when judge runs, then the cta part is skipped with the reason
+  - id: AC-5
+    text: Given ariadne check on the same run, when run, then its findings and exit code are unchanged
+  - id: AC-6
+    text: Given ARIADNE_DOSTAL_TOOLS_DIR set, when the named real-package test runs, then it passes
+
+frameworks_detected:   # from detection commands, not assumed
+  - name: node:test (node --import tsx --test --test-concurrency=1 'test/**/*.test.ts')
+    config: package.json scripts.test (pretest scripts/check-test-env.mjs + check-tmp-spill.mjs; posttest check-sandbox-home.mjs + check-tmp-spill.mjs)
+    runtime: node v24.18.1, tsx
+  - name: Playwright (ui e2e only)
+    config: ui/playwright.config.ts, ui/playwright.sandbox.config.ts
+    relevant: false (no UI change in this story)
+  - not_found: [.maestro/, root playwright.config.*, cypress.config.*, pytest.ini, conftest.py, jest.config.*, vitest.config.*]
+other_commands:
+  typecheck: tsc --noEmit (tsconfig.json includes src, test, spikes; excludes ui)
+  lint: no root "lint" script (the story's tech_stack lists npm run lint; it does not exist at root)
+  build: no root "build" script; ui/package.json has build (next build); ui unchanged, so ui:build not required by the story
+
+existing_tests:
+  root_test_files: 136 (test/**/*.test.ts)
+  ui_e2e_specs: 51 (ui/e2e/**/*.spec.ts)
+  story_tests:
+    - test/judge.test.ts (18 tests before step 2, 19 after; 1 gated on ARIADNE_DOSTAL_TOOLS_DIR)
+    - test/judge-cta.test.ts (28 tests before step 2 incl. 10 outline rows, 29 after)
+  fixtures: test/fixtures/judge/fakes.ts (fake CTA script in a temp checkout, fake motion module, motionCheckout with built dist, RESULT compliance doc, demo graph, withEnv)
+  shared_helpers: test/chart-helpers.ts (graph, state, ctl)
+  coverage_reports: none found
+
+cross_cutting:
+  - host rule: every write under /pantheon; scripts/env.sh sets TMPDIR, HOME (sandbox), ARIADNE_HOME, XDG caches; posttest fails on /tmp spill or a dirty sandbox HOME
+  - tests create temp folders via os.tmpdir() (= TMPDIR under env.sh) and remove them in finally blocks
+  - privacy (J1): scrub, sign-in address redaction, writer refusal (secretIn/credentialIn) shared with ariadne check's findings-format.ts
+  - no test tags (smoke/regression) are in use; the suite runs serially (--test-concurrency=1)
+  - real-package test needs ARIADNE_DOSTAL_TOOLS_DIR=/pantheon/code/worktrees/dostal-tools-internal/judge-pin-e787555 (read only)
+
+spec_notes:
+  - the feature file has 30 Scenario lines (29 Scenario + 1 Scenario Outline with 8 example rows), not the 31 the commit message and task brief cite; the outline is implemented as 10 test cases (crash and cannot-start split, kind and schema split)
+
+baseline:
+  status: created (none existed under .pHive/test-baseline/)
+  path: .pHive/test-baseline/ariadne/baseline-knowledge.md
