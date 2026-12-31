@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "kind": "dostal-motion-budget",
+  "name": "The house motion budget",
+  "source": {
+    "repo": "mdostal/ariadne",
+    "file": "test/ui-motion-guard.test.ts",
+    "function": "motionBudget",
+    "commit": "429ee71a9660ab6687a2531a9dd0107696d2ab38",
+    "note": "The rules and limits of Ariadne's UI motion guard. Ariadne tests that these limits equal its own and that each catalogue label is true."
+  },
+  "rules": [
+    {
+      "id": "max-duration",
+      "says": "A transition lasts 320 ms or less.",
+      "limit": { "maxMs": 320 }
+    },
+    {
+      "id": "max-travel",
+      "says": "Nothing moves more than 4 px, and travel is written in px.",
+      "limit": { "maxPx": 4, "unit": "px" }
+    },
+    {
+      "id": "scale-range",
+      "says": "Scale stays between 0.95 and 1.05; only a line draws on one axis, from scaleX(0) or scaleY(0) to 1.",
+      "limit": { "min": 0.95, "max": 1.05, "lineDraw": [0, 1] }
+    },
+    {
+      "id": "properties",
+      "says": "Only transform, opacity, colours, box-shadow and background-size transition.",
+      "limit": {
+        "allowed": ["transform", "opacity", "color", "background-color", "border-color", "box-shadow", "outline-color", "background-size"]
+      }
+    },
+    {
+      "id": "no-keyframes",
+      "says": "No @keyframes and no animation: transitions only.",
+      "limit": {}
+    },
+    {
+      "id": "no-view-transitions",
+      "says": "No view transitions and no smooth scrolling.",
+      "limit": {}
+    },
+    {
+      "id": "no-rotate-skew-3d",
+      "says": "No rotation, skew, perspective or matrix transforms.",
+      "limit": {}
+    },
+    {
+      "id": "hover-media",
+      "says": "A hover that moves sits inside @media (hover: hover), so a tap never leaves it stuck.",
+      "limit": { "media": "(hover: hover)" }
+    },
+    {
+      "id": "reduced-motion",
+      "says": "A @media (prefers-reduced-motion: reduce) block sets transition: none.",
+      "limit": { "media": "(prefers-reduced-motion: reduce)", "set": "transition: none" }
+    }
+  ]
+}

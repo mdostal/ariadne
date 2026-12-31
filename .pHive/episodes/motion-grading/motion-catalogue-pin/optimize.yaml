@@ -1,0 +1,7 @@
+step_id: optimize
+status: completed
+timestamp: "2026-12-30T22:59:48Z"
+artifacts:
+  - scripts/motion-catalogue.sh
+  - test/motion-catalogue.test.ts
+  - src/motion/catalogue.ts

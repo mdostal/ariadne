@@ -1,0 +1,6 @@
+step_id: verify
+status: completed
+timestamp: "2026-12-31T00:15:56Z"
+skill_invoked: skills/verify/SKILL.md
+artifacts:
+  - /pantheon/scratch/ariadne/motion-intake-1228/catalogue-pin/review/verify.md

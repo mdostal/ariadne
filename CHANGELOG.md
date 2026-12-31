@@ -36,6 +36,12 @@ the CLI or the snapshot format; the change is listed here.
   it and the CTA tool's note have every path cut to its last part. The pin's script paths must be non-empty, relative
   paths in `/` form. Hints quote page text, from which Ariadne removes only e-mail addresses and the sign-in address
   (docs/judge.md).
+- **Motion catalogue pin** (D24, motion grading, beta): `configs/motion-catalogue.json` pins the public
+  dostal-tools motion catalogue (tag `motion-catalogue-v1`), `scripts/motion-catalogue.sh` fetches it into
+  `<ARIADNE_HOME>/deps/motion-catalogue/<commit>`, and `catalogue.json` and `budget.json` are vendored as test fixtures
+  (MIT, THIRD_PARTY_NOTICES.md). `src/motion/catalogue.ts` reads them strictly. The UI motion guard's `motionBudget`
+  now returns `{ rule, message }` with budget.json rule ids (its messages are unchanged), and a test checks that
+  budget.json equals its limits and that every option's budget label holds.
 - **Edges not recorded** (PANT-4394): an explored state with no edge of any kind that still links to
   another page of the app (another path or query, or another hash route `#/...`), or that sits in a crawl
   which logged unreachable states, is no longer called a dead end. Its edges were lost, not missing.

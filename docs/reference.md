@@ -335,6 +335,43 @@ npx tsx src/cli.ts summarize runs/<snapshot-id>   # the report then has "Complia
 
 Rules, the file format (J1) and what it touches: [docs/judge.md](judge.md) (D23, and D24 for the CTA check).
 
+### Motion catalogue pin
+
+The public motion option catalogue of dostal-tools (MIT, D24) is pinned by tag and commit in
+`configs/motion-catalogue.json` (`repo`, `tag`, `commit`, and the `catalogue` and `budget` paths in that repo).
+
+```sh
+# Shallow, sparse fetch of the pinned commit into <ARIADNE_HOME>/deps/motion-catalogue/<commit> (ARIADNE_HOME must
+# be absolute; env.sh sets it). Checked out: the catalogue's folder motion-kit/catalogue/dist/ (the built catalogue
+# and its demos, for the offer), the budget file and LICENSE. The pinned files must be `100644 blob` in the commit
+# (never a symlink) and match their blobs on disk, and the checkout must be clean, on a fresh fetch and on every
+# later run: a folder from an earlier layout, or one changed since, is checked out again from its own objects (no
+# network), and refused if it still does not match. A folder on another commit is refused. When the remote answers,
+# the tag must peel (^{}) to the commit; offline, the script warns and relies on HEAD (a fresh fetch offline fails
+# with a clear message and writes nothing). If another run puts the folder in place first, it is accepted when its
+# HEAD and files are the pin's, and this run's temporary folder is removed. git never prompts and uses no
+# credential helper. The pin is refused (exit 2) unless commit is 40 hex, repo is https:// or file://, tag passes
+# git check-ref-format, and both paths are relative without `..` or a `.git` part. git may use only https and file.
+scripts/env.sh scripts/motion-catalogue.sh
+scripts/env.sh scripts/motion-catalogue.sh --print   # the folder, and nothing else
+```
+
+- **Fixtures.** `test/fixtures/motion-catalogue/catalogue.json` and `budget.json` are byte-for-byte copies of the
+  pinned files, for the tests only (notice: THIRD_PARTY_NOTICES.md). They are never edited by hand; a wrong label is
+  reported upstream. When the fetched folder is present, the tests check the bytes against it.
+- **Reader.** `src/motion/catalogue.ts`: `parseMotionCatalogue`, `parseMotionBudget` and `readMotionCatalogue`
+  (null when the file is absent; any other read error is a `MotionCatalogueError` naming the path). Strict: kind
+  `dostal-motion-catalogue` (and `dostal-motion-budget`), schema 1; every error starts with the file name; a trip
+  that is not a rule id names the option and quotes the value; history follows dostal-tools' `validate.mjs`
+  (`panelMean` 0 to 10, `pickedBy` a role exactly when `picked`); unknown fields are dropped.
+- **Budget-label check.** `motionBudget` (test/ui-motion-guard.test.ts) returns `{ rule, message }` findings whose
+  `rule` is a budget.json rule id. `test/motion-catalogue.test.ts` checks that budget.json holds the guard's limits
+  and rule ids, and that every rule the guard finds in an option's `use.css` is in its `budget.trips` (trips may
+  name more, from the option's spec): `motion.catalogue.label_mismatches` is 0.
+- **Bumping the pin.** Change `tag` and `commit`, run `scripts/env.sh scripts/motion-catalogue.sh`, copy the two
+  files from the folder it prints into the fixtures (and update the sha256 values in their README and the test),
+  update the commit in THIRD_PARTY_NOTICES.md, then run `scripts/env.sh npm test`.
+
 ### Release diff
 
 ```sh

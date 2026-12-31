@@ -1,0 +1,206 @@
+# Test swarm results: story motion-catalogue-pin (epic motion-grading). Local path; Multica binding down,
+# tracker/dispatch steps skipped; no devices (Node/TypeScript library). Story/epic status NOT written.
+story: motion-catalogue-pin
+epic: motion-grading
+date: 2026-12-30
+branch: motion-catalogue-pin
+head: 13e6afc   # after the two test commits below (implementation head was a8035e6)
+framework: node:test + tsx (node --import tsx --test), assertions node:assert/strict; no jest/vitest/playwright config for this story
+commands:
+  targeted: scripts/env.sh node --import tsx --test --test-concurrency=1 test/motion-catalogue.test.ts test/ui-motion-guard.test.ts
+  typecheck: scripts/env.sh npm run typecheck
+  lint: scripts/env.sh npm run lint   # no "lint" script in package.json (pre-existing; not changed by this story)
+  script: scripts/env.sh scripts/motion-catalogue.sh ; scripts/env.sh scripts/motion-catalogue.sh --print
+  full_suite: run by the orchestrator (scratch logs/full-suite.txt); not run here
+totals:
+  targeted_tests: 33     # 27 distinct: 21 motion-catalogue-pin + 6 guard tests, which run twice (once via import)
+  pass: 33
+  fail: 0
+  skipped: 0
+  duration_ms: 16121
+  typecheck: pass
+  lint: not-applicable (no script)
+  metric:
+    name: motion.catalogue.label_mismatches
+    value: 0
+    of: 179
+    target: 0
+    status: met
+logs:
+  targeted: .pHive/test-artifacts/motion-grading/motion-catalogue-pin/logs/targeted-tests.txt
+  targeted_before_new_tests: .pHive/test-artifacts/motion-grading/motion-catalogue-pin/logs/targeted-tests.before-new-test.txt
+  typecheck: .pHive/test-artifacts/motion-grading/motion-catalogue-pin/logs/typecheck.txt
+  lint: .pHive/test-artifacts/motion-grading/motion-catalogue-pin/logs/lint.txt
+  script: .pHive/test-artifacts/motion-grading/motion-catalogue-pin/logs/script-check.txt
+  mutation: .pHive/test-artifacts/motion-grading/motion-catalogue-pin/logs/mutation/summary.txt
+
+acceptance_criteria:
+  - id: AC-1
+    text: Given the vendored catalogue, when the reader loads it, then it is accepted; another kind or schema is refused
+    tests:
+      - "test/motion-catalogue.test.ts: the vendored catalogue is accepted, with 15 core kinds of at least 10 options, and unknown fields dropped"
+      - "test/motion-catalogue.test.ts: another catalogue kind or schema is refused with the Unsupported error, naming the file first"
+      - "test/motion-catalogue.test.ts: a malformed catalogue is refused with an error that starts with the file name"
+      - "test/motion-catalogue.test.ts: real code fields are accepted unchanged: long multi-line use.css and use.js, and an empty use.css"
+      - "test/motion-catalogue.test.ts: an absent catalogue file means \"not fetched\" (null, not an error)"
+    command: targeted
+    mutation: [c-schema, c-kind, c2-budget-kind]   # fixture copy with schema 2 / another kind / budget kind -> Unsupported*Error naming the file, file fails at load
+    status: pass
+  - id: AC-2
+    text: Given budget.json and the guard, when compared, then every limit is equal
+    tests:
+      - "test/motion-catalogue.test.ts: budget.json limits equal the guard's limits, and its rule ids are the ones motionBudget emits (tightened in 13e6afc: every limit compared as a whole)"
+      - "test/motion-catalogue.test.ts: the embedded budget equals budget.json"
+      - "test/motion-catalogue.test.ts: the scale range is checked by behaviour"
+    command: targeted
+    mutation: [b-limit, b2-props, b3-guard-limit, e-limit-empty-new, e-limit-extra-new]
+    status: pass
+  - id: AC-3
+    text: Given every option, when motionBudget checks its CSS, then every rule it finds is in budget.trips (trips may name more, from the spec)
+    tests:
+      - "test/motion-catalogue.test.ts: every rule the guard finds in an option's CSS is in its budget.trips (motion.catalogue.label_mismatches)"
+      - "test/motion-catalogue.test.ts: a label may name more rules than the guard finds (rules from the option's spec)"
+      - "test/motion-catalogue.test.ts: a wrong label is reported with the option id and the missing rule ids, never fixed"
+    command: targeted
+    mutation: [a-label]   # fixture copy: h-viewer-sheet trips [] and kit-bounce without scale-range -> fails "kit-bounce: scale-range" / "h-viewer-sheet: max-travel"
+    status: pass
+
+scenarios:
+  - n: 1
+    name: The vendored catalogue is accepted
+    test: "motion-catalogue.test.ts: the vendored catalogue is accepted, with 15 core kinds of at least 10 options, and unknown fields dropped"
+    command: targeted
+    status: pass
+  - n: 2
+    name: Another catalogue kind or schema is refused
+    test: "motion-catalogue.test.ts: another catalogue kind or schema is refused with the Unsupported error, naming the file first"
+    command: targeted
+    status: pass
+  - n: 3
+    name: A malformed catalogue is refused
+    test: "motion-catalogue.test.ts: a malformed catalogue is refused with an error that starts with the file name"
+    command: targeted
+    status: pass
+  - n: 4
+    name: Real code fields are accepted
+    test: "motion-catalogue.test.ts: real code fields are accepted unchanged: long multi-line use.css and use.js, and an empty use.css"
+    command: targeted
+    status: pass
+  - n: 5
+    name: An absent catalogue file means "not fetched"
+    test: "motion-catalogue.test.ts: an absent catalogue file means \"not fetched\" (null, not an error)"
+    command: targeted
+    status: pass
+  - n: 6
+    name: The embedded budget equals budget.json
+    test: "motion-catalogue.test.ts: the embedded budget equals budget.json"
+    command: targeted
+    status: pass
+  - n: 7
+    name: budget.json limits equal the guard's limits
+    test: "motion-catalogue.test.ts: budget.json limits equal the guard's limits, and its rule ids are the ones motionBudget emits"
+    command: targeted
+    status: pass
+    note: before 13e6afc a field added to a limit (e.g. no-keyframes {allowed:[...]} or max-duration {maxMsHover}) in both budget files passed (probes e-limit-*-old); now fails
+  - n: 8
+    name: The scale range is checked by behaviour (Scenario Outline, 6 examples)
+    test: "motion-catalogue.test.ts: the scale range is checked by behaviour"
+    command: targeted
+    status: pass
+  - n: 9
+    name: Every rule the guard finds is in the option's label
+    test: "motion-catalogue.test.ts: every rule the guard finds in an option's CSS is in its budget.trips (motion.catalogue.label_mismatches)"
+    command: targeted
+    status: pass
+    metric: "motion.catalogue.label_mismatches: 0 of 179 options"
+  - n: 10
+    name: A label may name more rules than the guard finds
+    test: "motion-catalogue.test.ts: a label may name more rules than the guard finds (rules from the option's spec)"
+    command: targeted
+    status: pass
+  - n: 11
+    name: A wrong label is reported, never fixed
+    test: "motion-catalogue.test.ts: a wrong label is reported with the option id and the missing rule ids, never fixed"
+    command: targeted
+    status: pass
+    mutation: a-label (fixture-level, not only in memory)
+  - n: 12
+    name: The review UI's own guard result is unchanged
+    test:
+      - "motion-catalogue.test.ts: the review UI's own guard result is unchanged by the { rule, message } refactor"
+      - "ui-motion-guard.test.ts: all 6 guard tests (motion budget: ..., hive-wiring-and-guards: ...)"
+    command: targeted
+    status: pass
+    note: "\"every existing guard test keeps its pass or fail\": all 6 pass now; the before side is the implementer's capture (scratch logs/guard-before.*, guard-diff.txt: identical)"
+  - n: 13
+    name: A preference never excuses a whole-file finding
+    test: "motion-catalogue.test.ts: a preference never excuses a whole-file finding"
+    command: targeted
+    status: pass
+  - n: 14
+    name: Preferences match message text, not rule ids
+    test: "motion-catalogue.test.ts: preferences match the message text, not the rule id"
+    command: targeted
+    status: pass
+  - n: 15
+    name: The pin names one commit
+    test: "motion-catalogue.test.ts: the pin names one commit of the public repo, and neither pin nor script names the private repo"
+    command: targeted
+    status: pass
+  - n: 16
+    name: The script fetches the pinned commit once
+    test:
+      - "motion-catalogue.test.ts: --print echoes <ARIADNE_HOME>/deps/motion-catalogue/<commit>; a fetched folder holds the pinned files at the pinned HEAD"
+      - "motion-catalogue.test.ts: the script fetches the pinned commit once, checks that the tag peels to it, and leaves nothing when a fetch fails (NEW, e1f62f8; offline file:// remote; skips when no fetched copy)"
+      - "script: scripts/env.sh scripts/motion-catalogue.sh (second run against GitHub: not fetched again, FETCH_HEAD mtime unchanged, tag^{} = pin) -> logs/script-check.txt"
+    command: targeted + script
+    mutation: [d-always-fetch, d-no-tag-check, d-no-trap]
+    status: pass
+  - n: 17
+    name: The script refuses a bad pin or a wrong checkout
+    test: "motion-catalogue.test.ts: the script refuses a pin that is not 40 hex characters, and a folder whose HEAD is another commit"
+    command: targeted
+    status: pass
+  - n: 18
+    name: The fixtures are the pinned files, byte for byte
+    test: "motion-catalogue.test.ts: the fixtures are the pinned files, byte for byte"
+    command: targeted (+ cmp in logs/script-check.txt)
+    status: pass   # ran (fetched copy present at /pantheon/shared/ariadne/home/deps/motion-catalogue/<commit>); skips with a reason naming the script otherwise
+  - n: 19
+    name: The fixtures name no private package
+    test: "motion-catalogue.test.ts: the fixtures name no private package"
+    command: targeted
+    status: pass
+  - n: 20
+    name: The notice credits the catalogue
+    test: "motion-catalogue.test.ts: the notice credits the catalogue (MIT, copyright, tag, commit, paths)"
+    command: targeted
+    status: pass
+
+coverage:
+  acceptance_criteria: 3/3 covered
+  scenarios: 20/20 covered (19 fully by npm test; 12 relies on a recorded before-capture for its "before" half)
+  gaps:
+    - id: G1
+      severity: low
+      text: Scenarios 16 and 18 depend on a fetched copy at <ARIADNE_HOME>/deps/motion-catalogue/<commit>; on a host without it the two tests skip (by spec design; the skip reason names the script)
+    - id: G2
+      severity: low
+      text: readMotionCatalogue rethrows non-ENOENT read errors (EISDIR, EACCES) raw, so their message does not start with the path; not in the spec's scenarios
+    - id: G3
+      severity: low
+      text: The story's tech_stack lists `npm run lint`; package.json has no lint script (pre-existing, unchanged by this story)
+  closed_here:
+    - "Scenario 16 had no npm test for 'fetches once / tag^{} equals the pin / second run does not fetch' (only the manual fetch.log): added offline test (e1f62f8)"
+    - "AC-2 'every limit is equal' compared selected limit fields only; an extra field on any limit, or a limit on no-keyframes/no-view-transitions/no-rotate-skew-3d, passed: now compared whole (13e6afc)"
+
+bugs: []
+routing:
+  transient: []
+  story_issue: []
+  human_blocker: []
+commits:
+  - sha: e1f62f8
+    message: "motion-catalogue-pin: test the fetch script offline: one fetch, the tag peels to the pin, a failed fetch leaves nothing"
+  - sha: 13e6afc
+    message: "motion-catalogue-pin: compare every budget.json limit as a whole, so an extra or unchecked limit field fails"
