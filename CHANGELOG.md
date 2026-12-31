@@ -17,6 +17,17 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **Generic CTA labels** (`genericCtas`, PANT-3228): `ariadne digest` flags the visible buttons and
+  links on each screen whose whole label is a generic call to action (default list: Get started,
+  Learn more, Sign up, Submit, Click here, Contact us, Book a call, Join now, View pricing, Read
+  more, Continue). Matching ignores case and trailing punctuation; hidden and offscreen controls
+  are ignored. Each flag has its label, selector, whether it looks primary, and a suggestion to name
+  the outcome. Per-screen count and flags in `measures.json`, `measures.md` and `screen_measures`
+  (`generic_ctas`, `generic_ctas_json`), plus a run total. The list is set per run with
+  `measure.genericCtas` (`labels`, `add`, `drop`). Not scored. Rules: docs/measures.md "Generic CTA
+  labels".
+- `Control.primary` / `RawControl.primary`: the collector records whether a button or link is
+  styled as the main action. Absent in older snapshots.
 - **`ariadne motion offer` (beta)** (D24, motion-grading S8, docs/motion-offer.md). The command reads a stored
   run or crawl set and the pinned public motion catalogue. It writes `motion-offer.json` (Q8, schema 1, mode
   0600) beside each member's `graph.json` and changes nothing else. Every catalogue kind gets one status:

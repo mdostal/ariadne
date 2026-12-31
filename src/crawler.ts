@@ -518,6 +518,7 @@ export function toControl(raw: RawControl, safety: SafetyRules): Control {
     groupId: raw.groupId,
     landmark: raw.landmark,
     navLandmark: raw.navLandmark,
+    primary: raw.primary === true,
   };
 }
 

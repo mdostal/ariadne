@@ -27,6 +27,10 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
     const unmeasured = withResult.filter((f) => f.result!.status !== 'reached');
     L.push(`- Result goals: ${withResult.length}; reached: ${withResult.length - unmeasured.length}; not measurable: **${unmeasured.length}**${unmeasured.length ? ` (${unmeasured.map((f) => `${esc(f.name)}: ${f.result!.status}`).join(', ')})` : ''}`);
   }
+  if (r.genericCtas) {
+    const g = r.genericCtas;
+    L.push(`- Generic CTA labels: **${g.total}** on ${g.screens} screen(s); look primary: ${g.primary}${g.total ? ` (${Object.entries(g.byLabel).map(([l, n]) => `${esc(l)} ${n}`).join(', ')})` : ''}`);
+  }
   const lost = r.edgesNotRecorded ?? [];
   L.push(`- Dead ends: ${r.deadEnds.length}${lost.length ? `; edges not recorded: **${lost.length}** (explored, no edge recorded: not judged)` : ''}`);
   const lawFlagged = r.screens.filter((s) => s.uiLaws?.flags.length);
@@ -40,13 +44,13 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
   L.push(`### Top ${ranked.length} screens by complexity score`);
   L.push('');
   const themeCols = r.contrastThemes;
-  L.push(`| # | Score | Route | Title / dialog | Controls (fold) | Words | Sections | Fields (req) | Depth | Modals | Links out | ${themeCols.map((t) => `Contrast ${t}`).join(' | ')}${themeCols.length ? ' | ' : ''}Top contributors | Heavy |`);
-  L.push(`|---|---|---|---|---|---|---|---|---|---|---|${themeCols.map(() => '---|').join('')}---|---|`);
+  L.push(`| # | Score | Route | Title / dialog | Controls (fold) | Words | Sections | Fields (req) | Depth | Modals | Links out | Generic CTAs | ${themeCols.map((t) => `Contrast ${t}`).join(' | ')}${themeCols.length ? ' | ' : ''}Top contributors | Heavy |`);
+  L.push(`|---|---|---|---|---|---|---|---|---|---|---|---|${themeCols.map(() => '---|').join('')}---|---|`);
   ranked.forEach((s, i) => {
     const contrib = s.terms.slice(0, 3).map((t) => `${t.measure} ${t.points.toFixed(1)}`).join(', ');
     const tc = themeCols.map((t) => (s.contrast[t] ?? 'n/a')).join(' | ');
     L.push(
-      `| ${i + 1} | ${s.score} | \`${esc(s.route)}\` | ${screenName(s)} | ${s.controls} (${s.controlsAboveFold}) | ${s.words}${s.wordsEstimated ? '~' : ''} | ${s.sections ?? 'n/a'} | ${s.fields} (${s.requiredFields}) | ${s.depth} | ${s.modals} | ${s.linksOut} | ${tc}${themeCols.length ? ' | ' : ''}${contrib} | ${s.heavy ? `**yes**: ${esc(s.heavyReasons.join('; '))}` : ''} |`,
+      `| ${i + 1} | ${s.score} | \`${esc(s.route)}\` | ${screenName(s)} | ${s.controls} (${s.controlsAboveFold}) | ${s.words}${s.wordsEstimated ? '~' : ''} | ${s.sections ?? 'n/a'} | ${s.fields} (${s.requiredFields}) | ${s.depth} | ${s.modals} | ${s.linksOut} | ${s.genericCtas ?? 'n/a'} | ${tc}${themeCols.length ? ' | ' : ''}${contrib} | ${s.heavy ? `**yes**: ${esc(s.heavyReasons.join('; '))}` : ''} |`,
     );
   });
   L.push('');
@@ -103,6 +107,23 @@ export function measuresMarkdown(r: MeasuresReport, top = 20, contrast?: Contras
       const ok = x.status === 'reached';
       L.push(`| ${esc(f.name)} | ${ok ? 'reached' : `**${x.status}**`} | ${f.steps} | ${x.resultMs ?? ''} | ${x.timeToResultMs ?? ''} | ${x.signal ? esc(`${x.signal}${x.detail ? `: ${x.detail}` : ''}`).slice(0, 80) : ''} | ${x.pressed ? esc(x.pressed).slice(0, 60) : ''} | ${ok ? '' : esc(x.reason ?? '').slice(0, 200)} |`);
     }
+    L.push('');
+  }
+
+  const ctaScreens = r.screens.filter((s) => s.genericCtaFlags?.length);
+  if (ctaScreens.length) {
+    L.push('### Generic CTA labels');
+    L.push('');
+    L.push(`Buttons and links whose whole label is generic. ${esc(ctaScreens[0].genericCtaFlags[0].suggestion)} docs/measures.md "Generic CTA labels".`);
+    L.push('');
+    L.push('| Route | Title / dialog | Label | Role | Looks primary | Selector |');
+    L.push('|---|---|---|---|---|---|');
+    const rows = ctaScreens.flatMap((s) => s.genericCtaFlags.map((f) => ({ s, f })))
+      .sort((a, b) => Number(b.f.primary === true) - Number(a.f.primary === true));
+    for (const { s, f } of rows.slice(0, top)) {
+      L.push(`| \`${esc(s.route)}\` | ${screenName(s)} | ${esc(f.label).slice(0, 60)} | ${f.role} | ${f.primary === null ? 'n/a' : f.primary ? '**yes**' : 'no'} | \`${esc(f.selector).slice(0, 80)}\` |`);
+    }
+    if (rows.length > top) L.push(`| | | ${rows.length - top} more in measures.json | | | |`);
     L.push('');
   }
 
@@ -178,7 +199,7 @@ CREATE TABLE screen_measures (
   heavy_reasons_json TEXT, controls INTEGER, controls_above_fold INTEGER, controls_hidden INTEGER, words INTEGER,
   words_estimated INTEGER, sections INTEGER, fields INTEGER, required_fields INTEGER, optional_fields INTEGER,
   depth INTEGER, modals INTEGER, links_out INTEGER, contrast_json TEXT, contrast_failures INTEGER, dead_end INTEGER,
-  terms_json TEXT, ui_laws_json TEXT, ui_law_flags_json TEXT, PRIMARY KEY (snapshot_id, state_id)
+  terms_json TEXT, generic_ctas INTEGER, generic_ctas_json TEXT, ui_laws_json TEXT, ui_law_flags_json TEXT, PRIMARY KEY (snapshot_id, state_id)
 );
 CREATE TABLE flow_measures (
   snapshot_id TEXT NOT NULL, name TEXT NOT NULL, found INTEGER NOT NULL, reason TEXT, steps INTEGER, clicks INTEGER,
@@ -197,13 +218,14 @@ export function writeMeasuresSqlite(r: MeasuresReport, path: string, contrast?: 
   try {
     db.exec(MEASURES_SQL);
     db.exec('BEGIN');
-    const s = db.prepare(`INSERT INTO screen_measures VALUES (${Array(24).fill('?').join(',')})`);
+    const s = db.prepare(`INSERT INTO screen_measures VALUES (${Array(26).fill('?').join(',')})`);
     for (const m of r.screens) {
       s.run(
         r.snapshotId, m.stateId, m.route, m.score, m.heavy ? 1 : 0, JSON.stringify(m.heavyReasons), m.controls,
         m.controlsAboveFold, m.controlsHidden, m.words, m.wordsEstimated ? 1 : 0, m.sections, m.fields, m.requiredFields,
         m.optionalFields, m.depth, m.modals, m.linksOut, JSON.stringify(m.contrast), m.contrastFailures,
-        m.deadEnd ? 1 : 0, JSON.stringify(m.terms), m.uiLaws ? JSON.stringify(m.uiLaws) : null, JSON.stringify(m.uiLaws?.flags ?? []),
+        m.deadEnd ? 1 : 0, JSON.stringify(m.terms), m.genericCtas ?? 0, JSON.stringify(m.genericCtaFlags ?? []),
+        m.uiLaws ? JSON.stringify(m.uiLaws) : null, JSON.stringify(m.uiLaws?.flags ?? []),
       );
     }
     const f = db.prepare(`INSERT INTO flow_measures VALUES (${Array(19).fill('?').join(',')})`);

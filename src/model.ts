@@ -136,6 +136,8 @@ export interface RawControl {
   /** Indices into RawPage.landmarks: the innermost landmark, and the enclosing navigation landmark. */
   landmark: number | null;
   navLandmark: number | null;
+  /** PANT-3228: a visible button or link styled as the main action (filled, or a primary/cta class). */
+  primary: boolean;
 }
 
 export interface RawPage {
@@ -188,6 +190,11 @@ export interface Control {
   /** Indices into State.landmarks: the innermost landmark, and the enclosing navigation landmark. */
   landmark: number | null;
   navLandmark: number | null;
+  /**
+   * PANT-3228, optional: a visible button or link styled as the main action (filled, or a
+   * primary/cta class). Absent in snapshots taken before it.
+   */
+  primary?: boolean;
 }
 
 export interface State {
