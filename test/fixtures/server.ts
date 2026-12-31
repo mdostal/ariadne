@@ -24,6 +24,65 @@ export type RobotsOption = 'standard' | 'status-500' | 'status-404' | { body: st
 
 export interface FixtureOptions {
   robots?: RobotsOption;
+  /**
+   * Story motion-picks-apply (D-E, test only): serve the hook page /v2/motion/apply/ with this patch applied, as a
+   * person would apply it, for `ariadne motion apply --check`. Without it /v2/motion/apply/ is a 404; the planted
+   * /v2/motion/ lab pages never change either way.
+   */
+  motionPatch?: MotionPatchOption;
+}
+
+/** The patch the hook page serves (the text of its files), and test-only knobs for the negative controls. */
+export interface MotionPatchOption {
+  css: string;
+  reducedCss: string;
+  js: string;
+  classMap: string;
+  /** The inline script that puts class-map.json's hooks on the elements its selectors match (default true). */
+  applyClassMap?: boolean;
+  /** Extra markup at the end of the page body (the request-policy tests' scripts and subresources). */
+  extraBody?: (ctx: { url: string; crossOriginUrl: string }) => string;
+}
+
+/** The hook page's folder: its page and the patch's files under it. */
+export const MOTION_APPLY_PATH = '/v2/motion/apply/';
+const PIC_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect width="120" height="80" fill="#8a9aa6"/></svg>';
+
+/**
+ * The hook page: neutral targets, each in its own container with a neighbour after it (a plain button, a focusable
+ * card, a picture link), the patch's two stylesheets, its module, and an inline script that applies class-map.json
+ * (it stands in for the person's own edit of their markup; `apply --check` never applies the map itself).
+ */
+function motionApplyPage(m: MotionPatchOption, ctx: { url: string; crossOriginUrl: string }): string {
+  const apply = m.applyClassMap === false ? '' : `<script>
+(() => {
+  const map = ${m.classMap.replace(/</g, '\\u003c')};
+  for (const e of map.entries) {
+    for (const s of e.selectors) {
+      let els = [];
+      try { els = document.querySelectorAll(s.css); } catch { continue; }
+      for (const el of els) for (const h of e.hooks) {
+        if (h.type === 'class') el.classList.add(h.value);
+        else { const at = h.value.indexOf('='); el.setAttribute(h.value.slice(0, at), h.value.slice(at + 1)); }
+      }
+    }
+  }
+})();
+</script>`;
+  return `<link rel="stylesheet" href="${MOTION_APPLY_PATH}motion.css"><link rel="stylesheet" href="${MOTION_APPLY_PATH}reduced-motion.css">
+<style>body { margin: 16px; font: 16px/1.4 sans-serif; } .slot { padding: 8px 0; } .card { display: block; inline-size: 240px; padding: 16px; border: 1px solid #8a9aa6; } img { display: block; }</style>
+<main>
+<h1>Motion apply hook page</h1>
+<div class="slot" id="slot-button"><button type="button">Book a call</button></div>
+<p class="neighbour">After the button.</p>
+<div class="slot" id="slot-card"><div class="card" tabindex="0">A card</div></div>
+<p class="neighbour">After the card.</p>
+<div class="slot" id="slot-picture"><a href="${MOTION_APPLY_PATH}pic.svg"><img src="${MOTION_APPLY_PATH}pic.svg" width="120" height="80" alt="A picture"></a></div>
+<p class="neighbour">After the picture.</p>
+</main>
+${apply}
+<script type="module" src="${MOTION_APPLY_PATH}motion.js"></script>
+${m.extraBody ? m.extraBody(ctx) : ''}`;
 }
 
 export interface Hit {
@@ -328,6 +387,24 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     if (live.hang || (live.hangUnder !== null && u.pathname.startsWith(live.hangUnder))) return hold(res);
     if (live.onRequest?.(hits[hits.length - 1]) === 'hold') return hold(res);
     if (u.pathname === '/robots.txt') return serveRobots(res, robots);
+    if (opts.motionPatch && u.pathname.startsWith(MOTION_APPLY_PATH)) {
+      const m = opts.motionPatch;
+      const files: Record<string, [string, string]> = {
+        'motion.css': ['text/css', m.css], 'reduced-motion.css': ['text/css', m.reducedCss], 'motion.js': ['text/javascript', m.js],
+        'class-map.json': ['application/json', m.classMap], 'pic.svg': ['image/svg+xml', PIC_SVG],
+      };
+      const rest = u.pathname.slice(MOTION_APPLY_PATH.length);
+      if (rest === '') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end(shell(u.pathname, motionApplyPage(m, { url: appUrl, crossOriginUrl }), versionFor(u.pathname)));
+        return;
+      }
+      const f = files[rest];
+      if (!f) return notFound(res);
+      res.writeHead(200, { 'content-type': `${f[0]}; charset=utf-8` });
+      res.end(f[1]);
+      return;
+    }
     if (u.pathname === RELOAD_HOLD_PATH) {
       return parkReload('hold', u.searchParams.get('page') ?? '', res, () => {
         res.writeHead(204);
