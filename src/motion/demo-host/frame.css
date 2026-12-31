@@ -1,0 +1,16 @@
+/* The demo host's frame view of one catalogue option (src/motion/demo-host.ts, story motion-offer-page): only the
+   option's stage and its Play button show; the catalogue's header, navigation, footer, kind headings and card text
+   are hidden (the card's heading stays for screen readers). The page ground is transparent, so the frame shows the
+   offer page's own paper behind the stage in light and dark, from the first paint. Linked last in <head>, after the
+   catalogue's own styles. No motion is declared here. */
+:root { color-scheme: light dark; }
+html, body { background: transparent !important; }
+body { margin: 0 !important; min-block-size: 0 !important; }
+header, nav, footer, .cat-skip, .cat-kind > h2, .cat-kind > p,
+.cat-option > .cat-meta, .cat-option > .cat-budget, .cat-option > .cat-sees, .cat-option > details { display: none !important; }
+.cat-option > h3 { position: absolute !important; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; padding: 0; }
+main, .cat-kind, .cat-grid { display: block !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+.cat-option { min-width: 0; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; display: grid !important; gap: 0.5rem; }
+.cat-stage { border-radius: 0 !important; }
+.cat-controls { padding: 0 0.75rem 0.75rem; }
+.cat-controls:not(:has(:not([hidden]))) { display: none; }

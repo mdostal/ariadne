@@ -1,0 +1,334 @@
+// Story motion-offer-page (D8, D24): the motion demo host, src/motion/demo-host.ts. It serves the pinned public
+// catalogue's dist files, LICENSE, the one-option embed view and its frame assets on its own loopback origin, and the
+// judge's private demo files only while that checkout is present. Every scenario here is an @demo-host @node scenario
+// of .pHive/epics/motion-grading/specs/motion-offer-page.feature. The catalogue is the synthetic dist fixture
+// (test/fixtures/motion-catalogue/dist/, seeded by test/helpers/motion-catalogue-home.ts); the private checkout is a
+// fake with invented names. Nothing here needs the network or the real checkouts.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  buildEmbed, DEMO_ORIGIN_ENV, demoCsp, demoEmbedPath, demoHostOrigin, ensureDemoHost, inlineScriptHashes, privateDemoPath, startDemoHost, type DemoHost,
+} from '../src/motion/demo-host.ts';
+import { readPin } from '../src/judge/dostal-tools.ts';
+import { buildTimePathUses } from './import-walk.ts';
+import { FIXTURE_OPTIONS, MOTION_FIXTURE, seedPinnedCatalogue, type SeededCatalogue } from './helpers/motion-catalogue-home.ts';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const made: string[] = [];
+const tmp = (p: string) => {
+  const d = mkdtempSync(join(tmpdir(), `ariadne-demo-host-${p}-`));
+  made.push(d);
+  return d;
+};
+
+let HOME = '';
+let SEED: SeededCatalogue;
+let host: DemoHost;
+let PORT = 0;
+const savedTools = process.env.ARIADNE_DOSTAL_TOOLS_DIR;
+before(async () => {
+  HOME = tmp('home');
+  SEED = seedPinnedCatalogue(HOME);
+  delete process.env.ARIADNE_DOSTAL_TOOLS_DIR;
+  host = await startDemoHost({ home: HOME, repoRoot: REPO });
+  PORT = Number(new URL(host.origin).port);
+});
+after(async () => {
+  await host.close();
+  if (savedTools === undefined) delete process.env.ARIADNE_DOSTAL_TOOLS_DIR;
+  else process.env.ARIADNE_DOSTAL_TOOLS_DIR = savedTools;
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
+
+interface Reply {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: Buffer;
+}
+
+/** One raw request with exactly this Host header (null: none), so the Host rule is what is tested. */
+function get(path: string, o: { method?: string; host?: string | null } = {}): Promise<Reply> {
+  return new Promise((done, fail) => {
+    const headers: Record<string, string> = {};
+    if (o.host !== null) headers.Host = o.host ?? `127.0.0.1:${PORT}`;
+    const req = request({ host: '127.0.0.1', port: PORT, path, method: o.method ?? 'GET', headers, setHost: false }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', fail);
+    req.end();
+  });
+}
+
+const C = () => SEED.pin.commit;
+const dist = (f: string) => `/public/${C()}/motion-kit/catalogue/dist/${f}`;
+const embed = (id: string, q = '') => `/public/${C()}/embed/${id}${q}`;
+
+test('@demo-host: listens on 127.0.0.1 only, on its own ephemeral port, and publishes its origin', () => {
+  assert.match(host.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.equal(process.env[DEMO_ORIGIN_ENV], host.origin);
+  assert.equal(demoHostOrigin(), host.origin);
+  // /proc/net/tcp: the port is bound to 127.0.0.1 (0100007F), never 0.0.0.0, and nothing listens on it over IPv6.
+  const hex = PORT.toString(16).toUpperCase().padStart(4, '0');
+  const listening = (file: string) => {
+    try {
+      return readFileSync(file, 'utf8').split('\n').slice(1).map((l) => l.trim().split(/\s+/)).filter((c) => c[1]?.endsWith(`:${hex}`) && c[3] === '0A').map((c) => c[1]);
+    } catch {
+      return [];
+    }
+  };
+  assert.deepEqual(listening('/proc/net/tcp'), [`0100007F:${hex}`]);
+  assert.deepEqual(listening('/proc/net/tcp6'), []);
+});
+
+test('@demo-host: demoHostOrigin accepts only http://127.0.0.1:<port>; the path helpers match the contract', () => {
+  const saved = process.env[DEMO_ORIGIN_ENV];
+  try {
+    for (const bad of ['http://localhost:3000', 'https://127.0.0.1:3000', 'http://127.0.0.1', 'http://127.0.0.1:0', 'http://127.0.0.1:70000', 'http://127.0.0.1:3000/', 'x']) {
+      process.env[DEMO_ORIGIN_ENV] = bad;
+      assert.equal(demoHostOrigin(), null, bad);
+    }
+  } finally {
+    process.env[DEMO_ORIGIN_ENV] = saved;
+  }
+  assert.equal(demoEmbedPath('a'.repeat(40), 'kit-press', { reduce: false }), `/public/${'a'.repeat(40)}/embed/kit-press`);
+  assert.equal(demoEmbedPath('a'.repeat(40), 'kit-press', { reduce: true }), `/public/${'a'.repeat(40)}/embed/kit-press?motion=reduce`);
+  assert.equal(privateDemoPath('invented-hold'), '/private/embed/invented-hold');
+});
+
+test('@demo-host @security: GET and HEAD only; every other method is 405 with Allow: GET, HEAD', async () => {
+  for (const method of ['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
+    const r = await get(dist('options.css'), { method });
+    assert.equal(r.status, 405, method);
+    assert.equal(r.headers.allow, 'GET, HEAD', method);
+    assert.ok(!r.body.toString().includes('fx-bounce'), `${method}: no file content`);
+  }
+});
+
+test('@demo-host @security: only a loopback Host with its own port is answered', async () => {
+  const cases: [string | null, number][] = [
+    [`127.0.0.1:${PORT}`, 200], [`localhost:${PORT}`, 200], [`[::1]:${PORT}`, 200],
+    ['evil.example', 403], [`evil.example:${PORT}`, 403], [`127.0.0.1:${PORT === 65535 ? PORT - 1 : PORT + 1}`, 403], ['127.0.0.1', 403], [null, 403],
+  ];
+  for (const [h, status] of cases) assert.equal((await get(dist('options.css'), { host: h })).status, status, String(h));
+});
+
+test('@demo-host @security: only allowlisted paths are served; the rest is 404 with no content and no path', async () => {
+  writeFileSync(join(HOME, 'outside.js'), 'export const secret = 1;\n');
+  symlinkSync(join(HOME, 'outside.js'), join(SEED.dist, 'linked.js'));
+  mkdirSync(join(SEED.root, 'motion-kit', 'catalogue', 'src'), { recursive: true });
+  writeFileSync(join(SEED.root, 'motion-kit', 'catalogue', 'src', 'build.js'), 'export const src = 1;\n');
+  mkdirSync(join(SEED.root, '.git'), { recursive: true });
+  writeFileSync(join(SEED.root, '.git', 'config'), '[core]\n');
+  writeFileSync(join(SEED.dist, '.hidden.js'), 'export {};\n');
+  const other = 'b'.repeat(40);
+  const paths = [
+    `/public/${C()}/../../../etc/passwd`,
+    `/public/${C()}/%2e%2e/%2e%2e/configs/dostal-tools.json`,
+    `/public/${C()}/embed/%2e%2e%2f%2e%2e%2fLICENSE`,
+    dist('linked.js'),
+    `/public/${C()}/embed/linked.js`,
+    `/public/${C()}/.git/config`,
+    dist('.hidden.js'),
+    `/public/${C()}/motion-kit/catalogue/src/build.js`,
+    `/public/${other}/motion-kit/catalogue/dist/catalogue.html`,
+    '/public/not-a-commit/motion-kit/catalogue/dist/catalogue.html',
+    dist('no-such-file.js'),
+    dist('js'),
+    `/public/${C()}/motion-kit/catalogue/dist`,
+    `/public/${C()}/motion-kit/budget.json`,
+    embed('no-such-option'),
+    embed('Kit-Press'),
+    '/private/demo/invented-hold.html',
+    '/private/../.git/HEAD',
+    '/host/other.js',
+    '/host/../configs/dostal-tools.json',
+    '/',
+    '/anything-else',
+    `/public/${C()}/LICENSE/x`,
+    `/public/${C()}/motion-kit\\catalogue\\dist\\catalogue.html`,
+  ];
+  for (const p of paths) {
+    const r = await get(p);
+    assert.equal(r.status, 404, p);
+    const body = r.body.toString();
+    assert.ok(!body.includes(HOME) && !body.includes(REPO) && !body.includes('export'), `${p}: no content or path (${body})`);
+    assert.equal(r.headers['access-control-allow-origin'], undefined, `${p}: no ACAO on a 404`);
+  }
+});
+
+const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+
+test('@demo-host: the pinned public files are served byte for byte, with a type, and HEAD has the same headers and no body', async () => {
+  const files: [string, string, string][] = [
+    [dist('catalogue.html'), join(MOTION_FIXTURE.dist, 'catalogue.html'), 'text/html; charset=utf-8'],
+    [dist('motion-kit.js'), join(MOTION_FIXTURE.dist, 'motion-kit.js'), 'text/javascript; charset=utf-8'],
+    [dist('options.css'), join(MOTION_FIXTURE.dist, 'options.css'), 'text/css; charset=utf-8'],
+    [dist('js/fixture-demos.js'), join(MOTION_FIXTURE.dist, 'js', 'fixture-demos.js'), 'text/javascript; charset=utf-8'],
+    [`/public/${C()}/embed/js/fixture-demos.js`, join(MOTION_FIXTURE.dist, 'js', 'fixture-demos.js'), 'text/javascript; charset=utf-8'],
+    [dist('catalogue.json'), MOTION_FIXTURE.catalogue, 'application/json; charset=utf-8'],
+    [`/public/${C()}/LICENSE`, MOTION_FIXTURE.license, 'text/plain; charset=utf-8'],
+  ];
+  for (const [path, src, type] of files) {
+    const r = await get(path);
+    assert.equal(r.status, 200, path);
+    assert.equal(sha(r.body), sha(readFileSync(src)), `${path}: exact bytes`);
+    assert.equal(r.headers['content-type'], type, path);
+    const h = await get(path, { method: 'HEAD' });
+    assert.equal(h.status, 200);
+    assert.equal(h.body.length, 0, `${path}: HEAD has no body`);
+    for (const k of ['content-type', 'content-length', 'content-security-policy', 'access-control-allow-origin', 'cache-control']) assert.equal(h.headers[k], r.headers[k], `${path} HEAD ${k}`);
+  }
+});
+
+const CSP_RE = /^default-src 'none'; script-src 'self'(?<hashes>(?: 'sha256-[A-Za-z0-9+/=]+')*); style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors http:\/\/127\.0\.0\.1:\* http:\/\/localhost:\*; sandbox allow-scripts$/;
+
+test('@demo-host @security: every response carries the strict headers, a 200, 403, 404 and 405 among them', async () => {
+  const replies = [
+    await get(dist('options.css')), await get(embed('kit-press')), await get('/host/frame.js'),
+    await get(dist('options.css'), { host: 'evil.example' }), await get('/nope'), await get(dist('options.css'), { method: 'POST' }),
+  ];
+  assert.deepEqual(replies.map((r) => r.status), [200, 200, 200, 403, 404, 405]);
+  for (const r of replies) {
+    const csp = String(r.headers['content-security-policy']);
+    assert.match(csp, CSP_RE, csp);
+    assert.equal(r.headers['x-content-type-options'], 'nosniff');
+    assert.equal(r.headers['referrer-policy'], 'no-referrer');
+    assert.equal(r.headers['cache-control'], 'no-store');
+  }
+  assert.equal(String(replies[0].headers['content-security-policy']), demoCsp());
+});
+
+test('@demo-host @security: Access-Control-Allow-Origin * on public files only', async () => {
+  assert.equal((await get(dist('motion-kit.js'))).headers['access-control-allow-origin'], '*');
+  assert.equal((await get(`/public/${C()}/embed/motion-kit.js`)).headers['access-control-allow-origin'], '*');
+  assert.equal((await get(`/public/${C()}/LICENSE`)).headers['access-control-allow-origin'], '*');
+  for (const r of [await get(embed('kit-press')), await get('/host/frame.css'), await get('/x'), await get(dist('x.js'), { host: 'evil.example' }), await get(dist('x.js'), { method: 'PUT' })]) {
+    assert.equal(r.headers['access-control-allow-origin'], undefined);
+  }
+});
+
+const count = (s: string, re: RegExp) => [...s.matchAll(re)].length;
+const inlineScripts = (s: string) => [...s.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].filter((m) => !/\bsrc\s*=/.test(m[1])).map((m) => m[2]);
+
+test('@demo-host: the embed view holds one option only, no autofocus, the frame assets, and the pinned inline scripts', async () => {
+  const page = readFileSync(join(MOTION_FIXTURE.dist, 'catalogue.html'), 'utf8');
+  assert.equal(count(page, /<article class="cat-option"/g), 4, 'the fixture has four options');
+  assert.ok(/<button[^>]*\sautofocus[\s>]/.test(page), 'the fixture has an autofocus attribute');
+  for (const id of [...FIXTURE_OPTIONS['solid-buttons'], ...FIXTURE_OPTIONS['rows-lists']]) {
+    const r = await get(embed(id, '?theme=light'));
+    assert.equal(r.status, 200, id);
+    const doc = r.body.toString();
+    assert.equal(count(doc, /<article class="cat-option"/g), 1, `${id}: one card`);
+    assert.ok(doc.includes(`data-option="${id}"`), id);
+    assert.equal(count(doc, /<section class="cat-kind"/g), 1, `${id}: only its kind's section`);
+    assert.ok(!/<[a-zA-Z][^<>]*\sautofocus(?=[\s=/>])/.test(doc), `${id}: no autofocus attribute in a tag`);
+    assert.ok(doc.includes('[autofocus] stay text here') || id !== 'kit-bounce', 'escaped code text is left alone');
+    assert.ok(doc.includes('<link rel="stylesheet" href="/host/frame.css">') && doc.includes('<script src="/host/frame.js"></script>'), id);
+    assert.ok(doc.indexOf('/host/frame.js') < doc.indexOf('</head>'), `${id}: frame.js is in <head>`);
+    assert.match(doc, /<html lang="en"[^>]*>/);
+    assert.match(doc, /<title>Demo: [^<]+<\/title>/);
+    assert.ok(doc.includes(`data-ariadne-option="${id}"`));
+    // The inline scripts are byte-identical to the pinned page's, so the CSP's hashes are theirs.
+    assert.deepEqual(inlineScripts(doc), inlineScripts(page), `${id}: inline scripts unchanged`);
+    const hashes = inlineScripts(page).map((s) => `'sha256-${createHash('sha256').update(s).digest('base64')}'`);
+    assert.equal(String(r.headers['content-security-policy']), demoCsp(hashes));
+    assert.deepEqual(inlineScriptHashes(doc), hashes);
+  }
+  assert.match((await get(embed('kit-bounce'))).body.toString(), /<title>Demo: Bounce<\/title>/);
+});
+
+test('@demo-host: the embed view follows the theme and reduced-motion query', async () => {
+  const cases: [string, boolean, boolean][] = [
+    ['?theme=light', false, false], ['?theme=dark', false, true], ['?theme=light&motion=reduce', true, false], ['?theme=dark&motion=reduce', true, true],
+    ['', false, false], ['?motion=reduce', true, false], ['?motion=full&theme=purple', false, false],
+  ];
+  for (const [q, reduce, dark] of cases) {
+    const doc = (await get(embed('kit-press', q))).body.toString();
+    const html = doc.match(/<html\b[^>]*>/)?.[0] ?? '';
+    assert.equal(html.includes('data-motion="reduce"'), reduce, `${q}: ${html}`);
+    assert.equal(doc.includes('data-cat-stage="kit-press" data-cat-theme="dark"'), dark, q);
+  }
+});
+
+test('@demo-host: buildEmbed keeps a nested <article> inside the kept card and refuses an unknown id', () => {
+  const page = '<html><head><title>T</title></head><body><main><section class="cat-kind" id="k1"><article class="cat-option" data-option="a"><h3>A</h3><div data-cat-stage="a"><article>inner</article></div></article>'
+    + '<article class="cat-option" data-option="b"><h3>B</h3><article>x</article></article></section><section class="cat-kind" id="k2"><article class="cat-option" data-option="c"><h3>C</h3></article></section></main></body></html>';
+  const a = buildEmbed(page, 'a', { reduce: false, theme: null }) ?? '';
+  assert.ok(a.includes('<article>inner</article>') && !a.includes('data-option="b"') && !a.includes('id="k2"') && a.includes('<title>Demo: A</title>'), a);
+  assert.equal(buildEmbed(page, 'zz', { reduce: false, theme: null }), null);
+});
+
+test('@demo-host: the frame assets are served from outside ui/', async () => {
+  const css = await get('/host/frame.css');
+  const js = await get('/host/frame.js');
+  assert.equal(css.status, 200);
+  assert.equal(css.headers['content-type'], 'text/css; charset=utf-8');
+  assert.equal(sha(css.body), sha(readFileSync(join(REPO, 'src', 'motion', 'demo-host', 'frame.css'))));
+  assert.equal(js.status, 200);
+  assert.equal(js.headers['content-type'], 'text/javascript; charset=utf-8');
+  assert.equal(sha(js.body), sha(readFileSync(join(REPO, 'src', 'motion', 'demo-host', 'frame.js'))));
+});
+
+test('@demo-host: private demo files are served only while the judge\'s checkout is present, read in place', async () => {
+  const pin = readPin();
+  const checkout = tmp('checkout');
+  const pkg = join(checkout, ...pin.motion.split('/'));
+  mkdirSync(join(pkg, 'demo'), { recursive: true });
+  mkdirSync(join(pkg, 'dist'), { recursive: true });
+  mkdirSync(join(pkg, 'src'), { recursive: true });
+  writeFileSync(join(pkg, 'demo', 'invented-hold.html'), '<!doctype html><html lang="en"><head><title>Invented hold</title></head><body><main><button>Hold</button></main><script>window.x = 1;</script></body></html>');
+  writeFileSync(join(pkg, 'demo', 'invented.css'), '.x { color: red; }\n');
+  writeFileSync(join(pkg, 'dist', 'index.js'), 'export const invented = 1;\n');
+  writeFileSync(join(pkg, 'src', 'secret.ts'), 'export const secret = 1;\n');
+  writeFileSync(join(checkout, 'README.md'), 'invented\n');
+  assert.equal((await get('/private/dist/index.js')).status, 404, 'absent checkout: 404');
+  process.env.ARIADNE_DOSTAL_TOOLS_DIR = checkout;
+  try {
+    const js = await get('/private/dist/index.js');
+    assert.equal(js.status, 200);
+    assert.equal(js.body.toString(), 'export const invented = 1;\n');
+    assert.equal(js.headers['access-control-allow-origin'], undefined, 'no ACAO on a private file');
+    assert.equal((await get('/private/demo/invented.css')).status, 200);
+    assert.equal((await get('/private/embed/invented.css')).status, 200);
+    const page = await get(privateDemoPath('invented-hold'));
+    assert.equal(page.status, 200);
+    const doc = page.body.toString();
+    assert.ok(doc.includes('data-ariadne-private="invented-hold"') && doc.includes('<script src="/host/frame.js"></script>'));
+    assert.equal(String(page.headers['content-security-policy']), demoCsp([`'sha256-${createHash('sha256').update('window.x = 1;').digest('base64')}'`]));
+    assert.equal(page.headers['access-control-allow-origin'], undefined);
+    assert.ok((await get(`${privateDemoPath('invented-hold')}?motion=reduce`)).body.toString().includes('data-motion="reduce"'));
+    for (const p of ['/private/src/secret.ts', '/private/../README.md', '/private/README.md', '/private/embed/no-such-entry', '/private/dist/../src/secret.ts', '/private/dist/%2e%2e/src/secret.ts']) {
+      assert.equal((await get(p)).status, 404, p);
+    }
+  } finally {
+    delete process.env.ARIADNE_DOSTAL_TOOLS_DIR;
+  }
+  assert.equal((await get('/private/dist/index.js')).status, 404, 'checkout gone again: 404');
+});
+
+test('@demo-host: the host imports no module that computes a path from import.meta.url at load', () => {
+  assert.deepEqual(buildTimePathUses(join(REPO, 'src', 'motion', 'demo-host.ts')), []);
+  assert.deepEqual(buildTimePathUses(join(REPO, 'src', 'motion', 'demo-origin.ts')), []);
+});
+
+test('@demo-host: ensureDemoHost starts one host per process and returns it again', async () => {
+  const saved = process.env[DEMO_ORIGIN_ENV];
+  const a = await ensureDemoHost({ home: HOME, repoRoot: REPO });
+  const b = await ensureDemoHost({ home: HOME, repoRoot: REPO });
+  try {
+    assert.equal(a, b);
+    assert.notEqual(a.origin, host.origin, 'its own port');
+  } finally {
+    await a.close();
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('ariadne.motion.demoHost')];
+    process.env[DEMO_ORIGIN_ENV] = saved;
+  }
+});
