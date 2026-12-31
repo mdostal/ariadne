@@ -32,6 +32,10 @@ export async function runPages(config: PagesConfig, opts: { widths: number[]; jo
   const closers: (() => Promise<void>)[] = [];
   const browser = await launchChromium({ headless: true, timeout: 60_000, args: ['--disable-gpu'], ...(process.env.ARIADNE_CHROMIUM ? { executablePath: process.env.ARIADNE_CHROMIUM } : {}) });
   const pid = await browserPid(browser);
+  // Ending the run early ends the servers it started; the browser goes with the process.
+  const ended = (code: number) => () => { for (const c of children) c.kill(); process.exit(code); };
+  const onTerm = ended(143), onInt = ended(130);
+  process.once('SIGTERM', onTerm).once('SIGINT', onInt);
   try {
     const work: { site: SiteSpec; base: string; spec: PageSpec; at: { width: number; scheme: Scheme; motionPreference: MotionPreference } }[] = [];
     for (const site of config.sites) {
@@ -71,6 +75,7 @@ export async function runPages(config: PagesConfig, opts: { widths: number[]; jo
     }));
     rows.push(...out);
   } finally {
+    process.off('SIGTERM', onTerm).off('SIGINT', onInt);
     await closeBrowserBounded(browser, pid, opts.log);
     await Promise.all(children.map((c) => stop(c)));
     await Promise.all(closers.map((c) => c()));

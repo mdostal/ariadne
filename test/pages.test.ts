@@ -1,10 +1,13 @@
 // `ariadne pages`: it must find each planted fault in a real browser, and pass a page without any.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { runPages, pagesCommand } from '../src/cli/pages.ts';
 import { parsePagesConfig } from '../src/pages/config.ts';
 import { reportText, type PagesReport } from '../src/pages/report.ts';
@@ -92,6 +95,27 @@ test('pages: the command writes both files, exits 0 on a clean page and 1 on a f
   assert.deepEqual(saved.pages, ['docs/']);
   assert.match(readFileSync(join(out, 'report.md'), 'utf8'), /\*\*Passes\.\*\*[\s\S]*## Left out/);
   assert.equal(await pagesCommand(['--config', file]), 2);
+});
+
+test('pages: a run that is ended early ends the servers it started', async (t) => {
+  const root = site(t);
+  // The server writes its pid down, so the test can look whether it is gone.
+  writeFileSync(join(root, 'serve.mjs'), `import { createServer } from 'node:http'; import { writeFileSync } from 'node:fs';
+createServer((q, r) => r.end('<p>x</p>')).listen(0, '127.0.0.1', () => writeFileSync('server.json', JSON.stringify({ pid: process.pid })));
+setTimeout(() => process.exit(), 120000);`);
+  const file = join(root, 'pages.json');
+  // Nothing answers on port 9, so the run is still waiting for its server when it is ended.
+  writeFileSync(file, JSON.stringify({ repo: 'fixture', sites: [{ name: 'app', url: 'http://127.0.0.1:9/', servers: [{ command: [process.execPath, 'serve.mjs'] }], pages: [{ path: '' }] }] }));
+  const run = spawn(process.execPath, ['bin/ariadne.js', 'pages', '--config', file, '--root', root, '--out', join(root, 'out')], { stdio: 'ignore' });
+  const over = once(run, 'exit');
+  const up = join(root, 'server.json');
+  for (let i = 0; i < 600 && !existsSync(up); i++) await sleep(100);
+  const { pid } = JSON.parse(readFileSync(up, 'utf8')) as { pid: number };
+  run.kill('SIGTERM');
+  assert.equal((await over)[0], 143);
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 50 && alive(); i++) await sleep(100);
+  assert.equal(alive(), false);
 });
 
 test('pages config: a contrast failure cannot be accepted, and a site stays inside the repo', (t) => {
