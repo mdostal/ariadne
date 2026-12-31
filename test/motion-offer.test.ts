@@ -1223,10 +1223,21 @@ test('boundary: The offer reads and writes only its own file', async () => {
 test('boundary privacy: Private text never reaches the files this story adds', () => {
   const files = ['src/motion/offer.ts', 'src/motion/kinds.ts', 'src/motion/picks.ts', 'src/motion/house-defaults.ts', 'src/motion/cli.ts', 'src/motion/usage.ts', 'test/motion-offer.test.ts', 'docs/motion-offer.md']
     .filter((f) => existsSync(join(REPO, f)));
-  const realName = ['Hold', 'to', 'confirm'].join(' ');
+  // The sha256 of a private entry's name, lower-cased; the name itself is never written here. Every run of one to four
+  // words in each file (lower-cased, split on anything but a-z, 0-9 and -) is hashed and compared with it.
+  const PRIVATE_NAME_SHA256 = '45bc95640825d74388274c0c4176bae7e9571552ae47ca12e84dd5828a0cab38';
+  const holdsPrivateName = (text: string): boolean => {
+    const words = text.toLowerCase().match(/[a-z0-9-]+/g) ?? [];
+    for (let i = 0; i < words.length; i++) {
+      for (let n = 1; n <= 4 && i + n <= words.length; n++) {
+        if (createHash('sha256').update(words.slice(i, i + n).join(' ')).digest('hex') === PRIVATE_NAME_SHA256) return true;
+      }
+    }
+    return false;
+  };
   for (const f of files) {
     const text = readFileSync(join(REPO, f), 'utf8');
-    assert.ok(!text.includes(realName), `${f} holds the private entry's real name`);
+    assert.ok(!holdsPrivateName(text), `${f} holds a private entry's name`);
     assert.doesNotMatch(text, /packages\/motion-transitions\/src\//, `${f} names a private source path`);
     assert.doesNotMatch(text, /dostal-tools-internal\/(?:packages|scripts|src)\//, `${f} names a private source path`);
   }
