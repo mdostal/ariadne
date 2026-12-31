@@ -1,0 +1,5 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-31T00:53:10Z"
+artifacts:
+  - .pHive/epics/motion-grading/specs/motion-options-offer.feature
