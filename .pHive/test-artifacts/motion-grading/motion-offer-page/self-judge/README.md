@@ -50,3 +50,28 @@ The states not audited were reached by a click. Contrast never replays clicks.
 
 desktop-light-top.png, desktop-light-kind.png, desktop-dark-top.png, desktop-dark-kind.png, mobile-light-top.png,
 mobile-light-kind.png, mobile-dark-top.png, mobile-dark-kind.png.
+
+## Re-run on the final build (2026-12-31, after the design-review, visual-QA and review fixes)
+
+The same home, offer and config, served from the build at b67dedc (the later commits change only records). Crawl set
+`ariadne-motion-offer-local-set-20261231T141146Z` is complete (budget-exhausted on both viewports, as before):
+
+| Viewport | States | Edges | Screenshots | Requests refused |
+|---|---|---|---|---|
+| desktop | 2 | 42 | 2 of 2 | 0 |
+| mobile | 3 | 61 | 1 of 3 ("the frame set changed during the capture": the full-page capture of the 60-frame phone page scrolls lazy frames into loading) | 0 |
+
+Contrast (`ariadne contrast --config offer-crawl.json <run>`, light and dark per run):
+
+| Viewport | Theme | Failing elements | needsReview | States audited |
+|---|---|---|---|---|
+| desktop | light | 0 | 60 | 1 of 2 |
+| desktop | dark | 0 | 60 | 1 of 2 |
+| mobile | light | 0 | 68 | 1 of 3 |
+| mobile | dark | 0 | 68 | 1 of 3 |
+
+The states not audited were reached by a click (the "Go to" dialog and a jump); contrast never replays clicks.
+
+Motion: the guard files pass in the full node suite run; the guard walked 244 files under ui/. Page files hold 0 motion
+patterns (the one textual hit is still the "No requestAnimationFrame" comment). `motionBudget(motion.css)` 0 findings,
+offer.css 0. The eight screenshots above were retaken on this build; each shows 60 live frames.
