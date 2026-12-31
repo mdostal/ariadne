@@ -1,14 +1,14 @@
 // The script `ariadne pages` puts into every page before its own scripts run. It watches what moves:
 // CSS animations, transitions and element.animate() through document.getAnimations() on every frame,
 // so an opening animation that ends before the page settles is still seen; script-driven motion through
-// the page's own requestAnimationFrame calls and style writes; and layout shifts.
+// style writes and the frames in which a canvas on the page is drawn; and layout shifts.
 //
 // It is kept as text because it runs in the page, and it must never throw into the page.
 export const COLLECTOR_SCRIPT = `(() => {
   if (window.top !== window || window.__ariadnePages) return;
   const raf = window.requestAnimationFrame.bind(window);
   const seen = new Map();
-  const s = window.__ariadnePages = { phase: 'load', shift: 0, frames: 0, styleWrites: 0, seen };
+  const s = window.__ariadnePages = { phase: 'load', shift: 0, paints: 0, styleWrites: 0, seen };
   const MOVES = /^(transform|translate|scale|rotate|offset|top|left|right|bottom|inset|width|height|min|max|margin|padding|flex|grid|gap|font-size|letter-spacing|stroke-dash|background-position|clip|d$|x$|y$|cx|cy|r$)/;
   const kebab = (p) => p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
   const label = (el) => {
@@ -49,7 +49,17 @@ export const COLLECTOR_SCRIPT = `(() => {
   };
   const tick = () => { look(); raf(tick); };
   raf(tick);
-  window.requestAnimationFrame = (cb) => { s.frames++; return raf(cb); };
+  // A canvas counts as moving only in the frames that draw on it: many libraries keep asking for frames while nothing changes.
+  let drawn = false;
+  const paint = () => { if (!drawn) { drawn = true; s.paints++; raf(() => { drawn = false; }); } };
+  for (const [ctx, names] of [
+    ['CanvasRenderingContext2D', ['clearRect', 'fillRect', 'strokeRect', 'fill', 'stroke', 'fillText', 'strokeText', 'drawImage', 'putImageData']],
+    ['WebGLRenderingContext', ['clear', 'drawArrays', 'drawElements']],
+    ['WebGL2RenderingContext', ['clear', 'drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']],
+  ]) {
+    const proto = window[ctx] && window[ctx].prototype;
+    if (proto) for (const n of names) { const old = proto[n]; if (typeof old === 'function') proto[n] = function (...a) { if (this.canvas && this.canvas.isConnected) paint(); return old.apply(this, a); }; }
+  }
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) s.shift += e.value; }).observe({ type: 'layout-shift', buffered: true }); } catch (_) {}
   const watch = () => { try { new MutationObserver((l) => { s.styleWrites += l.length; }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style', 'transform', 'd', 'cx', 'cy', 'x', 'y', 'points'] }); } catch (_) {} };
   if (document.documentElement) watch(); else document.addEventListener('DOMContentLoaded', watch);

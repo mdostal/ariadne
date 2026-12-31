@@ -63,7 +63,7 @@ Keep it in the repo, so the next report covers the same pages. Every path starts
 | `sites[].servers` | commands that start the app, with `cwd`, `env` and `readyUrl`. They are stopped afterwards |
 | `sites[].themeKey` | the localStorage key that holds `light` or `dark`, when the app has its own switch |
 | `sites[].storage` | other localStorage values; `{scheme}` becomes `light` or `dark` |
-| `pages[].click` | what to click, in order, before measuring |
+| `pages[].click` | what to click, in order, before measuring. A step that starts with `?` is skipped where the control isn't shown, such as `"?#menu"` for a menu button only phones have |
 | `pages[].waitFor` | what must be visible before measuring |
 | `leftOut` | pages that are not measured, each with the reason |
 | `reviewed` | findings a person looked at and accepted, each with the reason. A `contrast` finding can't be accepted |

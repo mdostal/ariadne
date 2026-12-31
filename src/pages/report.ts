@@ -4,7 +4,7 @@ import type { Moving, PageRow } from './measure.ts';
 
 export const PAGES_REPORT_KIND = 'ariadne-pages';
 export const PAGES_REPORT_VERSION = 1;
-/** Style writes or animation frames in the last second that count as endless script motion. */
+/** Style writes or frames with a canvas drawn in the last second that count as endless script motion. */
 export const LOOP_COUNT = 10;
 export const MAX_LAYOUT_SHIFT = 0.1;
 
@@ -60,7 +60,7 @@ const atOf = (r: PageRow): string => `${r.width} ${r.scheme}`;
 
 /** Script motion that never ends: a canvas repainted every frame, or elements restyled all the time. */
 export const scriptLoop = (r: PageRow): boolean =>
-  r.motion !== null && (r.motion.styleWrites >= LOOP_COUNT || (r.motion.canvas && r.motion.frames >= LOOP_COUNT));
+  r.motion !== null && (r.motion.styleWrites >= LOOP_COUNT || (r.motion.canvas && r.motion.paints >= LOOP_COUNT));
 
 /** With reduced motion, a movement that lasts one frame or less is a jump, which is what was asked for. */
 const stillMoves = (m: Moving): boolean => m.moves && (m.endless || (m.end ?? 0) > 20);

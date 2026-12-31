@@ -1,26 +1,27 @@
 /* Ariadne site. Built on the brand tokens (src/tokens.css, a copy of .pHive/brand/tokens.css): Pantheon
    paper and ink, hairlines, square corners, uppercase mono labels, brass focus ring, and one Rose Madder
-   thread per view. Fonts are self-hosted (OFL, licences in licenses/fonts). */
+   thread per view. Fonts are self-hosted (OFL, licences in licenses/fonts) and
+   preloaded (templates.mjs); `optional` means a late font never moves text that is already drawn. */
 
 @font-face {
   font-family: Jost;
   font-style: normal;
   font-weight: 100 900;
-  font-display: swap;
+  font-display: optional;
   src: url("../fonts/jost-latin-wght-normal.woff2") format("woff2-variations");
 }
 @font-face {
   font-family: "Source Sans 3";
   font-style: normal;
   font-weight: 200 900;
-  font-display: swap;
+  font-display: optional;
   src: url("../fonts/source-sans-3-latin-wght-normal.woff2") format("woff2-variations");
 }
 @font-face {
   font-family: "Source Code Pro";
   font-style: normal;
   font-weight: 200 900;
-  font-display: swap;
+  font-display: optional;
   src: url("../fonts/source-code-pro-latin-wght-normal.woff2") format("woff2-variations");
 }
 

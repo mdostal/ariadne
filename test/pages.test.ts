@@ -11,7 +11,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { runPages, pagesCommand } from '../src/cli/pages.ts';
 import { parsePagesConfig } from '../src/pages/config.ts';
 import { reportText, type PagesReport } from '../src/pages/report.ts';
-import { worstRatio } from '../src/pages/measure.ts';
+import { bandsOf, worstRatio } from '../src/pages/measure.ts';
 
 const html = (css: string, body: string, script = ''): string =>
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>t</title><style>:root{color-scheme:light dark}body{margin:8px;background:#fff;color:#111}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}${css}</style><body>${body}<script>${script}</script></body></html>`;
@@ -27,12 +27,17 @@ const PAGES: Record<string, string> = {
   'sub/dim.html': html('p{color:#111}@media(prefers-color-scheme:dark){p{color:#444}}', '<p>only bad in dark</p>'),
   'sub/loop.html': html('@keyframes spin{to{transform:rotate(1turn)}}i{display:block;width:9px;height:9px;animation:spin 1s linear infinite}', '<i></i><p>text</p>'),
   'sub/script.html': html('i{position:absolute}', '<i>o</i>', 'let n=0;const f=()=>{document.querySelector("i").style.left=(n++%50)+"px";requestAnimationFrame(f)};f()'),
+  // A canvas drawn once by a library that keeps asking for frames, and one drawn on every frame.
+  'sub/still.html': html('', '<canvas></canvas><p>text</p>', 'document.querySelector("canvas").getContext("2d").fillRect(0,0,9,9);const f=()=>requestAnimationFrame(f);f()'),
+  'sub/drawn.html': html('', '<canvas></canvas><p>text</p>', 'const c=document.querySelector("canvas").getContext("2d");let n=0;const f=()=>{c.clearRect(0,0,99,99);c.fillRect(n++%50,0,9,9);requestAnimationFrame(f)};f()'),
   'sub/slide.html': html('html{scroll-behavior:smooth}@keyframes in{from{transform:translateX(9px)}}p{animation:in .4s}', '<p>slides for everyone</p>'),
   'sub/wide.html': html('div{width:700px;height:9px}', '<div></div><p>wide on a phone</p>'),
   'sub/shift.html': html('', '<b></b><p>pushed down</p>', 'setTimeout(()=>{document.querySelector("b").style.cssText="display:block;height:600px"},300)'),
   'sub/picture.html': html('p{color:#888;background:linear-gradient(#999,#777)}', '<p>text on a gradient</p>'),
   // A strict content policy: the tool has to measure this page too.
   'sub/policy.html': allowOnlyItsOwnStyle(html('p{color:#111;background:linear-gradient(#fff,#eee)}', '<p>text on a gradient</p>').replace('<title>', `<meta http-equiv="Content-Security-Policy" content="style-src 'sha256-POLICY'"><title>`)),
+  // Taller than one picture can be, with its last words outside a scroll box.
+  'sub/long.html': html('p{color:#111;background:linear-gradient(#fff,#eee)}div{height:60000px}section{height:40px;overflow:auto}section p{margin-top:300px}', '<p>first</p><div></div><section tabindex="0"><p>last</p></section>'),
   'sub/chip.html': html('p{color:#333;background:linear-gradient(#fff,#eee)}code{border:3px solid #444;padding:4px 0}a{color:#333;text-decoration:underline 3px #444}', '<p>words<code>c</code>words <a href="#x">link</a></p>'),
   'sub/throws.html': html('', '<p>x</p>', 'throw new Error("planted")'),
   'dialog.html': html('dialog{color:#aaa;background:#fff}', '<button>open</button><dialog><p>pale words</p></dialog>', 'document.querySelector("button").onclick=()=>document.querySelector("dialog").showModal()'),
@@ -45,7 +50,7 @@ function site(t: { after(f: () => void): void }): string {
   for (const [f, text] of Object.entries(PAGES)) writeFileSync(join(root, 'docs', f), text);
   return root;
 }
-const config = (extra = {}) => JSON.stringify({ repo: 'fixture', sites: [{ name: 'docs', static: 'docs', pages: [{ path: 'dialog.html', name: 'the open dialog', click: ['button'], waitFor: 'button' }] }], ...extra });
+const config = (extra = {}) => JSON.stringify({ repo: 'fixture', sites: [{ name: 'docs', static: 'docs', pages: [{ path: 'dialog.html', name: 'the open dialog', click: ['?#only-on-phones', 'button'], waitFor: 'button' }] }], ...extra });
 
 test('pages: finds each planted fault, on every page of the folder, and only those', async (t) => {
   const root = site(t);
@@ -59,6 +64,7 @@ test('pages: finds each planted fault, on every page of the folder, and only tho
     'layout-shift docs/sub/shift.html',
     'overflow docs/sub/wide.html',
     'page-error docs/sub/throws.html',
+    'reduced-loop docs/sub/drawn.html',
     'reduced-loop docs/sub/loop.html',
     'reduced-loop docs/sub/script.html',
     'reduced-motion docs/sub/slide.html',
@@ -70,10 +76,11 @@ test('pages: finds each planted fault, on every page of the folder, and only tho
   assert.equal(by('overflow', 'docs/sub/wide.html').accepted, 'a planted table');
   assert.equal(r.ok, false);
   assert.equal(r.pages.length, Object.keys(PAGES).length + 1);
-  assert.equal(r.motion.endlessLoops, 2);
+  assert.equal(r.motion.endlessLoops, 3);
   assert.equal(r.motion.longestTransitionMs, 250);
   assert.equal(r.motion.longestAnimationMs, 400);
   assert.ok(r.contrast.failures >= 4);
+  assert.equal(r.contrast.undecidedOpen, 0);
   const text = reportText(r);
   assert.match(text, /\*\*Fails: 9 open findings\.\*\*/);
   assert.match(text, /\| docs\/ \| `in` on `h1`, 300 ms \|/);
@@ -133,4 +140,13 @@ test('worstRatio: only the pixels under a letter count, and a box without letter
   assert.equal(worstRatio(bare, text, box, [0, 0, 0, 1]), 21);
   assert.equal(worstRatio(img(255, 100, 255), img(0, 0, 255), box, [0, 0, 0, 1]), 3.55);
   assert.equal(worstRatio(bare, text, { ...box, x: 1 }, [0, 0, 0, 1]), null);
+});
+
+test('bandsOf: every box is in a strip, near ones share one, and none is too tall', () => {
+  const box = (y: number, h = 20) => ({ x: 5, y, w: 50, h });
+  const page = { w: 390, h: 9000 };
+  assert.deepEqual(bandsOf([box(8000), box(10), box(150)], page), [{ x: 0, y: 10, width: 390, height: 160 }, { x: 0, y: 8000, width: 390, height: 20 }]);
+  const many = bandsOf(Array.from({ length: 80 }, (_, i) => box(i * 100)), page, 1000);
+  assert.ok(many.length >= 8 && many.every((b) => b.height <= 1000));
+  assert.deepEqual(bandsOf([box(9100), box(-50)], page), []);
 });

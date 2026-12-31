@@ -10,7 +10,8 @@ export interface PageSpec {
   path: string;
   /** Shown in the report. Default: the path. */
   name: string;
-  /** Controls to click, in order, once the page has loaded: how a dialog, tab or later step is reached. */
+  /** Controls to click, in order, once the page has loaded: how a dialog, tab or later step is reached.
+   * A step that starts with `?` is skipped where the control isn't shown, such as a phone's menu button. */
   click: string[];
   /** A selector that must be visible before anything is measured. */
   waitFor: string | null;
