@@ -17,6 +17,20 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **`ariadne motion offer` (beta)** (D24, motion-grading S8, docs/motion-offer.md). The command reads a stored
+  run or crawl set and the pinned public motion catalogue. It writes `motion-offer.json` (Q8, schema 1, mode
+  0600) beside each member's `graph.json` and changes nothing else. Every catalogue kind gets one status:
+  `detected` (from a named stored field, such as `Control.role=button` or `Control.groupId`, or a
+  `tools-judge.json` `catalogueKind`), `not-seen`, or `ask-the-person`. With `contrast.json`, solid or outline
+  buttons follow its ActionFill; without it, both are offered. Each offered kind gets N options
+  (`--per-kind`, 1 to 50, default 10). They are ranked by your own
+  `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml` (the only preselected options), then picks elsewhere,
+  panel means, liveliness and catalogue order. `--kinds` replaces the offered set. When the judge's
+  dostal-tools checkout is there, its motion-transitions entries are listed apart with "spotted here: n"
+  (names from the checkout; `loadMotion` now also returns `names`, an additive change). Without the checkout,
+  the offer says why. The command is offline, with no browser and no clock in its output, and it writes no
+  preferences. It also defines Q7 `motion-picks.json` (types, a strict reader and a self-checked writer) for
+  the offer page, and `readMotionCataloguePin`.
 - **`ariadne judge` gains the CTA check and catalogue kinds** (D24, motion-grading S9, docs/judge.md). The
   dostal-tools pin moves to `e787555` (motion-transitions 0.1.5 plus the CTA check). `tools-judge.json` (J1, still
   schema 1) gains two optional fields: `catalogueKind` on each motion option, from the package's catalogue, and a

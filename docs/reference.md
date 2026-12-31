@@ -372,6 +372,39 @@ scripts/env.sh scripts/motion-catalogue.sh --print   # the folder, and nothing e
   files from the folder it prints into the fixtures (and update the sha256 values in their README and the test),
   update the commit in THIRD_PARTY_NOTICES.md, then run `scripts/env.sh npm test`.
 
+### Motion offer (beta)
+
+`ariadne motion offer` (beta, D24) reads a stored crawl and the pinned catalogue, works out which kinds of motion
+the site has, and offers options per kind. It writes `motion-offer.json` (contract Q8) beside each member's
+`graph.json` and touches nothing else. It is offline and read only. There is no browser, no network and no
+crawl lock, and it writes no preferences.
+
+```sh
+# Fetch the pinned public catalogue once (above), then offer options for a run or a crawl set:
+scripts/env.sh scripts/motion-catalogue.sh
+npx tsx src/cli.ts motion offer runs/<snapshot-id> [--kinds solid-buttons,cards] [--per-kind 5]
+```
+
+- **Kinds.** Each kind comes from a named stored field (`Control.role=button`, `Control.groupId`,
+  `graph.states`, and so on), or from a `catalogueKind` in `tools-judge.json` when its motion part was checked.
+  Each kind gets one status. `detected` kinds are offered. `not-seen` kinds could be detected but are absent
+  here. `ask-the-person` kinds are ones the graph cannot show (cards, thumbnails, images, reveals, theme,
+  toasts, loading progress and the extra kinds). The last two are listed without options unless `--kinds`
+  names them. `--kinds` replaces the offered set; an unknown id exits 2.
+- **Ranking.** N options per offered kind (`--per-kind`, 1 to 50, default 10). The order: your own
+  `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml` (the only preselected options), then picks elsewhere
+  (catalogue history), then the panel's mean, then liveliness (calm, lively, playful), then catalogue order.
+- **Private entries.** When the judge's pinned dostal-tools checkout is there, its motion-transitions entries are
+  listed per offered kind by id, name and "spotted here: n" (from `tools-judge.json`). They are listed apart and
+  never count toward N. Without the checkout, the offer prints why and offers public options only.
+- **Refusals (exit 1, nothing written).** A catalogue that was never fetched (the message names
+  `scripts/env.sh scripts/motion-catalogue.sh`), a malformed catalogue or pin
+  (`readMotionCataloguePin` makes the script's checks), a malformed `house-defaults.yaml`, no `graph.json`, or
+  text that would still be secret-shaped after the scrub.
+- **Contracts.** Q8 `motion-offer.json` (`src/motion/offer.ts`) and Q7 `motion-picks.json`
+  (`src/motion/picks.ts`, for the offer page), both schema 1 with strict readers. Rules and shapes:
+  [docs/motion-offer.md](motion-offer.md).
+
 ### Release diff
 
 ```sh
