@@ -1091,3 +1091,61 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     When the person saves and the CLI refuses the note
     Then the status says "Not saved: 1 note needs a change (<kind>). Nothing was written."
     And the kind's fold is open and the note has the focus, marked aria-invalid, with its error under it
+
+  # Independent review of PR #71 (2026-12-31): ui/e2e/motion-offer-ac.spec.ts, describe "PR #71 review".
+
+  @ac2 @e2e @edge @review
+  Scenario: A saved pick the rebuilt offer no longer holds is not restored, and saving still works
+    Given motion-picks.json holds a private pick and its rating for a kind
+    And the offer was built again without the private checkout, so the kind lists no private entry
+    When the page opens
+    Then that kind is open with no pick, and says "Your saved pick “<id>” is no longer offered here; pick again or leave it."
+    And its note and default are empty
+    When the person saves
+    Then the body sent holds neither the stale pick nor its rating, and the status says "Saved at"
+
+  @ac2 @e2e @review
+  Scenario: A refusal marks the field in the kind it names
+    Given notes in the first and the second kind, and the second kind's fold closed
+    When the person saves and the refusal names field "note", list "picks", pick 1 and kind <second kind>
+    Then the status says "Not saved: 1 note needs a change (<second kind>). Nothing was written."
+    And the second kind opens and its note has the focus, marked aria-invalid, with its error under it
+    And the first kind's note is not marked
+
+  @ac2 @e2e @review
+  Scenario: Leaving with unsaved changes asks first; leaving with none does not
+    Given no unsaved changes
+    Then following an in-app link leaves at once, and closing the page asks nothing
+    Given an unsaved pick
+    When the person follows an in-app link
+    Then the browser asks "You have unsaved changes. Leave this page without saving them?"
+    And dismissing it keeps the page and the pick; accepting it leaves
+    And closing the page fires the browser's beforeunload dialog
+
+  @ac1 @e2e @security @review
+  Scenario: The private merge's reason and note never reach the browser
+    Given an offer whose private.reason and private.note hold a planted string
+    When the page is fetched
+    Then neither the HTML nor the page data holds it, and the tile says "Failed: the private checkout could not be read"
+
+  @ac2 @e2e @review
+  Scenario: An edit made while a save is in flight is still unsaved after the save
+    Given the CLI answers late
+    When the person saves and rates an option while "Saving…" shows
+    Then the body sent holds no rating, the status says "Saved at"
+    And "Unsaved changes: 1" shows beside it and in the jump list
+
+  @ac2 @ac3 @e2e @review
+  Scenario: Clearing a pick clears its note and default, on screen and in the save
+    Given the house default picked, with a note and "my default" checked
+    When the person presses "Clear pick" (or presses the picked option's Pick again)
+    Then the note is empty and "my default" is unchecked, and a pick made later starts with neither
+    When the person saves
+    Then the body sent holds no pick for that kind
+
+  @ac3 @e2e @edge @review
+  Scenario: A house-defaults.yaml past its size limit says so
+    Given the CLI refuses house-defaults.yaml with reason "too-large" (409)
+    When the person saves
+    Then the status says "✕ Not saved: these defaults would make house-defaults.yaml larger than its size limit, so it was not changed. Nothing was written; mark fewer picks as your default."
+    And a house-defaults.yaml refused without that reason still says it could not be read
