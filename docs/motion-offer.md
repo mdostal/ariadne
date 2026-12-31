@@ -372,9 +372,74 @@ ratings and notes were written to `motion-picks.json` but `house-defaults.yaml` 
 unchanged; saving again tries both again. Every other failure says "Nothing was written", which is then true. The route
 is a write route under `ui/proxy.ts` like the others (Host, Origin, Sec-Fetch-Site, Content-Type).
 
+## Applying picks
+
+`ariadne motion apply` (beta, D24, story motion-picks-apply) turns a run's `motion-picks.json` into a patch for a
+person to apply. It reads the picks, the `motion-offer.json` beside them and the pinned public catalogue, and writes
+one new folder. It never pushes, never edits another repository, writes no preferences file and changes no Ariadne
+check. It only reads the run folder.
+
+```sh
+npx tsx src/cli.ts motion apply runs/<snapshot-id>/motion-picks.json --out <dir> [--map <kind>=<css>]...
+npx tsx src/cli.ts motion apply --check <url> --patch <dir> [--run <dir>] [--json]
+```
+
+**The patch is six files, and nothing else:**
+
+| File | What it holds |
+| --- | --- |
+| `motion.css` | The MIT licence header (catalogue tag and commit), one `:root` block with each `--mk-*` variable once, then each public pick's `use.css` under a `/* <kind>: <option id> */` comment, its own reduce rules kept |
+| `motion.js` | One self-contained ES module with the same header: each pick's `use.js` in its own block, and, when a pick imports from `./motion-kit.js`, the pinned `motion-kit.js` inlined once with its `export` keywords taken out. The picks' scripts run only in a page (`typeof document`) |
+| `class-map.json` | One entry per pick: kind, option, source, name, hooks (`class` or `attribute`), selectors, a placement note when there are none, and the spec `--check` compares with |
+| `reduced-motion.css` | Ariadne's own reduce rules: every hook, its `::before` and `::after`, `transition: none`, in `@media (prefers-reduced-motion: reduce)` and an `html[data-motion="reduce"]` twin |
+| `motion-guard.test.mjs` | The budget guard (the house `motionBudget`, word for word) and `MOTION_PREFERENCES`; run it with `node --test motion-guard.test.mjs` in the patch folder (node: built-ins only) |
+| `CHANGES.md` | One line per pick: kind, option and name, source, "picked by <role> on <date>", inside or outside the budget, and where its hooks go |
+
+- **Selectors.** Each entry's selectors are the offer's samples for its kind (their `css`, `key` and `state`).
+  `--map <kind>=<css>` replaces them for that kind (a selector list only: no `{`, `}` or `;`, at most 300
+  characters, one `--map` per kind, a catalogue kind that has a pick). With neither, the selectors are `[]` and a
+  placement note says which class to add, or which attribute to put on the elements (the image viewer's
+  `data-imv="settle"`).
+- **A private pick** (a `@dostal/motion-transitions` entry the offer listed) is written as the import line
+  `import "@dostal/motion-transitions/css";` and its class names, read from the package's own class selector in the
+  judge's checkout. The import line is in `class-map.json` and `CHANGES.md` only. The class names may also be in
+  `reduced-motion.css` (Ariadne's own reduce rule for each) and in that pick's preference selector in the guard copy.
+  None of the package's code, CSS or export names is copied. Without the checkout the pick is refused.
+- **Named preferences.** Picks are still not Ariadne preferences. A pick outside the budget becomes a named
+  preference only in the patch's guard copy (`MOTION_PREFERENCES`): its role and date, the panel's view (the
+  offer's panel mean and the catalogue history's flags, or "no panel view yet"), and an `allows` that names only the
+  findings the guard really reports on that pick's own CSS. A trip that shows only in the option's spec or script
+  is noted in the reason ("spec only") and excuses nothing. A private pick excuses nothing.
+- **Refusals (exit 1, nothing written).** A picks file or offer its reader refuses, a catalogue or offer commit
+  that is not the pinned one, an offer for another run, a catalogue that was never fetched, no picks, an unsafe
+  `--out`, a pick whose budget label trips reduced motion or hover media, or a whole-file rule (keyframes, view
+  transitions), a pick whose own CSS has a transition with no reduce rule or a hover with no focus twin, a script
+  whose import form one bundled `motion.js` cannot give, two picks that set one `--mk-*` variable to different
+  values, and any patch the guard copy would fail. Accessibility is never a preference.
+- **`--out`** must be new or empty, not a symbolic link, never the run folder or inside it, never inside the repo.
+  The folder is made (or tightened to) 0700. Each file is built and checked before the first write, then written
+  0600 to a `.check-` name, read back and renamed. A failed write names the files already written.
+
+**`apply --check`** loads a build of the site with the patch applied, once, in headless Chromium, and reports per
+pick: present (matched and hooked elements), the measured transition against its spec (easing is reported, not
+compared), the end state under reduced motion (nothing over 1 ms), the focus twin of a hover (reached with Tab),
+and that nothing outside the element's container moves. A private pick is checked for presence only. It takes its
+selectors, hooks and spec from `class-map.json` and reads no catalogue. It sends GET and HEAD only (every other
+method is aborted) and fetches the given URL's origin only. A loopback URL is the default; any other is loaded only
+because it was typed, and the report says so. With `--run`, the run's `motion.json` probes join the pick whose
+selector key they name. It writes nothing. The story's tests run it on the fixture hook page `/v2/motion/apply/`
+(a test-only `startFixture({ motionPatch })`; the planted `/v2/motion` lab pages do not change), and print the story
+metric `motion.apply.accessibility_findings_after`.
+
+**Exit codes.** `apply`: 0 written, 1 refused (nothing written), 2 usage error. `apply --check`: 0 no finding, 1
+findings, 2 a usage error, a patch folder it cannot use, or a page it cannot check (it does not load, it times out).
+
 ## Not done yet
 
-- **Preferences** (story motion-human-preference, S6): a pick does not change a check until then.
+- **Preferences** (story motion-human-preference, S6): a pick does not change a check until then. `motion apply`
+  names an outside-the-budget pick as a preference only in its own patch's guard copy.
+- **Applying a patch for the person.** `motion apply` writes a patch; a person copies it into the site and puts the
+  hooks on its elements. Nothing applies it to a site's repo.
 - **Loading progress detection.** `loading-progress` is "ask the person" for now. `State.stepMarkers.progressbar`
   (a visible `role="progressbar"` or `<progress>`) is the later detection candidate.
 - **More lab pages.** No stored `/v2/motion` lab snapshot exists. The story's test crawls the local fixture lab.

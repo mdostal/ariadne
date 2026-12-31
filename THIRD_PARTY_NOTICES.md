@@ -176,7 +176,13 @@ Upstream's licence:
 that `budget.json` holds the limits of Ariadne's own UI motion guard (`motionBudget` in
 `test/ui-motion-guard.test.ts`) and that each option's budget label agrees with that guard (D24).
 `scripts/motion-catalogue.sh` fetches the same commit into `<ARIADNE_HOME>/deps/motion-catalogue/` for the
-byte-for-byte check. No dostal-tools code is included or run.
+byte-for-byte check.
+
+**What a motion patch carries.** `ariadne motion apply` (beta) writes a patch for a person to apply to their own
+site. Its `motion.css` and `motion.js` carry MIT catalogue code from that commit (each picked option's `use.css`
+and `use.js`, and `motion-kit.js` when a pick imports it) with the licence header above, tag and commit. Ariadne
+itself runs none of it: it reads the files as text, and only the person's site (or `ariadne motion apply --check`
+loading that site in a browser) runs them. No other dostal-tools code is included.
 
 Upstream's licence:
 

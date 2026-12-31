@@ -411,6 +411,27 @@ npx tsx src/cli.ts motion offer runs/<snapshot-id> [--kinds solid-buttons,cards]
   `house-defaults.yaml`. The UI runs it from `POST /api/motion/picks`; the page's demos come from the demo host
   (`ARIADNE_MOTION_DEMO_ORIGIN`). See [docs/motion-offer.md](motion-offer.md#the-offer-page-beta).
 
+### Motion apply (beta)
+
+`ariadne motion apply <motion-picks.json> --out <dir> [--map <kind>=<css>]...` (beta, D24) writes a patch for a
+person to apply from a run's picks: `motion.css`, `motion.js`, `class-map.json`, `reduced-motion.css`,
+`motion-guard.test.mjs` and `CHANGES.md`, and nothing else. It reads the picks, the `motion-offer.json` beside them
+and the pinned catalogue. It never pushes, never edits another repository and only reads the run folder.
+`ariadne motion apply --check <url> --patch <dir> [--run <dir>] [--json]` loads the patched build in headless
+Chromium (GET and HEAD only, the URL's origin only) and reports each pick: present, the measured transition against
+its spec, reduced motion, the focus twin of a hover, and layout.
+
+```sh
+npx tsx src/cli.ts motion apply runs/<snapshot-id>/motion-picks.json --out ../motion-patch --map cards=.card
+node --test ../motion-patch/motion-guard.test.mjs
+npx tsx src/cli.ts motion apply --check http://127.0.0.1:3000/ --patch ../motion-patch
+```
+
+- A private pick is its import line (`import "@dostal/motion-transitions/css";`) and its class names only.
+- A pick outside the budget is a named preference only in the patch's guard copy; it changes no Ariadne check.
+- Exit codes: apply 0 written, 1 refused (nothing written), 2 usage error; `--check` 0 pass, 1 findings, 2 usage or
+  error. Rules, refusals and the class map: [docs/motion-offer.md](motion-offer.md#applying-picks).
+
 ### Release diff
 
 ```sh
