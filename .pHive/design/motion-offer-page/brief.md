@@ -8,25 +8,25 @@
 | Linked story | `motion-offer-page` (epic `motion-grading`, slice S8), step `ui-design` |
 | Source | standalone `/plugin-hive:design` (Phase 0 inline, sequential; `--include-constraints` off) |
 | Renditions | **1, the only rendition.** `selected.txt` holds `1`. |
-| Revision | **2** (2026-12-31): applies design review `.pHive/audits/design-review/2026-12-31T000201/` (verdict `needs_revision`) and the implementation lane's decisions (section 0). Revision 1: 2026-12-30. |
+| Revision | **3** (2026-12-31): matches the build (`ui/app/motion/offer/[id]/page.tsx`, `OfferForm.tsx`, `offer.css`) and the lane's settled decisions, after design review round 2 (`.pHive/audits/design-review/2026-12-31T003931/`; section 0b). Revision 2 (2026-12-31) answered review `2026-12-31T000201` (section 0). Revision 1: 2026-12-30. |
 | Sign-off | **Pending with the owner**, for the wireframes and the brief. The designer cannot ask the owner in this run, so the protocol's two blocking touchpoints are recorded as pending in `index.yaml`. |
 | Wireframe path | **Fallback.** The Frame0 CLI (`cli-anything-frame-zero`) is not installed, and Frame0 cannot run headless here, so there is no `.f0`. The founder accepted HTML, PNG and ASCII as the wireframe of record for G1, and the same applies here. |
-| Files | `wireframe.txt` (ASCII: desktop, the demo slot, mobile, states A to J) · `wireframes.html` (static, no scripts, links `../../brand/tokens.css`) · `v1.png` (whole sheet) · `v1-views/01-desktop-light.png`, `02-desktop-dark.png`, `03-mobile-light.png`, `04-mobile-dark.png`, `05-states.png` |
+| Files | `wireframe.txt` (ASCII: desktop, the demo slot, mobile, states A to K) · `wireframes.html` (static, no scripts, links `../../brand/tokens.css`) · `v1.png` (whole sheet) · `v1-views/01-desktop-light.png`, `02-desktop-dark.png`, `03-mobile-light.png`, `04-mobile-dark.png`, `05-states.png` |
 
 ## 0. Revision 2 decisions
 
 The implementation lane made these decisions after design review 2026-12-31T000201. The body of this brief has been edited to match them.
 
 1. **Embed mode lives in Ariadne's demo host, not dostal-tools.**
-   - The host strips every other option server-side. Its own stylesheet hides the catalogue header, nav, footer and card text, so only the option's stage shows, with its Play button below.
-   - The slot has a fixed height and is never scaled: a 256 px stage plus the Play row makes a 312 px frame, at full card width.
+   - The host strips every other option server-side. Its own stylesheet hides the catalogue header, nav, footer and card text, so only the option's stage shows, with a Play button below it **when the option has `play()`** (corrected in revision 3).
+   - The slot has a fixed height and is never scaled: 312 px at full card width. With `play()` that is a 256 px stage plus a 56 px Play row. Without it, the whole slot is stage.
    - There is no Replay; Play replays.
-   - The stage is dark when the app is dark, and the frame background matches the theme, so there is no white flash.
+   - The stage follows the OS colour scheme live, and the frame background matches it, so there is no white flash. There is no theme query (revision 3).
    - `Access-Control-Allow-Origin: *` is sent on public files.
 2. **Reduced motion, per trigger:**
    - (a) A demo with `play()` runs it once. Under reduced motion that is instant and gives the end state.
    - (b) A hover/focus demo gets its hover/focus rules applied as a forced end state.
-   - (c) Anything else (press-only without `play()`, scroll, private) shows its resting state.
+   - (c) Anything else shows its resting state. Measured on the pinned catalogue, that is 4 of 179 options (`kit-press`, `ha-new-outline-squish`, `kit-navigation-line`, `kit-title-morph`), plus private entries. Scroll reveals have `play()`, so they are case (a). (Corrected in revision 3.)
 
    The frame tells the page which case applied, through `postMessage`, checked by `event.source`. The card copy then says exactly that: "Reduced motion is on: this shows the end state, without movement." or "Reduced motion is on: this demo has no still end state; it shows its resting state, without movement." The option's `reducedMotion` text is always added. The case chip sits outside the frame.
 3. **"Show demos without motion"** starts pressed and disabled when the OS asks for reduced motion, and says why.
@@ -34,22 +34,40 @@ The implementation lane made these decisions after design review 2026-12-31T0002
 5. **Pick is one "Pick this" button per card** (`aria-pressed`), not a radio group.
    - The picked card uses the house selected style: a `--verdigris-soft` wash plus the thread edge (`.row[aria-current]` in `ui/app/globals.css`: `background: var(--verdigris-soft); box-shadow: inset 3px 0 0 var(--thread)`).
    - Rose Madder is not used for selection.
-   - "No pick for this kind" is a button too.
+   - "No pick for this kind" is a button too (revision 3: now a plain "Clear pick" button, 0b.10).
 6. **A pick summary sits in each kind's header** ("Picked: Tint and press · fits the budget · default"), announced with `aria-live="polite"`. The budget notice goes there too. On phones, a "Kinds" link sits in the sticky bar.
 7. **Unsaved changes:** the save bar shows "Unsaved changes", the page warns on leave (`beforeunload`), and "Saved at" clears after a later edit.
 8. **Per-card site screenshots become plain images** (not links, no hover motion). One linked screenshot per kind, in the kind header, opens the state page.
 9. **The phone sticky save bar stops being sticky** when the viewport is short (`max-height: 500px`) or zoomed.
-10. **Hover-only demos on touch:** a line in the card, "Hover demo: on touch, use Play or focus it with a keyboard." It appears only when the trigger has hover and there is no `play()`.
+10. **Hover demos on touch:** a line in the card, shown only under `(hover: none)` when the trigger has hover. Without `play()` it reads "Hover demo: runs on hover or keyboard focus. A touch screen never shows it, here or on your site." With `play()` it reads "Hover demo: on touch, use Play or focus it with a keyboard." (Revision 3, D2-S3.)
 11. **Frames and the embed rules:**
     - Frame attributes: `loading="lazy"`, `title="Demo: <option name>"`, `sandbox="allow-scripts"`, `referrerpolicy="no-referrer"`.
     - No autofocus: the host strips autofocus attributes.
-    - No scroll capture: the scroll demos' stage scrolls inside its own box.
+    - Scroll demos: the stage scrolls inside its own box (see §5 for how the wheel behaves over it).
     - No autoplay on load: the host disables `whenVisible` autoplay, and Play starts it.
     - `lang` and `<title>` are on the embed document.
 12. **The guard exception** is named `MOTION_DEMO_HOST` in `test/ui-guard-exceptions.ts`. The implementation adds it.
 13. **The `pickedBy` select stays**, defaulting to owner.
 
 Section 11 maps every review finding to where it is now handled.
+
+## 0b. Round-2 decisions (revision 3, matches the build)
+
+Settled by the lane after design review round 2 (`ARCH.md` "Open decisions settled" and "After design review round 2", `CONTRACT.md`), and built in `ui/app/motion/offer/`. Where they differ from section 0, this section wins. Two items are review fixes the build has not made yet (as of this revision): 10 ("Clear pick") and 11 (touch copy). `OfferForm.tsx` still renders "No pick for this kind" with `aria-pressed`, and the no-Play touch line "…on touch, focus it with a keyboard, or open it on a device with a pointer." Visual QA should hold the build to this brief.
+
+1. **Embed paths:** `/public/<commit>/embed/<option id>[?motion=reduce]` and, for private entries, `/private/embed/<entry id>`, both on the demo host's own loopback origin.
+2. **Play only with `play()`.** The demo target inside the frame stays focusable, as the keyboard twin of hover. The frame's Tab stops are the target, then Play when there is one. Play is never the only stop.
+3. **Frame message**, posted in every mode: `{ type: 'ariadne-demo', id, endState: 'played' | 'forced' | 'rest' | 'moving', hasPlay }`. `moving` means motion is allowed and the demo is live. The page accepts a message only when `event.source` is that frame's `contentWindow`, `type` and `id` match, and `endState` is a known value.
+4. **Theme:** there is no theme query. The frame's script follows `matchMedia('(prefers-color-scheme: dark)')` live, sets the stage's dark theme and `color-scheme` on `<html>`, and its stylesheet paints the page ground.
+5. **Reduced motion, measured** (`end-state-counts.json`, 179 options): 118 `played`, 57 `forced`, 4 `rest`. Before the end-state play, `focus()` is made a no-op and `showModal()` calls `show()`; both are restored after. Hover and focus rules are copied out of their `(hover: hover)` wrappers, so phones get the end state too.
+6. **Aside:** sticky, with `max-height: calc(100vh - 5.5rem)` and `overflow: auto`. It scrolls on its own.
+7. **axe:** the page scan excludes the demo frames, as a named exception. Each embed document gets its own full axe scan, opened directly at the demo host URL, in its own test.
+8. **Private frames:** the package's demo page, served by the demo host from the judge's checkout and framed with `sandbox="allow-scripts allow-same-origin"` on the demo host's origin. With no checkout, the slot reads "No demo: the private package's demo page is not on this machine." A private pick cannot be a house default, because the CLI refuses it.
+9. **Pick naming (D2-S2):** the visible label and the accessible name match (WCAG 2.5.3). The name is the visible words plus a hidden " (<option>)": "Pick this (Tint and press)" / "Picked (Tint and press)". There is no `aria-label`. `aria-pressed` is kept as the state, and pressing "Picked" un-picks.
+10. **"No pick for this kind" becomes a plain "Clear pick" button** with a hidden " for <kind>". It has no `aria-pressed`. It is `aria-disabled` when nothing is picked, and focus stays on it.
+11. **Touch copy (D2-S3):** see decision 10 in section 0.
+12. **Refused `motion-picks.json`:** the page shows the warn notice and Save is off. The CLI refuses to overwrite the file (exit 1, `invalid-config`). Concurrent saves have no lock; each write is atomic and the last one wins.
+13. **Catalogue not fetched:** a warn notice, and Save is off ("Changes here cannot be saved until the catalogue is fetched"). **Demo host not running:** each slot reads "Demos are off: the demo host is not running".
 
 ## 1. Purpose
 
@@ -80,23 +98,24 @@ The page carries D22 and D24 into the UI. **People choose; the panel advises.** 
      - Private entries: "Merged: n named, m spotted here", or "Skipped: reason" / "Failed: reason". When the checkout is not pinned, " · checkout not pinned" is added.
 2. **How this works.** A `.notice`: "You choose. The panel's score is advice only. Only your own house defaults are preselected; someone else's pick is a label."
 3. **Two columns** (`15rem | 1fr`):
-   - **Left: the jump list.** `nav aria-label="Kinds on this page"`, sticky at `top: 4.75rem`. It has three groups:
+   - **Left: the aside** (`aside.mo-aside`), sticky at `top: 4.75rem`, with `max-height: calc(100vh - 5.5rem)` and `overflow: auto`, so it scrolls on its own. It holds the jump list, a `<details id="kinds" open>` whose summary shows only on phones, wrapping `nav aria-label="Kinds on this page"`. The jump list has three groups:
      - "Offered · n": each kind with "n options (+ k private)" and "no pick", "picked, not saved" or "picked".
      - "Not offered · n".
      - "Save": "Unsaved changes: n" or "Saved at hh:mm".
 
-     The one "Show demos without motion" toggle sits at the foot of the aside on desktop.
+     The one "Show demos without motion" toggle sits at the foot of the aside on desktop, and at its top on phones.
    - **Right:** one section per offered kind, then "Not offered here", then the save panel.
 
 **Kind section** (`section aria-labelledby`, a 2 px ink rule on top). This is the kind header:
 
 - h2 `.section-heading` with the kind name, plus `.count` "n of available options · k private".
 - "Why it is offered:" in plain words, with no field ids. The raw `from[]` fields sit in a closed `<details>` "Source" after the sentence.
+- A two-column grid (`.mo-kind-head`: `18rem | 1fr`, one column on phones) holds the screenshot and the summary.
 - **The one linked screenshot of the kind:** `ScreenshotThumb` of `samples[0].state` via `/api/screenshot/<snapshot>/<state>`. It links to the state page and keeps its motion.css lift and "Open state" label. Caption: "On this site · opens the state: <role> “<name>” on <path> · first of n samples".
 - **The pick summary**, a `.mo-summary` box with a 3 px thread left rule and `aria-live="polite"`:
   - "Picked <name> · fits the budget | outside the budget · your default · saved | not saved", or "No pick yet".
   - When the pick is outside the budget, the notice line sits inside the box: "Outside the budget: <rules in words>. It is saved and marked as outside the budget. It changes no check." A private pick gives "No public budget label; counted as outside the budget."
-  - Actions: "Note and default ↓" (a link to the footer) and the "No pick for this kind" button (`aria-pressed="true"` when nothing is picked).
+  - Actions: "Note and default ↓" (a link to the footer) and the plain **"Clear pick"** button (hidden " for <kind>"; `aria-disabled` when nothing is picked; focus stays on it).
 
 Below the header come:
 
@@ -110,9 +129,9 @@ Below the header come:
 1. **Head:** `.card-rank`, h4 `.card-title`. When picked, a `.badge` "✓ Picked" (or "✓ Picked, not saved"). When `preselected`, a `.badge` "Your house default" (neutral badge, no Rose Madder).
 2. **`.badges` row:** a `.tag` for liveliness, the budget badge in words ("✓ Fits the budget" / "! Outside the budget: longer than 320 ms, scales past 0.95-1.05"), and a `.tag` "on <triggers>".
 3. **`.card-sub`:** `sees`.
-4. **Touch line**, only under `(hover: none)` and only when the trigger has hover and there is no `play()`: "Hover demo: on touch, use Play or focus it with a keyboard."
+4. **Touch line**, only under `(hover: none)` and only when the trigger has hover. Without `play()`: "Hover demo: runs on hover or keyboard focus. A touch screen never shows it, here or on your site." With `play()`: "Hover demo: on touch, use Play or focus it with a keyboard."
 5. **Demo:** the eyebrow "Demo", then the case chip (reduced motion only, outside the frame: `.tag` "End state shown" / "Resting state shown"), then **the frame**:
-   - `.mo-demo`, full card width, height 312 px (256 px stage + 56 px Play row), 1 px `--field-border` edge.
+   - `.mo-demo`, full card width, a fixed 312 px tall (`19.5rem`), 1 px `--field-border` edge. The embed document fills it. With `play()`, the document shows a 256 px stage and a 56 px Play row. Without it, there is no Play and the whole slot is stage, so cards stay aligned.
    - Never `transform: scale` or `zoom`.
    - Behind it, static text "Loading demo…" (no shimmer).
 6. **The reduced-motion line**, when it applies (section 6).
@@ -122,7 +141,7 @@ Below the header come:
    - History: "Picked elsewhere" (site · date · role, or "Not picked elsewhere yet") and "Panel" ("7.9 of 10 (advice)", or "No panel score yet").
 9. **Controls** (top hairline):
    - The rating group.
-   - The **"Pick this" button** (`button type="button" aria-pressed`, hidden text naming the option). Pressed, it reads "✓ Picked".
+   - The **Pick toggle** (`button type="button" aria-pressed`, `.mo-pick`). Its name is the visible words plus a hidden " (<option>)": "Pick this (<option>)", or "✓ Picked (<option>)" when pressed. There is no `aria-label`. Pressing "Picked" un-picks.
 
 That is seven visible groups per card: head, badges, sees, demo, picture, quiet block, controls.
 
@@ -131,13 +150,13 @@ That is seven visible groups per card: head, badges, sees, demo, picture, quiet 
 - The name (or id) and a `.tag` "Private".
 - A warn badge: "No public budget label; counted as outside the budget".
 - "Spotted here: n".
-- The 312 px demo slot. It shows the private demo page when the checkout has one, otherwise the dashed "No demo: the private package's demo page is not on this machine."
+- The 312 px demo slot. When the judge's checkout is present, it holds the package's demo page from `/private/embed/<id>` on the demo host, framed with `sandbox="allow-scripts allow-same-origin"`. Under reduced motion it shows "Resting state shown". With no checkout, the dashed slot reads "No demo: the private package's demo page is not on this machine."
 - The picture, the rating and Pick.
 
-**Not offered here** is unchanged from revision 1:
+**Not offered here:**
 
-- Two `.chip-row` lists: "Ask the person: the crawl cannot see these" and "Not seen on this site".
-- The `--kinds` command, with a Copy command button.
+- `.chip-row` lists: "Ask the person: the crawl cannot see these", "Not seen on this site", and, when `--kinds` left a detected kind out, "Seen here, left out by --kinds".
+- The line "To get options for any of these, run the offer again with the kinds you want after the ones offered (this adds the first one), then reload:", then the command, with a Copy command button.
 
 **Save panel**, at the end on desktop:
 
@@ -154,9 +173,9 @@ That is seven visible groups per card: head, badges, sees, demo, picture, quiet 
 - The jump list is a `<details id="kinds">` "Kinds · n offered, m not offered", open on first load, with a "Save picks" entry.
 - Cards take one column. The demo frame is full width and 312 px. The picture is below it.
 - Rating chips and Pick are 44 px. Pick is full width. The footer links are 44 px.
-- **The sticky save bar** (`position: sticky; bottom: 0`, `--paper-raised`, top hairline, `--shadow-popover`, safe-area padding) holds `[Kinds]` (opens and jumps to the Kinds disclosure), `[Save picks]` (flex 1), `[as owner ▾]` (the Picking as select), and one status line: "● Unsaved changes: n" or "✓ Saved at hh:mm", followed by "writes motion-picks.json[ and house-defaults.yaml]".
+- **The sticky save bar** is the save region itself (`.mo-save`: `position: sticky; bottom: 0`, `--paper-raised`, top hairline, `--shadow-popover`, safe-area padding, its h2 visually hidden). In DOM order it holds `[Kinds]` (opens and jumps to the Kinds disclosure), the Picking as select (`[owner ▾]`, its word visually hidden), and `[Save picks]` (flex 1). Below them come the status line ("● Unsaved changes: n" or "✓ Saved at hh:mm…") and the writes line.
 - Only one Save region and one "Save picks" exist in the accessibility tree at any width.
-- `scroll-padding-bottom` equals the bar's height while it is sticky.
+- `scroll-padding-bottom: 9rem` while the bar is sticky (0 once it is static).
 - Under `@media (max-height: 500px)`, which covers a zoomed short screen such as 320 × 256 CSS px at 400 %, the bar is static at the end of the page.
 
 ## 4. Components: what to reuse
@@ -193,25 +212,26 @@ There are no new tokens and no new colours. **Rose Madder stays on primary actio
 
 **Demo host and embed document** (Ariadne's `src/motion/demo-host.ts`, a loopback origin apart from the app):
 
-- `src = <ARIADNE_MOTION_DEMO_ORIGIN>/public/<commit>/catalogue.html?only=<option id>`. The host serves it in embed mode:
+- `src = <ARIADNE_MOTION_DEMO_ORIGIN>/public/<commit>/embed/<option id>`, plus `?motion=reduce` under reduced motion. The host builds the embed view from the pinned `catalogue.html`:
   - Every other option is stripped server-side.
-  - The host's stylesheet hides the catalogue's header, nav, budget list, footer, card text and its own "Reduce motion" button.
-  - What remains is the option's 256 px stage with its Play row below.
-- `&motion=reduce` is turned by the host into `<html data-motion="reduce">`, because the catalogue does not read the query.
-- The theme follows the app, so the stage is dark in dark mode. The document and the iframe element both paint the theme's paper, so there is no white flash.
+  - The host's `/host/frame.css` hides the catalogue's header, nav, budget list, footer, card text and its own "Reduce motion" button.
+  - What remains is the option's stage, with its Play row only when the option has `play()`.
+- `?motion=reduce` becomes `<html data-motion="reduce">`, because the catalogue does not read the query.
+- There is no theme query. The frame's `/host/frame.js` follows `matchMedia('(prefers-color-scheme: dark)')` live (the frame shares the OS scheme), sets the stage's dark theme and `color-scheme` on `<html>`, and `frame.css` paints the ground. The iframe element is transparent over the slot's `--paper`, so there is no white flash.
 - `Access-Control-Allow-Origin: *` is sent on public files: the module scripts need it from the opaque sandbox origin.
 - The document carries `lang` and a `<title>`.
-- The host strips `autofocus`, disables `whenVisible` autoplay (Play starts it), and keeps scroll demos scrolling inside their own stage box, so the page's wheel and touch scroll are never captured.
-- For private entries: `/private/...` when the checkout is present.
+- The host strips `autofocus` and disables `whenVisible` autoplay (Play starts a demo that has one). Under reduced motion, `frame.js` makes `focus()` a no-op and `showModal()` call `show()` for the end-state play, then restores both, so nothing takes focus or traps it.
+- Scroll demos scroll inside their own stage box. With the pointer over one, the wheel scrolls that box first and then the page (browser scroll chaining). The lane has not added more than this (section 12).
+- Private entries: `/private/embed/<entry id>` from the judge's checkout, only when it is present, in a frame with `sandbox="allow-scripts allow-same-origin"`.
 
-**The iframe:** `sandbox="allow-scripts"` (never `allow-same-origin`), `referrerpolicy="no-referrer"`, `loading="lazy"`, `title="Demo: <option name>"`, a fixed 312 px height at full card width. The ids come only from the parsed Q8, and every Q7/Q8 string renders as React text.
+**The iframe:** `sandbox="allow-scripts"` for public demos (never `allow-same-origin`), `referrerpolicy="no-referrer"`, `loading="lazy"`, `title="Demo: <option name>"`, filling the fixed 312 px slot. Frames mount after hydration, so the message listener is live first and the `src` already carries `motion=reduce` when the OS asks for it. The ids come only from the parsed Q8, and every Q7/Q8 string renders as React text.
 
 **Messages from the frame:**
 
-- The frame posts `{ ready, reducedCase: "end" | "rest" }`.
-- The page accepts a message only when `event.source === iframe.contentWindow`. The sandbox origin is `null`, so the origin cannot be the check.
-- `ready` removes "Loading demo…". With no `ready` before a timeout, the slot shows "The demo did not load…".
-- `reducedCase` picks the card's reduced-motion copy and the case chip.
+- The frame posts `{ type: 'ariadne-demo', id, endState: 'played' | 'forced' | 'rest' | 'moving', hasPlay }` in every mode.
+- The page accepts it only when `event.source === iframe.contentWindow`, `type` is `ariadne-demo`, `id` is the frame's option id, and `endState` is known. The sandbox origin is `null`, so the origin cannot be the check.
+- The first message removes "Loading demo…". With none within 8 s of load, the slot shows "The demo did not load…".
+- `endState` picks the reduced-motion copy and chip: `played`/`forced` give the end state and `rest` the resting state. `moving` shows neither. `hasPlay` picks the touch line.
 
 **Rating:**
 
@@ -222,8 +242,8 @@ There are no new tokens and no new colours. **Rose Madder stays on primary actio
 
 **Pick:**
 
-- Each card has one `button type="button" aria-pressed`, "Pick this" with hidden " (<option name>)". Pressing it sets that card pressed and every other card in the kind unpressed, so at most one is pressed per kind.
-- "No pick for this kind" (in the kind header) clears the pick and is pressed when nothing is picked.
+- Each card has one `button type="button" aria-pressed`. Its name is the visible words plus a hidden " (<option name>)", so it starts with what is on screen (WCAG 2.5.3); there is no `aria-label`. Pressing it sets that card pressed and every other card in the kind unpressed, so at most one is pressed per kind. Pressing "Picked" again un-picks.
+- "Clear pick" (in the kind header) is a plain button that clears the pick. It is `aria-disabled` when nothing is picked, and focus stays on it.
 - On load:
   - The saved pick from `motion-picks.json` wins.
   - Otherwise the option with `preselected: true` is pressed.
@@ -234,8 +254,8 @@ There are no new tokens and no new colours. **Rose Madder stays on primary actio
 
 **Note:**
 
-- At most 300 characters (`maxlength=300`). Its label carries hidden " for <kind>".
-- The counter is tied with `aria-describedby`. It is announced once at 280 and once at 300, not on every key.
+- At most 300 characters (`maxlength=300`). Its label carries hidden " for <kind>". It is disabled with no pick, and the counter line starts "Pick an option first.".
+- The counter reads "n characters left" ("No characters left" at 300) and is tied with `aria-describedby`. A separate polite live region speaks it near the limit, not on every key.
 
 **Make it my default:**
 
@@ -275,14 +295,15 @@ There are no new tokens and no new colours. **Rose Madder stays on primary actio
 | State | What shows |
 |---|---|
 | No offer | Header and a `.panel`: "No motion offer for this snapshot yet. Ariadne builds it from the stored crawl and the pinned catalogue; nothing is crawled again. Run this, then reload:" `ariadne motion offer <id>`, with a Copy command button. |
-| Catalogue not fetched | A `.notice` at the top with `scripts/env.sh scripts/motion-catalogue.sh`. Each 312 px slot reads "No demo: the pinned catalogue is not fetched." |
+| Catalogue not fetched | A warn `.notice` at the top: "…so the demos cannot play. Everything else on this page still works, but picks cannot be saved until it is there. Fetch it once, then reload: `scripts/env.sh scripts/motion-catalogue.sh`". Each slot reads "No demo: the pinned catalogue is not fetched." Save is `aria-disabled`, with "Changes here cannot be saved until the catalogue is fetched". |
+| Demo host not running | Each slot reads "Demos are off: the demo host is not running". |
 | Refused offer | A crit `.panel`, `role="alert"`: "Could not read this snapshot's motion offer. The file is damaged, too large or from another version, so nothing is shown and nothing was changed. Build it again: `ariadne motion offer <id>`". No paths. |
 | Unreadable picks | A **warn** `.notice` (the page still works): "Your saved picks could not be read. The page starts from your house defaults. Changes here cannot be saved until the file is fixed or removed, so it is not overwritten." Save is `aria-disabled`, with "Changes here cannot be saved" beside it. |
 | Empty kind | "No catalogue option fits this kind yet. There is nothing to pick here; the kind is left out of your picks." |
-| Loading demo | Static "Loading demo…" behind the frame until `ready`. |
-| Demo did not load | No `ready` before the timeout: "The demo did not load. The rest of this card still works; reload the page to try again." |
-| Reduced motion, end state | Applies to a `play()` demo (run once, instant) or a hover/focus demo (forced end state). Chip "End state shown". Copy: "**Reduced motion is on: this shows the end state, without movement.** <reducedMotion>" |
-| Reduced motion, resting state | Applies to press-only without `play()`, scroll and private demos. Chip "Resting state shown". Copy: "**Reduced motion is on: this demo has no still end state; it shows its resting state, without movement.** <reducedMotion>". A private entry has no `reducedMotion`, so only the first sentence shows. |
+| Loading demo | Static "Loading demo…" behind the frame until its first message. |
+| Demo did not load | No message within 8 s of load: "The demo did not load. The rest of this card still works; reload the page to try again." |
+| Reduced motion, end state | `played` (118 of 179: a `play()` demo run once, instantly, including every scroll reveal) or `forced` (57: hover/focus rules applied as the end state). Chip "End state shown". Copy: "**Reduced motion is on: this shows the end state, without movement.** <reducedMotion>" |
+| Reduced motion, resting state | `rest` (4 of 179: `kit-press`, `ha-new-outline-squish`, `kit-navigation-line`, `kit-title-morph`) and private demos. Chip "Resting state shown". Copy: "**Reduced motion is on: this demo has no still end state; it shows its resting state, without movement.** <reducedMotion>". A private entry has no `reducedMotion`, so only the first sentence shows. |
 | Unsaved / saving / saved / failed | Section 5. Wireframe states F, H and I. |
 | Short or zoomed phone | The save bar is static at the end (wireframe state J). |
 | Unknown or malformed id | The house 404. |
@@ -290,7 +311,7 @@ There are no new tokens and no new colours. **Rose Madder stays on primary actio
 ## 7. Light, dark and mobile
 
 - **Dark mode** follows the OS through `tokens.css`, and every value is a token. `02-desktop-dark.png` uses the `[data-theme="dark"]` values.
-- **The demo frame:** the embed document follows the app's theme. Its stage is dark in dark mode and its background is the theme's paper, so there is no white flash on load. Its edge is 1 px `--field-border`, which keeps the stage bounded in both themes, and the "Demo" caption names it.
+- **The demo frame:** the embed document follows the OS colour scheme live, as the app does (there is no theme query). Its stage is dark in dark mode, `color-scheme` is set on its `<html>`, and its ground matches the theme, so there is no white flash on load. Its edge is 1 px `--field-border`, which keeps the stage bounded in both themes, and the "Demo" caption names it.
 - **The picked card** has a `--verdigris-soft` wash and the 3 px thread edge in both themes. Its text, badges, chips and frame edge all keep their contrast on the wash (table below).
 - **Mobile:** section 3. 44 px targets at ≤ 720 px or with a coarse pointer. No sideways scroll at 320 px: the spec line and the ids wrap, and the chips wrap.
 
@@ -334,19 +355,20 @@ Every pair passes (text ≥ 4.5:1, UI ≥ 3:1). The brass ring on the tinted fil
 - **Headings:** h1 → h2 per kind, "Not offered here" and "Save picks" → h3 "Options" and "Private" → h4 per option. Landmarks: skip link, banner, nav Primary, `main`, nav "Kinds on this page". The page title is "Motion offer · <target> · Ariadne".
 - **Groups and names:**
   - Each rating is a `fieldset` with `legend` "Rate <option> (1 to 5)", and the chips have hidden "out of 5".
-  - Pick is a toggle button, `aria-pressed`, named "Pick this (<option>)", and described by its budget badge.
-  - "No pick for this kind", "Note on your pick" and "Make it my default" carry the kind name, visible or hidden.
+  - Pick is a toggle button, `aria-pressed`. Its name is its visible words plus a hidden " (<option>)": "Pick this (<option>)" / "Picked (<option>)". It is described by its budget badge.
+  - "Clear pick", "Note on your pick" and "Make it my default" carry the kind name, visible or hidden.
 - **Focus order:**
   1. The header and the snapshot link.
   2. The jump list and its toggle.
-  3. Per kind: the linked screenshot, then "Note and default ↓", then "No pick for this kind".
-  4. Per card: the frame (Play inside, its focus ring drawn by the embed document), then the rating radios, then Pick. The picture is not focusable.
+  3. Per kind: the linked screenshot, then "Note and default ↓", then "Clear pick".
+  4. Per card: the frame (inside it the demo target, then Play when the demo has `play()`), then the rating radios, then Pick. The picture is not focusable.
   5. Per kind again: the note, the default checkbox, then "Next: <kind> ↓".
   6. Then "Not offered here", then "Picking as" and Save.
 
   For a three-kind page that is about 6 stops per card, down from about 10 in revision 1. The jump links focus the section heading (`tabindex="-1"`) with no smooth scroll.
 - **Visible focus everywhere:** the brass ring, plus `.mo-chip input:focus-visible + span` for the chips.
-- **Frames:** `title="Demo: <option name>"`. The embed document has `lang` and a `<title>`. It never takes focus on load, and Tab moves in and out of it (Play is its only stop). The frame is never `aria-hidden`.
+- **Frames:** `title="Demo: <option name>"`. The embed document has `lang` and a `<title>`. It never takes focus on load, not even for the reduced-motion play. Its Tab stops are the focusable demo target, then Play when present, and Tab moves on out of it. The frame is never `aria-hidden`.
+- **axe:** the page scan excludes the demo frames, as a named exception in the test, never a silent `exclude`. Each embed document gets its own full axe scan at its demo host URL.
 - **Live regions:** each kind's summary (polite) and the save status (polite). The refused offer uses `role="alert"`. Errors are tied with `aria-describedby` and `aria-invalid`.
 - **Not colour alone:**
   - Picked: the wash and thread, plus the "✓ Picked" badge and the pressed button's words.
@@ -383,13 +405,15 @@ The page passes `test/ui-motion-guard.test.ts` unchanged.
 | How it works | You choose. The panel's score is advice only. Only your own house defaults are preselected; someone else's pick is a label. |
 | Why offered (no field ids; the ids are in "▸ Source") | buttons on n states (the contrast pass did not run, so both button kinds are offered) · the contrast pass found a primary-styled action on n states · buttons with no primary style in the first screen on n states · links outside navigation on n states · tabs or navigation on n states · menus or dialogs on n states · a form with a submit on n states · 6 or more controls in one group on n states · the crawl found n states · the UI judge named this kind · you asked for it (--kinds) |
 | Budget (badge and summary, in words) | Fits the budget · Outside the budget: longer than 320 ms (max-duration) · moves more than 4 px (max-travel) · scales past 0.95-1.05 (scale-range) · animates other properties (properties) · uses keyframes (no-keyframes) · uses view transitions or smooth scrolling (no-view-transitions) · rotates, skews or uses 3D (no-rotate-skew-3d) · hovers where a pointer cannot (hover-media) · no reduced-motion fallback (reduced-motion). Rule ids go in hidden text and in `motion-picks.json`. |
-| Pick summary | Picked <name> · fits the budget / outside the budget · your default · saved / not saved · No pick yet · Note and default ↓ · No pick for this kind |
+| Pick summary | Picked <name> · fits the budget / outside the budget · your default · saved / not saved · No pick yet · Note and default ↓ · Clear pick |
 | Out of budget | Outside the budget: <words>. It is saved and marked as outside the budget. It changes no check. · No public budget label; counted as outside the budget. |
 | Card | Your house default · ✓ Picked · ✓ Picked, not saved · Pick this · Demo · On this site (picture only) · Picked elsewhere: <site> · <date> · <role> · Not picked elsewhere yet · Panel: 7.9 of 10 (advice) · No panel score yet |
-| Touch | Hover demo: on touch, use Play or focus it with a keyboard. |
+| Touch | Without Play: Hover demo: runs on hover or keyboard focus. A touch screen never shows it, here or on your site. · With Play: Hover demo: on touch, use Play or focus it with a keyboard. |
 | Reduced motion | End state shown · Resting state shown · Reduced motion is on: this shows the end state, without movement. <reducedMotion> · Reduced motion is on: this demo has no still end state; it shows its resting state, without movement. <reducedMotion> |
 | Toggle | Show demos without motion · On, because your system asks for reduced motion. |
-| Demo slot | Loading demo… · The demo did not load. The rest of this card still works; reload the page to try again. · No demo: the pinned catalogue is not fetched. · No demo: the private package's demo page is not on this machine. |
+| Demo slot | Loading demo… · The demo did not load. The rest of this card still works; reload the page to try again. · No demo: the pinned catalogue is not fetched. · Demos are off: the demo host is not running · No demo: the private package's demo page is not on this machine. |
+| Note | Note on your pick (optional) · Pick an option first. · n characters left · No characters left |
+| Not offered | Ask the person: the crawl cannot see these · Not seen on this site · Seen here, left out by --kinds · To get options for any of these, run the offer again with the kinds you want after the ones offered (this adds the first one), then reload: |
 | Save | Save picks · Saving… · ● Unsaved changes: n · ✓ Saved at hh:mm: n picks, r ratings, d defaults. · Not saved: … Nothing was written. · Changes here cannot be saved · This writes motion-picks.json in this run's folder[, and house-defaults.yaml because n picks are marked as your default]. Nothing else changes: a pick changes no check. |
 
 ## 11. Design review 2026-12-31T000201: how each finding is handled
@@ -412,19 +436,39 @@ The page passes `test/ui-motion-guard.test.ts` unchanged.
 | A-S6 (`MOTION_DEMO_HOST` undefined) | Decision 12. §9 says what the entry and its tests check. |
 | Cosmetics C1-C7, M1-M7 | Kind names in hidden text (C1). Full easing as hidden text (C2). Icons `aria-hidden` (C3). "Not rated" filled with a ✓ (C4). The `ready` handshake and "Loading demo…" (C5). The page `<title>` (C6). The tinted-fill ring note (C7). The ✓ on the toggle is required (A-M1). The Save hop note (A-M2). Field ids moved into "Source" (D-M1). Budget in words (D-M2). 3 × 2 tiles (D-M3). The toggle in the aside (D-M4). Picks-unreadable as warn (D-M5). The quiet block, now 7 groups (D-M6). The sheet says "abbreviated in this sheet" (D-M7). |
 
+### Design review round 2 (2026-12-31T003931), revision 3
+
+| Finding | Where it is now handled |
+|---|---|
+| D2-S1 (the brief contradicts the lane) | Section 0b. §3, §5, §6 and §8 edited to match the build. Wireframes regenerated: no Play on frames without `play()` (desktop cards, mobile card, state E), Play kept on state K's `play()` demo, the aside's height limit, the kind-head grid, the phone bar order, private frames, the third not-offered list. |
+| D2-S2 (label in name) | Decision 0b.9 (name = visible words + hidden option name, no `aria-label`) and 0b.10 ("Clear pick", plain button). |
+| D2-S3 (touch copy) | Decision 10 (section 0) and the mobile render. |
+| D2-m3 (state E label vs drawing) | State E now draws "forced" (Tint and press) and "rest" (Press) without Play. State K draws `played`. |
+| D2-M1, D2-M2, D2-m1, D2-m2 | Not changed: they are not lane decisions and the build does not do them (section 12). |
+
 ## 12. Open questions
 
-1. **Axe scope.** Does the axe gate scan inside the demo frame? If not, it needs a named exception, not a silent `exclude`. (Review decision 4; not settled by the lane.)
+Settled by the lane and closed in revision 3: the axe scope (0b.7), the demo target in the Tab order (0b.2), the `reducedMotion` source (read from the pinned catalogue by the page's loader), private picks as house defaults (refused, 0b.8), and a refused `motion-picks.json` (Save off, CLI refuses to overwrite, 0b.12).
+
+Still open (not settled by the lane):
+
+1. **Scroll capture over scroll demos** (motion M-S4): only browser scroll chaining applies today.
 2. **Separate site for the demo host.** The review asks for it, for example `127.0.0.1` against `localhost`, so that frames do not share the app's renderer process; otherwise, a measurement showing it does not matter.
-3. **Demo target in the Tab order.** Should the demo target stay out of the Tab order unless its trigger is focus, leaving Play as the frame's only stop? The brief assumes yes. It is the host's choice.
-4. **`reducedMotion` text** is read from the pinned catalogue by id, because Q8 does not carry it. Private entries have none.
-5. **Private picks as house defaults** are disabled, because `house-defaults.yaml` skips ids the public catalogue does not hold. Keep that?
-6. **A refused `motion-picks.json`** turns saving off rather than overwriting it. Confirm, or allow "Replace my saved picks" behind a confirm.
-7. **Many frames.** With three or more offered kinds, should each kind be a `.fold-panel` with only the first open? Frames are lazy and one option each, so this is less pressing than in revision 1.
+3. **Many frames.** With three or more offered kinds, should each kind be a `.fold-panel` with only the first open? Frames are lazy and one option each, so this is less pressing than in revision 1.
+4. **Embed contract leftovers from round 2:**
+   - Live-region chatter scope (a11y N4).
+   - A Tab-in/Tab-out test and the loop grep (a11y S2-rest).
+   - Muting in-frame live regions during the reduced play.
+   - Timer demos counted as `rest`.
+   - Suspending transitions while the forced end state is set (motion M-S1/M-S2 parts).
+5. **D2-M1:** the pressed and disabled toggle is drawn, and built, with the solid pressed fill. The review suggests the dashed `aria-disabled` look.
+6. **D2-M2:** the footer does not echo the pick's name ("Note on your pick, Tint and press").
+7. **D2-m1:** should Pick go on its own row under the chips on desktop?
+8. **D2-m2:** cap "Picked elsewhere" at 2 lines plus "+n more".
 
 ## 13. Touchpoints and hand-off
 
 - Touchpoint 1 (rendition choice): rendition 1 is the only one, `selected.txt` = `1`. Review by the owner is **pending**.
-- Touchpoint 2 (brief sign-off): **pending with the owner**. Revision 2 answers design review 2026-12-31T000201. A re-review (`/plugin-hive:design-review`) is the next gate before `implement`.
+- Touchpoint 2 (brief sign-off): **pending with the owner**. Revision 3 matches the build after design review round 2. Visual QA of the build against it is the next gate.
 - Visual QA after the build: `/plugin-hive:visual-qa` reads `index.yaml`.
 - To regenerate: `node /pantheon/scratch/ariadne/motion-intake-1228/offer-page/design/gen.mjs .pHive/design/motion-offer-page/wireframes.html`, then `render.mjs <abs dir>`, both under `scripts/env.sh` with `TMPDIR=/pantheon/scratch/tmp`.
