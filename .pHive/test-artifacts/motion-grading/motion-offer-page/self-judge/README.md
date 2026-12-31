@@ -75,3 +75,42 @@ The states not audited were reached by a click (the "Go to" dialog and a jump); 
 Motion: the guard files pass in the full node suite run; the guard walked 244 files under ui/. Page files hold 0 motion
 patterns (the one textual hit is still the "No requestAnimationFrame" comment). `motionBudget(motion.css)` 0 findings,
 offer.css 0. The eight screenshots above were retaken on this build; each shows 60 live frames.
+
+## Re-run after the fold (2026-12-31, orchestrator ruling: fold the kinds)
+
+Build at 2ee0dca: each kind is a native details/summary disclosure. The first kind starts open, plus any kind with a
+house default or a saved pick. A closed kind renders no iframe and no "Your site" picture. Frames and the picture now
+load eagerly, because the fold bounds them and lazy frames entering a full-page capture broke the crawler's shots.
+
+Page facts (Playwright, after load, nothing clicked; `judge/shots-fold.mjs`):
+
+| | Height | Kinds open | iframes in the DOM | iframes inside closed kinds |
+|---|---|---|---|---|
+| desktop 1440 | 6,553 px (was 28,207) | 1 of 6 | 10 | 0 |
+| phone 390 | 12,310 px (was 60,313) | 1 of 6 | 10 | 0 |
+
+Crawl: desktop set run `ariadne-motion-offer-local-desktop-20261231T163416Z` and mobile run
+`ariadne-motion-offer-local-mobile-20261231T162723Z`. Both completed, not budget-exhausted, because the fold makes
+each kind's summary a state.
+
+| Viewport | States | Edges | Screenshots | Requests refused |
+|---|---|---|---|---|
+| desktop | 9 | 105 | 9 of 9 | 0 |
+| mobile | 10 | 114 | 3 of 10 | 0 |
+
+Why 7 mobile captures failed: all 7 are states reached by toggling a kind's summary (or Copy command), with the page
+scrolled. At 390 px, Chromium's full-page capture moves the page's own scrollY: +412 px with two kinds open, −3 px with
+none. No element changes height (checked by resizing to 390×9000). The crawler then drops the image because the scroll
+changed during the capture (`src/crawl/screenshot.ts:467-472`). Before the fold, the same check failed as "the frame set
+changed during the capture". Dropping `loading="lazy"` fixed that failure, and captures went from 1 of 10 to 3 of 10.
+What is left is in the crawler's capture of scrolled, long, narrow pages, not in this page. It is a candidate crawler
+follow-up: restore the scroll after the shot, or compare it with a tolerance.
+
+Contrast (`ariadne contrast`, light and dark): **0 failing elements** in light and dark, on desktop and mobile.
+needsReview is 11 on desktop and 19 on mobile, down from 60 and 68, because closed kinds hold no pictures. Contrast
+audited 1 state per viewport; the others were reached by a click, which contrast never replays.
+
+Motion: the guards pass (90/90 with the story and manifest tests, `test/node-guards-fold-2.log`). Opening and closing a
+kind has no animation. The offer e2e passes 69/69, including the 9 "fold:" tests.
+
+The eight screenshots were retaken with the first kind open.
