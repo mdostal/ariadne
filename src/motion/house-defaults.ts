@@ -146,7 +146,9 @@ export function writeHouseDefaults(d: HouseDefaults, path: string = houseDefault
     const back = readHouseDefaults(check);
     if (back === null || !sameDefaults(back, d)) throw new HouseDefaultsError(`${HOUSE_DEFAULTS_NAME}: did not read back as written; not written`);
     renameSync(check, path);
-  } finally {
+  } catch (e) {
+    // Only a failed write leaves the check file behind (a rename moved it); remove it and pass the error on.
     rmSync(check, { force: true });
+    throw e;
   }
 }

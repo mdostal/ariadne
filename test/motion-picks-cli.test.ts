@@ -7,7 +7,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
-  existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -338,6 +338,21 @@ test('AC2 usage: without --json, with no id or two ids, or an unknown option, ex
   assert.equal(existsSync(join(RUN, MOTION_PICKS_FILE)), false);
   assert.ok(MOTION_USAGE.trimStart().startsWith('ariadne motion offer'), 'help motion still starts with the offer line');
   assert.ok(MOTION_USAGE.includes('ariadne motion picks --json -- <snapshot id>'));
+  // At a terminal stdin never ends: refused with the usage at once, not a hang.
+  const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+  Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+  let out = '';
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((c: string | Uint8Array) => ((out += String(c)), true)) as typeof process.stdout.write;
+  try {
+    assert.equal(await picksCommand(['--json', '--', ID], { today: () => TODAY }), 2);
+  } finally {
+    process.stdout.write = write;
+    if (tty) Object.defineProperty(process.stdin, 'isTTY', tty);
+    else delete (process.stdin as { isTTY?: boolean }).isTTY;
+  }
+  assert.match(JSON.parse(out).error.message, /on stdin, not from a terminal/);
+  assert.equal(existsSync(join(RUN, MOTION_PICKS_FILE)), false);
   const err = console.error;
   console.error = () => {};
   try {
@@ -452,6 +467,81 @@ test('AC3 @edge: a write past the house-defaults limits is refused and the file 
   assert.throws(() => houseDefaultsText({ defaults: { k: ['x'.repeat(300 * 1024)] } }), HouseDefaultsError);
   assert.throws(() => houseDefaultsText({ defaults: { k: [' '] } }), HouseDefaultsError);
   assert.deepEqual(withHouseDefault(null, 'k', 'a'), { defaults: { k: ['a'] } });
+});
+
+test('AC3 @edge: house-defaults.yaml changed between the check and its write: a partial save names what was written', async () => {
+  mkdirSync(dirname(houseDefaultsPath()), { recursive: true });
+  writeFileSync(houseDefaultsPath(), 'schema: 1\ndefaults: {}\n');
+  // The writer's own re-read meets a file swapped in after savePicks read it: it refuses (HouseDefaultsError).
+  const swapped = 'schema: 1\ndefaults: [oops\n';
+  const writeDefaults: PicksDeps['writeDefaults'] = (d, path) => {
+    writeFileSync(path, swapped);
+    writeHouseDefaults(d, path);
+  };
+  const { code, env, out } = await save(body({ picks: [pick({ myDefault: true })] }), undefined, { writeDefaults });
+  assert.equal(code, 1);
+  assert.equal(env.ok, false);
+  assert.equal(env.error?.code, 'invalid-config');
+  assert.equal(env.field, 'house-defaults.yaml');
+  assert.deepEqual((env as Envelope & { written?: string[] }).written, ['motion-picks.json']);
+  assert.ok(!/nothing written/i.test(env.error?.message ?? ''), 'never "nothing written" once motion-picks.json was');
+  assert.match(env.error?.message ?? '', /motion-picks\.json was written; house-defaults\.yaml was not/);
+  assert.ok(!out.includes(HOME), 'named by file, never by its path');
+  assert.equal(picksFile().picks[0].myDefault, true, 'motion-picks.json was written');
+  assert.equal(readFileSync(houseDefaultsPath(), 'utf8'), swapped, 'the swapped file is not replaced');
+  noTemp();
+});
+
+test('AC3 @edge: any other failure of the second write (no permission, no space) is a partial save, code internal', async () => {
+  const writeDefaults: PicksDeps['writeDefaults'] = () => {
+    throw Object.assign(new Error(`EACCES: permission denied, open '${houseDefaultsPath()}'`), { code: 'EACCES' });
+  };
+  const { code, env, out } = await save(body({ picks: [pick({ myDefault: true })] }), undefined, { writeDefaults });
+  assert.equal(code, 1);
+  assert.equal(env.error?.code, 'internal');
+  assert.equal(env.field, 'house-defaults.yaml');
+  assert.deepEqual((env as Envelope & { written?: string[] }).written, ['motion-picks.json']);
+  assert.ok(!/nothing written/i.test(env.error?.message ?? ''));
+  assert.ok(!out.includes(HOME), 'the path is never printed');
+  assert.ok(existsSync(join(RUN, MOTION_PICKS_FILE)));
+  assert.equal(existsSync(houseDefaultsPath()), false);
+});
+
+test('AC3 @edge: a house-defaults folder that cannot be written is refused before either file is written', { skip: process.getuid?.() === 0 ? 'root ignores mode bits' : false }, async () => {
+  const dir = dirname(houseDefaultsPath());
+  mkdirSync(dir, { recursive: true });
+  chmodSync(dir, 0o500);
+  try {
+    const { code, env } = await save(body({ picks: [pick({ myDefault: true })] }));
+    assert.equal(code, 1);
+    assert.equal(env.error?.code, 'internal');
+    assert.equal((env as Envelope & { written?: string[] }).written, undefined, 'nothing was written, so no written list');
+    assert.match(env.error?.message ?? '', /nothing written/);
+    assert.equal(existsSync(join(RUN, MOTION_PICKS_FILE)), false, 'motion-picks.json not written');
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  // A save with no "my default" never touches that folder, so it still saves.
+  chmodSync(dir, 0o500);
+  try {
+    assert.equal((await save(body())).code, 0);
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+});
+
+test('AC2 @edge: a snapshot folder that cannot be written is refused with nothing written', { skip: process.getuid?.() === 0 ? 'root ignores mode bits' : false }, async () => {
+  chmodSync(RUN, 0o500);
+  try {
+    const { code, env } = await save(body({ picks: [pick({ myDefault: true })] }));
+    assert.equal(code, 1);
+    assert.equal(env.error?.code, 'internal');
+    assert.match(env.error?.message ?? '', /nothing written/);
+  } finally {
+    chmodSync(RUN, 0o700);
+  }
+  assert.equal(existsSync(join(RUN, MOTION_PICKS_FILE)), false);
+  assert.equal(existsSync(houseDefaultsPath()), false, 'house-defaults.yaml not written either');
 });
 
 // ---------------------------------------------------------------- the real CLI: stdin, its bound, concurrency

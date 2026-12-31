@@ -23,12 +23,12 @@
 //
 // `ariadne motion` is D22's verb for the motion pass too; until that lands, any subcommand but `offer` and `picks` is a
 // usage error.
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Graph } from '../model.ts';
-import { ariadneHome, PathEscapeError, runsRoot } from '../paths.ts';
+import { ariadneHome, ensurePrivateDir, PathEscapeError, runsRoot } from '../paths.ts';
 import { printEnvelope, type JobErrorCode } from '../cli/json.ts';
 import { resolveIn } from '../read/validate.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
@@ -71,6 +71,8 @@ export interface PicksDeps {
   readBody?: () => Promise<Buffer | 'too-large'>;
   /** Today, local, YYYY-MM-DD (default: the clock). */
   today?: () => string;
+  /** The house-defaults writer (default writeHouseDefaults); tests make the second write fail. */
+  writeDefaults?: (d: HouseDefaults, path: string) => void;
 }
 
 /** `ariadne motion <subcommand>`: `offer` and `picks`. */
@@ -269,9 +271,13 @@ async function readStdin(max: number = PICKS_STDIN_MAX): Promise<Buffer | 'too-l
   return Buffer.concat(chunks);
 }
 
-/** A refusal: its code, the field it names (never the refused text) and its exit code. */
+/**
+ * A refusal: its code, the field it names (never the refused text) and its exit code. `written` is set only for a
+ * partial save: the files already written when a later write failed (the envelope carries it, so nobody is told
+ * "nothing written" when something was).
+ */
 class PicksRefused extends Error {
-  constructor(readonly code: JobErrorCode, message: string, readonly field: PicksField | null = null, readonly exit = 1) {
+  constructor(readonly code: JobErrorCode, message: string, readonly field: PicksField | null = null, readonly exit = 1, readonly written: string[] | null = null) {
     super(message);
   }
 }
@@ -297,7 +303,8 @@ export async function picksCommand(argv: string[], deps: PicksDeps = {}): Promis
     else if (!env.ok) console.error(env.error?.message);
     return exit;
   };
-  const failed = (e: PicksRefused) => answer({ ok: false, error: { code: e.code, message: e.message }, ...(e.field ? { field: e.field } : {}) }, e.exit);
+  const failed = (e: PicksRefused) =>
+    answer({ ok: false, error: { code: e.code, message: e.message }, ...(e.field ? { field: e.field } : {}), ...(e.written ? { written: e.written } : {}) }, e.exit);
   let positionals: string[];
   try {
     ({ positionals } = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { json: { type: 'boolean' } } }));
@@ -305,6 +312,8 @@ export async function picksCommand(argv: string[], deps: PicksDeps = {}): Promis
     return failed(new PicksRefused('invalid-config', `${(e as Error).message}\nUsage:\n${MOTION_USAGE}`, null, 2));
   }
   if (!json || positionals.length !== 1) return failed(new PicksRefused('invalid-config', `motion picks takes --json and one snapshot id\nUsage:\n${MOTION_USAGE}`, null, 2));
+  // The body comes on stdin, read to its end: at a terminal that would wait for ever, so a TTY is refused with the usage.
+  if (!deps.readBody && process.stdin.isTTY) return failed(new PicksRefused('invalid-config', `motion picks reads the picks body (JSON) on stdin, not from a terminal\nUsage:\n${MOTION_USAGE}`, null, 2));
   try {
     const date = (deps.today ?? localDate)();
     return answer({ ok: true, data: await savePicks(positionals[0], deps, date) }, 0);
@@ -416,7 +425,10 @@ async function savePicks(id: string, deps: PicksDeps, date: string): Promise<{ w
     throw e;
   }
 
-  // House defaults: read (and refused) before anything is written, and checked against the reader's limits.
+  // Every check for both files comes before either is written: the picks file's reader (above), the house defaults'
+  // reader and limits, and both folders writable. Only a failure inside the second write itself (the file changed
+  // between this read and the writer's own re-read, its read-back differs, no space) can leave one file written; that
+  // is answered as a partial save naming what was written, never as "nothing written".
   const defaults = picks.filter((p) => p.myDefault);
   let next: HouseDefaults | null = null;
   if (defaults.length) {
@@ -429,15 +441,36 @@ async function savePicks(id: string, deps: PicksDeps, date: string): Promise<{ w
       throw e;
     }
   }
+  const writable = (dir: string, what: string) => {
+    try {
+      accessSync(dir, constants.W_OK);
+    } catch {
+      throw new PicksRefused('internal', `motion picks failed: ${what} cannot be written; nothing written`);
+    }
+  };
+  writable(runDir, "the snapshot's folder");
+  const defaultsPath = houseDefaultsPath();
+  if (next) {
+    try {
+      ensurePrivateDir(dirname(defaultsPath));
+    } catch {
+      throw new PicksRefused('internal', `motion picks failed: the folder for ${HOUSE_DEFAULTS_NAME} cannot be made; nothing written`);
+    }
+    writable(dirname(defaultsPath), `the folder for ${HOUSE_DEFAULTS_NAME}`);
+  }
 
   writeMotionPicks(runDir, file, cat);
   const written = [MOTION_PICKS_FILE];
   if (next) {
     try {
-      writeHouseDefaults(next, houseDefaultsPath());
+      (deps.writeDefaults ?? writeHouseDefaults)(next, defaultsPath);
     } catch (e) {
-      if (e instanceof HouseDefaultsError) refuse(HOUSE_DEFAULTS_NAME, `could not be written (${MOTION_PICKS_FILE} was)`);
-      throw e;
+      const why = e instanceof HouseDefaultsError ? 'it changed or did not read back as written' : failReason(e instanceof Error ? e.message : String(e), null, homeRoots(null)).slice(0, 300);
+      throw new PicksRefused(
+        e instanceof HouseDefaultsError ? 'invalid-config' : 'internal',
+        `motion picks: saved only in part: ${MOTION_PICKS_FILE} was written; ${HOUSE_DEFAULTS_NAME} was not (${why})`,
+        HOUSE_DEFAULTS_NAME, 1, [...written],
+      );
     }
     written.push(HOUSE_DEFAULTS_NAME);
   }
