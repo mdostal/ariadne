@@ -8,7 +8,7 @@
 | Linked story | `motion-offer-page` (epic `motion-grading`, slice S8), step `ui-design` |
 | Source | standalone `/plugin-hive:design` (Phase 0 inline, sequential; `--include-constraints` off) |
 | Renditions | **1, the only rendition.** `selected.txt` holds `1`. |
-| Revision | **3** (2026-12-31): matches the build (`ui/app/motion/offer/[id]/page.tsx`, `OfferForm.tsx`, `offer.css`) and the lane's settled decisions, after design review round 2 (`.pHive/audits/design-review/2026-12-31T003931/`; section 0b). Revision 2 (2026-12-31) answered review `2026-12-31T000201` (section 0). Revision 1: 2026-12-30. |
+| Revision | **3.2** (2026-12-31): design critique `.pHive/audits/ui-audit/2026-12-31T065007/03-design.md` D1, D3, D4, D6 and D8, built: one "Your site" figure per kind (whole screenshot, beside the options) in place of the per-card picture and the header thumb; save-state outside-budget copy; a plain Private entries tile; the pressed Pick's ink fill; no empty band under a demo without Play. D2, D5, D7 and D9 wait for the owner. **3** (2026-12-31): matches the build (`ui/app/motion/offer/[id]/page.tsx`, `OfferForm.tsx`, `offer.css`) and the lane's settled decisions, after design review round 2 (`.pHive/audits/design-review/2026-12-31T003931/`; section 0b). Revision 2 (2026-12-31) answered review `2026-12-31T000201` (section 0). Revision 1: 2026-12-30. |
 | Sign-off | **Pending with the owner**, for the wireframes and the brief. The designer cannot ask the owner in this run, so the protocol's two blocking touchpoints are recorded as pending in `index.yaml`. |
 | Wireframe path | **Fallback.** The Frame0 CLI (`cli-anything-frame-zero`) is not installed, and Frame0 cannot run headless here, so there is no `.f0`. The founder accepted HTML, PNG and ASCII as the wireframe of record for G1, and the same applies here. |
 | Files | `wireframe.txt` (ASCII: desktop, the demo slot, mobile, states A to K) · `wireframes.html` (static, no scripts, links `../../brand/tokens.css`) · `v1.png` (whole sheet) · `v1-views/01-desktop-light.png`, `02-desktop-dark.png`, `03-mobile-light.png`, `04-mobile-dark.png`, `05-states.png` |
@@ -95,7 +95,7 @@ The page carries D22 and D24 into the UI. **People choose; the panel advises.** 
      - Catalogue (tag · short commit)
      - Motion measured: "Yes: n of m states, p probes" from `motion.json` `stats`, or "Not measured"
      - House defaults: "Present (n kinds)" or "None yet"
-     - Private entries: "Merged: n named, m spotted here", or "Skipped: reason" / "Failed: reason". When the checkout is not pinned, " · checkout not pinned" is added.
+     - Private entries: "Merged: n named, m spotted here", or "Skipped: no private checkout on this machine" / "Failed: the private checkout could not be read" (3.2, D4: Q8's `reason` is the CLI's message, with paths and a full hash, so the page never shows it; the command prints it). When the checkout is not pinned, " · checkout not pinned" is added.
 2. **How this works.** A `.notice`: "You choose. The panel's score is advice only. Only your own house defaults are preselected; someone else's pick is a label."
 3. **Two columns** (`15rem | 1fr`):
    - **Left: the aside** (`aside.mo-aside`), sticky at `top: 4.75rem`, with `max-height: calc(100vh - 5.5rem)` and `overflow: auto`, so it scrolls on its own. It holds the jump list, a `<details id="kinds" open>` whose summary shows only on phones, wrapping `nav aria-label="Kinds on this page"`. The jump list has three groups:
@@ -110,11 +110,11 @@ The page carries D22 and D24 into the UI. **People choose; the panel advises.** 
 
 - h2 `.section-heading` with the kind name, plus `.count` "n of available options · k private".
 - "Why it is offered:" in plain words, with no field ids. The raw `from[]` fields sit in a closed `<details>` "Source" after the sentence.
-- A two-column grid (`.mo-kind-head`: `18rem | 1fr`, one column on phones) holds the screenshot and the summary.
-- **The one linked screenshot of the kind:** `ScreenshotThumb` of `samples[0].state` via `/api/screenshot/<snapshot>/<state>`. It links to the state page and keeps its motion.css lift and "Open state" label. Caption: "On this site · opens the state: <role> “<name>” on <path> · first of n samples".
+- `.mo-kind-body` holds "Your site", the summary and the option lists (3.2, D1). Up to 1100 px it is a grid (`18rem | 1fr`, one column on phones): the figure beside the summary at the top of the kind, the lists full width below. From 1101 px the figure is a sticky aside (13rem) beside the summary and the lists, and the cards' minimum is 20rem so two still fit.
+- **"Your site", once per kind:** the whole full-page screenshot of `samples[0].state` via `/api/screenshot/<snapshot>/<state>`, scaled to fit a fixed box (`object-fit: contain`, never cropped to the top), lazy. Its alt text names the page and the sample. The image links to the full-size screenshot in a new tab (unsaved picks stay); the caption "<role> “<name>” on <path> · first of n samples · Open the state" links to the state page. Plain links, not `.thumb`, so it has no motion. A broken image says "No screenshot for this state."
 - **The pick summary**, a `.mo-summary` box with a 3 px thread left rule and `aria-live="polite"`:
   - "Picked <name> · fits the budget | outside the budget · your default · saved | not saved", or "No pick yet".
-  - When the pick is outside the budget, the notice line sits inside the box: "Outside the budget: <rules in words>. It is saved and marked as outside the budget. It changes no check." A private pick gives "No public budget label; counted as outside the budget."
+  - When the pick is outside the budget, the notice line sits inside the box: "Outside the budget: <rules in words>. When you save it, it is marked as outside the budget. It changes no check." Once saved: "… It is saved and marked as outside the budget. It changes no check." (3.2, D3.) A private pick gives "No public budget label; counted as outside the budget."
   - Actions: "Note and default ↓" (a link to the footer) and the plain **"Clear pick"** button (hidden " for <kind>"; `aria-disabled` when nothing is picked; focus stays on it).
 
 Below the header come:
@@ -131,19 +131,19 @@ Below the header come:
 3. **`.card-sub`:** `sees`.
 4. **Touch line**, only under `(hover: none)` and only when the trigger has hover. Without `play()`: "Hover demo: runs on hover or keyboard focus. A touch screen never shows it, here or on your site." With `play()`: "Hover demo: on touch, use Play or focus it with a keyboard."
 5. **Demo:** the eyebrow "Demo", then the case chip (reduced motion only, outside the frame: `.tag` "End state shown" / "Resting state shown"), then **the frame**:
-   - `.mo-demo`, full card width, a fixed 312 px tall (`19.5rem`), 1 px `--field-border` edge. The embed document fills it. With `play()`, the document shows a 256 px stage and a 56 px Play row. Without it, there is no Play and the whole slot is stage, so cards stay aligned.
+   - `.mo-demo`, full card width, a fixed 312 px tall (`19.5rem`), 1 px `--field-border` edge. The embed document fills it. With `play()`, the document shows a 256 px stage and a 56 px Play row. Without it, there is no Play and the whole slot is stage (the demo host's `frame.css` stretches the stage to the frame, 3.2 D8), so cards stay aligned and no empty band shows.
    - Never `transform: scale` or `zoom`.
    - Behind it, static text "Loading demo…" (no shimmer).
 6. **The reduced-motion line**, when it applies (section 6).
-7. **"On this site (picture only)":** a plain `<img alt="">` crop of the same sample state, 6rem tall. It is not a link and has no hover motion. Its caption names it, and the kind header has the linked one.
+7. **Pointer to "Your site"** (3.2, D1; it replaces the per-card picture): the plain line "Compare it with “Your site”, the screenshot shown with this kind's options." Not focusable, no image.
 8. **The quiet block** `.mo-second` (on `--paper`, `--hair` border, small type):
    - The spec line (mono, `--steel-text`): "<ms> ms · <easing> · <px> px · scale <a-b> · <properties>". A long `linear()` is shown as "linear(spring)", with the full value as visually hidden text right after it, not in `title`.
    - History: "Picked elsewhere" (site · date · role, or "Not picked elsewhere yet") and "Panel" ("7.9 of 10 (advice)", or "No panel score yet").
 9. **Controls** (top hairline):
    - The rating group.
-   - The **Pick toggle** (`button type="button" aria-pressed`, `.mo-pick`). Its name is the visible words plus a hidden " (<option>)": "Pick this (<option>)", or "✓ Picked (<option>)" when pressed. There is no `aria-label`. Pressing "Picked" un-picks.
+   - The **Pick toggle** (`button type="button" aria-pressed`, `.mo-pick`). Pressed, it takes the chosen rating chip's ink fill with paper text and the ✓ (3.2, D6), the house "a toggle that is on goes ink". Its name is the visible words plus a hidden " (<option>)": "Pick this (<option>)", or "✓ Picked (<option>)" when pressed. There is no `aria-label`. Pressing "Picked" un-picks.
 
-That is seven visible groups per card: head, badges, sees, demo, picture, quiet block, controls.
+That is seven visible groups per card: head, badges, sees, demo, the pointer line, quiet block, controls.
 
 **Private card:**
 
@@ -171,7 +171,7 @@ That is seven visible groups per card: head, badges, sees, demo, picture, quiet 
 - Single column. The fact tiles are 2 columns.
 - The toggle sits under the notice.
 - The jump list is a `<details id="kinds">` "Kinds · n offered, m not offered", open on first load, with a "Save picks" entry.
-- Cards take one column. The demo frame is full width and 312 px. The picture is below it.
+- Cards take one column. The demo frame is full width and 312 px. "Your site" is at the top of each kind.
 - Rating chips and Pick are 44 px. Pick is full width. The footer links are 44 px.
 - **The sticky save bar** is the save region itself (`.mo-save`: `position: sticky; bottom: 0`, `--paper-raised`, top hairline, `--shadow-popover`, safe-area padding, its h2 visually hidden). In DOM order it holds `[Kinds]` (opens and jumps to the Kinds disclosure), the Picking as select (`[owner ▾]`, its word visually hidden), and `[Save picks]` (flex 1). Below them come the status line ("● Unsaved changes: n" or "✓ Saved at hh:mm…") and the writes line.
 - Only one Save region and one "Save picks" exist in the accessibility tree at any width.
@@ -189,10 +189,10 @@ That is seven visible groups per card: head, badges, sees, demo, picture, quiet 
 | Buttons | `.btn`, `.btn[aria-pressed="true"]`, `.btn-solid`, `.btn-quiet`, `.copy-wrap` | none |
 | Headings | `.section-heading` + `.count` | `.mo-sub` |
 | Jump list | `a.row` (thread edge on hover/focus, motion.css) | `.mo-layout`, `.mo-jump`, `.mo-jump-list`, `.mo-jump-state`, `.mo-jump-phone` |
-| Kind header | `ScreenshotThumb` (`.thumb`), `/api/screenshot/...` | `.mo-kind-shot`, `.mo-summary`, `.mo-outside-line`, `.mo-source` |
+| Kind header | `/api/screenshot/...`, `.thumb-missing` | `.mo-kind-body`, `.mo-kind-list`, `.mo-site` ("Your site"), `.mo-summary`, `.mo-outside-line`, `.mo-source` |
 | Cards | `.cards`, `.cards-2`, `.card`, `.card-title`, `.card-sub`, `.card-rank` | `.mo-option`, `.mo-option[data-picked]` (house selected style), `.mo-option-head`, `.mo-second`, `.mo-spec`, `.mo-history`, `.mo-controls` |
 | Badges | `.badges`, `.badge` + `Icon` (`check`, `alert-triangle`), `.tag` | `.badge[data-tone="warn"]` (the `.lead-icon[data-tone]` pattern) |
-| Demo | none | `.mo-fig`, `.mo-figcap`, `.mo-demo` (312 px), `.mo-demo-none`, `.mo-case`, `.mo-reduced`, `.mo-touch`, `.mo-crop` (plain picture) |
+| Demo | none | `.mo-fig`, `.mo-figcap`, `.mo-demo` (312 px), `.mo-demo-none`, `.mo-case`, `.mo-reduced`, `.mo-touch`, `.mo-pointer` |
 | Rating | `fieldset`/`legend` (`.picker-family`), `.field-label`, `.picker-note` | `.mo-rate`, `.mo-chips`, `.mo-chip` (visually hidden radio + square span) |
 | Pick | none (deliberately not `.btn`: no sweep beside the demos, and focus never looks like Picked) | `.mo-pick` (still), `.mo-pick[aria-pressed="true"]`, `.mo-nopick` |
 | Note, default | `textarea` focus ring, `.field-label`, `.picker-note` | `.mo-note`, `.mo-check`, `.mo-kind-foot`, `.mo-next`, `.mo-error` |
@@ -360,8 +360,8 @@ Every pair passes (text ≥ 4.5:1, UI ≥ 3:1). The brass ring on the tinted fil
 - **Focus order:**
   1. The header and the snapshot link.
   2. The jump list and its toggle.
-  3. Per kind: the linked screenshot, then "Note and default ↓", then "Clear pick".
-  4. Per card: the frame (inside it the demo target, then Play when the demo has `play()`), then the rating radios, then Pick. The picture is not focusable.
+  3. Per kind: "Your site" (the image link, then "Open the state"), then "Note and default ↓", then "Clear pick".
+  4. Per card: the frame (inside it the demo target, then Play when the demo has `play()`), then the rating radios, then Pick. The pointer line is not focusable.
   5. Per kind again: the note, the default checkbox, then "Next: <kind> ↓".
   6. Then "Not offered here", then "Picking as" and Save.
 
@@ -384,7 +384,7 @@ Every pair passes (text ≥ 4.5:1, UI ≥ 3:1). The brass ring on the tinted fil
 The chrome adds **no new motion**: `offer.css` holds no `transition`, `animation` or `@keyframes`. It inherits only these:
 
 - `.btn` / `.btn-solid`: the outline sweep (the toggle, Copy command, Kinds), and Save's hop and squash (the owner's `MOTION_PREFERENCES`).
-- `.thumb`: the 3 px lift, the "Open state" label and the long-page pan, on the **one linked screenshot per kind only**. The per-card pictures are plain `img`, with no `.thumb` and no link, so ten thumbnails no longer move next to the demos.
+- No `.thumb` on this page (3.2): "Your site" is a plain link around a still image, so no thumbnail moves next to the demos.
 - `a.row` in the jump list: the 2 px thread edge.
 
 The option cards have no link inside them, so `.card:has(a[href])`'s hover border fade never applies to them. The Pick button is `.mo-pick`, not `.btn`, so it does not sweep. The picked wash, chips, summary and status all change at once. Under `prefers-reduced-motion`, motion.css already stops all of the above.
@@ -406,8 +406,8 @@ The page passes `test/ui-motion-guard.test.ts` unchanged.
 | Why offered (no field ids; the ids are in "▸ Source") | buttons on n states (the contrast pass did not run, so both button kinds are offered) · the contrast pass found a primary-styled action on n states · buttons with no primary style in the first screen on n states · links outside navigation on n states · tabs or navigation on n states · menus or dialogs on n states · a form with a submit on n states · 6 or more controls in one group on n states · the crawl found n states · the UI judge named this kind · you asked for it (--kinds) |
 | Budget (badge and summary, in words) | Fits the budget · Outside the budget: longer than 320 ms (max-duration) · moves more than 4 px (max-travel) · scales past 0.95-1.05 (scale-range) · animates other properties (properties) · uses keyframes (no-keyframes) · uses view transitions or smooth scrolling (no-view-transitions) · rotates, skews or uses 3D (no-rotate-skew-3d) · hovers where a pointer cannot (hover-media) · no reduced-motion fallback (reduced-motion). Rule ids go in hidden text and in `motion-picks.json`. |
 | Pick summary | Picked <name> · fits the budget / outside the budget · your default · saved / not saved · No pick yet · Note and default ↓ · Clear pick |
-| Out of budget | Outside the budget: <words>. It is saved and marked as outside the budget. It changes no check. · No public budget label; counted as outside the budget. |
-| Card | Your house default · ✓ Picked · ✓ Picked, not saved · Pick this · Demo · On this site (picture only) · Picked elsewhere: <site> · <date> · <role> · Not picked elsewhere yet · Panel: 7.9 of 10 (advice) · No panel score yet |
+| Out of budget | Outside the budget: <words>. When you save it, it is marked as outside the budget. It changes no check. · (saved) Outside the budget: <words>. It is saved and marked as outside the budget. It changes no check. · No public budget label; counted as outside the budget. |
+| Card | Your house default · ✓ Picked · ✓ Picked, not saved · Pick this · Demo · Your site · Open the state · Compare it with “Your site”, the screenshot shown with this kind's options. · Picked elsewhere: <site> · <date> · <role> · Not picked elsewhere yet · Panel: 7.9 of 10 (advice) · No panel score yet |
 | Touch | Without Play: Hover demo: runs on hover or keyboard focus. A touch screen never shows it, here or on your site. · With Play: Hover demo: on touch, use Play or focus it with a keyboard. |
 | Reduced motion | End state shown · Resting state shown · Reduced motion is on: this shows the end state, without movement. <reducedMotion> · Reduced motion is on: this demo has no still end state; it shows its resting state, without movement. <reducedMotion> |
 | Toggle | Show demos without motion · On, because your system asks for reduced motion. |

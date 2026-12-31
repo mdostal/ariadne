@@ -185,7 +185,8 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
       | measured is true and motion.json stats give n of m states, p probes | Motion measured | "Yes: n of m states, p probes"          |
       | houseDefaults.present is false                                | House defaults  | "None yet"                                   |
       | houseDefaults.present is true for n kinds                     | House defaults  | "Present (n kinds)"                          |
-      | private.status is "skipped" with a reason                     | Private entries | "Skipped: <reason>"                          |
+      | private.status is "skipped" with a reason                     | Private entries | "Skipped: no private checkout on this machine" (never the reason) |
+      | private.status is "failed" with a reason                      | Private entries | "Failed: the private checkout could not be read" (never the reason) |
       | private.status is "merged" with n entries, m spotted here      | Private entries | "Merged: n named, m spotted here"           |
       | private.status is "merged" and pinned is false                | Private entries | ends with " · checkout not pinned"           |
 
@@ -233,9 +234,11 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario: Each kind shows the site's own screenshot of the element through the existing screenshot route
     Given solid-buttons has samples whose first state is "s-home"
     When the person opens the page
-    Then the solid-buttons header holds one linked screenshot whose image src is /api/screenshot/snap-1/s-home
-    And that link opens the state page, with the caption naming the sample's role, name and path
-    And each option card of that kind holds a plain picture of the same state that is not a link
+    Then the solid-buttons section holds one "Your site" figure whose image src is /api/screenshot/snap-1/s-home
+    And the image is the whole screenshot scaled to fit (object-fit contain, no top crop), lazy, with alt text naming the page and the sample
+    And the image links to the full-size screenshot in a new tab, and the caption names the sample's role, name and path and links to the state page
+    And the figure sits beside the option list (sticky) from 1101 px and at the top of the kind below that
+    And each option card of that kind holds a short text pointer to "Your site" and no image
     And no option card contains an a[href]
 
   @ac1 @e2e @edge @security
@@ -287,7 +290,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
       | a kind name in motion-offer.json                   |
       | a sample name, path and css in motion-offer.json   |
       | a private entry name in motion-offer.json          |
-      | private.reason in motion-offer.json                |
+      | private.reason in motion-offer.json (never shown: the tile says a plain sentence) |
       | a picked-elsewhere site in motion-offer.json       |
       | the target in motion-offer.json                    |
       | a saved note in motion-picks.json                  |
@@ -568,7 +571,8 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   @ac2 @e2e
   Scenario: An out-of-budget pick says so before and after saving
     When the person picks an option whose label trips max-duration
-    Then the kind's summary says "Outside the budget: longer than 320 ms. It is saved and marked as outside the budget. It changes no check."
+    Then the kind's summary says "Outside the budget: longer than 320 ms. When you save it, it is marked as outside the budget. It changes no check."
+    And once saved it says "Outside the budget: longer than 320 ms. It is saved and marked as outside the budget. It changes no check."
     And picking a private entry says "No public budget label; counted as outside the budget."
 
   @ac2 @e2e

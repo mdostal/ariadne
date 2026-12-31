@@ -1,7 +1,7 @@
 /* The motion offer page (story motion-offer-page; design brief §3, §4, §7). Page-local .mo-* classes over the house
    classes (.fact-tile, .notice, .panel, .cards, .card, .badge, .tag, .btn, .row, .chip). Existing tokens only, no
    colour literals, and no motion of its own: the chrome moves only through ui/app/motion.css (the .btn sweep and
-   Save's hop, the one linked .thumb per kind, the jump list's .row thread). The demos move inside their sandboxed
+   Save's hop, the jump list's .row thread; "Your site" is a plain link, not a .thumb). The demos move inside their sandboxed
    frames, whose documents come from the demo host outside ui/. Phones: the house 720 px rule. */
 
 .mo-eyebrow { margin: 0; }
@@ -50,11 +50,31 @@
 .mo-sub { margin: var(--space-2) 0 0; font-size: var(--text-base); font-weight: var(--font-weight-semibold); }
 .mo-sub .count { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--font-weight-regular); color: var(--steel-text); }
 
-.mo-kind-head { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
-.mo-kind-head:not(:has(.mo-kind-shot)) { grid-template-columns: minmax(0, 1fr); }
-.mo-kind-shot { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+/* The kind's body: "Your site" (once per kind, design critique D1), the summary and the option lists. Up to 1100 px
+   the figure sits at the top of the kind beside the summary (one column on phones) and the lists run full width under
+   them (.mo-kind-list is display: contents). From 1101 px the figure is a sticky aside beside the lists. */
+.mo-kind-body { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: var(--space-3) var(--space-4); align-items: start; min-width: 0; }
+.mo-kind-body:not(:has(.mo-site)) { grid-template-columns: minmax(0, 1fr); }
+.mo-kind-list { display: contents; }
+.mo-kind-list > :not(.mo-summary) { grid-column: 1 / -1; }
+.mo-kind-list > .mo-sub { margin: 0; }
+
+.mo-site { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; margin: 0; }
+.mo-site-title { margin: 0; }
+/* A fixed box (the space is held before the lazy image arrives); the whole full-page screenshot fits inside it. */
+.mo-site-link { display: block; height: 16rem; border: 1px solid var(--hair); background: var(--paper); }
+.mo-site-img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center top; }
 .mo-shot-cap { margin: 0; font-size: var(--text-sm); color: var(--ink-soft); overflow-wrap: anywhere; }
-.mo-shot-cap .eyebrow { display: block; }
+.mo-pointer { margin: 0; font-size: var(--text-sm); color: var(--ink-soft); }
+
+@media (min-width: 1101px) {
+  .mo-kind-body:has(.mo-site) { grid-template-columns: minmax(0, 1fr) 13rem; }
+  .mo-kind-body:has(.mo-site) .mo-kind-list { display: flex; flex-direction: column; gap: var(--space-3); grid-column: 1; grid-row: 1; min-width: 0; }
+  .mo-kind-body:has(.mo-site) .mo-kind-list > .mo-sub { margin-top: var(--space-2); }
+  .mo-kind-body:has(.mo-site) .mo-cards { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); }
+  .mo-site { grid-column: 2; grid-row: 1; position: sticky; top: 4.75rem; }
+  .mo-site-link { height: clamp(12rem, calc(100vh - 14rem), 36rem); }
+}
 
 .mo-summary {
   display: flex;
@@ -84,9 +104,12 @@
 
 .mo-fig { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 /* The caption row is as tall as the case chip (.tag) from the first paint, so the frame does not drop when the chip lands. */
-.mo-figcap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-block-size: 1.375rem; margin: 0; }
+.mo-figcap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
+/* Only under reduced motion, the one mode where the chip lands. */
+.mo-figcap[data-reserve] { min-block-size: 1.375rem; }
 .mo-case { text-transform: none; letter-spacing: 0; }
-/* The demo slot: a fixed 312 px (a 256 px stage and a 56 px Play row) at full card width, never scaled. */
+/* The demo slot: a fixed 312 px at full card width, never scaled. With Play: a 256 px stage and a 56 px Play row;
+   without it the stage fills the slot (the demo host's frame.css), so no empty band shows under it. */
 .mo-demo { position: relative; height: 19.5rem; border: 1px solid var(--field-border); background: var(--paper); overflow: hidden; }
 .mo-frame { position: absolute; inset: 0; z-index: var(--z-raised); display: block; width: 100%; height: 100%; border: 0; background: transparent; }
 .mo-demo-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: var(--space-4); text-align: center; color: var(--steel-text); font-size: var(--text-sm); }
@@ -94,9 +117,6 @@
 .mo-demo-none p { margin: 0; padding: var(--space-4); text-align: center; color: var(--steel-text); font-size: var(--text-sm); }
 .mo-reduced { margin: 0; padding-left: var(--space-2); border-left: 3px solid var(--brass); font-size: var(--text-sm); color: var(--ink-soft); }
 .mo-reduced strong { color: var(--ink); }
-
-.mo-pic { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; }
-.mo-crop { display: block; width: 100%; height: 6rem; object-fit: cover; object-position: top; border: 1px solid var(--hair); background: var(--paper); }
 
 .mo-second { padding: var(--space-2) var(--space-3); border: 1px solid var(--hair); background: var(--paper); font-size: var(--text-sm); }
 .mo-spec { margin: 0; color: var(--steel-text); font-size: var(--text-xs); }
@@ -143,8 +163,9 @@
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
 }
-.mo-pick[aria-pressed="true"] { border: 2px solid var(--ink); }
-.mo-pick[aria-pressed="true"] svg { color: var(--ok-text); }
+/* Pressed: the chosen rating chip's ink fill, so the state reads at the button itself (design critique D6). */
+.mo-pick[aria-pressed="true"] { border: 2px solid var(--ink); background: var(--ink); color: var(--paper-raised); }
+.mo-pick[aria-pressed="true"] svg { color: currentColor; }
 .mo-pick[aria-invalid="true"] { border: 2px solid var(--crit); }
 
 .mo-kind-foot { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -184,7 +205,7 @@
   .mo-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .mo-aside { position: static; max-height: none; overflow: visible; }
   .mo-toggle { order: -1; }
-  .mo-kind-head { grid-template-columns: minmax(0, 1fr); }
+  .mo-kind-body { grid-template-columns: minmax(0, 1fr); }
   .mo-cards { grid-template-columns: minmax(0, 1fr); }
   .mo-controls { flex-direction: column; align-items: stretch; }
   .mo-controls .mo-pick { width: 100%; }

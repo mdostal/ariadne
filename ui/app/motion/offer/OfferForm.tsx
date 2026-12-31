@@ -1,7 +1,7 @@
 "use client";
 // The motion offer page's client half (story motion-offer-page; design brief §3, §5, §8): the kinds jump list and the
-// "Show demos without motion" toggle, one section per offered kind (the linked screenshot, the live pick summary, the
-// option and private cards with their demo frames, ratings and Pick toggles, the note and the default), "Not offered
+// "Show demos without motion" toggle, one section per offered kind (the "Your site" screenshot, once per kind, the live
+// pick summary, the option and private cards with their demo frames, ratings and Pick toggles, the note and the default), "Not offered
 // here", and the one Save region (sticky on phones). Save posts the Q7 body to /api/motion/picks (CONTRACT "Save");
 // the server sets the date and the budget labels. Nothing here builds markup from a string: every value from Q7, Q8 or
 // the catalogue is a React text node or an attribute React sets.
@@ -17,7 +17,6 @@ import type { OfferDemo, OfferPageData, OfferPageKind, OfferPageOption, OfferPag
 import { easingShown, panelShown, PICK_ROLES, ruleWords, specRest, whyOffered, type PickRole } from "@/lib/motion-offer-words";
 import { CopyButton } from "@/app/components/ExportBar";
 import { Icon } from "@/app/components/Icon";
-import { ScreenshotThumb } from "@/app/components/ScreenshotThumb";
 
 const NOTE_MAX = 300;
 /** How long a loaded frame may take to post its first message before the slot says it did not load. */
@@ -404,12 +403,60 @@ function TouchLine({ hasHover, frame }: { hasHover: boolean; frame: FrameStatus 
   );
 }
 
-function Picture({ kind }: { kind: OfferPageKind }) {
+/** A card's pointer to the kind's one "Your site" figure: plain text, not focusable (design critique D1). */
+function SitePointer({ kind }: { kind: OfferPageKind }) {
   if (!kind.shot) return null;
   return (
-    <figure className="mo-pic">
-      <figcaption className="eyebrow">On this site (picture only)</figcaption>
-      <img className="mo-crop" src={kind.shot.src} alt="" loading="lazy" data-crop />
+    <p className="mo-pointer" data-site-pointer>
+      Compare it with “Your site”, the screenshot shown with this kind&apos;s options.
+    </p>
+  );
+}
+
+/**
+ * "Your site": the kind's sample state, its whole full-page screenshot scaled to fit (never cropped to the top), once
+ * per kind (design critique D1). Beside the option list on wide screens, where it stays in view within the kind
+ * (sticky), and at the top of the kind on narrower ones. The image links to the full-size screenshot (a new tab, so
+ * unsaved picks stay); the caption links to the state page. Lazy; a fixed box reserves its space, so nothing moves
+ * when it lands. A broken image says so instead, as ScreenshotThumb does. Plain links: no .thumb, so no motion.
+ */
+function SiteShot({ kind }: { kind: OfferPageKind }) {
+  const shot = kind.shot;
+  const [broken, setBroken] = useState(false);
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    // An error before hydration fires no React event: a complete image with no pixels is a broken one.
+    const img = image.current;
+    if (img && img.complete && img.naturalWidth === 0) setBroken(true);
+  }, []);
+  if (!shot) return null;
+  return (
+    <figure className="mo-site" data-kind-shot>
+      <p className="eyebrow mo-site-title">Your site</p>
+      {broken ? (
+        <p className="thumb-missing" data-thumb-missing>
+          No screenshot for this state.
+        </p>
+      ) : (
+        <a className="mo-site-link" href={shot.src} target="_blank" rel="noreferrer" data-site-link>
+          <img
+            ref={image}
+            className="mo-site-img"
+            src={shot.src}
+            alt={`Your site's whole page ${shot.path}, where ${shot.role} “${shot.name}” was seen`}
+            loading="lazy"
+            onError={() => setBroken(true)}
+            data-site-img
+          />
+          <span className="sr-only"> (full size, opens in a new tab)</span>
+        </a>
+      )}
+      <figcaption className="mo-shot-cap">
+        <span>{`${shot.role} “${shot.name}” on ${shot.path} · first of ${shot.samples} ${shot.samples === 1 ? "sample" : "samples"}`}</span>{" "}
+        <a href={shot.href} data-site-state>
+          Open the state<span className="sr-only">{` where ${kind.name} was seen`}</span>
+        </a>
+      </figcaption>
     </figure>
   );
 }
@@ -434,7 +481,8 @@ function DemoFigure({ id, name, demo, none, p, setFrame, chip }: {
 }) {
   return (
     <div className="mo-fig">
-      <p className="eyebrow mo-figcap">
+      {/* The row reserves the case chip's height only under reduced motion, the one mode where the chip lands. */}
+      <p className="eyebrow mo-figcap" data-reserve={p.reduce ? "" : undefined}>
         Demo
         {chip && (
           <span className="tag mo-case" data-case>
@@ -484,7 +532,7 @@ function OptionCard({ o, rank, ...p }: CardProps & { o: OfferPageOption; rank: n
           {o.reducedMotion && <> {o.reducedMotion}</>}
         </p>
       )}
-      <Picture kind={p.kind} />
+      <SitePointer kind={p.kind} />
       <div className="mo-second">
         <p className="mo-spec mono" data-spec>
           {o.spec.durationMs} ms · {easing.shown}
@@ -531,7 +579,7 @@ function PrivateCard({ e, ...p }: CardProps & { e: OfferPagePrivate }) {
           <strong>{rc ? REST_COPY : HOLD_COPY}</strong>
         </p>
       )}
-      <Picture kind={p.kind} />
+      <SitePointer kind={p.kind} />
       <div className="mo-controls">
         <Rating kind={p.kind.kind} option={e.id} name={name} value={p.rating} onChange={p.onRate} error={err?.which === "rating" ? err.text : null} />
         <PickToggle id={`pick-${p.kind.kind}-${e.id}`} name={name} pressed={p.picked} describedBy={budgetId} onPress={p.onPick} error={err?.which === "pick" ? err.text : null} />
@@ -853,84 +901,79 @@ export function OfferForm({ data }: { data: OfferPageData }) {
                 </p>
               ) : (
                 <>
-                  <div className="mo-kind-head">
-                    {k.shot && (
-                      <div className="mo-kind-shot" data-kind-shot>
-                        <ScreenshotThumb src={k.shot.src} href={k.shot.href} alt={`This site's ${k.name}, on the state it was seen on`} foldWidth={data.fold.width} foldHeight={data.fold.height} />
-                        <p className="mo-shot-cap">
-                          <span className="eyebrow">On this site · opens the state</span>{" "}
-                          <span>{`${k.shot.role} “${k.shot.name}” on ${k.shot.path} · first of ${k.shot.samples} ${k.shot.samples === 1 ? "sample" : "samples"}`}</span>
+                  {/* "Your site" once per kind, then the summary and the option lists (offer.css places them). */}
+                  <div className="mo-kind-body">
+                    <SiteShot kind={k} />
+                    <div className="mo-kind-list">
+                      <div className="mo-summary" data-summary={k.kind}>
+                        <p aria-live="polite" className="mo-summary-text">
+                          {p ? (
+                            <>
+                              <span className="eyebrow">Picked</span> <strong>{optionName(k, p)}</strong>
+                              {` · ${outside === "fits" ? "fits the budget" : "outside the budget"}`}
+                              {p.source === "public" && state.defaults[k.kind] ? " · your default" : ""}
+                              {` · ${isSaved ? "saved" : "not saved"}`}
+                              {isSaved && w ? ` · picked as ${w.pickedBy}${w.date ? ` on ${w.date}` : ""}` : ""}
+                            </>
+                          ) : (
+                            "No pick yet"
+                          )}
                         </p>
-                      </div>
-                    )}
-                    <div className="mo-summary" data-summary={k.kind}>
-                      <p aria-live="polite" className="mo-summary-text">
-                        {p ? (
-                          <>
-                            <span className="eyebrow">Picked</span> <strong>{optionName(k, p)}</strong>
-                            {` · ${outside === "fits" ? "fits the budget" : "outside the budget"}`}
-                            {p.source === "public" && state.defaults[k.kind] ? " · your default" : ""}
-                            {` · ${isSaved ? "saved" : "not saved"}`}
-                            {isSaved && w ? ` · picked as ${w.pickedBy}${w.date ? ` on ${w.date}` : ""}` : ""}
-                          </>
-                        ) : (
-                          "No pick yet"
+                        {outside === "outside" && pickedOption && (
+                          <p className="mo-outside-line" data-outside>
+                            <Icon name="alert-triangle" />
+                            {`Outside the budget: ${ruleWords(pickedOption.budget.trips)}. ${isSaved ? "It is saved and marked as outside the budget." : "When you save it, it is marked as outside the budget."} It changes no check.`}
+                          </p>
                         )}
-                      </p>
-                      {outside === "outside" && pickedOption && (
-                        <p className="mo-outside-line" data-outside>
-                          <Icon name="alert-triangle" />
-                          {`Outside the budget: ${ruleWords(pickedOption.budget.trips)}. It is saved and marked as outside the budget. It changes no check.`}
-                        </p>
-                      )}
-                      {outside === "private" && (
-                        <p className="mo-outside-line" data-outside>
-                          <Icon name="alert-triangle" />
-                          No public budget label; counted as outside the budget.
-                        </p>
-                      )}
-                      <div className="mo-summary-actions">
-                        <a href={`#foot-${k.kind}`} className="mo-next">
-                          Note and default ↓
-                        </a>
-                        <button
-                          type="button"
-                          className="btn mo-clear"
-                          aria-disabled={p === null ? true : undefined}
-                          onClick={() => {
-                            if (p !== null) clearPick(k.kind);
-                          }}
-                          data-clear-pick
-                        >
-                          Clear pick<span className="sr-only"> for {k.name}</span>
-                        </button>
+                        {outside === "private" && (
+                          <p className="mo-outside-line" data-outside>
+                            <Icon name="alert-triangle" />
+                            No public budget label; counted as outside the budget.
+                          </p>
+                        )}
+                        <div className="mo-summary-actions">
+                          <a href={`#foot-${k.kind}`} className="mo-next">
+                            Note and default ↓
+                          </a>
+                          <button
+                            type="button"
+                            className="btn mo-clear"
+                            aria-disabled={p === null ? true : undefined}
+                            onClick={() => {
+                              if (p !== null) clearPick(k.kind);
+                            }}
+                            data-clear-pick
+                          >
+                            Clear pick<span className="sr-only"> for {k.name}</span>
+                          </button>
+                        </div>
                       </div>
+                      {k.options.length > 0 && (
+                        <>
+                          <h3 className="mo-sub">
+                            Options <span className="count">ranked: your house defaults, picks elsewhere, panel, liveliness</span>
+                          </h3>
+                          <ul className="cards cards-2 mo-cards">
+                            {k.options.map((o, i) => (
+                              <OptionCard key={o.id} o={o} rank={i + 1} {...cardProps(o.id, "public")} />
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                      {k.private.length > 0 && (
+                        <>
+                          <h3 className="mo-sub">
+                            Private <span className="count">{k.private.length} {k.private.length === 1 ? "entry" : "entries"} · they never count toward the options</span>
+                          </h3>
+                          <ul className="cards cards-2 mo-cards">
+                            {k.private.map((e) => (
+                              <PrivateCard key={e.id} e={e} {...cardProps(e.id, "private")} />
+                            ))}
+                          </ul>
+                        </>
+                      )}
                     </div>
                   </div>
-                  {k.options.length > 0 && (
-                    <>
-                      <h3 className="mo-sub">
-                        Options <span className="count">ranked: your house defaults, picks elsewhere, panel, liveliness</span>
-                      </h3>
-                      <ul className="cards cards-2 mo-cards">
-                        {k.options.map((o, i) => (
-                          <OptionCard key={o.id} o={o} rank={i + 1} {...cardProps(o.id, "public")} />
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                  {k.private.length > 0 && (
-                    <>
-                      <h3 className="mo-sub">
-                        Private <span className="count">{k.private.length} {k.private.length === 1 ? "entry" : "entries"} · they never count toward the options</span>
-                      </h3>
-                      <ul className="cards cards-2 mo-cards">
-                        {k.private.map((e) => (
-                          <PrivateCard key={e.id} e={e} {...cardProps(e.id, "private")} />
-                        ))}
-                      </ul>
-                    </>
-                  )}
                   <div className="panel mo-kind-foot" id={`foot-${k.kind}`}>
                     <label className="eyebrow mo-note-label" htmlFor={`note-${k.kind}`}>
                       Note on your pick (optional)<span className="sr-only"> for {k.name}</span>

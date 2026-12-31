@@ -63,11 +63,13 @@ function measuredText(m: OfferPageData["measured"]): string {
   return `Yes: ${m.statesMeasured} of ${m.statesTotal} states, ${m.probes} ${m.probes === 1 ? "probe" : "probes"}`;
 }
 
+// A plain sentence per status (brand voice; brief §5 "never a path or stderr"). Q8's private.reason is the CLI's
+// own message (a path, a full commit hash, a how-to), so it is never shown here; `ariadne motion offer` prints it.
 function privateText(p: OfferPageData["private"]): string {
   const pinned = p.pinned === false ? " · checkout not pinned" : "";
   if (p.status === "merged") return `Merged: ${p.entries} named, ${p.spotted} spotted here${pinned}`;
-  const word = p.status === "skipped" ? "Skipped" : "Failed";
-  return `${p.reason ? `${word}: ${p.reason}` : word}${pinned}`;
+  if (p.status === "skipped") return `Skipped: no private checkout on this machine${pinned}`;
+  return `Failed: the private checkout could not be read${pinned}`;
 }
 
 function Facts({ v }: { v: OfferPageData }) {

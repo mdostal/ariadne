@@ -197,10 +197,10 @@ test("AC1: history is shown as labels and advice, with roles and never names", a
   for (const l of labels.filter((x) => x.startsWith("Picked elsewhere: "))) expect(l.split(" · ").pop(), l).toMatch(/^(owner|client|user|team)$/);
 });
 
-/** A 1 x 1 PNG: the fixture states have no screenshot, so the house thumb would show "No screenshot for this state". */
+/** A 1 x 1 PNG: the fixture states have no screenshot, so "Your site" would show "No screenshot for this state". */
 const PNG_1X1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 
-test("AC1: each kind shows the site's screenshot through the screenshot route; option cards hold a plain picture and no link", async ({ page }) => {
+test("AC1: each kind shows the site's screenshot once, through the screenshot route; option cards point to it and hold no picture or link", async ({ page }) => {
   const dir = path.join(E2E_RUNS, MO_MAIN);
   const graphFile = path.join(dir, "graph.json");
   const graphText = fs.readFileSync(graphFile, "utf8");
@@ -223,16 +223,28 @@ async function shotChecks(page: Page): Promise<void> {
   for (const k of ["solid-buttons", "rows-lists"]) {
     const shot = kind(page, k).locator("[data-kind-shot]");
     await expect(shot).toHaveCount(1);
-    const link = shot.locator("a.thumb");
-    await expect(link).toHaveAttribute("href", `/snapshots/${MO_MAIN}/states/${MO_STATE}`);
-    await expect(link.locator("img")).toHaveAttribute("src", `/api/screenshot/${MO_MAIN}/${MO_STATE}`);
+    await expect(shot.locator(".mo-site-title")).toHaveText("Your site");
+    // The image links to the whole screenshot (a new tab), is lazy, and is never cropped: object-fit contain.
+    const link = shot.locator("a[data-site-link]");
+    await expect(link).toHaveAttribute("href", `/api/screenshot/${MO_MAIN}/${MO_STATE}`);
+    await expect(link).toHaveAttribute("target", "_blank");
+    const img = link.locator("img[data-site-img]");
+    await expect(img).toHaveAttribute("src", `/api/screenshot/${MO_MAIN}/${MO_STATE}`);
+    await expect(img).toHaveAttribute("loading", "lazy");
+    await expect(img).toHaveAttribute("alt", /^Your site's whole page \/, where button “Open” was seen$/);
+    expect(await img.evaluate((el) => getComputedStyle(el).objectFit)).toBe("contain");
+    // No .thumb here: the figure has no motion.
+    await expect(shot.locator(".thumb")).toHaveCount(0);
+    await expect(shot.locator("a[data-site-state]")).toHaveAttribute("href", `/snapshots/${MO_MAIN}/states/${MO_STATE}`);
     await expect(shot.locator(".mo-shot-cap")).toContainText("button “Open” on /");
+    // Once per kind: no screenshot inside any card, only a text pointer to the figure.
+    await expect(kind(page, k).locator("img[src^='/api/screenshot/']")).toHaveCount(1);
     const cards = kind(page, k).locator("li[data-option], li[data-private]");
     for (let i = 0; i < (await cards.count()); i++) {
       const c = cards.nth(i);
-      await expect(c.locator("img[data-crop]")).toHaveAttribute("src", `/api/screenshot/${MO_MAIN}/${MO_STATE}`);
+      await expect(c.locator("img")).toHaveCount(0);
       await expect(c.locator("a[href]")).toHaveCount(0);
-      expect(await c.locator("img[data-crop]").evaluate((el) => el.closest("a") === null)).toBe(true);
+      await expect(c.locator("[data-site-pointer]")).toHaveText("Compare it with “Your site”, the screenshot shown with this kind's options.");
     }
   }
 }
@@ -368,7 +380,7 @@ test("AC1 @edge @security: a sample state that is not a state id builds no scree
   });
   await open(page, EDGE_OFFERS.badState);
   const sec = kind(page, "solid-buttons");
-  await expect(sec.locator("[data-kind-shot], img[data-crop]")).toHaveCount(0);
+  await expect(sec.locator("[data-kind-shot], [data-site-pointer]")).toHaveCount(0);
   await expect(sec.locator("li[data-option]")).toHaveCount(2);
   await expect(sec.locator("[data-pick]")).toHaveCount(2);
   // The other kind's sample is a state id: its screenshot is asked for through the route, and it is the only kind that is.
@@ -401,7 +413,8 @@ test("AC1: the fact tiles read a measured offer, a skipped private merge and an 
     for (const k of o.kinds) k.private = [];
   });
   await open(page, EDGE_OFFERS.skipped);
-  await expect(fact(page, "Private entries")).toHaveText("Skipped: no checkout on this machine");
+  // D4: a plain sentence; the CLI's own reason (paths, a full commit hash, a how-to) is never shown.
+  await expect(fact(page, "Private entries")).toHaveText("Skipped: no private checkout on this machine");
 
   snapshotFromMain(EDGE_OFFERS.unpinned, (o) => {
     o.private.pinned = false;
@@ -412,7 +425,7 @@ test("AC1: the fact tiles read a measured offer, a skipped private merge and an 
   await expect(page.locator(`li[data-private="${MO_PRIVATE_ID}"] .card-title`)).toHaveText(MO_PRIVATE_ID);
 });
 
-test("AC1 @security: a kind name, private.reason and the target holding markup are shown as text", async ({ page }) => {
+test("AC1 @security: a kind name and the target holding markup are shown as text; private.reason is never shown", async ({ page }) => {
   const shown = `Hostile ${HTML_PAYLOAD}`;
   snapshotFromMain(EDGE_OFFERS.hostile, (o) => {
     o.target = shown;
@@ -424,7 +437,7 @@ test("AC1 @security: a kind name, private.reason and the target holding markup a
   await open(page, EDGE_OFFERS.hostile);
   await expect(fact(page, "Target")).toHaveText(shown);
   await expect(kind(page, "solid-buttons").locator("h2")).toContainText(shown);
-  await expect(fact(page, "Private entries")).toHaveText(`Skipped: ${shown}`);
+  await expect(fact(page, "Private entries")).toHaveText("Skipped: no private checkout on this machine");
   await expectNoXss(page, { shown: [HTML_PAYLOAD] });
   expect(await page.locator("img[src='x']").count()).toBe(0);
 });
@@ -692,6 +705,16 @@ test.describe("on a 1440 px desktop", () => {
       const t = await card(page, id).locator("iframe").evaluate((el) => [getComputedStyle(el).transform, getComputedStyle(el).zoom]);
       expect(t[0], id).toBe("none");
       expect(t[1], id).toBe("1");
+      // D8: without a Play row the stage fills the frame, so no empty band shows under it.
+      await expect(card(page, id).locator("[data-demo-status]"), id).toHaveAttribute("data-demo-status", "ready", { timeout: 20_000 });
+      const demo = page.frames().find((f) => f.url().includes(`/embed/${id}`));
+      expect(demo, `${id}'s frame`).toBeTruthy();
+      const [stage, height, play] = await demo!.evaluate(() => [
+        document.querySelector(".cat-stage")?.getBoundingClientRect().height ?? 0,
+        window.innerHeight,
+        document.querySelector(".cat-controls :not([hidden])") !== null,
+      ] as const);
+      if (!play) expect(Math.abs(stage - height), `${id}: the stage fills the frame`).toBeLessThanOrEqual(1);
     }
   });
 });

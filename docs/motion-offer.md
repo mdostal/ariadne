@@ -126,7 +126,9 @@ kind. It lists them under that kind, only when that kind is offered:
 - Without the checkout, `private.status` is `skipped` with a reason. The offer prints "private
   motion-transitions entries not offered: <reason>" and offers public options only. A checkout whose motion
   package fails to load gives `failed`. Neither is a failure of the command. Reasons never name a home path:
-  not ARIADNE_HOME, not `$HOME`, not the checkout folder.
+  not ARIADNE_HOME, not `$HOME`, not the checkout folder. The offer page never shows the reason: its Private
+  entries tile says "Skipped: no private checkout on this machine" or "Failed: the private checkout could not be
+  read", and the command prints the reason.
 
 ## Q8: motion-offer.json
 

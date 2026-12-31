@@ -175,6 +175,22 @@ test("preselection comes only from the user's own house defaults; a pick elsewhe
   await expect(pick(page, "solid-buttons", "kit-press")).toHaveAttribute("aria-pressed", "false");
   await expect(pick(page, "solid-buttons", "kit-press")).toHaveText(`Pick ${kitPressName}`);
   await expect(card(page, "kit-bounce").locator("[data-badge-picked]")).toHaveText("Picked, not saved");
+  // D3: an unsaved out-of-budget pick never says it is saved.
+  const outside = kind(page, "solid-buttons").locator("[data-outside]");
+  await expect(outside).toContainText("When you save it, it is marked as outside the budget. It changes no check.");
+  await expect(outside).not.toContainText("It is saved");
+  // D6: the pressed Pick takes the chosen chip's ink fill at the button itself; an unpressed one does not.
+  const fill = (id: string) =>
+    pick(page, "solid-buttons", id).evaluate((el) => {
+      const probe = document.createElement("div");
+      probe.style.backgroundColor = "var(--ink)";
+      document.body.append(probe);
+      const ink = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return getComputedStyle(el).backgroundColor === ink;
+    });
+  expect(await fill("kit-bounce")).toBe(true);
+  expect(await fill("kit-press")).toBe(false);
   await open(page);
   await expect(pick(page, "solid-buttons", "kit-bounce")).toHaveAttribute("aria-pressed", "false");
   for (const id of ["new-rows-undo-strip", "new-rows-hover-edge"]) await expect(pick(page, "rows-lists", id)).toHaveAttribute("aria-pressed", "false");
@@ -195,7 +211,7 @@ test("saved picks win over house defaults and show who picked them", async ({ pa
   await expect(page.locator("#rate-solid-buttons-kit-bounce-4")).toBeChecked();
   await expect(page.locator("#picked-by")).toHaveValue("client");
   await expect(kind(page, "solid-buttons").locator("[data-summary]")).toContainText("outside the budget · saved · picked as client on 2026-12-30");
-  await expect(kind(page, "solid-buttons").locator("[data-outside]")).toContainText("It changes no check.");
+  await expect(kind(page, "solid-buttons").locator("[data-outside]")).toContainText("It is saved and marked as outside the budget. It changes no check.");
   await expect(page.locator('[data-jump="solid-buttons"] [data-jump-state]')).toHaveText("picked");
 });
 

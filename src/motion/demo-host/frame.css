@@ -14,3 +14,6 @@ main, .cat-kind, .cat-grid { display: block !important; max-width: none !importa
 .cat-stage { border-radius: 0 !important; }
 .cat-controls { padding: 0 0.75rem 0.75rem; }
 .cat-controls:not(:has(:not([hidden]))) { display: none; }
+/* No Play row (no control shown): the stage fills the frame, so no empty band shows under it in the offer page's
+   312 px slot and the cards stay aligned (brief §0.1 and §3; design critique D8). 100vh is the frame's own height. */
+.cat-option:not(:has(> .cat-controls :not([hidden]))) > .cat-stage { box-sizing: border-box; block-size: 100vh; }
