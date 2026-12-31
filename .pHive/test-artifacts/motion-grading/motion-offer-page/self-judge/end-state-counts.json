@@ -1,0 +1,53 @@
+{
+  "catalogue": {
+    "commit": "f394dc9760dd8b1c6d5a2bbcb40905fbf4a4b76d",
+    "options": 179
+  },
+  "checked": "2026-12-31, Playwright Chromium, each option's embed view (/public/<commit>/embed/<id>?motion=reduce) in a sandbox=\"allow-scripts\" frame on another loopback origin, context reducedMotion reduce; endState is the frame's first ariadne-demo message",
+  "reduced_motion": {
+    "forced": 57,
+    "rest": 4,
+    "played": 118
+  },
+  "rest_ids": [
+    "ha-new-outline-squish",
+    "kit-navigation-line",
+    "kit-press",
+    "kit-title-morph"
+  ],
+  "animations_running_after_report": {
+    "reduce": [],
+    "full": []
+  },
+  "without_reduced_motion": {
+    "moving": 179
+  },
+  "console_notes": [
+    "Blocked autofocusing on a <button> element in a cross-origin subframe.",
+    "Blocked form submission to '' because the form's frame is sandboxed and the 'allow-forms' permission is not set."
+  ],
+  "script": "/pantheon/scratch/ariadne/motion-intake-1228/offer-page/dev/end-states.mts",
+  "offscreenCheck": {
+    "date": "2026-12-31",
+    "note": "every frame below the fold, never scrolled in, reduced motion, public files cached (private, max-age=86400, immutable), frames() races 2 rAF with 100 ms",
+    "frames60": {
+      "posted": 60,
+      "ms": 116,
+      "counts": {
+        "played": 49,
+        "forced": 9,
+        "rest": 2
+      }
+    },
+    "frames179": {
+      "posted": 179,
+      "ms": 688,
+      "counts": {
+        "played": 118,
+        "forced": 57,
+        "rest": 4
+      }
+    },
+    "before": "no-store: 179 frames, 118 never posted (net::ERR_INSUFFICIENT_RESOURCES)"
+  }
+}

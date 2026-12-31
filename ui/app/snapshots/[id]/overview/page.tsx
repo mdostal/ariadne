@@ -42,6 +42,7 @@ import { SnapshotTabs } from "@/app/components/SnapshotTabs";
 import { ReturnFocus } from "@/app/components/ReturnFocus";
 import { MeasureButton } from "@/app/components/MeasureButton";
 import { activeMeasureJobFor } from "@/lib/measure";
+import { hasMotionOffer } from "@/lib/motion-offer";
 
 export const dynamic = "force-dynamic";
 // The page's own title (polish-non-motion): the view and the ids it shows, checked, never the query string;
@@ -599,6 +600,12 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
         {scored?.stale && <StaleBadge reason={scored.stale} remeasure />}
       </div>
       <SnapshotTabs id={id} here="overview" statesQuery={queryOf(view, { perViewport: false })} overviewQuery={queryOf(view)} />
+      {/* motion-offer-page: a small way to the snapshot's motion offer, only when `ariadne motion offer` wrote one. */}
+      {hasMotionOffer(id) && (
+        <p className="muted" data-motion-offer-link>
+          <a href={`/motion/offer/${encodeURIComponent(id)}`}>Motion offer</a> <span className="tag">Beta</span>
+        </p>
+      )}
 
       {/* integration-fixes-6 (mobile addendum 1.6 and 1.7): the identity line, the member tabs and the Curves
           form sit in View options, closed on a phone; at 721 px and wider they lay out inline in the bar, as

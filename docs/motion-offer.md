@@ -129,7 +129,9 @@ that kind is offered:
 - Without the checkout, `private.status` is `skipped` with a reason. The offer prints "private
   motion-transitions entries not offered: <reason>" and offers public options only. A checkout whose motion
   package fails to load gives `failed`. Neither is a failure of the command. Reasons never name a home path:
-  not ARIADNE_HOME, not `$HOME`, not the checkout folder.
+  not ARIADNE_HOME, not `$HOME`, not the checkout folder. The offer page never shows the reason: its Private
+  entries tile says "Skipped: no private checkout on this machine" or "Failed: the private checkout could not be
+  read", and the command prints the reason.
 
 ## Q8: motion-offer.json
 
@@ -234,8 +236,8 @@ then there are no preferences (D22), and nothing writes a preferences file.
 
 ## house-defaults.yaml
 
-Your own file, `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml`. It is never in the repo, and the offer
-never writes it (the offer page will).
+Your own file, `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml`. It is never in the repo. The offer only
+reads it; the offer page writes it through `ariadne motion picks` (below).
 
 ```yaml
 schema: 1
@@ -257,10 +259,121 @@ defaults:
   (control and bidi characters among them) written as a `\u{...}` escape, so none reaches the terminal raw.
 - An absent file is no defaults. `motion-offer.json` records only `houseDefaults.present`, never the path.
 
+## The offer page (beta)
+
+`/motion/offer/<snapshot id>` in the review UI shows a snapshot's `motion-offer.json` one kind at a time. Each
+offered kind shows its options with a live demo; people rate options 1 to 5, pick at most one per kind, write a note
+per kind and may mark a public pick "my default". The panel's mean is shown as advice; only your house defaults are
+preselected (D22, D24).
+
+Each offered kind is a fold (a `<details>`; Enter or Space on its summary opens and closes it, with no animation).
+The summary names the kind, its option count, the current pick (or "No pick") and that pick's rating ("rated 4",
+"not rated"). On load the first kind is open, and so is any kind with a house default or a saved pick; the rest
+are closed. A closed kind loads no demo frame and no "Your site" screenshot: they load when it opens and are
+dropped when it closes. Picks, ratings, notes and defaults in a closed kind are kept, counted as unsaved and
+saved with the rest. The kinds list (and the Kinds sheet on phones) opens a closed kind before moving to it, and a
+refused field in a closed kind opens it and takes focus.
+
+### The demo host
+
+The demos never run in the review UI's own origin. `ui/instrumentation.ts` starts `src/motion/demo-host.ts` inside
+the UI server process: a second listener on `127.0.0.1` with an ephemeral port, published as
+`ARIADNE_MOTION_DEMO_ORIGIN`. The page frames `<origin>/public/<pin commit>/embed/<option id>` (add `?motion=reduce`
+for the end state, `&theme=light|dark` to fix the stage's theme) in an `<iframe sandbox="allow-scripts">`
+(`publicDemoSandbox`). A private entry's frame is `<origin>/private/embed/<entry id>#<entry id>` in an
+`<iframe sandbox="allow-scripts allow-same-origin">` (`privateDemoSandbox`, private frames only), shown only when
+`privateDemoAvailable()` is true; both come from `src/motion/demo-origin.ts`.
+
+- **The embed view** is the pinned `catalogue.html` with every other option card and every `autofocus` attribute
+  removed, its inline scripts byte for byte (their sha256 values are the CSP's script sources), its stylesheets
+  loaded in CORS mode, and `/host/frame.css` and `/host/frame.js` linked. Only the stage and its Play button show.
+- **frame.js** turns viewport autoplay off (the kit's `whenVisible` never fires) and keeps transitions off until the
+  demo has set up, follows the colour scheme, reports whether or not its frame is in view (two animation frames or
+  100 ms), and under reduced motion shows the end state: `played` (the option's
+  `play()` once, with `focus()` and `showModal()` neutralised while it runs), `forced` (every `:hover`, `:focus`,
+  `:focus-visible` and `:focus-within` rule copied onto `[data-mk-end]`, out of `(hover: hover)` and fine-pointer
+  wrappers, never from `(prefers-reduced-motion: no-preference)` blocks) or `rest`. It posts
+  `{ type: "ariadne-demo", id, endState: "played" | "forced" | "rest" | "moving", hasPlay }` to the page once.
+  At the pin: 118 options played, 57 forced, 4 rest (`kit-press`, `ha-new-outline-squish`, `kit-title-morph`,
+  `kit-navigation-line`).
+- **What it serves**, nothing else: the pinned commit's `motion-kit/catalogue/dist/` files and `LICENSE`, the embed
+  view, the two frame assets, and, only while the judge's dostal-tools checkout is present,
+  the package's demo page `packages/motion-transitions/demo/index.html` (`/private/embed/<entry id>`, the same page
+  for every entry; its own anchors pick the demo) and that package's `demo/` and `dist/` files, read in place and
+  never copied.
+- **Headers.** Public answers: `sandbox allow-scripts` (an opaque origin), `Access-Control-Allow-Origin: *` on the
+  pinned files, and those files cached (`private, max-age=86400, immutable`, fixed per commit, so every frame shares
+  the catalogue's scripts); the embed HTML and `/host/*` are `no-store`. Private answers: `sandbox allow-scripts
+  allow-same-origin` (the demo host's own origin, never the app's), `Cross-Origin-Resource-Policy: same-origin`,
+  `no-store`, and never `Access-Control-Allow-Origin`, so no other website can read private code from the loopback
+  port. Every answer has `frame-ancestors http://127.0.0.1:<app port> http://localhost:<app port>`: only the app's
+  own origin may frame the host (the app port is `PORT`; with none, `'none'` and a logged warning). Host and method
+  rules: [D8](decisions.md).
+- If the host cannot start, the app's `frame-src` stays `'none'` and the page says the demos are off.
+
+### Saving: `POST /api/motion/picks` and `ariadne motion picks`
+
+```json
+{ "run": "<snapshot id>", "pickedBy": "owner" | "client" | "user" | "team",
+  "picks":   [{ "kind": "<kind id>", "option": "<id>", "source": "public" | "private", "myDefault": false, "note": null }],
+  "ratings": [{ "kind": "<kind id>", "option": "<id>", "rating": 1 }] }
+```
+
+The route reads at most 256 KiB (413), checks the body's shape (`src/motion/picks-body.ts`; 400 with the field), and
+runs `ariadne motion picks --json -- <snapshot id>` with the body on stdin. The UI never writes a file (R15). The CLI:
+
+- reads at most 1 MiB of stdin and takes a snapshot id only, resolved under the runs root;
+- checks each pick and rating against the pinned catalogue and the run's `motion-offer.json`: a public pick is an
+  option offered for its kind, a private pick a private entry listed for its kind (and never a public option id);
+- fills the budget label from the catalogue (`publicPick`; a private pick is `outsideBudget: true, trips: []`). A
+  pick may carry `outsideBudget` and `trips`; they must then equal the label. The date is the CLI's own clock, local,
+  `YYYY-MM-DD`;
+- refuses, with nothing written: a `motion-picks.json` its reader refuses (malformed, another schema, a symbolic link,
+  over 1 MiB, a FIFO; route 409, field `motion-picks.json`), a `house-defaults.yaml` its reader refuses or that the
+  save would push past 256 KiB or 20000 nodes (409, field `house-defaults.yaml`, and for the size limits
+  `reason: "too-large"`), and "my default" on a private pick
+  (400, field `myDefault`). It also checks, before either file is written, that the snapshot's folder and (for "my
+  default") the house-defaults folder can be written (500 `internal`, nothing written). Every check for both files
+  comes before the first write;
+- writes `<run>/motion-picks.json` (`writeMotionPicks`) and then, for picks marked "my default",
+  `house-defaults.yaml` (`writeHouseDefaults`): the picked option first for its kind, the rest of that list and every
+  other kind kept, every key and id quoted, mode 0600 in a 0700 folder, read back with `readHouseDefaults` before it
+  replaces the file. Nothing else is written. There is no lock: each write is atomic and the last save wins;
+- **a partial save**: when `motion-picks.json` was written and the `house-defaults.yaml` write itself then fails (the
+  file changed or became unreadable after the check, its read-back differs, no space), the CLI answers
+  `{ ok: false, error: { code, message }, field: "house-defaults.yaml", written: ["motion-picks.json"] }`, code
+  `invalid-config` for a refused file and `internal` otherwise. The message says which file was written; it never says
+  "nothing written". `house-defaults.yaml` is left as it was;
+- prints one envelope, `{ ok: true, data: { written, date } }` or
+  `{ ok: false, error: { code, message }, field, list?, pick?, kind?, reason? }` (plus `written` for a partial save).
+  `field` is the leaf field (`note`, `option`, `myDefault`, `source`, `rating`, `kind`, `picks`, ...). A refusal that
+  concerns one pick or rating adds `list` (`"picks"` or `"ratings"`), `pick` (the index into the body's `picks[]` or
+  `ratings[]`) and `kind` (that entry's kind id), all three or none; a refusal of the whole body (`run`, `pickedBy`,
+  `body`) or of a file has none. `reason: "too-large"` comes only with `field: "house-defaults.yaml"`, when the save
+  would grow that file past 256 KiB or 20000 nodes (an existing file its reader refuses has no reason). The message
+  names the field, never stdin text, a note or a path. Exit 0, 1 on a refusal or a partial save, 2 on a usage error
+  (no `--json`, not exactly one id, stdin a terminal).
+
+The route (`picksAnswer` in `ui/lib/motion-picks.ts`) answers 200 `{ ok, data: { written, date } }`, 400, 404 (no
+snapshot, no offer, no catalogue), 409, 413 or 500, with `error.code` and `field` only, plus:
+
+- for a 400 that concerns one pick or rating, `list`, `pick` and `kind`, forwarded only when `pick` is an integer index
+  into that list of the body the route sent and `kind` is that entry's kind (else none of the three). The route's own
+  parse (before any spawn) answers the same three for the entry it refuses. Example, a bad note in the second pick:
+  `400 { "ok": false, "error": { "code": "invalid-config" }, "field": "note", "list": "picks", "pick": 1, "kind": "rows-lists" }`;
+- for a save that would grow `house-defaults.yaml` past its size limits,
+  `409 { "ok": false, "error": { "code": "invalid-config" }, "field": "house-defaults.yaml", "reason": "too-large" }`
+  (no other reason value is forwarded). The page says the file would grow past its size limit, so it was not changed.
+
+A partial save answers 409
+(`invalid-config`) or 500 (`internal`) with `field: "house-defaults.yaml"` and `written: ["motion-picks.json"]`, and
+only that exact shape is forwarded. The page then marks the picks saved and says, in fixed words, that the picks,
+ratings and notes were written to `motion-picks.json` but `house-defaults.yaml` was not, so the house defaults are
+unchanged; saving again tries both again. Every other failure says "Nothing was written", which is then true. The route
+is a write route under `ui/proxy.ts` like the others (Host, Origin, Sec-Fetch-Site, Content-Type).
+
 ## Not done yet
 
-- **The offer page** (story motion-offer-page): the review UI that shows the offer with its demos, writes
-  `motion-picks.json` and your `house-defaults.yaml`.
 - **Preferences** (story motion-human-preference, S6): a pick does not change a check until then.
 - **Loading progress detection.** `loading-progress` is "ask the person" for now. `State.stepMarkers.progressbar`
   (a visible `role="progressbar"` or `<progress>`) is the later detection candidate.

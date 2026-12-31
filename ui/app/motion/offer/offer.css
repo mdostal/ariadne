@@ -1,0 +1,271 @@
+/* The motion offer page (story motion-offer-page; design brief §3, §4, §7). Page-local .mo-* classes over the house
+   classes (.fact-tile, .notice, .panel, .cards, .card, .badge, .tag, .btn, .row, .chip). Existing tokens only, no
+   colour literals, and no motion of its own: the chrome moves only through ui/app/motion.css (the .btn sweep and
+   Save's hop, the jump list's .row thread; "Your site" is a plain link, not a .thumb). The demos move inside their sandboxed
+   frames, whose documents come from the demo host outside ui/. Phones: the house 720 px rule. */
+
+.mo-eyebrow { margin: 0; }
+
+/* ---------- header facts: a fixed 3 x 2 grid (2 columns on phones) ---------- */
+.mo-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 60rem; }
+.mo-facts .fact-tile { min-width: 0; }
+
+.mo-warn { border-left-color: var(--warn); }
+.mo-refused { border-left: 3px solid var(--crit); background: var(--crit-bg); color: var(--crit-text); }
+.mo-refused p, .mo-state p { margin: 0 0 var(--space-2); }
+.mo-how { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.mo-how code { overflow-wrap: anywhere; }
+
+/* ---------- two columns: the jump list (sticky, its own scroll) and the kinds ---------- */
+.mo-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.mo-aside {
+  position: sticky;
+  top: 4.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: calc(100vh - 5.5rem);
+  overflow: auto;
+}
+.mo-toggle { order: 2; display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; }
+.mo-toggle .picker-note { margin: 0; }
+.mo-jump > summary { min-height: 2.75rem; display: flex; align-items: center; padding: 0 var(--space-4); cursor: pointer; font-weight: var(--font-weight-semibold); background: var(--paper-raised); border: 1px solid var(--hair); }
+.mo-jump-group { margin: var(--space-3) 0 var(--space-1); }
+.mo-jump-group:first-child { margin-top: 0; }
+.mo-jump-list .row { grid-template-columns: minmax(0, 1fr); min-height: 2.75rem; }
+@media (min-width: 721px) {
+  .mo-jump > summary { display: none; }
+}
+
+.mo-main { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+
+/* ---------- a kind ---------- */
+.mo-kind { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-4); border-top: 2px solid var(--ink); min-width: 0; }
+.mo-kind > .section-heading { margin: 0; flex-wrap: wrap; }
+
+/* The fold (orchestrator ruling 2026-12-31): each offered kind is a native <details>. The summary is a two-column
+   grid: the chevron, then the kind's heading over its pick and rating. Opening and closing is instant: no
+   transition or keyframes here (motion stays in ui/app/motion.css). A closed fold's body takes no box
+   (globals.css: details:not([open]) > :not(summary)). The focus ring is the house summary:focus-visible one. */
+.mo-fold { min-width: 0; }
+.mo-fold > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: 2.75rem;
+  cursor: pointer;
+  list-style: none;
+}
+.mo-fold > summary::-webkit-details-marker { display: none; }
+.mo-fold > summary > svg { grid-column: 1; grid-row: 1; }
+.mo-fold-summary > .section-heading { grid-column: 2; margin: 0; flex-wrap: wrap; }
+.mo-fold-state { grid-column: 2; font-size: var(--text-sm); color: var(--ink-soft); overflow-wrap: anywhere; }
+.mo-fold-body { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-3); min-width: 0; }
+.mo-why { margin: 0; color: var(--ink-soft); }
+.mo-why strong { color: var(--ink); }
+.mo-source { font-size: var(--text-sm); color: var(--ink-soft); }
+.mo-source > summary { display: inline-flex; align-items: center; min-height: 1.5rem; cursor: pointer; color: var(--link); }
+.mo-source ul { margin: var(--space-1) 0 0; padding-left: var(--space-6); }
+.mo-sub { margin: var(--space-2) 0 0; font-size: var(--text-base); font-weight: var(--font-weight-semibold); }
+.mo-sub .count { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--font-weight-regular); color: var(--steel-text); }
+
+/* The kind's body: "Your site" (once per kind, design critique D1), the summary and the option lists. Up to 1100 px
+   the figure sits at the top of the kind beside the summary (one column on phones) and the lists run full width under
+   them (.mo-kind-list is display: contents). From 1101 px the figure is a sticky aside beside the lists, as wide as
+   two cards still allow (up to 21rem), and its box follows the image (visual QA 2026-12-31T0757, finding 2). */
+.mo-kind-body { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: var(--space-3) var(--space-4); align-items: start; min-width: 0; }
+.mo-kind-body:not(:has(.mo-site)) { grid-template-columns: minmax(0, 1fr); }
+.mo-kind-list { display: contents; }
+.mo-kind-list > :not(.mo-summary) { grid-column: 1 / -1; }
+.mo-kind-list > .mo-sub { margin: 0; }
+
+.mo-site { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; margin: 0; }
+.mo-site-title { margin: 0; }
+/* A fixed box (the space is held before the lazy image arrives); the whole full-page screenshot fits inside it. */
+.mo-site-link { display: block; height: 16rem; border: 1px solid var(--hair); background: var(--paper); }
+.mo-site-img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center top; }
+.mo-shot-cap { margin: 0; font-size: var(--text-sm); color: var(--ink-soft); overflow-wrap: anywhere; }
+.mo-pointer { margin: 0; font-size: var(--text-sm); color: var(--ink-soft); }
+
+@media (min-width: 1101px) {
+  .mo-kind-body:has(.mo-site) { grid-template-columns: minmax(0, 1fr) minmax(13rem, 21rem); }
+  .mo-kind-body:has(.mo-site) .mo-kind-list { display: flex; flex-direction: column; gap: var(--space-3); grid-column: 1; grid-row: 1; min-width: 0; }
+  .mo-kind-body:has(.mo-site) .mo-kind-list > .mo-sub { margin-top: var(--space-2); }
+  .mo-kind-body:has(.mo-site) .mo-cards { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
+  .mo-site { grid-column: 2; grid-row: 1; position: sticky; top: 4.75rem; }
+  /* The box is the image at its own aspect ratio (the aside's width, or less for a tall page held to the screen's
+     height), so no empty band shows. The aside has its own column, so nothing else moves when the image lands. */
+  .mo-site-link { width: fit-content; max-width: 100%; height: auto; }
+  .mo-site-img { width: auto; max-width: 100%; height: auto; max-height: calc(100vh - 14rem); }
+}
+
+.mo-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--hair);
+  border-left: 3px solid var(--thread);
+  background: var(--paper-raised);
+  min-width: 0;
+}
+.mo-summary-text { margin: 0; overflow-wrap: anywhere; }
+.mo-outside-line { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0; padding: var(--space-2) var(--space-3); background: var(--warn-bg); color: var(--warn-text); font-size: var(--text-sm); }
+.mo-outside-line svg { flex: none; margin-top: 0.2rem; }
+.mo-summary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+
+/* ---------- option cards ---------- */
+.mo-option[data-picked] { background: var(--verdigris-soft); box-shadow: inset 3px 0 0 var(--thread); }
+.mo-option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.badge[data-tone="warn"] { background: var(--warn-bg); color: var(--warn-text); white-space: normal; }
+.badge[data-tone="warn"] svg { color: var(--warn-text); }
+.badge[data-tone="ok"] svg, [data-badge-picked] svg { color: var(--ok-text); }
+.mo-touch { display: none; margin: 0; padding-left: var(--space-2); border-left: 3px solid var(--steel); font-size: var(--text-sm); color: var(--ink-soft); }
+@media (hover: none) {
+  .mo-touch { display: block; }
+}
+
+.mo-fig { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+/* The caption row is as tall as the case chip (.tag) from the first paint, so the frame does not drop when the chip lands. */
+.mo-figcap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
+/* Only under reduced motion, the one mode where the chip lands. */
+.mo-figcap[data-reserve] { min-block-size: 1.375rem; }
+.mo-case { text-transform: none; letter-spacing: 0; }
+/* The demo slot: a fixed 312 px at full card width, never scaled. The frame fills it inside its 1 px border (310 px),
+   and the demo host's frame.css lays the embed out to exactly that height, so nothing is cut and nothing scrolls:
+   with Play a 254 px stage and a 56 px Play row; without it the stage fills the frame, so no empty band shows. */
+.mo-demo { position: relative; height: 19.5rem; border: 1px solid var(--field-border); background: var(--paper); overflow: hidden; }
+.mo-frame { position: absolute; inset: 0; z-index: var(--z-raised); display: block; width: 100%; height: 100%; border: 0; background: transparent; }
+.mo-demo-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: var(--space-4); text-align: center; color: var(--steel-text); font-size: var(--text-sm); }
+.mo-demo-none { display: grid; place-items: center; border-style: dashed; }
+.mo-demo-none p { margin: 0; padding: var(--space-4); text-align: center; color: var(--steel-text); font-size: var(--text-sm); }
+.mo-reduced { margin: 0; padding-left: var(--space-2); border-left: 3px solid var(--brass); font-size: var(--text-sm); color: var(--ink-soft); }
+.mo-reduced strong { color: var(--ink); }
+
+.mo-second { padding: var(--space-2) var(--space-3); border: 1px solid var(--hair); background: var(--paper); font-size: var(--text-sm); }
+.mo-spec { margin: 0; color: var(--steel-text); font-size: var(--text-xs); }
+.mo-history { margin: var(--space-1) 0 0; padding: 0; list-style: none; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+.mo-controls { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--hair); }
+.mo-rate { min-width: 0; margin: 0; padding: 0; border: 0; }
+.mo-rate legend { padding: 0; margin-bottom: var(--space-1); }
+.mo-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.mo-chip { position: relative; display: inline-flex; }
+/* The radio stays in the accessibility tree and takes the clicks; its square is the span. */
+.mo-chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mo-chip > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--field-border);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.mo-chip > span[data-on] { background: var(--ink); color: var(--paper-raised); border-color: var(--ink); }
+.mo-chip input:focus-visible + span { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.mo-chip input[aria-invalid="true"] + span { border: 2px solid var(--crit); }
+
+/* Pick: a still toggle (not .btn: no sweep beside the demos, and focus never looks like Picked). */
+.mo-pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 2.25rem;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-small);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+/* Pressed: the chosen rating chip's ink fill, so the state reads at the button itself (design critique D6). */
+.mo-pick[aria-pressed="true"] { border: 2px solid var(--ink); background: var(--ink); color: var(--paper-raised); }
+.mo-pick[aria-pressed="true"] svg { color: currentColor; }
+.mo-pick[aria-invalid="true"] { border: 2px solid var(--crit); }
+
+.mo-kind-foot { display: flex; flex-direction: column; gap: var(--space-2); }
+.mo-kind-foot p { margin: 0; }
+.mo-note-label { display: block; }
+.mo-note { box-sizing: border-box; width: 100%; max-width: 40rem; min-height: 4.5rem; padding: var(--space-2); border: 1px solid var(--field-border); background: var(--paper-raised); color: var(--ink); font: inherit; }
+.mo-note:disabled { border-style: dashed; color: var(--steel-text); }
+.mo-note[aria-invalid="true"] { border: 2px solid var(--crit); }
+.mo-error { display: flex; gap: var(--space-1); align-items: center; margin: 0; color: var(--crit-text); font-size: var(--text-sm); font-weight: var(--font-weight-semibold); }
+.mo-check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.mo-check input { width: 1rem; height: 1rem; margin: 0; }
+.mo-next { display: inline-flex; align-items: center; min-height: 1.5rem; }
+
+/* ---------- not offered ---------- */
+.mo-not p { margin: 0; }
+.mo-not-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); }
+.mo-chip-list { margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+
+/* ---------- save: one region at every width (sticky on phones) ---------- */
+.mo-save { display: flex; flex-direction: column; gap: var(--space-2); }
+.mo-save-title { margin: 0; }
+.mo-save-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.mo-kinds-link { display: none; }
+.mo-picking { display: inline-flex; align-items: center; gap: var(--space-2); }
+.mo-picking select { min-height: 2.25rem; padding: 0 var(--space-2); border: 1px solid var(--field-border); background: var(--paper-raised); color: var(--ink); }
+.mo-picking select[aria-invalid="true"] { border: 2px solid var(--crit); }
+.mo-status { min-height: 1.5rem; margin: 0; }
+.mo-ok, .mo-unsaved, .mo-bad { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: var(--font-weight-semibold); }
+.mo-ok { color: var(--ok-text); }
+.mo-unsaved { color: var(--warn-text); }
+.mo-bad { color: var(--crit-text); }
+.mo-writes { margin: 0; }
+
+/* ---------- phones (the house 720 px rule) ---------- */
+@media (max-width: 720px) {
+  .mo-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mo-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .mo-aside { position: static; max-height: none; overflow: visible; }
+  .mo-toggle { order: -1; }
+  /* Under the Kinds summary, the first group keeps the same gap as the others (visual QA finding 10). */
+  .mo-jump-group:first-child { margin-top: var(--space-3); }
+  .mo-kind-body { grid-template-columns: minmax(0, 1fr); }
+  .mo-cards { grid-template-columns: minmax(0, 1fr); }
+  .mo-controls { flex-direction: column; align-items: stretch; }
+  .mo-controls .mo-pick { width: 100%; }
+
+  .mo-save {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-sticky);
+    padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--hair);
+    background: var(--paper-raised);
+    box-shadow: var(--shadow-popover);
+  }
+  .mo-save-title { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .mo-save-row { flex-wrap: nowrap; gap: var(--space-2); }
+  .mo-kinds-link { display: inline-flex; }
+  .mo-save-button { flex: 1; }
+  .mo-picking-word { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  /* The bar's measured height (OfferForm sets --mo-save-block on <html>) plus a gap, so focus never lands under it;
+     11rem is the bar at 390 px before the page has measured it. */
+  html:has(.mo-save) { scroll-padding-bottom: calc(var(--mo-save-block, 11rem) + var(--space-2)); }
+}
+/* A short or zoomed screen: the bar sits at the end of the page and covers nothing. */
+@media (max-width: 720px) and (max-height: 500px) {
+  .mo-save { position: static; box-shadow: none; }
+  html:has(.mo-save) { scroll-padding-bottom: 0; }
+}
+/* 44 px targets on phones and wherever the pointer is coarse (mobile addendum 1.2). */
+@media (max-width: 720px), (pointer: coarse) {
+  .mo-chip > span { min-width: 2.75rem; min-height: 2.75rem; }
+  .mo-pick, .mo-clear, .mo-picking select { min-height: 2.75rem; }
+  .mo-next, .mo-source > summary { min-height: 2.75rem; }
+  .mo-source > summary { min-width: 2.75rem; }
+  /* WCAG 2.5.8: the default checkbox is a 24 px target; its label beside it widens the click area. */
+  .mo-check input { width: 1.5rem; height: 1.5rem; }
+}

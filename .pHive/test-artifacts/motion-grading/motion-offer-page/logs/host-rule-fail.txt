@@ -1,0 +1,22 @@
+✖ failing tests:
+
+test at test/host-rule.test.ts:3:3134
+✖ env.sh exports the defaults under the root, creates them and keeps the caller HOME for reference (192.337697ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+      ARIADNE_HOME: '/pantheon/shared/ariadne/home',
+      ARIADNE_HOST_ROOT: '/pantheon',
+      ARIADNE_REAL_HOME: '/nonexistent-ariadne/caller-home',
+      ARIADNE_SANDBOX_HOME: '/pantheon/scratch/ariadne/sandbox-home',
+      HOME: '/pantheon/scratch/ariadne/sandbox-home',
+  +   PLAYWRIGHT_BROWSERS_PATH: '/pantheon/scratch/cardea/browsers',
+  -   PLAYWRIGHT_BROWSERS_PATH: '/pantheon/scratch/ms-playwright',
+      TMPDIR: '/pantheon/scratch/tmp',
+      UV_CACHE_DIR: '/pantheon/cache/uv',
+      npm_config_cache: '/pantheon/cache/npm'
+    }
+  
+      at TestContext.<anonymous> (/pantheon/code/worktrees/ariadne/motion-offer-page/test/host-rule.test.ts:295:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)

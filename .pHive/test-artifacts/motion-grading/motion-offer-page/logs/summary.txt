@@ -1,0 +1,9 @@
+typecheck rc=0 start=2026-12-31T03:27:23-06:00 end=2026-12-31T03:27:41-06:00 dur_s=18
+ui-typecheck rc=0 start=2026-12-31T03:27:41-06:00 end=2026-12-31T03:27:46-06:00 dur_s=5
+ui-build rc=0 start=2026-12-31T03:27:54-06:00 end=2026-12-31T03:28:07-06:00 dur_s=13.6
+ui-e2e rc=1 start=2026-12-31T03:28:30-06:00 end=2026-12-31T03:44:37-06:00 dur_s=967.1
+ui-e2e-graph-alone rc=1 start=2026-12-31T03:46:08-06:00 end=2026-12-31T03:49:17-06:00 dur_s=189.3
+base-ui-e2e-graph rc=0 (origin/dev 809d24b) dur_s=223
+npm-test rc=1 start=2026-12-31T03:28:14-06:00 end=2026-12-31T05:08:03-06:00 dur_s=5989.1
+ui-fold-guard-alone rc=1 start=2026-12-31T05:18:28-06:00 end=2026-12-31T05:18:28-06:00 dur_s=0.2
+ui-quality-manifest-alone rc=1 start=2026-12-31T05:27:49-06:00 end=2026-12-31T05:27:50-06:00 dur_s=0.4

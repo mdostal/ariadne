@@ -1,0 +1,41 @@
+head=5a6428fcfc9ec37b93cf5ebf5dbb44bf4bab33f3 start=2026-12-31T05:08:45-06:00
+== PRETEST RC 0
+== RC 0 test/overlay.test.ts 05:17:41
+== RC 0 test/pin.test.ts 05:17:42
+== RC 0 test/read-findings.test.ts 05:17:42
+== RC 0 test/read-flows.test.ts 05:17:43
+== RC 0 test/read-jobs.test.ts 05:17:44
+== RC 0 test/read-quantiles.test.ts 05:17:44
+== RC 0 test/read-queue.test.ts 05:17:45
+== RC 0 test/read-screenshot.test.ts 05:17:45
+== RC 0 test/read-set-scores.test.ts 05:17:45
+== RC 0 test/read-sets.test.ts 05:17:47
+== RC 0 test/safety.test.ts 05:17:47
+== RC 0 test/signature.test.ts 05:17:48
+== RC 0 test/suggest.test.ts 05:17:48
+== RC 0 test/ui-features-view.test.ts 05:17:48
+== RC 1 test/ui-fold-guard.test.ts 05:17:48
+== RC 0 test/ui-graph-color-filter.test.ts 05:17:49
+== RC 0 test/ui-graph-view.test.ts 05:17:49
+== RC 0 test/ui-motion-guard.test.ts 05:17:55
+== RC 0 test/ui-network-surface-guard.test.ts 05:17:56
+== RC 0 test/ui-overlay-layer.test.ts 05:17:56
+== RC 0 test/ui-pass3-shell.test.ts 05:17:56
+== RC 0 test/ui-priorities-argv.test.ts 05:18:05
+== RC 0 test/ui-quality-calibration-run.test.ts 05:19:10
+== RC 0 test/ui-quality-judge-loader.test.ts 05:19:10
+== RC 0 test/ui-quality-ledger-correct.test.ts 05:19:10
+== RC 0 test/ui-quality-ledger-host.test.ts 05:19:10
+== RC 1 test/ui-quality-manifest.test.ts 05:19:11
+== RC 0 test/ui-quality-stitch.test.ts 05:19:11
+== RC 0 test/ui-quality-thresholds.test.ts 05:19:12
+== RC 1 test/ui-sandbox-build.test.ts 05:20:23
+== RC 1 test/ui-sandbox-seed.test.ts 05:20:37
+== RC 0 test/ui-verdicts.test.ts 05:20:37
+== RC 0 test/unbounded-calls.test.ts 05:20:40
+== RC 0 test/unrouted-requests.test.ts 05:22:20
+check-sandbox-home: /pantheon/scratch/ariadne/sandbox-home/offer-page-part1 is empty
+check-tmp-spill: no new Chromium or Playwright entries in /tmp, /var/tmp
+== POSTTEST RC sandbox=0 spill=0
+end=2026-12-31T05:22:20-06:00
+failed_files=4

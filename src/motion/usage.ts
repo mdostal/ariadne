@@ -7,4 +7,8 @@ export const MOTION_USAGE =
                  scripts/motion-catalogue.sh), ranked by your <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml,
                  then picks elsewhere, panel means and liveliness. --kinds replaces the offered kinds; kinds the
                  graph cannot show are listed as "ask the person". Private motion-transitions entries are listed
-                 apart with "spotted here: n" when the judge's checkout is there. Read only, offline)`;
+                 apart with "spotted here: n" when the judge's checkout is there. Read only, offline)
+  ariadne motion picks --json -- <snapshot id>
+                (beta, the offer page's save: reads a JSON body from stdin (at most 1 MiB), checks it against the
+                 pinned catalogue and the run's motion-offer.json, and writes motion-picks.json and, for picks
+                 marked "my default", <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml; one JSON envelope)`;

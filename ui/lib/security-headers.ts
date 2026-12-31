@@ -14,7 +14,16 @@
 //   response's own copy of this policy. No blob: or data: worker is created, so the story's allowance
 //   of `worker-src 'self' blob:` is narrowed to 'self'. Workers would fall back to script-src 'self'
 //   anyway; the explicit directive keeps them same-origin even if script-src ever gains a source.
+// - frame-src (motion-offer-page, D8): the offer page frames the motion demo host, a second listener inside this
+//   server process on its own loopback origin (src/motion/demo-host.ts, started by instrumentation.ts). frame-src is
+//   exactly that origin (http://127.0.0.1:<demo port>, read per request from ARIADNE_MOTION_DEMO_ORIGIN), or 'none'
+//   when no demo host runs. Public option frames are sandboxed allow-scripts only, so their documents have an opaque
+//   origin; private entry frames are allow-scripts allow-same-origin and run with the demo host's own origin, never
+//   this app's (src/motion/demo-origin.ts). Neither can reach this app. frame-ancestors 'none' and X-Frame-Options DENY
+//   still keep the app itself unframeable.
 // - No Access-Control-Allow-* header is ever sent.
+
+import { demoHostOrigin } from "../../src/motion/demo-origin.ts";
 
 /** A fresh nonce: 16 random bytes, base64. */
 export function newNonce(): string {
@@ -26,6 +35,7 @@ export function newNonce(): string {
 }
 
 export function buildCsp(nonce: string): string {
+  const demo = demoHostOrigin();
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'`,
@@ -34,6 +44,7 @@ export function buildCsp(nonce: string): string {
     "font-src 'self'",
     "connect-src 'self'",
     "worker-src 'self'",
+    `frame-src ${demo ?? "'none'"}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

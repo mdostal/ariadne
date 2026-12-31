@@ -1,0 +1,26 @@
+step_id: verify
+story_id: motion-offer-page
+epic: motion-grading
+agent: reviewer
+skill_invoked: skills/verify/SKILL.md
+status: completed
+completed_at: "2026-12-31T16:30:00Z"
+target: motion-offer-page head 31b11cc (git diff origin/dev...HEAD)
+counts:
+  total: 31
+  supported: 29
+  failed: 0
+  absent: 2
+by_section:
+  acceptance_criteria: { supported: 5, failed: 0, absent: 1 }
+  fallback_claims: { supported: 10, failed: 0, absent: 0 }
+  command_test_results: { supported: 14, failed: 0, absent: 1 }
+absent:
+  - "AC-4 token half: no per-launch UI token exists (backlog ui-per-launch-token); ui/proxy.ts:7 is a placeholder comment"
+  - "C9: /tmp/playwright-artifacts-NfD7je not attributable; created 15:30:21Z during this lane's p1 run"
+failed: []
+notes:
+  - "No src/ui/test/package.json change after 14befd4; build-5, e2e-full-3 and node suite (aa33b45) test HEAD's code"
+  - "e2e-offer-4 (60/60) ran at an older head; e2e-full-3 holds all 61 current offer specs passing"
+  - "no lint script exists in package.json or ui/package.json"
+output_path: .pHive/audits/verify/2026-12-31-motion-offer-page/report.md

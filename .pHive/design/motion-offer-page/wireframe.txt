@@ -1,0 +1,240 @@
+MOTION OFFER PAGE · rendition 1 (the only rendition) · revision 3 · /motion/offer/<snapshot id> · beta
+Story motion-offer-page (epic motion-grading). Companion: wireframes.html, v1.png, v1-views/.
+Revision 3 matches the build after design review round 2 (brief.md section 0b). Revision 2 applied review 2026-12-31T000201.
+Legend: [ Button ]  [Solid]  [■4] chosen chip (ink fill)  [✓ Picked] a pressed Pick button (aria-pressed=true)
+        [x] checkbox  {tag}  (badge)  <text>  ▸/▾ closed/open disclosure  ~~ verdigris-soft wash  ┃ 3 px thread edge
+        ┆frame┆ = the sandboxed demo iframe: the embed document Ariadne's demo host serves (its own origin)
+        ////// = crawled screenshot pixels   … = repeats in the same form
+
+=====================================================================================================
+A. DESKTOP (1440, light; dark is the same layout with the dark token values; drawn with unsaved changes)
+=====================================================================================================
+┌───────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ ● ARIADNE    Inbox  [Sets]  Progress                                   [ Go to… / ]  127.0.0.1 only│ .topbar
+├───────────────────────────────────────────────────────────────────────────────────────────────────┤
+│  ‹ fixture-lab · desktop · Overview                                      .back -> snapshot overview│
+│  MOTION GRADING                                                                                   │
+│  MOTION OFFER {Beta}                                        <title> Motion offer · fixture-lab · Ariadne
+│  ┌TARGET──────────────┐┌SNAPSHOT─────────────────────┐┌CATALOGUE───────────────────┐  .fact-tiles │
+│  │fixture-lab ·       ││fixture-lab-desktop-2026…    ││motion-catalogue-v1·3f4c2a1 │  fixed 3 × 2 │
+│  └────────────────────┘└─────────────────────────────┘└────────────────────────────┘  grid        │
+│  ┌MOTION MEASURED─────┐┌HOUSE DEFAULTS───────────────┐┌PRIVATE ENTRIES─────────────┐              │
+│  │Yes: 14 of 14 states││Present (1 kind)             ││Merged: 11 named, 3 spotted │              │
+│  └────────────────────┘└─────────────────────────────┘└────────────────────────────┘              │
+│  ▌How this works. You choose. The panel's score is advice only. Only your own house defaults are   │
+│  ▌preselected; someone else's pick is a label.                                                     │
+│                                                                                                   │
+│  ┌ nav "Kinds on this page" ┐  ═══════════════════════════════════════════════════════════════════ │
+│  │OFFERED · 3               │  SOLID BUTTONS  10 of 10 options · 2 private                         │
+│  │ Solid buttons            │  Why it is offered: the contrast pass found a primary-styled action   │
+│  │  10 + 2 · picked, not    │  on 3 states.  ▸ Source  (field ids live in this disclosure)          │
+│  │  saved                   │  ┌──────────────────┐ ON THIS SITE · OPENS THE STATE                  │ .mo-kind-head grid:
+│  │ Rows and lists  no pick  │  │//// [Start a crawl]│ button "Start a crawl" on / · first of 3        │ screenshot | summary
+│  │ Page changes    no pick  │  │//////////////////│ ┃PICKED Tint and press · fits the budget ·     ┃│ (ScreenshotThumb, the
+│  │NOT OFFERED · 18          │  └──────────────────┘ ┃your default · not saved                     ┃│ ONE linked screenshot)
+│  │ Ask the person  13 kinds │                       ┃Note and default ↓   [ Clear pick ]          ┃│ summary aria-live=polite
+│  │ Not seen here    5 kinds │                       (hidden: " for solid buttons"; plain button)   │
+│  │SAVE                      │  Options  ranked: your house defaults, picks elsewhere, panel, …      │
+│  │ Save picks               │  ┌~~┃ card (picked) ~~~~~~~~~~~~~~~~~~~~~┐ ┌ card ───────────────────┐ │
+│  │  Unsaved changes: 3      │  │~~┃1 Tint and press (✓ Picked, not    │ │2 Press                  │ │
+│  │                          │  │~~┃  saved) (Your house default)      │ │{calm}(✓ Fits the budget)│ │
+│  │[Show demos without motion]│ │~~┃{calm}(✓ Fits the budget){on hover}│ │{on press}               │ │
+│  └──────────────────────────┘  │~~┃Pointing at the button darkens…    │ │The button shrinks by 3 %│ │
+│   sticky aside, max-height     │~~┃DEMO                               │ │DEMO                     │ │
+│   100vh − 5.5rem, scrolls on   │~~┃┌┆ embed document · no play() ┆──┐ │ │┌┆ embed · no play() ┆───┐│ │
+│   its own; toggle at its foot  │~~┃│                               │ │ ││                       ││ │
+│                                │~~┃│           [Start]             │ │ ││        [Start]        ││ │ no play(): no Play
+│                                │~~┃│  target is focusable:         │ │ ││  target is focusable  ││ │ row; the whole 312 px
+│                                │~~┃│  Tab stop 1 in the frame      │ │ ││                       ││ │ slot is stage.
+│                                │~~┃│                               │ │ ││                       ││ │ Never scaled.
+│                                │~~┃└───────────────────────────────┘ │ │└───────────────────────┘│ │ (Play row: state K)
+│                                │~~┃ON THIS SITE (PICTURE ONLY)        │ │ON THIS SITE (PICTURE…)  │ │ plain <img alt="">,
+│                                │~~┃┌//// [Start a crawl] ///////////┐│ │┌///////////////////////┐│ │ not a link,
+│                                │~~┃└────────────────────────────────┘│ │└───────────────────────┘│ │ no hover motion
+│                                │~~┃┌ quiet block ───────────────────┐│ │┌ quiet block ──────────┐│ │
+│                                │~~┃│150 ms · cubic-bezier(…) · 0 px ││ ││80 ms · … · scale .97-1││ │ spec + history,
+│                                │~~┃│PICKED ELSEWHERE mdostal.com ·… ││ ││PICKED ELSEWHERE flayr…││ │ secondary
+│                                │~~┃│PANEL 7.9 of 10 (advice)        ││ ││PANEL 7.4 of 10 (adv.) ││ │
+│                                │~~┃└────────────────────────────────┘│ │└───────────────────────┘│ │
+│                                │~~┃RATE TINT AND PRESS (1 to 5)       │ │RATE PRESS (1 to 5)      │ │ fieldset/legend
+│                                │~~┃[Not rated][1][2][3][■4][5]        │ │[NR][1][2][■3][4][⌜5⌟]   │ │ ⌜5⌟ = focus ring on
+│                                │~~┃                     [✓ Picked]    │ │            [ Pick this ]│ │ the chip, 2 px off
+│                                └──┴────────────────────────────────┘ └─────────────────────────┘ │
+│                                ┌ 3 Bounce {playful} (! Outside the budget: longer than 320 ms,     │ budget in words
+│                                │   scales past 0.95-1.05) …        ┆ 4 Lift and shadow …          │
+│                                └───────────────────────────────────┴──────────────────────────────┘│
+│                                … up to 10 option cards                                            │
+│                                Private  2 entries · they never count toward the 10                │
+│                                ┌ P1 Magnetic press {Private} (! No public budget label; counted    │
+│                                │   as outside the budget) · Spotted here: 3                        │
+│                                │┆ private demo page · demo host · sandbox "allow-scripts         ┆ │ 312 px slot, checkout
+│                                │┆ allow-same-origin" · /private/embed/<id>                       ┆ │ present (absent: state G)
+│                                │[✓ Not rated][1]…[5]                                 [ Pick this ] │
+│                                └───────────────────────────────────────────────────────────────────┘│
+│                                ┌ .panel kind footer ───────────────────────────────────────────┐   │
+│                                │NOTE ON YOUR PICK (OPTIONAL)        (hidden: "for solid buttons")│   │
+│                                │<Matches the review UI's own buttons; keep the press.        >  │   │
+│                                │248 characters left                                             │   │
+│                                │[x] Make it my default for solid buttons (writes                │   │
+│                                │    house-defaults.yaml when you save)                          │   │
+│                                │Next: Rows and lists ↓                                          │   │
+│                                └────────────────────────────────────────────────────────────────┘   │
+│                                ═══ ROWS AND LISTS … (abbreviated in this sheet; open on the page)  │
+│                                ═══ PAGE CHANGES …                                                  │
+│                                ═══ NOT OFFERED HERE 18 kinds: Ask the person · Not seen on this    │
+│                                    site · Seen here, left out by --kinds (when any); then "To get │
+│                                    options for any of these, run the offer again …" + Copy command│
+│                                ┌ SAVE PICKS 1 of 3 kinds picked · 5 ratings ───────────────────┐   │
+│                                │Picking as [owner ▾]  [Save picks]  ● Unsaved changes: 3        │   │ aria-live
+│                                │                                    leaving the page asks first │   │ beforeunload
+│                                │This writes motion-picks.json in this run's folder, and         │   │
+│                                │house-defaults.yaml because one pick is marked as your default. │   │
+│                                └────────────────────────────────────────────────────────────────┘   │
+└───────────────────────────────────────────────────────────────────────────────────────────────────┘
+ After saving: "✓ Saved at 14:05: 1 pick, 5 ratings, 1 default." Any later edit clears it back to
+ "● Unsaved changes: n" (jump list Save entry and phone bar mirror it). ✓ ● ✕ are aria-hidden icons.
+
+=====================================================================================================
+B. THE DEMO SLOT (the embed document the demo host serves; one option, nothing else)
+=====================================================================================================
+   DEMO  {End state shown}   <- the case chip sits OUTSIDE the frame (reduced motion only)
+   With play():
+   ┌┆ iframe: sandbox="allow-scripts" loading="lazy" title="Demo: Rows glide down" ┆─────────────┐
+   │                                                                                           │
+   │                      the option's stage only; its target is focusable                     │  256 px
+   │                      (no catalogue header, nav, footer, card text or                      │
+   │                       "Reduce motion" button; other options stripped server-side)         │
+   ├───────────────────────────────────────────────────────────────────────────────────────────┤
+   │ [▶ Play]   (Play replays; there is no Replay)                                             │  56 px
+   └───────────────────────────────────────────────────────────────────────────────────────────┘
+   Without play() (hover, focus or press demos):
+   ┌┆ iframe … title="Demo: Tint and press" ┆──────────────────────────────────────────────────┐
+   │                                                                                           │
+   │                      the stage fills the slot; no Play row                                │  312 px
+   │                      the target is focusable (keyboard twin of hover)                     │
+   └───────────────────────────────────────────────────────────────────────────────────────────┘
+   Full card width, fixed 312 px tall (19.5rem), never scaled. Behind the frame: static text
+   "Loading demo…" (no shimmer). src = <demo host>/public/<commit>/embed/<id>[?motion=reduce].
+   Theme: no query. frame.js follows prefers-color-scheme live and sets color-scheme on <html>;
+   frame.css paints the ground, so there is no white flash.
+   Tab stops inside: the target, then Play when there is one. Play is never the only stop.
+   Embed rules: lang + <title>; no autofocus (stripped); no autoplay on load (whenVisible off);
+   under reduced motion focus() is a no-op and showModal() calls show() during the end-state play.
+   Scroll demos scroll inside their own stage box, then the page (scroll chaining; brief §12 q1).
+   Message, every mode: {type:'ariadne-demo', id, endState: played|forced|rest|moving, hasPlay}.
+   The page trusts it only when event.source is that frame's contentWindow and type/id match.
+   Private frames: /private/embed/<id>, sandbox "allow-scripts allow-same-origin", demo host origin.
+   axe: the page scan excludes frames (named exception); each embed document gets a full axe scan.
+
+=====================================================================================================
+C. MOBILE (≤ 720 px, the house phone layout; drawn at 390). Single column, 44 px targets.
+=====================================================================================================
+ Top of page                               Scrolled to a card
+┌──────────────────────────────┐          ┌──────────────────────────────┐
+│● ARIADNE              [Go to]│          │● ARIADNE              [Go to]│
+│‹ fixture-lab · desktop · Ov… │          │┌~┃ card (picked) ~~~~~~~~~~~┐│
+│MOTION OFFER {Beta}           │          ││~┃1 Tint and press (✓ Picked)││
+│┌TARGET──────┐┌SNAPSHOT─────┐ │          ││~┃(Your house default)       ││
+││fixture-lab ││fixture-lab-…│ │          ││~┃{calm}(✓ Fits the budget)  ││
+│└────────────┘└─────────────┘ │          ││~┃Pointing at the button…    ││
+│ … 3 × 2 tiles as 2 columns   │          ││~┃▌Hover demo: runs on hover ││ only under (hover:none)
+│▌How this works. You choose…  │          ││~┃▌or keyboard focus. A touch││ when the trigger has
+│[ Show demos without motion ] │          ││~┃▌screen never shows it,    ││ hover; this is the
+│▾ Kinds · 3 offered, 18 not   │          ││~┃▌here or on your site.     ││ no-play() copy
+│ Solid buttons  picked, not s.│          ││~┃┌┆ stage, no play() ┆────┐ ││
+│ Rows and lists  no pick      │          ││~┃│        [Start]         │ ││ 312 px, full width,
+│ Page changes    no pick      │          ││~┃│  (target focusable)    │ ││ no Play row
+│ Not offered     18 kinds     │          ││~┃└────────────────────────┘ ││
+│ Save picks  Unsaved changes 3│          ││~┃ON THIS SITE (PICTURE ONLY)││
+│══ SOLID BUTTONS 10 · 2 priv. │          ││~┃┌//// [Start a crawl] ///┐ ││
+│Why it is offered: … ▸ Source │          ││~┃└────────────────────────┘ ││
+│┌//// [Start a crawl] ///////┐│          ││~┃┌ 150 ms · … ┐ PICKED … ┐ ││
+│└────────────────────────────┘│          ││~┃[Not rated][1][2][3][■4][5]││ 44 px chips
+│ON THIS SITE · OPENS THE STATE│          ││~┃[         ✓ Picked        ]││ 44 px, full width
+│┃PICKED Tint and press · fits ┃│          │└─┴──────────────────────────┘│
+│┃… · not saved                ┃│          │NOTE ON YOUR PICK …  <      > │ 16 px text
+│┃Note and default ↓ [Clear p.]┃│          │[x] Make it my default …      │
+├──────────────────────────────┤          ├──────────────────────────────┤
+│[Kinds][owner ▾][ Save picks ]│ sticky   │[Kinds][owner ▾][ Save picks ]│ position: sticky
+│● Unsaved changes: 3 · writes │ bottom   │✓ Saved at 14:05 · writes     │ bottom: 0
+│motion-picks.json, house-def… │          │motion-picks.json, house-def… │
+└──────────────────────────────┘          └──────────────────────────────┘
+ Phones: the toggle sits at the top of the aside, above Kinds. Bar DOM order: Kinds, the Picking as
+ select ("owner ▾", its word visually hidden), Save picks. "Kinds" jumps to the Kinds <details>
+ (opens it). The bar is the one Save region at any width. Under @media (max-height: 500px), which
+ includes zoom on a short screen, the bar is not sticky: it sits at the end of the page (state J).
+ scroll-padding-bottom: 9rem while sticky, 0 when static.
+ With play(), the touch line reads "Hover demo: on touch, use Play or focus it with a keyboard."
+
+=====================================================================================================
+D. STATES
+=====================================================================================================
+A  No offer yet (motion-offer.json absent): unchanged from revision 1 (the command + Copy command).
+
+B  Catalogue not fetched: top WARN .notice ("… picks cannot be saved until it is there. Fetch it once,
+   then reload: scripts/env.sh scripts/motion-catalogue.sh"); each 312 px slot reads "No demo: the
+   pinned catalogue is not fetched." (dashed, no iframe). [Save picks] aria-disabled · "Changes here
+   cannot be saved until the catalogue is fetched".
+   Demo host not running: each slot reads "Demos are off: the demo host is not running" (dashed).
+
+C  Refused offer: crit panel, role=alert, no paths ("Could not read this snapshot's motion offer…").
+   Unreadable picks: WARN .notice (the page still works): "Your saved picks could not be read. The page
+   starts from your house defaults. Changes here cannot be saved until the file is fixed or removed, so
+   it is not overwritten."   [Save picks] aria-disabled · "Changes here cannot be saved"
+
+D  Empty kind: "No catalogue option fits this kind yet. There is nothing to pick here; …" (unchanged)
+
+E  Reduced motion (OS setting)
+   [✓ Show demos without motion]  pressed + aria-disabled · "On, because your system asks for reduced motion."
+   Card, hover/focus demo without play() (endState "forced", 57 of 179):  DEMO {End state shown}
+         ┆ [Start] held in its hover/focus end state (no Play row) ┆
+         ▌Reduced motion is on: this shows the end state, without movement. The fill darkens at once and
+         ▌the button does not shrink.                                   (+ the option's reducedMotion)
+   Card, kit-press (endState "rest", 4 of 179): DEMO {Resting state shown}
+         ┆ [Start] at rest (no Play row) ┆
+         ▌Reduced motion is on: this demo has no still end state; it shows its resting state, without
+         ▌movement. The button does not shrink.
+   Counts (end-state-counts.json): 118 played, 57 forced, 4 rest. Scroll reveals have play(), so they
+   report "played" (state K). Private demos show "Resting state shown". The copy follows the frame's
+   endState; "moving" (motion allowed) shows no chip.
+
+F  Save failed: field error under the textarea (aria-invalid, aria-describedby), status
+   "✕ Not saved: 1 note needs a change (Solid buttons). Nothing was written." / "✕ Not saved: Ariadne
+   did not answer. Nothing was written; try again."
+
+G  Kind header summary with an out-of-budget pick, and a private pick
+   ┃PICKED Bounce · outside the budget · not saved                                         ┃ aria-live
+   ┃(! Outside the budget: longer than 320 ms, scales past 0.95-1.05. It is saved and marked ┃
+   ┃   as outside the budget. It changes no check.)                                        ┃
+   ┃Note and default ↓   [ Clear pick ]   (aria-disabled when nothing is picked)           ┃
+   ┃PICKED Magnetic press {Private} · not saved                                            ┃
+   ┃(! No public budget label; counted as outside the budget.)                             ┃
+   [ ] Make it my default (house defaults hold public catalogue options only)    disabled
+   Private card, checkout absent: ┆ No demo: the private package's demo page is not on this machine. ┆
+
+H  Loading / did not load / saving
+   ┆ Loading demo… ┆   (static text behind the frame until its first message)
+   ┆ The demo did not load. The rest of this card still works; reload the page to try again. ┆
+     (no message within 8 s of load)
+   [Saving…] aria-disabled, keeps focus · "Saving 3 picks…" · region aria-busy=true
+
+I  Saved, then edited
+   [Save picks] ✓ Saved at 14:05: 1 pick, 5 ratings, 1 default.
+        ↓ the person changes a rating
+   [Save picks] ● Unsaved changes: 1        (beforeunload now asks before leaving or reloading)
+
+J  Phone, short or zoomed viewport (max-height 500 px; e.g. 320 × 256 CSS px at 400 % zoom)
+   ┌──────────────────────────┐
+   │ … the page scrolls;      │
+   │   nothing is pinned …    │
+   │[Kinds][owner ▾][Save p.] │  the save region at the end of the page, not sticky
+   │Unsaved changes: 3        │
+   └──────────────────────────┘
+
+K  Insert, rows glide down (a demo with play(); endState "played")
+   DEMO {End state shown}                  <- reduced motion only
+   ┌┆ embed document · has play() ┆──────────────┐
+   │   row · row · row (end state, at once)       │ 256 px stage; target focusable
+   ├──────────────────────────────────────────────┤
+   │[▶ Play]                                      │ 56 px; Tab stop 2 in the frame
+   └──────────────────────────────────────────────┘

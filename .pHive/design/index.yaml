@@ -1,4 +1,4 @@
-updated_at: "2026-12-04T00:00:00Z"
+updated_at: "2026-12-31T00:00:00Z"
 briefs:
   - topic: "ariadne-ui-g1"
     surface_kind: "flow"
@@ -27,3 +27,21 @@ briefs:
     fidelity:
       full: "Epic 1 views (items 1-11, item 12 control-box layer, item 18 app graph, app shell, job progress)"
       wireframe_only: "Epic 2 views (items 13-17, item 12 a11y/contrast layers, item 18 Visual A/B); re-review at Epic 2's gate"
+  - topic: "motion-offer-page"
+    surface_kind: "screen"
+    linked_story: "motion-offer-page"
+    brief_path: ".pHive/design/motion-offer-page/brief.md"
+    # Frame0 cannot run headless here (no display; the cli-anything-frame-zero CLI is not installed), so the
+    # HTML/PNG/ASCII fallback is the wireframe of record, as the founder accepted for G1 (2026-11-21).
+    # revision 3 (matches the build) after design review round 2
+    wireframe_path: ".pHive/design/motion-offer-page/wireframe.txt"
+    wireframe_html_path: ".pHive/design/motion-offer-page/wireframes.html"
+    export_paths:
+      - ".pHive/design/motion-offer-page/v1.png"
+    per_view_exports_dir: ".pHive/design/motion-offer-page/v1-views/"
+    selected_rendition: 1
+    source: "standalone"
+    created_at: "2026-12-31T00:00:00Z"
+    sign_off:
+      wireframes: "pending (owner)"
+      brief: "pending (owner)"

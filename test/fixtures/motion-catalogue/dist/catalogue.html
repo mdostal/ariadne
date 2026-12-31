@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion option catalogue (synthetic fixture)</title>
+<link rel="stylesheet" href="options.css">
+<style>
+  :root { color-scheme: light; --cat-bg: #f6f6f3; --cat-panel: #ffffff; --cat-ink: #1b1d1f; --cat-line: #d6d5cf; --cat-stage: #ecebe6; }
+  body { margin: 0; background: var(--cat-bg); color: var(--cat-ink); font: 16px/1.5 system-ui, sans-serif; }
+  .cat-option { background: var(--cat-panel); border: 1px solid var(--cat-line); padding: 1rem; }
+  .cat-stage { position: relative; block-size: 16rem; overflow: auto; background: var(--cat-stage); color: var(--cat-ink); display: grid; place-items: center; }
+  .cat-stage[data-cat-theme='dark'] { background: #16181b; color: #eceae4; --cat-panel: #212428; --cat-ink: #eceae4; }
+  .cat-btn { min-height: 2.5rem; padding: 0 1rem; }
+</style>
+<script type="module" blocking="render">
+import * as kit from './motion-kit.js';
+import d0 from './js/fixture-demos.js';
+for (const demo of Object.values(d0)) demo.head?.(kit);
+</script>
+</head>
+<body>
+<a class="cat-skip" href="#kinds">Skip to the options</a>
+<header>
+  <h1>Motion option catalogue (synthetic fixture)</h1>
+  <p>Four options in two kinds, in the pinned catalogue's page structure, for Ariadne's demo host tests.</p>
+  <div class="cat-bar"><button class="cat-btn" type="button" id="cat-reduce" aria-pressed="false">Reduce motion</button></div>
+  <nav aria-label="Kinds" id="kinds">
+    <ul><li><a href="#kind-solid-buttons">Solid buttons (2)</a></li><li><a href="#kind-rows-lists">Rows and lists (2)</a></li></ul>
+  </nav>
+</header>
+<main>
+    <section class="cat-kind" id="kind-solid-buttons" aria-labelledby="k-solid-buttons">
+      <h2 id="k-solid-buttons">Solid buttons</h2>
+      <p>2 options (a core kind).</p>
+      <div class="cat-grid">
+      <article class="cat-option" id="opt-kit-bounce" aria-labelledby="h-kit-bounce" data-option="kit-bounce">
+        <h3 id="h-kit-bounce" tabindex="-1">Bounce</h3>
+        <p class="cat-meta">Solid buttons · playful</p>
+        <p class="cat-budget is-out">Outside the budget: max-duration, scale-range.</p>
+        <p class="cat-sees">The button grows a little on hover and settles back.</p>
+        <div class="cat-stage" id="demo-kit-bounce" data-cat-stage="kit-bounce" data-cat-trigger="hover focus press" role="group" aria-label="Demo: Bounce">
+<button class="cat-btn fx-bounce" type="button" data-cat-target autofocus>Save changes</button>
+        </div>
+        <div class="cat-controls"><button class="cat-btn" type="button" data-cat-play="kit-bounce" hidden>Play Bounce</button></div>
+        <details>
+          <summary>How it behaves, and its code</summary>
+          <pre><code>&lt;button class=&quot;fx-bounce&quot; autofocus&gt;…&lt;/button&gt; and [autofocus] stay text here</code></pre>
+        </details>
+      </article>
+      <article class="cat-option" id="opt-kit-press" aria-labelledby="h-kit-press" data-option="kit-press">
+        <h3 id="h-kit-press" tabindex="-1">Press</h3>
+        <p class="cat-meta">Solid buttons · calm</p>
+        <p class="cat-budget is-fit">Fits the budget.</p>
+        <p class="cat-sees">The button darkens while it is pressed.</p>
+        <div class="cat-stage" id="demo-kit-press" data-cat-stage="kit-press" data-cat-trigger="press" role="group" aria-label="Demo: Press">
+<button class="cat-btn fx-press" type="button" data-cat-target>Send</button>
+        </div>
+        <div class="cat-controls"><button class="cat-btn" type="button" data-cat-play="kit-press" hidden>Play Press</button></div>
+        <details>
+          <summary>How it behaves, and its code</summary>
+          <pre><code>.fx-press.is-down { … }</code></pre>
+        </details>
+      </article>
+      </div>
+    </section>
+    <section class="cat-kind" id="kind-rows-lists" aria-labelledby="k-rows-lists">
+      <h2 id="k-rows-lists">Rows and lists</h2>
+      <p>2 options (a core kind).</p>
+      <div class="cat-grid">
+      <article class="cat-option" id="opt-new-rows-undo-strip" aria-labelledby="h-new-rows-undo-strip" data-option="new-rows-undo-strip">
+        <h3 id="h-new-rows-undo-strip" tabindex="-1">Delete leaves an undo strip</h3>
+        <p class="cat-meta">Rows and lists · calm</p>
+        <p class="cat-budget is-fit">Fits the budget.</p>
+        <p class="cat-sees">A deleted row leaves a strip with Undo.</p>
+        <div class="cat-stage" id="demo-new-rows-undo-strip" data-cat-stage="new-rows-undo-strip" data-cat-trigger="press" role="group" aria-label="Demo: Delete leaves an undo strip">
+<ul class="cat-list"><li class="fx-row" data-cat-target>Invoice 12 <button class="cat-btn" type="button">Delete</button></li><li class="fx-undo" hidden>Deleted. <button class="cat-btn" type="button">Undo</button></li></ul>
+        </div>
+        <div class="cat-controls"><button class="cat-btn" type="button" data-cat-play="new-rows-undo-strip" hidden>Play Delete leaves an undo strip</button></div>
+        <details>
+          <summary>How it behaves, and its code</summary>
+          <pre><code>row.classList.add('is-gone')</code></pre>
+        </details>
+      </article>
+      <article class="cat-option" id="opt-new-rows-hover-edge" aria-labelledby="h-new-rows-hover-edge" data-option="new-rows-hover-edge">
+        <h3 id="h-new-rows-hover-edge" tabindex="-1">Edge line on hover</h3>
+        <p class="cat-meta">Rows and lists · calm</p>
+        <p class="cat-budget is-fit">Fits the budget.</p>
+        <p class="cat-sees">A line appears on the leading edge of the row that holds focus.</p>
+        <div class="cat-stage" id="demo-new-rows-hover-edge" data-cat-stage="new-rows-hover-edge" data-cat-trigger="hover focus" role="group" aria-label="Demo: Edge line on hover">
+<ul class="cat-list"><li class="fx-edge" data-cat-target><a href="#demo-new-rows-hover-edge">Report 3</a></li></ul>
+        </div>
+        <div class="cat-controls"><button class="cat-btn" type="button" data-cat-play="new-rows-hover-edge" hidden>Play Edge line on hover</button></div>
+        <details>
+          <summary>How it behaves, and its code</summary>
+          <pre><code>.fx-edge:focus-within::before { opacity: 1; }</code></pre>
+        </details>
+      </article>
+      </div>
+    </section>
+</main>
+<script>
+// catalogue.html?only=<id> keeps that option's card and drops the others (a classic script: it runs before the
+// setup module below). An unknown id leaves no card and marks the page data-cat-only="missing".
+{
+  const only = new URLSearchParams(location.search).get('only');
+  if (only !== null) {
+    let kept = 0;
+    for (const card of document.querySelectorAll('article.cat-option')) {
+      if (card.dataset.option === only) kept += 1;
+      else card.remove();
+    }
+    document.documentElement.dataset.catOnly = kept ? only : 'missing';
+  }
+}
+</script>
+<footer>A synthetic fixture for Ariadne's tests, in the structure of the pinned dostal-tools catalogue page.</footer>
+<script type="module">
+import * as kit from './motion-kit.js';
+import d0 from './js/fixture-demos.js';
+const demos = Object.assign({}, d0);
+const plays = new Map();
+for (const stage of document.querySelectorAll('[data-cat-stage]')) {
+  const id = stage.dataset.catStage;
+  try {
+    const api = demos[id]?.setup?.(stage, kit);
+    if (api && typeof api.play === 'function') {
+      plays.set(id, api.play);
+      const b = document.querySelector('[data-cat-play="' + id + '"]');
+      b.hidden = false;
+      b.addEventListener('click', () => api.play());
+    }
+  } catch (e) {
+    stage.dataset.catError = String(e);
+  }
+}
+document.getElementById('cat-reduce').addEventListener('click', (e) => {
+  const on = document.documentElement.dataset.motion !== 'reduce';
+  if (on) document.documentElement.dataset.motion = 'reduce';
+  else delete document.documentElement.dataset.motion;
+  e.currentTarget.setAttribute('aria-pressed', String(on));
+});
+window.catalogue = { ready: true, hasPlay: (id) => plays.has(id), play: (id) => Promise.resolve(plays.get(id)?.()) };
+</script>
+</body>
+</html>

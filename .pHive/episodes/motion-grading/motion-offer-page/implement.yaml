@@ -1,0 +1,23 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-31T08:35:51Z"
+artifacts:
+  - src/motion/demo-host.ts
+  - src/motion/demo-origin.ts
+  - src/motion/demo-host/frame.js
+  - src/motion/demo-host/frame.css
+  - src/motion/picks-body.ts
+  - src/motion/offer-file.ts
+  - src/motion/cli.ts
+  - src/motion/house-defaults.ts
+  - ui/instrumentation.ts
+  - ui/app/motion/offer/[id]/page.tsx
+  - ui/app/motion/offer/OfferForm.tsx
+  - ui/app/motion/offer/offer.css
+  - ui/app/api/motion/picks/route.ts
+  - ui/lib/motion-offer.ts
+  - ui/lib/motion-picks.ts
+  - ui/lib/ariadne.ts
+  - ui/lib/security-headers.ts
+  - test/ui-guard-exceptions.ts
+notes: "Two developer agents (backend, frontend) in parallel on disjoint files; contract /pantheon/scratch/ariadne/motion-intake-1228/offer-page/CONTRACT.md"
