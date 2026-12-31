@@ -49,6 +49,7 @@ import { authCommand, AUTH_USAGE } from './cli/auth.ts';
 import { FORECAST_USAGE, forecastCommand } from './cli/forecast.ts';
 import { PARITY_USAGE, parityCommand } from './cli/parity.ts';
 import { pinCommand, PIN_USAGE } from './cli/pin.ts';
+import { probeCommand, PROBE_USAGE } from './cli/probe.ts';
 import { REVIEW_USAGE, reviewCommand } from './cli/review.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
@@ -101,6 +102,7 @@ ${JUDGE_USAGE}
 ${MOTION_USAGE}
 ${AUTH_USAGE}
 ${PIN_USAGE}
+${PROBE_USAGE}
 ${REVIEW_USAGE}
   ariadne jobs list [--active] [--json]   (marks crashed jobs failed)
   ariadne jobs cancel [--json] [--] <job id>
@@ -463,6 +465,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'motion') return (await import('./motion/cli.ts')).motionCommand(rest);
   if (cmd === 'auth') return authCommand(rest);
   if (cmd === 'pin') return pinCommand(rest);
+  if (cmd === 'probe') return probeCommand(rest);
   if (cmd === 'review') return reviewCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
