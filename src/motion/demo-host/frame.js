@@ -63,7 +63,13 @@
     root.setAttribute('data-ariadne-end', endState);
     parent.postMessage({ type: 'ariadne-demo', id, endState, hasPlay }, '*');
   };
-  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  // Two frames, or 100 ms: Chromium runs no requestAnimationFrame in a cross-origin frame that is out of view, and a
+  // frame below the fold must still report.
+  const frames = () =>
+    new Promise((r) => {
+      requestAnimationFrame(() => requestAnimationFrame(r));
+      setTimeout(r, 100);
+    });
 
   // ---- forced end state ----
   const PSEUDO = /:(?:hover|focus-visible|focus-within|focus)(?![\w-])/g;
