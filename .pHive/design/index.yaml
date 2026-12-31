@@ -33,6 +33,7 @@ briefs:
     brief_path: ".pHive/design/motion-offer-page/brief.md"
     # Frame0 cannot run headless here (no display; the cli-anything-frame-zero CLI is not installed), so the
     # HTML/PNG/ASCII fallback is the wireframe of record, as the founder accepted for G1 (2026-11-21).
+    # revision 2 after design review 2026-12-31T000201
     wireframe_path: ".pHive/design/motion-offer-page/wireframe.txt"
     wireframe_html_path: ".pHive/design/motion-offer-page/wireframes.html"
     export_paths:
