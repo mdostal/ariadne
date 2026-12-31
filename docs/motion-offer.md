@@ -108,7 +108,10 @@ all are listed. `available` records how many fit the kind.
 
 When the judge's pinned checkout of mdostal/dostal-tools-internal is there (`configs/dostal-tools.json`, as
 `ariadne judge` finds it), the offer lists each `@dostal/motion-transitions` entry the package gives a catalogue
-kind. It lists them under that kind, only when that kind is offered:
+kind and implements itself. The package's catalogue also lists the public dostal-tools motion-kit pieces
+(`implementation.package: dostal-tools/motion-kit`); those are public, so they are never private entries (D24). At
+motion-transitions-v0.1.5 that is eleven private entries out of 21 rows. It lists them under that kind, only when
+that kind is offered:
 
 ```json
 { "id": "...", "name": "...", "source": "private", "kind": "solid-buttons", "spotted": 3 }

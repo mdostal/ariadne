@@ -73,8 +73,10 @@ async function privateSource(deps: OfferDeps): Promise<PrivateSource> {
   try {
     const m = await (deps.loadMotion ?? loadMotion)(checkout);
     const names = m.names ?? {};
+    // Only the package's own transitions are private; the motion-kit pieces it also lists are public (D24).
+    const own = Array.isArray(m.privateIds) ? new Set(m.privateIds) : null;
     const entries = Object.entries(m.kinds ?? {})
-      .filter(([id, kind]) => MOTION_ID_RE.test(id) && typeof kind === 'string')
+      .filter(([id, kind]) => MOTION_ID_RE.test(id) && typeof kind === 'string' && (own === null || own.has(id)))
       .map(([id, kind]) => ({ id, kind, name: typeof names[id] === 'string' && names[id].trim() ? names[id] : null }));
     return { status: 'merged', pinned: checkout.pinned, entries };
   } catch (e) {
