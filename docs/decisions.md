@@ -712,7 +712,11 @@ the pre-exec security verdict
   in place (404 otherwise; no dotfile, no `.git`, no `%`, no symbolic link below a served folder).
   Every response has `default-src 'none'`, `script-src 'self'` plus the sha256 of the served document's inline
   scripts, `connect-src 'none'`, `form-action 'none'`, `base-uri 'none'`,
-  `frame-ancestors http://127.0.0.1:* http://localhost:*` and a `sandbox` directive, with nosniff and no-referrer.
+  `frame-ancestors http://127.0.0.1:<app port> http://localhost:<app port>` and a `sandbox` directive, with nosniff
+  and no-referrer. frame-ancestors names the app's own origin only (the UI answers both Host names), never another
+  loopback port: the app port is PORT (`ariadne ui`, `npm run start:standalone` and the e2e server set it, and Next's
+  start-server sets it to the listening port before `register()`). With no known app port it is `'none'` and the
+  host logs a warning: it fails closed, never to a wildcard (review 2026-12-31, N1).
   `[::1]` is not in frame-ancestors: CSP has no IPv6 literal source and the UI binds 127.0.0.1 only.
 - **Public and private answers differ in three headers.**
   - Public (`/public/`, `/host/`): `sandbox allow-scripts`, so a public document always has an opaque origin.

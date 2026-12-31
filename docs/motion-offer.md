@@ -303,7 +303,9 @@ for the end state, `&theme=light|dark` to fix the stage's theme) in an `<iframe 
   the catalogue's scripts); the embed HTML and `/host/*` are `no-store`. Private answers: `sandbox allow-scripts
   allow-same-origin` (the demo host's own origin, never the app's), `Cross-Origin-Resource-Policy: same-origin`,
   `no-store`, and never `Access-Control-Allow-Origin`, so no other website can read private code from the loopback
-  port. Host and method rules: [D8](decisions.md).
+  port. Every answer has `frame-ancestors http://127.0.0.1:<app port> http://localhost:<app port>`: only the app's
+  own origin may frame the host (the app port is `PORT`; with none, `'none'` and a logged warning). Host and method
+  rules: [D8](decisions.md).
 - If the host cannot start, the app's `frame-src` stays `'none'` and the page says the demos are off.
 
 ### Saving: `POST /api/motion/picks` and `ariadne motion picks`

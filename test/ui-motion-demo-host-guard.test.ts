@@ -29,7 +29,7 @@ let host: DemoHost;
 before(async () => {
   home = mkdtempSync(join(tmpdir(), 'ariadne-demo-guard-'));
   seed = seedPinnedCatalogue(home);
-  host = await startDemoHost({ home, repoRoot: REPO });
+  host = await startDemoHost({ home, repoRoot: REPO, appPort: 3417 });
 });
 after(async () => {
   await host.close();

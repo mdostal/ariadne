@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  buildEmbed, DEMO_ORIGIN_ENV, demoCsp, readServedFile, demoEmbedPath, demoHostCaches, demoHostOrigin, EMBED_CACHE_MAX, ensureDemoHost, escapeTitleText, inlineScriptHashes, privateDemoAvailable, privateDemoPath,
+  appPortFromEnv, buildEmbed, DEMO_ORIGIN_ENV, demoCsp, demoFrameAncestors, readServedFile, demoEmbedPath, demoHostCaches, demoHostOrigin, EMBED_CACHE_MAX, ensureDemoHost, escapeTitleText, inlineScriptHashes, privateDemoAvailable, privateDemoPath,
   privateDemoSandbox, PUBLIC_FILE_CACHE, publicDemoSandbox, startDemoHost, type DemoHost,
 } from '../src/motion/demo-host.ts';
 import { readPin } from '../src/judge/dostal-tools.ts';
@@ -32,12 +32,15 @@ let HOME = '';
 let SEED: SeededCatalogue;
 let host: DemoHost;
 let PORT = 0;
+/** The app's port the host is told: the only one that may frame it. */
+const APP_PORT = 3417;
+const ANCESTORS = demoFrameAncestors(APP_PORT);
 const savedTools = process.env.ARIADNE_DOSTAL_TOOLS_DIR;
 before(async () => {
   HOME = tmp('home');
   SEED = seedPinnedCatalogue(HOME);
   delete process.env.ARIADNE_DOSTAL_TOOLS_DIR;
-  host = await startDemoHost({ home: HOME, repoRoot: REPO });
+  host = await startDemoHost({ home: HOME, repoRoot: REPO, appPort: APP_PORT });
   PORT = Number(new URL(host.origin).port);
 });
 after(async () => {
@@ -207,7 +210,7 @@ test('@demo-host: the pinned public files are served byte for byte, with a type,
   }
 });
 
-const CSP_BODY = "^default-src 'none'; script-src 'self'(?:(?: 'sha256-[A-Za-z0-9+/=]+')*); style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors http://127\\.0\\.0\\.1:\\* http://localhost:\\*; ";
+const CSP_BODY = "^default-src 'none'; script-src 'self'(?:(?: 'sha256-[A-Za-z0-9+/=]+')*); style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors http://127\\.0\\.0\\.1:3417 http://localhost:3417; ";
 const CSP_RE = new RegExp(`${CSP_BODY}sandbox allow-scripts$`);
 const PRIVATE_CSP_RE = new RegExp(`${CSP_BODY}sandbox allow-scripts allow-same-origin$`);
 
@@ -224,9 +227,54 @@ test('@demo-host @security: every response carries the strict headers, a 200, 40
     assert.equal(r.headers['referrer-policy'], 'no-referrer');
     assert.equal(r.headers['cross-origin-resource-policy'], undefined, 'CORP is for private files');
   }
-  assert.equal(String(replies[0].headers['content-security-policy']), demoCsp());
+  assert.equal(String(replies[0].headers['content-security-policy']), demoCsp([], publicDemoSandbox, ANCESTORS));
   assert.equal(publicDemoSandbox, 'allow-scripts');
   assert.equal(privateDemoSandbox, 'allow-scripts allow-same-origin');
+});
+
+test('@demo-host @security: frame-ancestors names the app\'s own origin only; with no known app port it is none', async () => {
+  // The host under test was told APP_PORT: its two Host names for that port, and no wildcard or other port.
+  for (const r of [await get(dist('options.css')), await get('/private/embed/x'), await get('/nope')]) {
+    const fa = String(r.headers['content-security-policy']).match(/frame-ancestors ([^;]+);/)?.[1];
+    assert.equal(fa, `http://127.0.0.1:${APP_PORT} http://localhost:${APP_PORT}`);
+  }
+  assert.ok(!/:\*/.test(ANCESTORS));
+  // PORT is the default source; anything that is not a port fails closed.
+  assert.equal(appPortFromEnv({ PORT: '3200' }), 3200);
+  for (const v of [undefined, '', '0', '65536', '32a', ' 3200', '-1', '3200.5']) assert.equal(appPortFromEnv({ PORT: v }), null, String(v));
+  assert.equal(demoFrameAncestors(null), "'none'");
+  const saved = process.env.PORT;
+  const warn = console.warn;
+  const warned: string[] = [];
+  console.warn = (...a: unknown[]) => void warned.push(a.join(' '));
+  try {
+    for (const [port, want] of [[undefined, "'none'"], ['41999', 'http://127.0.0.1:41999 http://localhost:41999']] as const) {
+      if (port === undefined) delete process.env.PORT;
+      else process.env.PORT = port;
+      const h = await startDemoHost({ home: HOME, repoRoot: REPO });
+      try {
+        const r = await new Promise<Reply>((done, fail) => {
+          const p = Number(new URL(h.origin).port);
+          const req = request({ host: '127.0.0.1', port: p, path: dist('options.css'), headers: { Host: `127.0.0.1:${p}` }, setHost: false }, (res) => {
+            res.resume();
+            res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.alloc(0) }));
+          });
+          req.on('error', fail);
+          req.end();
+        });
+        assert.equal(String(r.headers['content-security-policy']).match(/frame-ancestors ([^;]+);/)?.[1], want, `PORT=${port}`);
+      } finally {
+        await h.close();
+      }
+    }
+  } finally {
+    console.warn = warn;
+    if (saved === undefined) delete process.env.PORT;
+    else process.env.PORT = saved;
+    process.env[DEMO_ORIGIN_ENV] = host.origin;
+  }
+  assert.equal(warned.length, 1, 'one warning, for the host that did not know the port');
+  assert.match(warned[0], /frame-ancestors is 'none'/);
 });
 
 test('@demo-host: pinned public files are cached and shared; embed HTML, frame assets and refusals are no-store', async () => {
@@ -276,7 +324,7 @@ test('@demo-host: the embed view holds one option only, no autofocus, the frame 
     // The inline scripts are byte-identical to the pinned page's, so the CSP's hashes are theirs.
     assert.deepEqual(inlineScripts(doc), inlineScripts(page), `${id}: inline scripts unchanged`);
     const hashes = inlineScripts(page).map((s) => `'sha256-${createHash('sha256').update(s).digest('base64')}'`);
-    assert.equal(String(r.headers['content-security-policy']), demoCsp(hashes));
+    assert.equal(String(r.headers['content-security-policy']), demoCsp(hashes, publicDemoSandbox, ANCESTORS));
     assert.deepEqual(inlineScriptHashes(doc), hashes);
   }
   assert.match((await get(embed('kit-bounce'))).body.toString(), /<title>Demo: Bounce<\/title>/);
@@ -423,7 +471,7 @@ test('@demo-host: private demo files are served only while the judge\'s checkout
       const doc = page.body.toString();
       assert.ok(doc.includes('<title>Invented demos</title>') && doc.includes('<section id="invented-hold">'), `${id}: the package's demo/index.html`);
       assert.ok(doc.includes(`data-ariadne-private="${id}"`) && doc.includes('<script src="/host/frame.js"></script>'), id);
-      assert.equal(String(page.headers['content-security-policy']), demoCsp([`'sha256-${createHash('sha256').update('window.x = 1;').digest('base64')}'`], privateDemoSandbox));
+      assert.equal(String(page.headers['content-security-policy']), demoCsp([`'sha256-${createHash('sha256').update('window.x = 1;').digest('base64')}'`], privateDemoSandbox, ANCESTORS));
       assertPrivateHeaders(page, id);
     }
     assert.ok((await get(`${privateDemoPath('invented-hold')}?motion=reduce`)).body.toString().includes('data-motion="reduce"'));
@@ -488,8 +536,8 @@ test('@demo-host: the host imports no module that computes a path from import.me
 
 test('@demo-host: ensureDemoHost starts one host per process and returns it again', async () => {
   const saved = process.env[DEMO_ORIGIN_ENV];
-  const a = await ensureDemoHost({ home: HOME, repoRoot: REPO });
-  const b = await ensureDemoHost({ home: HOME, repoRoot: REPO });
+  const a = await ensureDemoHost({ home: HOME, repoRoot: REPO, appPort: APP_PORT });
+  const b = await ensureDemoHost({ home: HOME, repoRoot: REPO, appPort: APP_PORT });
   try {
     assert.equal(a, b);
     assert.notEqual(a.origin, host.origin, 'its own port');

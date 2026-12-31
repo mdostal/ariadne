@@ -30,7 +30,8 @@
 // regular file of a known type.
 //
 // Every response carries the same strict headers: the CSP below (script-src gains the sha256 of each inline script of
-// the served document, and an embed whose inline scripts are not all the source page's own is refused with a 500),
+// the served document, and an embed whose inline scripts are not all the source page's own is refused with a 500;
+// frame-ancestors is the app's own origin only, from its port, else 'none'),
 // X-Content-Type-Options nosniff and Referrer-Policy no-referrer.
 //
 // The pinned public catalogue is fixed per commit: its page is read once (again only when the file changes) and each
@@ -66,11 +67,26 @@ export {
 };
 
 /**
- * Where the demo host may be framed from: the UI on 127.0.0.1 or localhost, any port. [::1] is left out: CSP source
- * expressions have no IPv6 literal (browsers report `http://[::1]:*` as an unsupported source and ignore it), and
- * the UI binds 127.0.0.1 only, so it is never served from [::1].
+ * The app's port, from PORT: `ariadne ui` (src/cli/ui-env.ts), `npm run start:standalone` and the e2e web server set
+ * it, and Next's start-server sets process.env.PORT to the port it listens on before register() runs. Null when it is
+ * not a port from 1 to 65535.
  */
-export const DEMO_FRAME_ANCESTORS = 'http://127.0.0.1:* http://localhost:*';
+export function appPortFromEnv(env: NodeJS.ProcessEnv = process.env): number | null {
+  const v = env.PORT;
+  if (typeof v !== 'string' || !/^[1-9]\d{0,4}$/.test(v) || Number(v) > 65535) return null;
+  return Number(v);
+}
+
+/**
+ * Where the demo host may be framed from: the app's own origin only, http://127.0.0.1:<app port> and
+ * http://localhost:<app port> (the UI answers both Host names, ui/proxy.ts), never another loopback port. With no
+ * known app port it is 'none' (fail closed: no frame loads, and startDemoHost logs a warning). [::1] is left out: CSP
+ * source expressions have no IPv6 literal (browsers report `http://[::1]:*` as an unsupported source and ignore it),
+ * and the UI binds 127.0.0.1 only, so it is never served from [::1].
+ */
+export function demoFrameAncestors(appPort: number | null): string {
+  return appPort === null ? "'none'" : `http://127.0.0.1:${appPort} http://localhost:${appPort}`;
+}
 /** Cache-Control of a public dist file or LICENSE: fixed per pinned commit, so shared by every frame for a day. */
 export const PUBLIC_FILE_CACHE = 'private, max-age=86400, immutable';
 /** The largest file the host serves (the pinned catalogue.html is about 1 MB). */
@@ -104,9 +120,10 @@ const TYPES: Record<string, string> = {
 
 /**
  * The Content-Security-Policy of every demo host response; `hashes` are 'sha256-…' sources of inline scripts.
- * `sandbox` is publicDemoSandbox (opaque origin) except on /private/* responses (privateDemoSandbox).
+ * `sandbox` is publicDemoSandbox (opaque origin) except on /private/* responses (privateDemoSandbox). `ancestors` is
+ * demoFrameAncestors(app port).
  */
-export function demoCsp(hashes: readonly string[] = [], sandbox: string = publicDemoSandbox): string {
+export function demoCsp(hashes: readonly string[] = [], sandbox: string = publicDemoSandbox, ancestors: string = demoFrameAncestors(null)): string {
   return [
     "default-src 'none'",
     ["script-src 'self'", ...hashes].join(' '),
@@ -116,7 +133,7 @@ export function demoCsp(hashes: readonly string[] = [], sandbox: string = public
     "connect-src 'none'",
     "form-action 'none'",
     "base-uri 'none'",
-    `frame-ancestors ${DEMO_FRAME_ANCESTORS}`,
+    `frame-ancestors ${ancestors}`,
     `sandbox ${sandbox}`,
   ].join('; ');
 }
@@ -126,6 +143,8 @@ export interface DemoHostOptions {
   home?: string;
   /** The repo root: configs/ and the frame assets (default: see the header). */
   repoRoot?: string;
+  /** The app's port, the only one that may frame the host (default: appPortFromEnv(); null: no frame may). */
+  appPort?: number | null;
 }
 
 export interface DemoHost {
@@ -519,11 +538,11 @@ export function isOwnHost(host: string | undefined, port: number): boolean {
   return h === `127.0.0.1:${port}` || h === `localhost:${port}` || h === `[::1]:${port}`;
 }
 
-function send(req: IncomingMessage, res: ServerResponse, a: Answer): void {
+function send(req: IncomingMessage, res: ServerResponse, a: Answer, ancestors: string): void {
   const body = typeof a.body === 'string' ? Buffer.from(a.body, 'utf8') : a.body;
   const pub = a.cors === true && a.priv !== true && a.status === 200;
   const headers: Record<string, string> = {
-    'Content-Security-Policy': demoCsp(a.hashes, a.priv ? privateDemoSandbox : publicDemoSandbox),
+    'Content-Security-Policy': demoCsp(a.hashes, a.priv ? privateDemoSandbox : publicDemoSandbox, ancestors),
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': pub ? PUBLIC_FILE_CACHE : 'no-store',
@@ -540,10 +559,11 @@ function send(req: IncomingMessage, res: ServerResponse, a: Answer): void {
 
 /** The request handler for a host listening on `port()`. */
 export function demoHandler(port: () => number, opts: DemoHostOptions = {}): (req: IncomingMessage, res: ServerResponse) => void {
+  const ancestors = demoFrameAncestors(opts.appPort === undefined ? appPortFromEnv() : opts.appPort);
   return (req, res) => {
     // Every answer to a /private/* request, a 403, 404, 405 or 500 included, carries the private headers (send()).
     const priv = /^\/private(?:[/?#]|$)/.test(req.url ?? '');
-    const reply = (a: Answer) => send(req, res, priv ? { ...a, priv: true } : a);
+    const reply = (a: Answer) => send(req, res, priv ? { ...a, priv: true } : a, ancestors);
     try {
       if (!isOwnHost(req.headers.host, port())) return reply({ status: 403, body: 'Forbidden\n', type: TEXT });
       if (req.method !== 'GET' && req.method !== 'HEAD') return reply({ status: 405, body: 'Method not allowed\n', type: TEXT, allow: 'GET, HEAD' });
@@ -575,7 +595,10 @@ export function startDemoHost(opts: DemoHostOptions = {}): Promise<DemoHost> {
       fail(e);
       return;
     }
-    opts = { ...opts, repoRoot };
+    const appPort = opts.appPort === undefined ? appPortFromEnv() : opts.appPort;
+    // Fail closed: with no known app port no page may frame the host (frame-ancestors 'none'), never any port.
+    if (appPort === null) console.warn("ariadne-ui: the motion demo host does not know the app's port (PORT is not set); frame-ancestors is 'none', so the demos will not load");
+    opts = { ...opts, repoRoot, appPort };
     // requireHostHeader off: a request with no Host is this handler's 403, like any other wrong Host (not Node's 400).
     const server: Server = createServer({ requireHostHeader: false }, demoHandler(() => port, opts));
     server.on('error', fail);

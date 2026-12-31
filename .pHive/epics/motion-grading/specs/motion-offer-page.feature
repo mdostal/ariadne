@@ -40,8 +40,11 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
       &theme=light|dark that fixes the stage's theme for direct use; the page never sends it.)
     - The frame posts {type: "ariadne-demo", id, endState: "played" | "forced" | "rest" | "moving", hasPlay}
       once; "moving" means motion is allowed and the demo is live. ("ready" = the first such message.)
-    - The demo host's frame-ancestors is http://127.0.0.1:* http://localhost:*. http://[::1]:* is left out:
-      Chromium rejects [::1] as a CSP source (CSP has no IPv6 literal source), and the UI binds 127.0.0.1 only.
+    - The demo host's frame-ancestors is the app's own origin only: http://127.0.0.1:<app port>
+      http://localhost:<app port>, the app port from PORT (ariadne ui, the standalone server and the e2e server
+      set it; Next sets it to the listening port before register()). With no known app port it is 'none' and the
+      host logs a warning (fail closed, never a wildcard). http://[::1]:<port> is left out: Chromium rejects [::1]
+      as a CSP source (CSP has no IPv6 literal source), and the UI binds 127.0.0.1 only.
     - Public answers (/public/, /host/) carry sandbox allow-scripts. The pinned dist files and LICENSE carry
       Access-Control-Allow-Origin "*" and Cache-Control "private, max-age=86400, immutable" (fixed per commit,
       cached a day and shared by every frame); the embed HTML, /host/* and every refusal are no-store.
@@ -458,7 +461,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Then its Content-Security-Policy is exactly:
       default-src 'none'; script-src 'self' <sha256 of each inline script in the served document>;
       style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none';
-      form-action 'none'; base-uri 'none'; frame-ancestors http://127.0.0.1:* http://localhost:*;
+      form-action 'none'; base-uri 'none'; frame-ancestors http://127.0.0.1:<app port> http://localhost:<app port>;
       sandbox <sandbox>
       where <sandbox> is "allow-scripts" on every public answer (/public/, /host/ and refusals outside /private/)
       and "allow-scripts allow-same-origin" on every /private/* answer, refusals included
