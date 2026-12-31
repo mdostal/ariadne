@@ -94,7 +94,12 @@ export interface OfferPageData {
   demos: DemoState;
   measured: { statesMeasured: number; statesTotal: number; probes: number } | "not-measured" | "unreadable";
   houseDefaults: { present: boolean; kinds: number };
-  private: MotionOfferFile["private"] & { entries: number; spotted: number };
+  /**
+   * The private merge as the "Private entries" tile shows it: its status, whether the checkout is pinned, and counts.
+   * Q8's private.reason and private.note (the CLI's own words: a path, a full commit hash, a how-to) stay on the server;
+   * `ariadne motion offer` prints them.
+   */
+  private: { status: MotionOfferFile["private"]["status"]; pinned: boolean | null; entries: number; spotted: number };
   fold: { width: number; height: number };
   kinds: OfferPageKind[];
   saved: { picks: MotionPick[]; ratings: MotionRating[] } | null;
@@ -288,7 +293,7 @@ export function loadMotionOfferPage(id: string): OfferPageView {
     demos,
     measured: offer.measured ? measuredOf(run.dir, id) : "not-measured",
     houseDefaults: { present: offer.houseDefaults.present, kinds: offer.kinds.filter((k) => k.options.some((o) => o.preselected)).length },
-    private: { ...offer.private, entries, spotted },
+    private: { status: offer.private.status, pinned: offer.private.pinned, entries, spotted },
     fold: run.fold,
     kinds,
     saved,
