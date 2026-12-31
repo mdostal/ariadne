@@ -369,7 +369,7 @@ function publicParts(o: MotionOption, kind: string): PublicParts {
 /** The class names of a private entry's implementation.css, or null when it is not a plain class selector list. */
 export function privateClassNames(selector: unknown): string[] | null {
   if (typeof selector !== 'string' || selector.length === 0 || selector.length > PRIVATE_CSS_MAX) return null;
-  if (/[{};@\\<>]|\/\*|[\u0000-\u001f\u007f]/.test(selector)) return null;
+  if (/[{};@\\<]|\/\*|[\u0000-\u001f\u007f]/.test(selector)) return null;
   const classes = [...new Set(selectorsOf(selector).flatMap(classTokens))];
   return classes.length ? classes : null;
 }

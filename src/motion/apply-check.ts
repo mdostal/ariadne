@@ -184,7 +184,8 @@ const HELPER = `(() => {
       for (const s of sels) {
         let list;
         try { list = document.querySelectorAll(s); } catch { skipped.push(s); continue; }
-        for (const el of list) if (!seen.has(el)) { seen.add(el); matched.push(el); }
+        // Only what is on show: a closed dialog's controls (the viewer's own close button) are not the person's elements.
+        for (const el of list) if (!seen.has(el) && el.getClientRects().length > 0) { seen.add(el); matched.push(el); }
       }
       const hooked = matched.filter((el) => e.hooks.some((h) => has(el, h)));
       els.push(hooked[0] ?? null);
@@ -320,6 +321,7 @@ async function checkOn(probe: ProbePage, url: string, entries: CheckEntry[], con
     const states: Partial<Record<MotionTrigger, Record<string, string>>> = {};
     const props = (e.spec?.properties ?? []).filter((p) => STATE_PROPS.has(p));
     let measuredAt = -1;
+    const movedBy: string[] = [];
     for (const trig of triggersOf(e)) {
       await reset();
       const before = await call<number[][]>(`rects(${others})`);
@@ -335,9 +337,11 @@ async function checkOn(probe: ProbePage, url: string, entries: CheckEntry[], con
       if (!problem) states[trig] = await call<Record<string, string>>(`state(${m}, ${json(props)})`);
       const after = await call<number[][]>(`rects(${others})`);
       const moved = after.map((a, k) => Math.max(...a.map((v, n) => Math.abs(v - (before[k]?.[n] ?? v))))).filter((d) => d > 0.5);
-      if (moved.length) r.findings.push({ type: 'layout', message: `${trig}: ${moved.length} element${moved.length === 1 ? '' : 's'} outside its container moved (up to ${Math.round(Math.max(...moved) * 10) / 10} px)` });
+      if (moved.length) movedBy.push(`${trig}: ${moved.length} element${moved.length === 1 ? '' : 's'} (up to ${Math.round(Math.max(...moved) * 10) / 10} px)`);
       await release();
     }
+    // One layout finding per pick, naming each end state that moved something.
+    if (movedBy.length) r.findings.push({ type: 'layout', message: `outside its container something moved: ${movedBy.join('; ')}` });
     if (e.trigger.includes('hover') && states.hover && states.focus) {
       const differ = props.filter((p) => states.hover![p] !== states.focus![p]);
       if (differ.length) r.findings.push({ type: 'focus', message: `the focus end state is not the hover's (${differ.map((p) => `${p}: hover ${states.hover![p]}, focus ${states.focus![p]}`).join('; ')})` });
@@ -380,10 +384,15 @@ export interface ApplyCheckDeps {
 }
 
 /** Loads `url` and checks each entry. Throws ApplyCheckError (exit 2) when the page cannot be checked; the browser is always closed. */
+/** What the report says about the URL itself: a non-loopback host is loaded only because it was typed. */
+export function checkNotes(url: string): string[] {
+  const u = checkProbeUrl(url);
+  return LOOPBACK.has(u.hostname) ? [] : [`${u.host} is not a loopback address: it is loaded only because it was typed on the command line`];
+}
+
 export async function checkPatch(url: string, entries: CheckEntry[], deps: ApplyCheckDeps = {}): Promise<{ picks: PickReport[]; notes: string[] }> {
   const u = checkProbeUrl(url);
-  const notes: string[] = [];
-  if (!LOOPBACK.has(u.hostname)) notes.push(`${u.host} is not a loopback address: it is loaded only because it was typed on the command line`);
+  const notes = checkNotes(url);
   const config = buildConfig({ target: 'motion-apply-check', startUrl: url });
   const refusal = signedInProbeRefusal(config, 'motion apply --check', 'Check a signed-out build.');
   if (refusal !== null) throw new ApplyCheckError(refusal);
@@ -486,6 +495,8 @@ export async function applyCheckCommand(argv: string[], deps: ApplyCheckDeps = {
     console.error(`motion apply --check: ${applyReason(e.message, [resolve(values.patch), typeof values.run === 'string' ? resolve(values.run) : null])}`);
     return 2;
   }
+  // Said before the browser starts, so a page that cannot be checked still says it.
+  for (const n of checkNotes(url)) console.error(`note: ${n}`);
   let result: { picks: PickReport[]; notes: string[] };
   try {
     result = await checkPatch(url, entries, deps);
@@ -500,10 +511,9 @@ export async function applyCheckCommand(argv: string[], deps: ApplyCheckDeps = {
     schema: APPLY_CHECK_SCHEMA, kind: APPLY_CHECK_KIND, url, notes: result.notes, picks,
     accessibility_findings: picks.reduce((n, p) => n + p.findings.filter((f) => ACCESSIBILITY.includes(f.type)).length, 0),
   };
-  for (const n of result.notes) console.error(`note: ${n}`);
   if (values.json) console.log(JSON.stringify(report));
   else {
-    process.stdout.write(applyCheckText(report));
+    console.log(applyCheckText(report).trimEnd());
     for (const p of picks) for (const f of p.findings) console.error(`${p.kind} ${p.option}: ${f.type}: ${f.message}`);
     for (const p of picks) for (const n of p.notes) console.error(`${p.kind} ${p.option}: ${n}`);
   }
