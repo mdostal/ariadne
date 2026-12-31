@@ -472,3 +472,11 @@ Still open (not settled by the lane):
 - Touchpoint 2 (brief sign-off): **pending with the owner**. Revision 3 matches the build after design review round 2. Visual QA of the build against it is the next gate.
 - Visual QA after the build: `/plugin-hive:visual-qa` reads `index.yaml`.
 - To regenerate: `node /pantheon/scratch/ariadne/motion-intake-1228/offer-page/design/gen.mjs .pHive/design/motion-offer-page/wireframes.html`, then `render.mjs <abs dir>`, both under `scripts/env.sh` with `TMPDIR=/pantheon/scratch/tmp`.
+
+## Revision 3.1 (lane, after design review round 2, 2026-12-31)
+
+- O1: the Pick toggle keeps `aria-pressed` and a constant visible label "Pick" (accessible name "Pick <option name>").
+  The picked state shows as a "Picked" badge in the card, outside the button, with the house selected style.
+- O3 and O4 are known limits, documented in docs/motion-offer.md:
+  - Under reduced motion, a played demo that clears itself (the undo-timer toast) returns to rest after its own timer.
+  - A scroll demo's stage scrolls inside its frame, and the browser may chain the wheel to the page at the stage's end.
