@@ -193,3 +193,37 @@ test('[SEC MOD-2] runAriadne with ARIADNE_BIN = the real CLI entry (as `ariadne 
     else process.env.ARIADNE_HOME = saved;
   }
 });
+
+test('runAriadne with a bare AbortSignal: aborting kills the child and the call settles as a failure', { timeout: 30_000 }, async () => {
+  const dir = tmp('abort');
+  const bin = join(dir, 'ariadne');
+  const pidFile = join(dir, 'pid');
+  // Prints an ok envelope only if it lives 8 s: an aborted call must never see it.
+  writeFileSync(bin, `#!/usr/bin/env node
+require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+setTimeout(() => process.stdout.write(JSON.stringify({ ok: true, data: null }) + '\\n'), 8000);
+`);
+  chmodSync(bin, 0o755);
+  const controller = new AbortController();
+  const started = Date.now();
+  const env = await withBin(bin, async () => {
+    const call = runAriadne(['jobs', 'cancel'], {}, [ID], controller.signal);
+    while (!existsSync(pidFile) || readFileSync(pidFile, 'utf8') === '') await new Promise((r) => setTimeout(r, 20));
+    controller.abort();
+    return call;
+  });
+  assert.equal(env.ok, false, JSON.stringify(env));
+  assert.equal(env.error?.code, 'internal');
+  assert.ok(Date.now() - started < 6000, 'settled on the abort, not when the child would have answered');
+  const pid = Number(readFileSync(pidFile, 'utf8'));
+  let alive = true;
+  for (let i = 0; i < 100 && alive; i++) {
+    try {
+      process.kill(pid, 0);
+      await new Promise((r) => setTimeout(r, 20));
+    } catch {
+      alive = false;
+    }
+  }
+  assert.equal(alive, false, 'the child was killed');
+});
