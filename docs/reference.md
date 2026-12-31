@@ -389,8 +389,8 @@ npx tsx src/cli.ts motion offer runs/<snapshot-id> [--kinds solid-buttons,cards]
   `graph.states`, and so on), or from a `catalogueKind` in `tools-judge.json` when its motion part was checked.
   Each kind gets one status. `detected` kinds are offered. `not-seen` kinds could be detected but are absent
   here. `ask-the-person` kinds are ones the graph cannot show (cards, thumbnails, images, reveals, theme,
-  toasts, loading progress and the extra kinds). The last two are listed without options unless `--kinds`
-  names them. `--kinds` replaces the offered set; an unknown id exits 2.
+  toasts, loading progress and the extra kinds). Not-seen and ask-the-person kinds are listed without options
+  unless `--kinds` names them. `--kinds` replaces the offered set; an unknown id exits 2.
 - **Ranking.** N options per offered kind (`--per-kind`, 1 to 50, default 10). The order: your own
   `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml` (the only preselected options), then picks elsewhere
   (catalogue history), then the panel's mean, then liveliness (calm, lively, playful), then catalogue order.

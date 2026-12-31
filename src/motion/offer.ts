@@ -24,7 +24,7 @@ import { scrub, scrubPath, type ToolsJudgeFile } from '../judge/tools-judge.ts';
 import { MOTION_LIVELINESS, MOTION_PICK_ROLES, MOTION_TRIGGERS, type MotionCatalogue, type MotionLiveliness, type MotionOption, type MotionOptionSpec, type MotionPickRole, type MotionTrigger } from './catalogue.ts';
 import { HOUSE_DEFAULTS_NAME, type HouseDefaults } from './house-defaults.ts';
 import { detectKinds, KIND_STATUSES, kindStatus, type KindFrom, type KindStatus } from './kinds.ts';
-import { optionsFitting } from './picks.ts';
+import { MOTION_ID_RE, optionsFitting } from './picks.ts';
 
 export const MOTION_OFFER_FILE = 'motion-offer.json';
 export const MOTION_OFFER_SCHEMA = 1;
@@ -270,7 +270,6 @@ export function buildOffer(inp: OfferInputs): { file: MotionOfferFile; warnings:
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 const TEXT_MAX = 2000;
@@ -389,7 +388,7 @@ export function parseMotionOffer(text: string, file: string, catalogue: MotionCa
       private: arr(k.private, `${f}.private`).map((x, j): OfferPrivateEntry => {
         const at = `${f}.private[${j}]`;
         const o = obj(x, at);
-        if (typeof o.id !== 'string' || !ID_RE.test(o.id)) fail(`${at}.id`, 'must be an id (a-z, 0-9 and -)');
+        if (typeof o.id !== 'string' || !MOTION_ID_RE.test(o.id)) fail(`${at}.id`, 'must be an id (a-z, 0-9 and -)');
         if (o.source !== 'private') fail(`${at}.source`, 'must be private');
         if (o.kind !== kind) fail(`${at}.kind`, `must be ${kind}`);
         return { id: o.id as string, name: strOrNull(o.name, `${at}.name`), source: 'private', kind, spotted: int(o.spotted, `${at}.spotted`) };

@@ -26,6 +26,7 @@ import { MOTION_CATALOGUE_FETCH, pinnedCataloguePath, readMotionCatalogue, readM
 import { readMotionFile } from './contract.ts';
 import { readHouseDefaults, type HouseDefaults } from './house-defaults.ts';
 import { buildOffer, MOTION_OFFER_FILE, MotionOfferError, motionOfferText, OfferRefused, PER_KIND_DEFAULT, PER_KIND_MAX, writeMotionOffer, type MotionOfferFile, type PrivateSource } from './offer.ts';
+import { MOTION_ID_RE } from './picks.ts';
 import { MOTION_USAGE } from './usage.ts';
 
 export { MOTION_USAGE };
@@ -73,7 +74,7 @@ async function privateSource(deps: OfferDeps): Promise<PrivateSource> {
     const m = await (deps.loadMotion ?? loadMotion)(checkout);
     const names = m.names ?? {};
     const entries = Object.entries(m.kinds ?? {})
-      .filter(([id, kind]) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,80}$/.test(id) && typeof kind === 'string')
+      .filter(([id, kind]) => MOTION_ID_RE.test(id) && typeof kind === 'string')
       .map(([id, kind]) => ({ id, kind, name: typeof names[id] === 'string' && names[id].trim() ? names[id] : null }));
     return { status: 'merged', pinned: checkout.pinned, entries };
   } catch (e) {

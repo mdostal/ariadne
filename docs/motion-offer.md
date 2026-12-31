@@ -64,6 +64,10 @@ The kind ids are the catalogue's. Only controls a person can meet count: a contr
 Stored roles come only from interactive elements, so `tablist`, `menu` and `dialog` are never control roles.
 Those kinds use the state-level fields above.
 
+When the contrast pass ran, a button whose fill is named in an ActionFill below the primary threshold counts as
+neither solid nor outline. It is filled, so it is not an outline button, and it is not primary-styled, so it is
+not a solid one.
+
 Each `from` entry gives the number of states it held on. A detected kind keeps up to three sample controls:
 `{ state, path, key, role, name, css }`, where `css` is `Control.selector.css`. Sample names, keys, CSS and
 paths are scrubbed as `tools-judge.json` scrubs them. The run's sign-in address and any e-mail-shaped text
