@@ -47,6 +47,13 @@
 // `flows accept|reject --set=<setId> [--priority=<n>] --json -- <id>` (ui-suggestions-panel) parses its
 // argv as the real CLI's parseArgs does and updates ARIADNE_HOME/targets/<target>/overlay.json the way
 // src/crawl/overlay.ts does; ARIADNE_HOME/stub-flows.json { "outcome": "<JobErrorCode>" } forces a failure.
+//
+// `motion picks --json -- <snapshot id>` (motion-offer-page) reads the Q7 body from stdin (logged as `stdin`),
+// checks its shape the way the route's contract fixes it, and writes ARIADNE_RUNS/<id>/motion-picks.json (schema 1,
+// date today, outsideBudget and trips from the pinned catalogue in ARIADNE_HOME, as the real CLI does). It writes no
+// house-defaults.yaml; `written` names it when a pick is marked myDefault. ARIADNE_HOME/stub-motion.json steers it:
+//   { "delayMs": 0, "outcome": "<JobErrorCode>", "field": "<a PicksField name>" }
+// an outcome prints an error envelope whose message the UI must never show.
 "use strict";
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -56,8 +63,11 @@ const argv = process.argv.slice(2);
 const isWorker = process.env.ARIADNE_STUB_WORKER === "1";
 // Set by scripts/ui-sandbox.sh: this stub runs inside a sandbox instance a model drives.
 const inSandbox = Boolean(process.env.UIQ_SANDBOX_INSTANCE);
+// `motion picks` (motion-offer-page) takes its JSON body on stdin: it is read first, so its log line holds it too.
+const stdinText = !isWorker && argv[0] === "motion" && argv[1] === "picks" ? fs.readFileSync(0, "utf8") : null;
 if (process.env.ARIADNE_STUB_LOG && !isWorker) {
-  fs.appendFileSync(process.env.ARIADNE_STUB_LOG, `${JSON.stringify({ argv, caller: process.env.ARIADNE_CALLER ?? null })}\n`);
+  const entry = { argv, caller: process.env.ARIADNE_CALLER ?? null, ...(stdinText !== null ? { stdin: stdinText } : {}) };
+  fs.appendFileSync(process.env.ARIADNE_STUB_LOG, `${JSON.stringify(entry)}\n`);
 }
 
 function out(env, code) {
@@ -531,5 +541,51 @@ if (!isWorker && argv[0] === "flows") {
   fs.renameSync(`${file}.tmp`, file);
   fs.rmdirSync(lock);
   out({ ok: true, data }, 0);
+}
+// ---------- motion picks (motion-offer-page) ----------
+if (!isWorker && argv[0] === "motion" && argv[1] === "picks") {
+  const id = argv[4];
+  if (argv.length !== 5 || argv[2] !== "--json" || argv[3] !== "--" || !MEASURE_ID_RE.test(id || "") || id.includes("..")) {
+    out({ ok: false, error: { code: "invalid-config", message: "stub: RAW-STDERR bad argv at /secret/path" } }, 2);
+  }
+  let plan = {};
+  try {
+    plan = JSON.parse(fs.readFileSync(path.join(HOME, "stub-motion.json"), "utf8"));
+  } catch {
+    // no plan: answer normally
+  }
+  if (plan.delayMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, plan.delayMs);
+  const fail = (code, field) => out({ ok: false, error: { code, message: "stub: RAW-STDERR-motion at /secret/path", ...(field ? { field } : {}) }, ...(field ? { field } : {}) }, 1);
+  if (plan.outcome) fail(plan.outcome, plan.field);
+  let body;
+  try {
+    body = JSON.parse(stdinText);
+  } catch {
+    fail("invalid-config", "body");
+  }
+  const keys = body && typeof body === "object" && !Array.isArray(body) ? Object.keys(body).sort().join(",") : "";
+  if (keys !== "pickedBy,picks,ratings,run" || body.run !== id || !Array.isArray(body.picks) || !Array.isArray(body.ratings)) fail("invalid-config", "body");
+  if (!["owner", "client", "user", "team"].includes(body.pickedBy)) fail("invalid-config", "pickedBy");
+  const runDir = path.join(process.env.ARIADNE_RUNS || "", id);
+  if (!fs.existsSync(path.join(runDir, "motion-offer.json"))) fail("not-found");
+  const repo = path.resolve(__dirname, "..", "..", "..", "..");
+  const pin = JSON.parse(fs.readFileSync(path.join(repo, "configs", "motion-catalogue.json"), "utf8"));
+  const catalogue = JSON.parse(fs.readFileSync(path.join(HOME, "deps", "motion-catalogue", pin.commit, ...pin.catalogue.split("/")), "utf8"));
+  const byId = new Map(catalogue.options.map((o) => [o.id, o]));
+  const now = new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const picks = body.picks.map((p, i) => {
+    if (typeof p.note === "string" && (p.note.length > 300 || p.note === "" || /@|[?&]\w+=/.test(p.note))) fail("invalid-config", "note");
+    const label = p.source === "public" ? byId.get(p.option) : null;
+    if (p.source === "public" && !label) fail("invalid-config", "option");
+    if (p.source === "private" && p.myDefault) fail("invalid-config", "myDefault");
+    const trips = label ? [...label.budget.trips] : [];
+    return { kind: p.kind, option: p.option, source: p.source, outsideBudget: label ? trips.length > 0 : true, trips, myDefault: p.myDefault === true, note: p.note ?? null, pickedBy: body.pickedBy, date };
+  });
+  const file = { schema: 1, kind: "ariadne-motion-picks", run: id, catalogue: { commit: pin.commit }, picks, ratings: body.ratings };
+  const target = path.join(runDir, "motion-picks.json");
+  fs.writeFileSync(`${target}.tmp`, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(`${target}.tmp`, target);
+  out({ ok: true, data: { written: picks.some((p) => p.myDefault) ? ["motion-picks.json", "house-defaults.yaml"] : ["motion-picks.json"], date } }, 0);
 }
 out({ ok: false, error: { code: "internal", message: "stub: unexpected argv" } }, 2);
