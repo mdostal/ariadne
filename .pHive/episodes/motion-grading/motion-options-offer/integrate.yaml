@@ -1,0 +1,5 @@
+step_id: integrate
+status: completed
+timestamp: "2026-12-31T04:17:03Z"
+artifacts:
+  - https://github.com/mdostal/ariadne/pull/70

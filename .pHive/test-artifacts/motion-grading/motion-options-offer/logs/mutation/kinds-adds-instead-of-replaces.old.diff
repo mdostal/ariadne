@@ -1,0 +1,11 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/offer.ts	2026-12-30 19:03:48.428190088 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/kinds-adds-instead-of-replaces.old/repo/src/motion/offer.ts	2026-12-30 19:24:36.848367108 -0600
+@@ -214,7 +214,7 @@
+ 
+   const kinds = catalogue.kinds.map((k): OfferKind => {
+     const status = kindStatus(k.id, detected);
+-    const offered = inp.kinds ? inp.kinds.includes(k.id) : status === 'detected';
++    const offered = (inp.kinds ? inp.kinds.includes(k.id) : false) || status === 'detected';
+     const d = detected.get(k.id);
+     const all = rankOptions(catalogue, k.id, byKind.get(k.id));
+     const priv = inp.private.status === 'merged' && offered

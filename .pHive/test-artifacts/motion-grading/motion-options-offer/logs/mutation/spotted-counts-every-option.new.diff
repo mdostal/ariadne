@@ -1,0 +1,11 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/offer.ts	2026-12-30 19:03:48.428190088 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/spotted-counts-every-option.new/repo/src/motion/offer.ts	2026-12-30 19:23:09.163221548 -0600
+@@ -221,7 +221,7 @@
+       ? inp.private.entries.filter((e) => e.kind === k.id).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((e): OfferPrivateEntry => {
+         const fromJudge = judgeOptions.find((o) => o.transition === e.id && typeof o.name === 'string' && o.name.trim())?.name ?? null;
+         const name = e.name ?? fromJudge;
+-        return { id: e.id, name: name === null ? null : scrub(name, address, 80), source: 'private', kind: k.id, spotted: judgeOptions.filter((o) => o.transition === e.id).length };
++        return { id: e.id, name: name === null ? null : scrub(name, address, 80), source: 'private', kind: k.id, spotted: judgeOptions.length };
+       })
+       : [];
+     return {

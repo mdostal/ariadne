@@ -1,0 +1,18 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-31T01:16:46Z"
+artifacts:
+  - src/motion/offer.ts
+  - src/motion/kinds.ts
+  - src/motion/picks.ts
+  - src/motion/house-defaults.ts
+  - src/motion/cli.ts
+  - src/motion/usage.ts
+  - src/motion/catalogue.ts
+  - src/judge/dostal-tools.ts
+  - src/cli.ts
+  - test/motion-offer.test.ts
+  - docs/motion-offer.md
+  - docs/reference.md
+  - docs/graph-schema.md
+  - CHANGELOG.md

@@ -1,0 +1,11 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/offer.ts	2026-12-30 19:03:48.428190088 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/rank-liveliness-lively-playful-swapped.old/repo/src/motion/offer.ts	2026-12-30 19:22:28.103689828 -0600
+@@ -150,7 +150,7 @@
+   address: string | null;
+ }
+ 
+-const LIVELINESS_ORDER: Record<MotionLiveliness, number> = { calm: 0, lively: 1, playful: 2 };
++const LIVELINESS_ORDER: Record<MotionLiveliness, number> = { calm: 0, lively: 2, playful: 1 };
+ const round2 = (n: number) => Math.round(n * 100) / 100;
+ 
+ /** The house-default ids per kind that the catalogue holds and that fit the kind, and a warning for each one skipped. */

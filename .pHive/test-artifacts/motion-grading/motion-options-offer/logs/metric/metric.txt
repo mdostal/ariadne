@@ -1,0 +1,57 @@
+private motion-transitions entries not offered: no checkout (metric script)
+fixture-signed-out-desktop-20261231T012519Z (desktop 1440x900): motion offer (beta): detected solid-buttons, outline-buttons, text-links, page-changes, rows-lists, tabs-navigation; ask the person: cards, images-viewer, thumbnails, scroll-reveals, theme-switch, loading-progress, toasts-notices, toggles-switches, search, counters, avatars-groups, carousels, text-effects; not seen: dialogs-menus, form-feedback; offered 6 kinds, 10 per kind; private skipped; /pantheon/scratch/tmp/offer-swarm/offer-metric-z1QWsy/lab/fixture-signed-out-desktop-20261231T012519Z/motion-offer.json
+{
+ "code": 0,
+ "detected": [
+  [
+   "solid-buttons",
+   10,
+   [
+    "Control.role=button:19"
+   ]
+  ],
+  [
+   "outline-buttons",
+   10,
+   [
+    "Control.role=button:19"
+   ]
+  ],
+  [
+   "text-links",
+   10,
+   [
+    "Control.role=link outside nav:21"
+   ]
+  ],
+  [
+   "page-changes",
+   10,
+   [
+    "graph.states:22"
+   ]
+  ],
+  [
+   "rows-lists",
+   10,
+   [
+    "Control.groupId:1"
+   ]
+  ],
+  [
+   "tabs-navigation",
+   10,
+   [
+    "Control.navLandmark:1"
+   ]
+  ]
+ ],
+ "full": 6,
+ "of": 6,
+ "notSeen": [
+  "dialogs-menus",
+  "form-feedback"
+ ],
+ "ask": 13
+}
+exit=0

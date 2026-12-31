@@ -74,6 +74,11 @@ export interface MotionModule {
   DETECTORS_VERSION: string;
   /** Catalogue kind of each transition id, from the package's CATALOG (0.1.5 and later); empty for an older package. */
   kinds: Record<string, string>;
+  /**
+   * Display name of each transition id, from the package's CATALOG entries that carry a string name (`ariadne motion
+   * offer` lists private entries by it). Optional so an injected module may leave it out; loadMotion always sets it.
+   */
+  names?: Record<string, string>;
   auditMotion(pages: unknown[]): MotionAuditLike;
   fromAriadneGraph(g: unknown): unknown[];
 }
@@ -114,10 +119,12 @@ export async function loadMotion(c: Checkout): Promise<MotionModule> {
     throw new DostalToolsError(`${entry} does not export auditMotion and fromAriadneGraph`);
   }
   const kinds: Record<string, string> = {};
-  for (const t of Array.isArray(cat.CATALOG) ? (cat.CATALOG as { id?: unknown; catalogueKind?: unknown }[]) : []) {
+  const names: Record<string, string> = {};
+  for (const t of Array.isArray(cat.CATALOG) ? (cat.CATALOG as { id?: unknown; catalogueKind?: unknown; name?: unknown }[]) : []) {
     if (typeof t?.id === 'string' && typeof t.catalogueKind === 'string' && t.catalogueKind) kinds[t.id] = t.catalogueKind;
+    if (typeof t?.id === 'string' && typeof t.name === 'string' && t.name.trim()) names[t.id] = t.name;
   }
-  return { auditMotion: m.auditMotion, fromAriadneGraph: m.fromAriadneGraph, VERSION: String(cat.VERSION), DETECTORS_VERSION: String(cat.DETECTORS_VERSION), kinds };
+  return { auditMotion: m.auditMotion, fromAriadneGraph: m.fromAriadneGraph, VERSION: String(cat.VERSION), DETECTORS_VERSION: String(cat.DETECTORS_VERSION), kinds, names };
 }
 
 /**
