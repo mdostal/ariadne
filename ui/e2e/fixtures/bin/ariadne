@@ -52,8 +52,9 @@
 // checks its shape the way the route's contract fixes it, and writes ARIADNE_RUNS/<id>/motion-picks.json (schema 1,
 // date today, outsideBudget and trips from the pinned catalogue in ARIADNE_HOME, as the real CLI does). It writes no
 // house-defaults.yaml; `written` names it when a pick is marked myDefault. ARIADNE_HOME/stub-motion.json steers it:
-//   { "delayMs": 0, "outcome": "<JobErrorCode>", "field": "<a PicksField name>" }
-// an outcome prints an error envelope whose message the UI must never show.
+//   { "delayMs": 0, "outcome": "<JobErrorCode>", "field": "<a PicksField name>", "partial": "<JobErrorCode>" }
+// an outcome prints an error envelope whose message the UI must never show. "partial" writes motion-picks.json and
+// then answers a partial save (house-defaults.yaml not written) with that code, as the real CLI does.
 "use strict";
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -586,6 +587,9 @@ if (!isWorker && argv[0] === "motion" && argv[1] === "picks") {
   const target = path.join(runDir, "motion-picks.json");
   fs.writeFileSync(`${target}.tmp`, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(`${target}.tmp`, target);
+  if (plan.partial) {
+    out({ ok: false, error: { code: plan.partial, message: "stub: RAW-STDERR-motion partial at /secret/path" }, field: "house-defaults.yaml", written: ["motion-picks.json"] }, 1);
+  }
   out({ ok: true, data: { written: picks.some((p) => p.myDefault) ? ["motion-picks.json", "house-defaults.yaml"] : ["motion-picks.json"], date } }, 0);
 }
 out({ ok: false, error: { code: "internal", message: "stub: unexpected argv" } }, 2);

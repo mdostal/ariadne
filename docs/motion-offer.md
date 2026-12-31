@@ -318,18 +318,29 @@ runs `ariadne motion picks --json -- <snapshot id>` with the body on stdin. The 
 - refuses, with nothing written: a `motion-picks.json` its reader refuses (malformed, another schema, a symbolic link,
   over 1 MiB, a FIFO; route 409, field `motion-picks.json`), a `house-defaults.yaml` its reader refuses or that the
   save would push past 256 KiB or 20000 nodes (409, field `house-defaults.yaml`), and "my default" on a private pick
-  (400, field `myDefault`);
-- writes `<run>/motion-picks.json` (`writeMotionPicks`) and, for picks marked "my default",
+  (400, field `myDefault`). It also checks, before either file is written, that the snapshot's folder and (for "my
+  default") the house-defaults folder can be written (500 `internal`, nothing written). Every check for both files
+  comes before the first write;
+- writes `<run>/motion-picks.json` (`writeMotionPicks`) and then, for picks marked "my default",
   `house-defaults.yaml` (`writeHouseDefaults`): the picked option first for its kind, the rest of that list and every
   other kind kept, every key and id quoted, mode 0600 in a 0700 folder, read back with `readHouseDefaults` before it
   replaces the file. Nothing else is written. There is no lock: each write is atomic and the last save wins;
-- prints one envelope, `{ ok: true, data: { written, date } }` or `{ ok: false, error: { code, message }, field }`.
-  The message names the field, never stdin text, a note or a path. Exit 0, 1 on a refusal, 2 on a usage error
-  (no `--json`, not exactly one id).
+- **a partial save**: when `motion-picks.json` was written and the `house-defaults.yaml` write itself then fails (the
+  file changed or became unreadable after the check, its read-back differs, no space), the CLI answers
+  `{ ok: false, error: { code, message }, field: "house-defaults.yaml", written: ["motion-picks.json"] }`, code
+  `invalid-config` for a refused file and `internal` otherwise. The message says which file was written; it never says
+  "nothing written". `house-defaults.yaml` is left as it was;
+- prints one envelope, `{ ok: true, data: { written, date } }` or `{ ok: false, error: { code, message }, field }`
+  (plus `written` for a partial save). The message names the field, never stdin text, a note or a path. Exit 0, 1 on a
+  refusal or a partial save, 2 on a usage error (no `--json`, not exactly one id, stdin a terminal).
 
-The route answers 200 `{ ok, data: { written, date } }`, 400, 404 (no snapshot, no offer, no catalogue), 409, 413 or
-500, with `error.code` and `field` only. It is a write route under `ui/proxy.ts` like the others (Host, Origin,
-Sec-Fetch-Site, Content-Type).
+The route (`picksAnswer` in `ui/lib/motion-picks.ts`) answers 200 `{ ok, data: { written, date } }`, 400, 404 (no
+snapshot, no offer, no catalogue), 409, 413 or 500, with `error.code` and `field` only. A partial save answers 409
+(`invalid-config`) or 500 (`internal`) with `field: "house-defaults.yaml"` and `written: ["motion-picks.json"]`, and
+only that exact shape is forwarded. The page then marks the picks saved and says, in fixed words, that the picks,
+ratings and notes were written to `motion-picks.json` but `house-defaults.yaml` was not, so the house defaults are
+unchanged; saving again tries both again. Every other failure says "Nothing was written", which is then true. The route
+is a write route under `ui/proxy.ts` like the others (Host, Origin, Sec-Fetch-Site, Content-Type).
 
 ## Not done yet
 

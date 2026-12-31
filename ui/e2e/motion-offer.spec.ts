@@ -337,6 +337,23 @@ test("a picks file the CLI will not replace is named; an internal failure says A
   await expect(page.locator("body")).not.toContainText("RAW-STDERR");
 });
 
+test("a partial save names what was saved and what was not, and never says nothing was written", async ({ page }) => {
+  for (const code of ["internal", "invalid-config"]) {
+    fs.rmSync(path.join(E2E_RUNS, MO_MAIN, "motion-picks.json"), { force: true });
+    fs.writeFileSync(PLAN, JSON.stringify({ partial: code }));
+    await open(page);
+    await pick(page, "solid-buttons", "kit-bounce").click();
+    await saveButton(page).click();
+    await expect(page.locator('[data-status="partial"]')).toBeVisible();
+    await expect(status(page)).toContainText("Saved only in part: your picks, ratings and notes were written to motion-picks.json, but house-defaults.yaml was not written");
+    await expect(status(page)).not.toContainText("Nothing was written");
+    await expect(page.locator("body")).not.toContainText("RAW-STDERR");
+    await expect(page.locator("body")).not.toContainText("/secret/path");
+    await expect(page.locator("[data-unsaved]")).toHaveCount(0);
+    expect(fs.existsSync(path.join(E2E_RUNS, MO_MAIN, "motion-picks.json"))).toBe(true);
+  }
+});
+
 test("cross-origin and wrong-type POSTs are refused before any spawn", async () => {
   const body = JSON.stringify({ run: MO_MAIN, pickedBy: "owner", picks: [], ratings: [] });
   const json = { "Content-Type": "application/json" };

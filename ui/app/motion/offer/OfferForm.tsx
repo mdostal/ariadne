@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OfferDemo, OfferPageData, OfferPageKind, OfferPageOption, OfferPagePrivate } from "@/lib/motion-offer";
 import { easingShown, panelShown, PICK_ROLES, ruleWords, specRest, whyOffered, type PickRole } from "@/lib/motion-offer-words";
+import { isPartialSave } from "@/lib/motion-picks";
 import { CopyButton } from "@/app/components/ExportBar";
 import { Icon } from "@/app/components/Icon";
 
@@ -39,6 +40,8 @@ type Status =
   | { kind: "idle" }
   | { kind: "saving" }
   | { kind: "saved"; at: string; picks: number; ratings: number; defaults: number }
+  /** motion-picks.json was written, house-defaults.yaml was not. */
+  | { kind: "partial"; at: string; text: string }
   | { kind: "failed"; text: string };
 type Which = "note" | "default" | "pick" | "rating" | "pickedBy";
 interface FieldError { which: Which; kind: string | null; option: string | null; text: string }
@@ -176,6 +179,10 @@ function locate(field: string, body: ReturnType<typeof bodyOf>): FieldError | nu
   }
   return which ? { which, kind, option, text: WHICH_TEXT[which] } : null;
 }
+
+/** The line for a partial save (the route's `written` is ["motion-picks.json"], field house-defaults.yaml). */
+const PARTIAL_TEXT =
+  "Saved only in part: your picks, ratings and notes were written to motion-picks.json, but house-defaults.yaml was not written, so your house defaults are unchanged. Save again to try once more.";
 
 /** The plain line for a whole-request failure: never the CLI's message, a path or stderr. */
 function failureText(status: number, field: string | undefined): string {
@@ -704,7 +711,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
   const edit = (f: (s: FormState) => FormState) => {
     setState(f);
     setFieldError(null);
-    if (status.kind === "saved" || status.kind === "failed") setStatus({ kind: "idle" });
+    if (status.kind === "saved" || status.kind === "partial" || status.kind === "failed") setStatus({ kind: "idle" });
   };
   const pickOf = (kind: string) => state.picks[kind] ?? null;
   const press = (kind: string, option: string, source: Source) =>
@@ -754,14 +761,23 @@ export function OfferForm({ data }: { data: OfferPageData }) {
       setStatus({ kind: "failed", text: failureText(0, undefined) });
       return;
     }
-    if (res.ok && json?.ok === true) {
-      const date = typeof json.data?.date === "string" ? json.data.date : "";
+    const markSaved = (date: string) => {
       const nextWho: Record<string, Who> = {};
       for (const p of body.picks) nextWho[p.kind] = { pickedBy: body.pickedBy, date };
       setWho(nextWho);
       setBase(state);
       setSaved(structuredClone(state));
+    };
+    if (res.ok && json?.ok === true) {
+      markSaved(typeof json.data?.date === "string" ? json.data.date : "");
       setStatus({ kind: "saved", at: hhmm(), picks: body.picks.length, ratings: body.ratings.length, defaults: body.picks.filter((p) => p.myDefault).length });
+      return;
+    }
+    // A partial save: the picks file holds everything sent (the "my default" marks too), so the picks are saved; only
+    // house-defaults.yaml was not written. Fixed words, never the CLI's text or a path. Saving again tries both again.
+    if (isPartialSave(json)) {
+      markSaved("");
+      setStatus({ kind: "partial", at: hhmm(), text: PARTIAL_TEXT });
       return;
     }
     const field = typeof json?.field === "string" ? json.field : undefined;
@@ -778,7 +794,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
   const optionsCount = (k: OfferPageKind) => `${k.options.length} ${k.options.length === 1 ? "option" : "options"}${k.private.length ? ` (+ ${k.private.length} private)` : ""}`;
   const jumpState = (k: OfferPageKind) => (!pickOf(k.kind) ? "no pick" : kindSaved(state, saved, k.kind) ? "picked" : "picked, not saved");
   const defaultsMarked = Object.entries(state.picks).filter(([k, p]) => p && p.source === "public" && state.defaults[k]).length;
-  const saveLine = status.kind === "saved" ? `Saved at ${status.at}` : dirty > 0 ? `Unsaved changes: ${dirty}` : saved ? "Saved" : "Nothing saved yet";
+  const saveLine = status.kind === "saved" ? `Saved at ${status.at}` : status.kind === "partial" ? `Saved in part at ${status.at}` : dirty > 0 ? `Unsaved changes: ${dirty}` : saved ? "Saved" : "Nothing saved yet";
   const kindsCommand = `ariadne motion offer ${data.id} --kinds ${[...offered.map((k) => k.kind), ...(notOffered[0] ? [notOffered[0].kind] : [])].join(",")}`;
   const picksCount = Object.values(state.picks).filter(Boolean).length;
   const ratingsCount = Object.keys(state.ratings).length;
@@ -1114,6 +1130,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
                   {`Saved at ${status.at}: ${status.picks} ${status.picks === 1 ? "pick" : "picks"}, ${status.ratings} ${status.ratings === 1 ? "rating" : "ratings"}, ${status.defaults} ${status.defaults === 1 ? "default" : "defaults"}.`}
                 </span>
               )}
+              {status.kind === "partial" && <span className="mo-bad" data-partial>{status.text}</span>}
               {status.kind === "failed" && <span className="mo-bad">{status.text}</span>}
             </span>
             {status.kind === "idle" && dirty > 0 && (

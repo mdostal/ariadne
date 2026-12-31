@@ -46,6 +46,45 @@ export interface PicksSaved {
 }
 
 /** The route's answer body. Errors carry only a code and, for a refusal, the field: never the CLI's message. */
-export type PicksAnswer = { ok: true; data: PicksSaved } | { ok: false; error: { code: string }; field?: PicksField };
+export type PicksAnswer =
+  | { ok: true; data: PicksSaved }
+  | { ok: false; error: { code: string }; field?: PicksField }
+  /** A partial save: motion-picks.json was written, house-defaults.yaml was not. */
+  | { ok: false; error: { code: string }; field: "house-defaults.yaml"; written: ["motion-picks.json"] };
+
+/** True when a route answer is a partial save (motion-picks.json written, house-defaults.yaml not). */
+export function isPartialSave(v: unknown): boolean {
+  if (typeof v !== "object" || v === null) return false;
+  const a = v as { ok?: unknown; field?: unknown; written?: unknown };
+  return a.ok === false && a.field === "house-defaults.yaml" && Array.isArray(a.written) && a.written.length === 1 && a.written[0] === "motion-picks.json";
+}
+
+const FILE_FIELDS: readonly PicksField[] = ["motion-picks.json", "house-defaults.yaml"];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isSaved(v: unknown): v is PicksSaved {
+  if (typeof v !== "object" || v === null) return false;
+  const d = v as { written?: unknown; date?: unknown };
+  const w = JSON.stringify(d.written);
+  return (w === '["motion-picks.json"]' || w === '["motion-picks.json","house-defaults.yaml"]') && typeof d.date === "string" && DATE_RE.test(d.date);
+}
+
+/**
+ * The route's status and body for the CLI's envelope (see the route's header). Only the code, an allowlisted field and,
+ * for a partial save, the exact written list are carried over: never the CLI's message, stderr or a path.
+ */
+export function picksAnswer(env: { ok: boolean; data?: unknown; error?: { code?: unknown; message?: unknown }; field?: unknown; written?: unknown }): { status: number; body: PicksAnswer } {
+  if (env.ok && isSaved(env.data)) return { status: 200, body: { ok: true, data: { written: env.data.written, date: env.data.date } } };
+  const code = env.ok ? "internal" : env.error?.code;
+  const field = isPicksField(env.field) ? env.field : undefined;
+  if (isPartialSave(env)) {
+    const c = code === "invalid-config" ? "invalid-config" : "internal";
+    return { status: c === "invalid-config" ? 409 : 500, body: { ok: false, error: { code: c }, field: "house-defaults.yaml", written: ["motion-picks.json"] } };
+  }
+  if (code === "not-found") return { status: 404, body: { ok: false, error: { code: "not-found" } } };
+  if (code === "invalid-config" && field && FILE_FIELDS.includes(field)) return { status: 409, body: { ok: false, error: { code: "invalid-config" }, field } };
+  if (code === "invalid-config") return { status: 400, body: { ok: false, error: { code: "invalid-config" }, ...(field ? { field } : {}) } };
+  return { status: 500, body: { ok: false, error: { code: "internal" } } };
+}
 
 export type { PicksProblem as MotionPicksProblem };

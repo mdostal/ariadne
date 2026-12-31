@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildArgv, MAX_STDIN, runAriadne } from '../ui/lib/ariadne.ts';
-import { isPicksField, MAX_BODY, parseMotionPicksBody, picksCall } from '../ui/lib/motion-picks.ts';
+import { isPartialSave, isPicksField, MAX_BODY, parseMotionPicksBody, picksAnswer, picksCall } from '../ui/lib/motion-picks.ts';
 import { buildCsp } from '../ui/lib/security-headers.ts';
 import { DEMO_ORIGIN_ENV } from '../src/motion/demo-origin.ts';
 import { uiServerEnv } from '../src/cli/ui-env.ts';
@@ -155,6 +155,61 @@ test('AC2: a real-CLI round trip through runAriadne writes a valid motion-picks.
   assert.deepEqual(env.data?.written, ['motion-picks.json']);
   const f = parseMotionPicks(readFileSync(join(run, MOTION_PICKS_FILE), 'utf8'), MOTION_PICKS_FILE, catalogue, 'snap-1');
   assert.deepEqual(f.picks.map((p) => [p.option, p.pickedBy, p.note]), [['kit-press', 'client', 'Calm.']]);
+});
+
+test('AC2: the route maps the CLI envelope to a status and a body with no message, stderr or path', () => {
+  const msg = 'RAW-STDERR at /secret/path';
+  const ok = picksAnswer({ ok: true, data: { written: ['motion-picks.json', 'house-defaults.yaml'], date: '2026-12-31', extra: 1 } });
+  assert.deepEqual(ok, { status: 200, body: { ok: true, data: { written: ['motion-picks.json', 'house-defaults.yaml'], date: '2026-12-31' } } });
+  assert.equal(picksAnswer({ ok: true, data: { written: ['house-defaults.yaml'], date: '2026-12-31' } }).status, 500, 'an odd written list is not a save');
+  assert.deepEqual(picksAnswer({ ok: false, error: { code: 'not-found', message: msg } }), { status: 404, body: { ok: false, error: { code: 'not-found' } } });
+  assert.deepEqual(picksAnswer({ ok: false, error: { code: 'invalid-config', message: msg }, field: 'house-defaults.yaml' }), { status: 409, body: { ok: false, error: { code: 'invalid-config' }, field: 'house-defaults.yaml' } });
+  assert.deepEqual(picksAnswer({ ok: false, error: { code: 'invalid-config', message: msg }, field: 'note' }), { status: 400, body: { ok: false, error: { code: 'invalid-config' }, field: 'note' } });
+  assert.deepEqual(picksAnswer({ ok: false, error: { code: 'invalid-config', message: msg }, field: '/secret/path' }), { status: 400, body: { ok: false, error: { code: 'invalid-config' } } });
+  assert.deepEqual(picksAnswer({ ok: false, error: { code: 'crashed', message: msg } }), { status: 500, body: { ok: false, error: { code: 'internal' } } });
+  for (const a of [ok, picksAnswer({ ok: false, error: { code: 'internal', message: msg }, field: 'house-defaults.yaml', written: ['motion-picks.json'] })]) {
+    assert.ok(!JSON.stringify(a).includes('RAW-STDERR') && !JSON.stringify(a).includes('/secret'));
+  }
+});
+
+test('AC2 @edge: a partial save (motion-picks.json written, house-defaults.yaml not) is its own answer, never "nothing written"', () => {
+  const partial = (code: string) => ({ ok: false, error: { code, message: 'motion picks: saved only in part at /secret/path' }, field: 'house-defaults.yaml', written: ['motion-picks.json'] });
+  assert.deepEqual(picksAnswer(partial('internal')), { status: 500, body: { ok: false, error: { code: 'internal' }, field: 'house-defaults.yaml', written: ['motion-picks.json'] } });
+  assert.deepEqual(picksAnswer(partial('invalid-config')), { status: 409, body: { ok: false, error: { code: 'invalid-config' }, field: 'house-defaults.yaml', written: ['motion-picks.json'] } });
+  assert.deepEqual(picksAnswer(partial('crashed')).body, { ok: false, error: { code: 'internal' }, field: 'house-defaults.yaml', written: ['motion-picks.json'] });
+  assert.ok(isPartialSave(picksAnswer(partial('internal')).body), 'the page reads it as a partial save');
+  // Only that exact shape: any other written list or field falls back to the ordinary refusal.
+  for (const odd of [
+    { ...partial('internal'), written: ['motion-picks.json', 'x'] },
+    { ...partial('internal'), written: ['/secret/path'] },
+    { ...partial('internal'), written: 'motion-picks.json' },
+    { ...partial('internal'), field: 'motion-picks.json' },
+    { ...partial('internal'), ok: true },
+  ]) {
+    assert.equal(isPartialSave(odd), false, JSON.stringify(odd));
+    assert.ok(!('written' in picksAnswer(odd).body), JSON.stringify(odd));
+  }
+  // The page's words for it are fixed: no "Nothing was written".
+  const form = readFileSync(join(REPO, 'ui', 'app', 'motion', 'offer', 'OfferForm.tsx'), 'utf8');
+  const line = form.match(/const PARTIAL_TEXT =\s*"([^"]+)"/)?.[1] ?? '';
+  assert.match(line, /motion-picks\.json/);
+  assert.match(line, /house-defaults\.yaml was not written/);
+  assert.ok(!/nothing was written/i.test(line));
+});
+
+test('AC2 @edge: through runAriadne, a CLI partial-save envelope keeps its written list for the route', async () => {
+  const dir = tmp('partial');
+  const bin = join(dir, 'ariadne');
+  writeFileSync(bin, `#!/usr/bin/env node
+require('node:fs').readFileSync(0);
+process.stdout.write(JSON.stringify({ ok: false, error: { code: 'internal', message: 'RAW-STDERR /secret/path' }, field: 'house-defaults.yaml', written: ['motion-picks.json'] }) + '\\n');
+process.exit(1);
+`);
+  chmodSync(bin, 0o755);
+  const env = await withEnv({ ARIADNE_BIN: bin }, () => runAriadne(['motion', 'picks'], {}, ['snap-1'], { stdin: JSON.stringify(BODY) }));
+  assert.deepEqual(picksAnswer(env), { status: 500, body: { ok: false, error: { code: 'internal' }, field: 'house-defaults.yaml', written: ['motion-picks.json'] } });
+  const route = readFileSync(join(REPO, 'ui', 'app', 'api', 'motion', 'picks', 'route.ts'), 'utf8');
+  assert.match(route, /const answer = picksAnswer\(env\);/, 'the route answers with picksAnswer');
 });
 
 test('AC4: /api/motion/picks is a write route under ui/proxy.ts like the others, with no check of its own', () => {
