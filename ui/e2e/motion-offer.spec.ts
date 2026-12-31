@@ -142,7 +142,7 @@ test("the page shows the offered kinds, their options in rank order and a sandbo
     await expect(f).toHaveCount(1);
     expect(await f.getAttribute("sandbox"), id).toBe("allow-scripts");
     expect(await f.getAttribute("referrerpolicy")).toBe("no-referrer");
-    expect(await f.getAttribute("loading")).toBe("lazy");
+    expect(await f.getAttribute("loading")).toBeNull(); // eager: the fold, not lazy loading, bounds the frames
     expect(await f.getAttribute("title")).toMatch(/^Demo: /);
     const src = new URL((await f.getAttribute("src")) ?? "");
     expect(src.hostname).toBe("127.0.0.1");

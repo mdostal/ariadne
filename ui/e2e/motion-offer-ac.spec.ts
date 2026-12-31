@@ -239,13 +239,13 @@ async function shotChecks(page: Page): Promise<void> {
     const shot = kind(page, k).locator("[data-kind-shot]");
     await expect(shot).toHaveCount(1);
     await expect(shot.locator(".mo-site-title")).toHaveText("Your site");
-    // The image links to the whole screenshot (a new tab), is lazy, and is never cropped: object-fit contain.
+    // The image links to the whole screenshot (a new tab), loads eagerly (only open kinds hold it), and is never cropped: object-fit contain.
     const link = shot.locator("a[data-site-link]");
     await expect(link).toHaveAttribute("href", `/api/screenshot/${MO_MAIN}/${MO_STATE}`);
     await expect(link).toHaveAttribute("target", "_blank");
     const img = link.locator("img[data-site-img]");
     await expect(img).toHaveAttribute("src", `/api/screenshot/${MO_MAIN}/${MO_STATE}`);
-    await expect(img).toHaveAttribute("loading", "lazy");
+    await expect(img).not.toHaveAttribute("loading", "lazy");
     await expect(img).toHaveAttribute("alt", /^Your site's whole page \/, where button “Open” was seen$/);
     expect(await img.evaluate((el) => getComputedStyle(el).objectFit)).toBe("contain");
     // From 1101 px the box follows the image at its own aspect ratio: only the 1 px border lies between them, so no

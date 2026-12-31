@@ -115,7 +115,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     When the person opens /motion/offer/snap-1
     Then every public demo iframe has sandbox exactly "allow-scripts" (no allow-same-origin, no other token)
       (a private entry's frame is the one exception, see "A private demo frame appears only when ...")
-    And every demo iframe has referrerpolicy "no-referrer" and loading "lazy"
+    And every demo iframe has referrerpolicy "no-referrer" and loads eagerly (no loading "lazy": only open kinds hold frames)
     And every demo iframe's title is "Demo: <option name>"
     And every demo iframe's src starts with the demo host origin http://127.0.0.1:<demo port>
     And its path is /public/<pin commit>/embed/<option id> with no theme query (the frame follows the OS
@@ -235,7 +235,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Given solid-buttons has samples whose first state is "s-home"
     When the person opens the page
     Then the solid-buttons section holds one "Your site" figure whose image src is /api/screenshot/snap-1/s-home
-    And the image is the whole screenshot scaled to fit (object-fit contain, no top crop), lazy, with alt text naming the page and the sample
+    And the image is the whole screenshot scaled to fit (object-fit contain, no top crop), loaded eagerly while its kind is open, with alt text naming the page and the sample
     And the image links to the full-size screenshot in a new tab, and the caption names the sample's role, name and path and links to the state page
     And the figure sits beside the option list (sticky) from 1101 px and at the top of the kind below that
     And each option card of that kind holds a short text pointer to "Your site" and no image

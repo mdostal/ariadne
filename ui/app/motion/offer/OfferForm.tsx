@@ -13,7 +13,7 @@
 // the catalogue is a React text node or an attribute React sets.
 //
 // Demo frames (CONTRACT "Page"): <iframe sandbox="allow-scripts"> (a private entry: allow-scripts allow-same-origin) on
-// the demo host's own origin, lazy, no referrer.
+// the demo host's own origin, eager (only open kinds hold frames), no referrer.
 // They are mounted after hydration, so the message listener is live before a frame can post and the src already
 // carries motion=reduce when the OS asks for reduced motion. A message counts only when event.source is that frame's
 // own contentWindow (the sandboxed origin is "null", so the origin cannot be the check), its type is "ariadne-demo",
@@ -303,7 +303,6 @@ function DemoSlot({ optionId, name, demo, reduce, mounted, none, onStatus }: {
             src={src}
             title={`Demo: ${name}`}
             sandbox={demo?.sandbox ?? "allow-scripts"}
-            loading="lazy"
             referrerPolicy="no-referrer"
             onLoad={onLoad}
             data-demo-frame={optionId}
@@ -473,7 +472,6 @@ function SiteShot({ kind }: { kind: OfferPageKind }) {
             className="mo-site-img"
             src={shot.src}
             alt={`Your site's whole page ${shot.path}, where ${shot.role} “${shot.name}” was seen`}
-            loading="lazy"
             onError={() => setBroken(true)}
             data-site-img
           />
