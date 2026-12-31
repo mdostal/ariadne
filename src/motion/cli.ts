@@ -8,13 +8,29 @@
 // house-defaults.yaml, secret-shaped text left; every member is built and checked first, so nothing is written) or on
 // a write that fails (the message names the file and the members already written); 2 on a usage error.
 //
-// `ariadne motion` is D22's verb for the motion pass too; until that lands, any subcommand but `offer` is a usage error.
-import { existsSync, readFileSync } from 'node:fs';
+// `ariadne motion picks --json -- <snapshot id>` (beta, story motion-offer-page): the offer page's save, run by the UI's
+// POST /api/motion/picks with the JSON body on stdin (D8 amended: stdin carries the body for this one verb; argv rules
+// unchanged). Reads at most 1 MiB of stdin; the snapshot id resolves under the runs root (never a path). Checks the
+// body's shape (src/motion/picks-body.ts), every kind and option against the pinned catalogue and the run's
+// motion-offer.json (a pick is an option offered there, or a private entry listed there), fills the budget label from
+// the catalogue (publicPick; a private pick is outsideBudget true, trips []) and the date from its own clock (local
+// YYYY-MM-DD), and refuses to replace a motion-picks.json or house-defaults.yaml its reader refuses, and 'my default' on
+// a private pick. Only then writes <run>/motion-picks.json (writeMotionPicks) and, for picks marked 'my default',
+// <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml (writeHouseDefaults: the option first for its kind, the rest
+// kept). No lock: each write is atomic and the last save wins. Prints one envelope: { ok: true, data: { written, date } }
+// or { ok: false, error: { code, message }, field }, where the message names the field only, never stdin text, a note
+// or a path. Exit 0 on a save, 1 on a refusal, 2 on a usage error (no --json, not exactly one id, an unknown option).
+//
+// `ariadne motion` is D22's verb for the motion pass too; until that lands, any subcommand but `offer` and `picks` is a
+// usage error.
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Graph } from '../model.ts';
-import { ariadneHome } from '../paths.ts';
+import { ariadneHome, PathEscapeError, runsRoot } from '../paths.ts';
+import { printEnvelope, type JobErrorCode } from '../cli/json.ts';
+import { resolveIn } from '../read/validate.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
 import { signInAddress } from '../quality/findings.ts';
 import { membersOf } from '../quality/cli.ts';
@@ -24,9 +40,13 @@ import { readJudgeBeside, readJsonBeside, readMeasuresBeside } from '../judge/re
 import { failReason, JUDGE_FILE } from '../judge/tools-judge.ts';
 import { MOTION_CATALOGUE_FETCH, pinnedCataloguePath, readMotionCatalogue, readMotionCataloguePin, type MotionCatalogue, type MotionCataloguePin } from './catalogue.ts';
 import { readMotionFile } from './contract.ts';
-import { readHouseDefaults, type HouseDefaults } from './house-defaults.ts';
-import { buildOffer, MOTION_OFFER_FILE, MotionOfferError, motionOfferText, OfferRefused, PER_KIND_DEFAULT, PER_KIND_MAX, writeMotionOffer, type MotionOfferFile, type PrivateSource } from './offer.ts';
-import { MOTION_ID_RE } from './picks.ts';
+import { HOUSE_DEFAULTS_NAME, HouseDefaultsError, houseDefaultsPath, houseDefaultsText, readHouseDefaults, withHouseDefault, writeHouseDefaults, type HouseDefaults } from './house-defaults.ts';
+import { buildOffer, MOTION_OFFER_FILE, MotionOfferError, motionOfferText, OfferRefused, PER_KIND_DEFAULT, PER_KIND_MAX, readMotionOffer, writeMotionOffer, type MotionOfferFile, type PrivateSource } from './offer.ts';
+import {
+  MOTION_ID_RE, MOTION_PICKS_FILE, MOTION_PICKS_KIND, MOTION_PICKS_SCHEMA, MotionPicksError, optionsFitting, parseMotionPicks, publicPick, readMotionPicks, writeMotionPicks,
+  type MotionPick, type MotionPicksFile,
+} from './picks.ts';
+import { parsePicksBody, PICKS_FIELDS, type PicksField } from './picks-body.ts';
 import { MOTION_USAGE } from './usage.ts';
 
 export { MOTION_USAGE };
@@ -43,9 +63,20 @@ export interface OfferDeps {
 
 class Refused extends Error {}
 
-/** `ariadne motion <subcommand>`: only `offer` today. */
-export async function motionCommand(argv: string[], deps: OfferDeps = {}): Promise<number> {
+export interface PicksDeps {
+  /** The catalogue pin file and loader, as for `offer`. */
+  cataloguePinFile?: string;
+  loadCatalogue?: (pin: MotionCataloguePin) => MotionCatalogue | null;
+  /** The body (default: stdin, at most PICKS_STDIN_MAX bytes); 'too-large' past the cap. */
+  readBody?: () => Promise<Buffer | 'too-large'>;
+  /** Today, local, YYYY-MM-DD (default: the clock). */
+  today?: () => string;
+}
+
+/** `ariadne motion <subcommand>`: `offer` and `picks`. */
+export async function motionCommand(argv: string[], deps: OfferDeps & PicksDeps = {}): Promise<number> {
   if (argv[0] === 'offer') return offerCommand(argv.slice(1), deps);
+  if (argv[0] === 'picks') return picksCommand(argv.slice(1), deps);
   console.error(`Usage:\n${MOTION_USAGE}`);
   return 2;
 }
@@ -212,3 +243,206 @@ export async function offerCommand(argv: string[], deps: OfferDeps = {}): Promis
   }
   return 0;
 }
+
+// ---------- `ariadne motion picks --json -- <snapshot id>` (story motion-offer-page) ----------
+
+/** The most stdin `motion picks` reads; more is refused with nothing written. */
+export const PICKS_STDIN_MAX = 1024 * 1024;
+
+/** Today on this machine's clock, local time, YYYY-MM-DD. */
+export function localDate(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+async function readStdin(max: number = PICKS_STDIN_MAX): Promise<Buffer | 'too-large'> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const c of process.stdin) {
+    const b = typeof c === 'string' ? Buffer.from(c) : (c as Buffer);
+    total += b.length;
+    if (total > max) {
+      process.stdin.destroy();
+      return 'too-large';
+    }
+    chunks.push(b);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** A refusal: its code, the field it names (never the refused text) and its exit code. */
+class PicksRefused extends Error {
+  constructor(readonly code: JobErrorCode, message: string, readonly field: PicksField | null = null, readonly exit = 1) {
+    super(message);
+  }
+}
+
+const refuse = (field: PicksField, what = 'is not valid'): never => {
+  throw new PicksRefused('invalid-config', `motion picks refused: ${field} ${what}; nothing written`, field);
+};
+
+/** The field a parseMotionPicks refusal names (its message is never shown: it may quote the body). */
+function fieldOfPicksError(message: string): PicksField {
+  const m = message.match(/: (?:picks|ratings)\[\d+\](?:\.(\w+))?/);
+  const f = m?.[1];
+  if (f === 'kind' || f === 'option' || f === 'source' || f === 'note' || f === 'myDefault' || f === 'pickedBy') return f;
+  if (f === 'rating' || message.includes(': ratings[')) return 'rating';
+  return 'picks';
+}
+
+export async function picksCommand(argv: string[], deps: PicksDeps = {}): Promise<number> {
+  const dashes = argv.indexOf('--');
+  const json = (dashes < 0 ? argv : argv.slice(0, dashes)).includes('--json');
+  const answer = (env: Parameters<typeof printEnvelope>[0] & { field?: PicksField }, exit: number): number => {
+    if (json) printEnvelope(env);
+    else if (!env.ok) console.error(env.error?.message);
+    return exit;
+  };
+  const failed = (e: PicksRefused) => answer({ ok: false, error: { code: e.code, message: e.message }, ...(e.field ? { field: e.field } : {}) }, e.exit);
+  let positionals: string[];
+  try {
+    ({ positionals } = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { json: { type: 'boolean' } } }));
+  } catch (e) {
+    return failed(new PicksRefused('invalid-config', `${(e as Error).message}\nUsage:\n${MOTION_USAGE}`, null, 2));
+  }
+  if (!json || positionals.length !== 1) return failed(new PicksRefused('invalid-config', `motion picks takes --json and one snapshot id\nUsage:\n${MOTION_USAGE}`, null, 2));
+  try {
+    const date = (deps.today ?? localDate)();
+    return answer({ ok: true, data: await savePicks(positionals[0], deps, date) }, 0);
+  } catch (e) {
+    if (e instanceof PicksRefused) return failed(e);
+    // Anything else is a write that failed (no space, no permission): named by file only, never by path.
+    const msg = e instanceof Error ? e.message : String(e);
+    return failed(new PicksRefused('internal', `motion picks failed: ${failReason(msg, null, homeRoots(null)).slice(0, 300)}`));
+  }
+}
+
+async function savePicks(id: string, deps: PicksDeps, date: string): Promise<{ written: string[]; date: string }> {
+  // The id only: a snapshot folder under the runs root (as `measure` takes it from the UI), never a path.
+  const notFound = (what: string): never => {
+    throw new PicksRefused('not-found', `motion picks: ${what}`);
+  };
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/.test(id) || id.includes('..')) notFound('not a snapshot id');
+  let runDir = '';
+  try {
+    runDir = resolveIn(runsRoot(), id);
+  } catch (e) {
+    if (e instanceof PathEscapeError) notFound('not a snapshot id');
+    throw e;
+  }
+  let isRun = false;
+  try {
+    isRun = statSync(runDir).isDirectory();
+  } catch {
+    isRun = false;
+  }
+  if (!isRun) notFound(`no snapshot ${id}`);
+
+  // The body: at most 1 MiB of UTF-8 JSON, then its shape.
+  const raw = await (deps.readBody ?? readStdin)();
+  if (raw === 'too-large') refuse('body', `is over ${PICKS_STDIN_MAX} bytes`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw as Buffer));
+  } catch {
+    refuse('body', 'is not UTF-8 JSON');
+  }
+  const shape = parsePicksBody(parsed);
+  if (!shape.ok) refuse(shape.problem.field);
+  const body = (shape as Extract<typeof shape, { ok: true }>).value;
+  if (body.run !== id) refuse('run', 'is not the snapshot id the save is for');
+
+  // The pinned catalogue and the run's offer.
+  let pin: MotionCataloguePin;
+  let catalogue: MotionCatalogue | null;
+  try {
+    pin = readMotionCataloguePin(deps.cataloguePinFile);
+    catalogue = deps.loadCatalogue ? deps.loadCatalogue(pin) : readMotionCatalogue(pinnedCataloguePath(pin));
+  } catch {
+    throw new PicksRefused('invalid-config', 'motion picks refused: the pinned motion catalogue cannot be read; nothing written');
+  }
+  if (!catalogue) notFound(`the pinned motion catalogue (${pin.commit.slice(0, 7)}) is not fetched; run \`${MOTION_CATALOGUE_FETCH}\``);
+  const cat = catalogue as MotionCatalogue;
+  let offer: MotionOfferFile | null;
+  try {
+    offer = readMotionOffer(runDir, cat, id);
+  } catch {
+    throw new PicksRefused('invalid-config', `motion picks refused: ${MOTION_OFFER_FILE} cannot be read; build it again with \`ariadne motion offer\`; nothing written`);
+  }
+  if (!offer) notFound(`no ${MOTION_OFFER_FILE} for ${id}; run \`ariadne motion offer\` first`);
+  const off = offer as MotionOfferFile;
+  if (off.catalogue.commit !== pin.commit) {
+    throw new PicksRefused('invalid-config', `motion picks refused: ${MOTION_OFFER_FILE} was built from another catalogue commit; build it again; nothing written`);
+  }
+
+  // An existing motion-picks.json is replaced only when its reader takes it.
+  try {
+    readMotionPicks(runDir, cat, id);
+  } catch {
+    refuse(MOTION_PICKS_FILE, 'exists and cannot be read; it is not replaced');
+  }
+
+  const kindIds = new Set(cat.kinds.map((k) => k.id));
+  const offered = (kind: string) => off.kinds.find((k) => k.kind === kind);
+  const isPrivateEntry = (kind: string, option: string) => offered(kind)?.private.some((e) => e.id === option) ?? false;
+  const isOfferedPublic = (kind: string, option: string) => offered(kind)?.options.some((o) => o.id === option) ?? false;
+
+  const picks: MotionPick[] = body.picks.map((p) => {
+    if (!kindIds.has(p.kind)) refuse('kind', 'is not a catalogue kind');
+    const base = { kind: p.kind, option: p.option, myDefault: p.myDefault, note: p.note, pickedBy: body.pickedBy, date };
+    let pick: MotionPick;
+    if (p.source === 'public') {
+      if (!isOfferedPublic(p.kind, p.option) || !optionsFitting(cat, p.kind).some((o) => o.id === p.option)) refuse('option', 'is not an option offered for its kind');
+      pick = publicPick(cat, base);
+    } else {
+      if (!isPrivateEntry(p.kind, p.option) || cat.options.some((o) => o.id === p.option)) refuse('option', 'is not a private entry listed for its kind');
+      if (p.myDefault) refuse('myDefault', 'cannot be set on a private pick (house defaults hold public catalogue options only)');
+      pick = { ...base, source: 'private', outsideBudget: true, trips: [] };
+    }
+    // Budget fields the body sends must be the label's; the label is what is saved either way.
+    if (p.outsideBudget !== undefined && p.outsideBudget !== pick.outsideBudget) refuse('picks', 'has outsideBudget that is not its budget label');
+    if (p.trips !== undefined && JSON.stringify([...p.trips].sort()) !== JSON.stringify([...pick.trips].sort())) refuse('picks', 'has trips that are not its budget label');
+    return pick;
+  });
+  for (const r of body.ratings) {
+    if (!kindIds.has(r.kind)) refuse('kind', 'is not a catalogue kind');
+    if (!isOfferedPublic(r.kind, r.option) && !isPrivateEntry(r.kind, r.option)) refuse('option', 'is not an option offered for its kind');
+  }
+
+  const file: MotionPicksFile = { schema: MOTION_PICKS_SCHEMA, kind: MOTION_PICKS_KIND, run: id, catalogue: { commit: pin.commit }, picks, ratings: body.ratings };
+  try {
+    parseMotionPicks(JSON.stringify(file), MOTION_PICKS_FILE, cat, id);
+  } catch (e) {
+    if (e instanceof MotionPicksError) refuse(fieldOfPicksError(e.message));
+    throw e;
+  }
+
+  // House defaults: read (and refused) before anything is written, and checked against the reader's limits.
+  const defaults = picks.filter((p) => p.myDefault);
+  let next: HouseDefaults | null = null;
+  if (defaults.length) {
+    try {
+      next = readHouseDefaults();
+      for (const p of defaults) next = withHouseDefault(next, p.kind, p.option);
+      houseDefaultsText(next as HouseDefaults);
+    } catch (e) {
+      if (e instanceof HouseDefaultsError) refuse(HOUSE_DEFAULTS_NAME, 'exists and cannot be read, or would be past its limits; it is not replaced');
+      throw e;
+    }
+  }
+
+  writeMotionPicks(runDir, file, cat);
+  const written = [MOTION_PICKS_FILE];
+  if (next) {
+    try {
+      writeHouseDefaults(next, houseDefaultsPath());
+    } catch (e) {
+      if (e instanceof HouseDefaultsError) refuse(HOUSE_DEFAULTS_NAME, `could not be written (${MOTION_PICKS_FILE} was)`);
+      throw e;
+    }
+    written.push(HOUSE_DEFAULTS_NAME);
+  }
+  return { written, date };
+}
+
+/** Every field a `motion picks` refusal can name (the route forwards only these). */
+export const MOTION_PICKS_FIELDS: readonly PicksField[] = PICKS_FIELDS;
