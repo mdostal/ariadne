@@ -10,7 +10,8 @@
 //     "ratings": [{ "kind", "option", "rating": 1..5 }] }
 //
 // A refusal names one field (PicksProblem.field), and for a pick or rating its kind, option and index, so the page
-// can mark the control. It never carries the refused text.
+// can mark the control. It never carries the refused text. The CLI's envelope and the route's answer carry the same
+// place as `list`, `pick` and `kind` (PicksAt, picksAtOf): all three or none.
 
 /** The largest body the route parses (413 past it, before any spawn). */
 export const PICKS_BODY_MAX_BYTES = 256 * 1024;
@@ -43,6 +44,38 @@ export interface PicksProblem {
   index?: number;
   kind?: string;
   option?: string;
+}
+
+/**
+ * Where a refusal is, when it concerns one pick or rating: `list` and `pick` (the index into the body's picks[] or
+ * ratings[]) and that entry's `kind` id. A refusal of the whole body (run, pickedBy, body, a file) has none.
+ */
+export interface PicksAt {
+  list: 'picks' | 'ratings';
+  pick: number;
+  kind: string;
+}
+
+/** A refusal reason beyond the field (house-defaults.yaml only): the save would grow it past its size limits. */
+export const PICKS_REASONS = ['too-large'] as const;
+export type PicksReason = (typeof PICKS_REASONS)[number];
+
+/** The PicksAt of a parse problem, or null when it does not name one entry with a kind id. */
+export function picksAtOf(p: PicksProblem): PicksAt | null {
+  return p.in !== undefined && p.index !== undefined && p.kind !== undefined ? { list: p.in, pick: p.index, kind: p.kind } : null;
+}
+
+/**
+ * `at` when it names an entry of `body` (an integer index within that list, whose kind is `at.kind`), else null: the
+ * route forwards only a place it has checked against the body it sent.
+ */
+export function checkedAt(at: { list?: unknown; pick?: unknown; kind?: unknown }, body: { picks: readonly { kind: string }[]; ratings: readonly { kind: string }[] }): PicksAt | null {
+  if (at.list !== 'picks' && at.list !== 'ratings') return null;
+  const entries = at.list === 'picks' ? body.picks : body.ratings;
+  const i = at.pick;
+  if (typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i >= entries.length) return null;
+  if (typeof at.kind !== 'string' || entries[i].kind !== at.kind) return null;
+  return { list: at.list, pick: i, kind: at.kind };
 }
 
 export interface BodyPick {

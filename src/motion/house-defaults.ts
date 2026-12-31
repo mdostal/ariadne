@@ -38,7 +38,12 @@ export interface HouseDefaults {
   defaults: Record<string, string[]>;
 }
 
-export class HouseDefaultsError extends Error {}
+export class HouseDefaultsError extends Error {
+  /** 'too-large' when the text would be past HOUSE_DEFAULTS_MAX_BYTES or HOUSE_DEFAULTS_MAX_NODES (houseDefaultsText). */
+  constructor(message: string, readonly reason: 'too-large' | null = null) {
+    super(message);
+  }
+}
 
 /** The file the offer reads: <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml. */
 export function houseDefaultsPath(): string {
@@ -108,8 +113,8 @@ export function withHouseDefault(current: HouseDefaults | null, kind: string, op
  * a file past the reader's limits (HOUSE_DEFAULTS_MAX_BYTES, HOUSE_DEFAULTS_MAX_NODES as readYaml counts them).
  */
 export function houseDefaultsText(d: HouseDefaults): string {
-  const fail = (what: string): never => {
-    throw new HouseDefaultsError(`${HOUSE_DEFAULTS_NAME}: ${what}`);
+  const fail = (what: string, reason: 'too-large' | null = null): never => {
+    throw new HouseDefaultsError(`${HOUSE_DEFAULTS_NAME}: ${what}`, reason);
   };
   const entries = Object.entries(d.defaults);
   let nodes = 3; // the document, schema's value, the defaults mapping
@@ -118,10 +123,10 @@ export function houseDefaultsText(d: HouseDefaults): string {
     if (!Array.isArray(ids) || !ids.every((x) => typeof x === 'string' && x.trim() !== '')) fail(`defaults.${shownText(kind)} must be a list of option ids`);
     nodes += 1 + ids.length;
   }
-  if (nodes > HOUSE_DEFAULTS_MAX_NODES) fail(`would hold over ${HOUSE_DEFAULTS_MAX_NODES} nodes; not written`);
+  if (nodes > HOUSE_DEFAULTS_MAX_NODES) fail(`would hold over ${HOUSE_DEFAULTS_MAX_NODES} nodes; not written`, 'too-large');
   const lines = entries.map(([kind, ids]) => `  ${JSON.stringify(kind)}: [${[...new Set(ids)].map((id) => JSON.stringify(id)).join(', ')}]`);
   const text = `schema: ${HOUSE_DEFAULTS_SCHEMA}\ndefaults:${lines.length ? `\n${lines.join('\n')}` : ' {}'}\n`;
-  if (Buffer.byteLength(text, 'utf8') > HOUSE_DEFAULTS_MAX_BYTES) fail(`would be over ${HOUSE_DEFAULTS_MAX_BYTES} bytes; not written`);
+  if (Buffer.byteLength(text, 'utf8') > HOUSE_DEFAULTS_MAX_BYTES) fail(`would be over ${HOUSE_DEFAULTS_MAX_BYTES} bytes; not written`, 'too-large');
   return text;
 }
 

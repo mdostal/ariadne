@@ -76,6 +76,10 @@ interface Envelope {
   data?: { written: string[]; date: string };
   error?: { code: string; message: string };
   field?: string;
+  list?: string;
+  pick?: number;
+  kind?: string;
+  reason?: string;
 }
 
 /** Runs the command in process with `body` as stdin; returns its exit code and the one envelope it printed. */
@@ -239,6 +243,30 @@ test('AC2 @edge: invalid input is refused with a field-level answer and nothing 
     assert.deepEqual(tree(), before, `${field}: nothing written`);
     // The envelope never carries the body's text, a note or a home path.
     for (const leak of ['someone@example.com', 'token=abc', 'AKIA', 'hunter2', 'sid=', 'Mathew', 'xxxxxxxxxx', HOME, RUNS]) assert.ok(!out.includes(leak), `${field}: ${leak} not echoed`);
+  }
+});
+
+test('AC2 @edge: a refusal in the second pick or rating names that entry: list, pick index and its kind', async () => {
+  const second = (over: Record<string, unknown>) => body({ picks: [pick(), pick({ kind: 'rows-lists', option: 'new-rows-hover-edge', note: null, ...over })] });
+  const cases: [unknown, Record<string, unknown>][] = [
+    // the shape check (src/motion/picks-body.ts)
+    [second({ note: 'line\u2028break' }), { field: 'note', list: 'picks', pick: 1, kind: 'rows-lists' }],
+    [second({ myDefault: 'yes' }), { field: 'myDefault', list: 'picks', pick: 1, kind: 'rows-lists' }],
+    // the catalogue and offer checks
+    [second({ option: 'kit-press' }), { field: 'option', list: 'picks', pick: 1, kind: 'rows-lists' }],
+    [second({ option: PRIVATE.id, source: 'private', myDefault: false, outsideBudget: false }), { field: 'option', list: 'picks', pick: 1, kind: 'rows-lists' }],
+    [body({ ratings: [{ kind: 'solid-buttons', option: 'kit-press', rating: 3 }, { kind: 'rows-lists', option: 'kit-press', rating: 3 }] }), { field: 'option', list: 'ratings', pick: 1, kind: 'rows-lists' }],
+    [body({ ratings: [{ kind: 'solid-buttons', option: 'kit-press', rating: 3 }, { kind: 'rows-lists', option: 'new-rows-hover-edge', rating: 9 }] }), { field: 'rating', list: 'ratings', pick: 1, kind: 'rows-lists' }],
+  ];
+  for (const [b, want] of cases) {
+    const { code, env } = await save(b);
+    assert.equal(code, 1, JSON.stringify(env));
+    assert.deepEqual({ field: env.field, list: env.list, pick: env.pick, kind: env.kind }, want, JSON.stringify(b).slice(0, 200));
+  }
+  // A body-level refusal names no entry.
+  for (const b of [body({ run: 'other-snap' }), body({ pickedBy: 'Mathew' }), body({ date: '2026-01-01' })]) {
+    const { env } = await save(b);
+    assert.ok(!('pick' in env) && !('list' in env) && !('kind' in env), JSON.stringify(env));
   }
 });
 
@@ -447,6 +475,7 @@ test('AC3 @edge: an existing house-defaults.yaml that is refused is never overwr
     assert.equal(code, 1, text);
     assert.equal(env.error?.code, 'invalid-config');
     assert.equal(env.field, 'house-defaults.yaml', text);
+    assert.equal(env.reason, undefined, 'a file its reader refuses is not too-large');
     assert.ok(env.error?.message.includes('house-defaults.yaml') && !out.includes(HOME), 'named by file, never by its path');
     assert.equal(readFileSync(houseDefaultsPath(), 'utf8'), text, 'byte-identical');
     assert.equal(existsSync(join(RUN, MOTION_PICKS_FILE)), false, 'motion-picks.json not written');
@@ -463,7 +492,17 @@ test('AC3 @edge: a write past the house-defaults limits is refused and the file 
   const { code, env } = await save(body({ picks: [pick({ kind: 'rows-lists', option: 'new-rows-hover-edge', myDefault: true })] }));
   assert.equal(code, 1);
   assert.equal(env.field, 'house-defaults.yaml');
+  assert.equal(env.reason, 'too-large', 'the size limit is named as the cause');
+  assert.ok(!('pick' in env) && !('kind' in env), 'a file refusal names no entry');
   assert.deepEqual(readFileSync(houseDefaultsPath()), before);
+  assert.equal((() => {
+    try {
+      houseDefaultsText({ defaults: { k: ['x'.repeat(300 * 1024)] } });
+    } catch (e) {
+      return (e as HouseDefaultsError).reason;
+    }
+    return 'no error';
+  })(), 'too-large', 'the byte limit is too-large as well');
   assert.throws(() => houseDefaultsText({ defaults: { k: ['x'.repeat(300 * 1024)] } }), HouseDefaultsError);
   assert.throws(() => houseDefaultsText({ defaults: { k: [' '] } }), HouseDefaultsError);
   assert.deepEqual(withHouseDefault(null, 'k', 'a'), { defaults: { k: ['a'] } });

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildArgv, MAX_STDIN, runAriadne } from '../ui/lib/ariadne.ts';
-import { isPartialSave, isPicksField, MAX_BODY, parseMotionPicksBody, picksAnswer, picksCall } from '../ui/lib/motion-picks.ts';
+import { isPartialSave, isPicksField, MAX_BODY, parseMotionPicksBody, picksAnswer, picksCall, problemAnswer } from '../ui/lib/motion-picks.ts';
 import { buildCsp } from '../ui/lib/security-headers.ts';
 import { DEMO_ORIGIN_ENV, demoHostOrigin } from '../src/motion/demo-origin.ts';
 import { uiServerEnv } from '../src/cli/ui-env.ts';
@@ -172,6 +172,50 @@ test('AC2: the route maps the CLI envelope to a status and a body with no messag
   }
 });
 
+test('AC2 @edge: a refusal in the second pick names it (list, pick, kind), checked against the body the route sent', async () => {
+  const TWO = { ...BODY, picks: [BODY.picks[0], { kind: 'rows-lists', option: 'new-rows-hover-edge', source: 'public', myDefault: false, note: 'Quiet.' }] };
+  const parsed = parseMotionPicksBody(TWO);
+  assert.ok(parsed.ok);
+  const sent = parsed.value;
+  const msg = 'motion picks refused: note is not valid at /secret/path';
+  const refusal = (extra: Record<string, unknown>) => ({ ok: false, error: { code: 'invalid-config', message: msg }, field: 'note', ...extra });
+  assert.deepEqual(picksAnswer(refusal({ list: 'picks', pick: 1, kind: 'rows-lists' }), sent), {
+    status: 400, body: { ok: false, error: { code: 'invalid-config' }, field: 'note', list: 'picks', pick: 1, kind: 'rows-lists' },
+  });
+  assert.deepEqual(picksAnswer({ ...refusal({ list: 'ratings', pick: 0, kind: 'solid-buttons' }), field: 'rating' }, sent).body,
+    { ok: false, error: { code: 'invalid-config' }, field: 'rating', list: 'ratings', pick: 0, kind: 'solid-buttons' });
+  // A place the body does not hold drops all three extras, never the field.
+  for (const odd of [
+    { list: 'picks', pick: 1, kind: 'solid-buttons' }, { list: 'picks', pick: 2, kind: 'rows-lists' }, { list: 'picks', pick: -1, kind: 'rows-lists' },
+    { list: 'picks', pick: 1.5, kind: 'rows-lists' }, { list: 'picks', pick: '1', kind: 'rows-lists' }, { list: 'ratings', pick: 1, kind: 'rows-lists' },
+    { list: 'other', pick: 1, kind: 'rows-lists' }, { list: 'picks', pick: 1 }, { pick: 1, kind: 'rows-lists' }, { list: 'picks', pick: 1, kind: '/secret/path' },
+  ]) {
+    assert.deepEqual(picksAnswer(refusal(odd), sent), { status: 400, body: { ok: false, error: { code: 'invalid-config' }, field: 'note' } }, JSON.stringify(odd));
+  }
+  // Without the body (or with another one) nothing is forwarded; a file refusal never carries a place.
+  assert.deepEqual(picksAnswer(refusal({ list: 'picks', pick: 1, kind: 'rows-lists' })).body, { ok: false, error: { code: 'invalid-config' }, field: 'note' });
+  assert.deepEqual(picksAnswer({ ...refusal({ list: 'picks', pick: 1, kind: 'rows-lists' }), field: 'motion-picks.json' }, sent).body, { ok: false, error: { code: 'invalid-config' }, field: 'motion-picks.json' });
+  // The route's own parse names the same place, before any spawn.
+  const bad = parseMotionPicksBody({ ...TWO, picks: [TWO.picks[0], { ...TWO.picks[1], note: 'a\u0007b' }] });
+  assert.ok(!bad.ok);
+  if (!bad.ok) assert.deepEqual(problemAnswer(bad.problem), { status: 400, body: { ok: false, error: { code: 'invalid-config' }, field: 'note', list: 'picks', pick: 1, kind: 'rows-lists' } });
+  const whole = parseMotionPicksBody({ ...TWO, pickedBy: 'Mathew' });
+  if (!whole.ok) assert.deepEqual(problemAnswer(whole.problem).body, { ok: false, error: { code: 'invalid-config' }, field: 'pickedBy' });
+  // The route hands picksAnswer the body it sent, and answers its own parse refusal with problemAnswer.
+  const route = readFileSync(join(REPO, 'ui', 'app', 'api', 'motion', 'picks', 'route.ts'), 'utf8');
+  assert.match(route, /picksAnswer\(env, parsed\.value\)/);
+  assert.match(route, /problemAnswer\(parsed\.problem\)/);
+});
+
+test('AC3 @edge: a house-defaults.yaml past its size limits is 409 with reason too-large; other reasons are dropped', () => {
+  const env = (extra: Record<string, unknown>) => ({ ok: false, error: { code: 'invalid-config', message: 'RAW /secret/path' }, field: 'house-defaults.yaml', ...extra });
+  assert.deepEqual(picksAnswer(env({ reason: 'too-large' })), { status: 409, body: { ok: false, error: { code: 'invalid-config' }, field: 'house-defaults.yaml', reason: 'too-large' } });
+  assert.deepEqual(picksAnswer(env({})), { status: 409, body: { ok: false, error: { code: 'invalid-config' }, field: 'house-defaults.yaml' } });
+  for (const reason of ['other', '/secret/path', 1, null]) assert.deepEqual(picksAnswer(env({ reason })).body, { ok: false, error: { code: 'invalid-config' }, field: 'house-defaults.yaml' }, String(reason));
+  assert.ok(!('reason' in picksAnswer({ ...env({ reason: 'too-large' }), field: 'motion-picks.json' }).body), 'only for house-defaults.yaml');
+  assert.ok(!('reason' in picksAnswer({ ...env({ reason: 'too-large' }), error: { code: 'internal' } }).body), 'only for a refusal');
+});
+
 test('AC2 @edge: a partial save (motion-picks.json written, house-defaults.yaml not) is its own answer, never "nothing written"', () => {
   const partial = (code: string) => ({ ok: false, error: { code, message: 'motion picks: saved only in part at /secret/path' }, field: 'house-defaults.yaml', written: ['motion-picks.json'] });
   assert.deepEqual(picksAnswer(partial('internal')), { status: 500, body: { ok: false, error: { code: 'internal' }, field: 'house-defaults.yaml', written: ['motion-picks.json'] } });
@@ -209,7 +253,7 @@ process.exit(1);
   const env = await withEnv({ ARIADNE_BIN: bin }, () => runAriadne(['motion', 'picks'], {}, ['snap-1'], { stdin: JSON.stringify(BODY) }));
   assert.deepEqual(picksAnswer(env), { status: 500, body: { ok: false, error: { code: 'internal' }, field: 'house-defaults.yaml', written: ['motion-picks.json'] } });
   const route = readFileSync(join(REPO, 'ui', 'app', 'api', 'motion', 'picks', 'route.ts'), 'utf8');
-  assert.match(route, /const answer = picksAnswer\(env\);/, 'the route answers with picksAnswer');
+  assert.match(route, /const answer = picksAnswer\(env, parsed\.value\);/, 'the route answers with picksAnswer');
 });
 
 test('AC4: /api/motion/picks is a write route under ui/proxy.ts like the others, with no check of its own', () => {

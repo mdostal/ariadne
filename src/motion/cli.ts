@@ -18,8 +18,10 @@
 // a private pick. Only then writes <run>/motion-picks.json (writeMotionPicks) and, for picks marked 'my default',
 // <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml (writeHouseDefaults: the option first for its kind, the rest
 // kept). No lock: each write is atomic and the last save wins. Prints one envelope: { ok: true, data: { written, date } }
-// or { ok: false, error: { code, message }, field }, where the message names the field only, never stdin text, a note
-// or a path. Exit 0 on a save, 1 on a refusal, 2 on a usage error (no --json, not exactly one id, an unknown option).
+// or { ok: false, error: { code, message }, field, list?, pick?, kind?, reason? }, where the message names the field
+// only, never stdin text, a note or a path; list, pick and kind say which pick or rating a refusal concerns (the index
+// into the body's picks[] or ratings[] and that entry's kind), and reason 'too-large' says house-defaults.yaml would
+// grow past its size limits. Exit 0 on a save, 1 on a refusal, 2 on a usage error (no --json, not exactly one id, an unknown option).
 //
 // `ariadne motion` is D22's verb for the motion pass too; until that lands, any subcommand but `offer` and `picks` is a
 // usage error.
@@ -46,7 +48,7 @@ import {
   MOTION_ID_RE, MOTION_PICKS_FILE, MOTION_PICKS_KIND, MOTION_PICKS_SCHEMA, MotionPicksError, optionsFitting, parseMotionPicks, publicPick, readMotionPicks, writeMotionPicks,
   type MotionPick, type MotionPicksFile,
 } from './picks.ts';
-import { parsePicksBody, PICKS_FIELDS, type PicksField } from './picks-body.ts';
+import { parsePicksBody, PICKS_FIELDS, picksAtOf, type PicksAt, type PicksField, type PicksReason } from './picks-body.ts';
 import { MOTION_USAGE } from './usage.ts';
 
 export { MOTION_USAGE };
@@ -277,34 +279,48 @@ async function readStdin(max: number = PICKS_STDIN_MAX): Promise<Buffer | 'too-l
  * "nothing written" when something was).
  */
 class PicksRefused extends Error {
+  /** Which pick or rating the refusal concerns, when it concerns one. */
+  at: PicksAt | null = null;
+  /** A fixed reason beyond the field: 'too-large' for a house-defaults.yaml the save would grow past its limits. */
+  reason: PicksReason | null = null;
   constructor(readonly code: JobErrorCode, message: string, readonly field: PicksField | null = null, readonly exit = 1, readonly written: string[] | null = null) {
     super(message);
   }
 }
 
-const refuse = (field: PicksField, what = 'is not valid'): never => {
-  throw new PicksRefused('invalid-config', `motion picks refused: ${field} ${what}; nothing written`, field);
+const refuse = (field: PicksField, what = 'is not valid', at: PicksAt | null = null): never => {
+  const e = new PicksRefused('invalid-config', `motion picks refused: ${field} ${what}; nothing written`, field);
+  e.at = at;
+  throw e;
 };
 
-/** The field a parseMotionPicks refusal names (its message is never shown: it may quote the body). */
-function fieldOfPicksError(message: string): PicksField {
-  const m = message.match(/: (?:picks|ratings)\[\d+\](?:\.(\w+))?/);
-  const f = m?.[1];
-  if (f === 'kind' || f === 'option' || f === 'source' || f === 'note' || f === 'myDefault' || f === 'pickedBy') return f;
-  if (f === 'rating' || message.includes(': ratings[')) return 'rating';
-  return 'picks';
+/**
+ * The field a parseMotionPicks refusal names, and the index and list it names (its message is never shown: it may
+ * quote the body).
+ */
+function fieldOfPicksError(message: string): { field: PicksField; list: 'picks' | 'ratings' | null; index: number | null } {
+  const m = message.match(/: (picks|ratings)\[(\d+)\](?:\.(\w+))?/);
+  const list = m ? (m[1] as 'picks' | 'ratings') : null;
+  const index = m ? Number(m[2]) : null;
+  const f = m?.[3];
+  if (f === 'kind' || f === 'option' || f === 'source' || f === 'note' || f === 'myDefault' || f === 'pickedBy') return { field: f, list, index };
+  if (f === 'rating' || list === 'ratings') return { field: 'rating', list, index };
+  return { field: 'picks', list, index };
 }
 
 export async function picksCommand(argv: string[], deps: PicksDeps = {}): Promise<number> {
   const dashes = argv.indexOf('--');
   const json = (dashes < 0 ? argv : argv.slice(0, dashes)).includes('--json');
-  const answer = (env: Parameters<typeof printEnvelope>[0] & { field?: PicksField }, exit: number): number => {
+  const answer = (env: Parameters<typeof printEnvelope>[0] & { field?: PicksField; reason?: PicksReason } & Partial<PicksAt>, exit: number): number => {
     if (json) printEnvelope(env);
     else if (!env.ok) console.error(env.error?.message);
     return exit;
   };
   const failed = (e: PicksRefused) =>
-    answer({ ok: false, error: { code: e.code, message: e.message }, ...(e.field ? { field: e.field } : {}), ...(e.written ? { written: e.written } : {}) }, e.exit);
+    answer({
+      ok: false, error: { code: e.code, message: e.message }, ...(e.field ? { field: e.field } : {}), ...(e.at ?? {}), ...(e.reason ? { reason: e.reason } : {}),
+      ...(e.written ? { written: e.written } : {}),
+    }, e.exit);
   let positionals: string[];
   try {
     ({ positionals } = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { json: { type: 'boolean' } } }));
@@ -356,7 +372,7 @@ async function savePicks(id: string, deps: PicksDeps, date: string): Promise<{ w
     refuse('body', 'is not UTF-8 JSON');
   }
   const shape = parsePicksBody(parsed);
-  if (!shape.ok) refuse(shape.problem.field);
+  if (!shape.ok) refuse(shape.problem.field, undefined, picksAtOf(shape.problem));
   const body = (shape as Extract<typeof shape, { ok: true }>).value;
   if (body.run !== id) refuse('run', 'is not the snapshot id the save is for');
 
@@ -395,33 +411,40 @@ async function savePicks(id: string, deps: PicksDeps, date: string): Promise<{ w
   const isPrivateEntry = (kind: string, option: string) => offered(kind)?.private.some((e) => e.id === option) ?? false;
   const isOfferedPublic = (kind: string, option: string) => offered(kind)?.options.some((o) => o.id === option) ?? false;
 
-  const picks: MotionPick[] = body.picks.map((p) => {
-    if (!kindIds.has(p.kind)) refuse('kind', 'is not a catalogue kind');
+  const picks: MotionPick[] = body.picks.map((p, i) => {
+    const at: PicksAt = { list: 'picks', pick: i, kind: p.kind };
+    if (!kindIds.has(p.kind)) refuse('kind', 'is not a catalogue kind', at);
     const base = { kind: p.kind, option: p.option, myDefault: p.myDefault, note: p.note, pickedBy: body.pickedBy, date };
     let pick: MotionPick;
     if (p.source === 'public') {
-      if (!isOfferedPublic(p.kind, p.option) || !optionsFitting(cat, p.kind).some((o) => o.id === p.option)) refuse('option', 'is not an option offered for its kind');
+      if (!isOfferedPublic(p.kind, p.option) || !optionsFitting(cat, p.kind).some((o) => o.id === p.option)) refuse('option', 'is not an option offered for its kind', at);
       pick = publicPick(cat, base);
     } else {
-      if (!isPrivateEntry(p.kind, p.option) || cat.options.some((o) => o.id === p.option)) refuse('option', 'is not a private entry listed for its kind');
-      if (p.myDefault) refuse('myDefault', 'cannot be set on a private pick (house defaults hold public catalogue options only)');
+      if (!isPrivateEntry(p.kind, p.option) || cat.options.some((o) => o.id === p.option)) refuse('option', 'is not a private entry listed for its kind', at);
+      if (p.myDefault) refuse('myDefault', 'cannot be set on a private pick (house defaults hold public catalogue options only)', at);
       pick = { ...base, source: 'private', outsideBudget: true, trips: [] };
     }
     // Budget fields the body sends must be the label's; the label is what is saved either way.
-    if (p.outsideBudget !== undefined && p.outsideBudget !== pick.outsideBudget) refuse('picks', 'has outsideBudget that is not its budget label');
-    if (p.trips !== undefined && JSON.stringify([...p.trips].sort()) !== JSON.stringify([...pick.trips].sort())) refuse('picks', 'has trips that are not its budget label');
+    if (p.outsideBudget !== undefined && p.outsideBudget !== pick.outsideBudget) refuse('picks', 'has outsideBudget that is not its budget label', at);
+    if (p.trips !== undefined && JSON.stringify([...p.trips].sort()) !== JSON.stringify([...pick.trips].sort())) refuse('picks', 'has trips that are not its budget label', at);
     return pick;
   });
-  for (const r of body.ratings) {
-    if (!kindIds.has(r.kind)) refuse('kind', 'is not a catalogue kind');
-    if (!isOfferedPublic(r.kind, r.option) && !isPrivateEntry(r.kind, r.option)) refuse('option', 'is not an option offered for its kind');
+  for (const [i, r] of body.ratings.entries()) {
+    const at: PicksAt = { list: 'ratings', pick: i, kind: r.kind };
+    if (!kindIds.has(r.kind)) refuse('kind', 'is not a catalogue kind', at);
+    if (!isOfferedPublic(r.kind, r.option) && !isPrivateEntry(r.kind, r.option)) refuse('option', 'is not an option offered for its kind', at);
   }
 
   const file: MotionPicksFile = { schema: MOTION_PICKS_SCHEMA, kind: MOTION_PICKS_KIND, run: id, catalogue: { commit: pin.commit }, picks, ratings: body.ratings };
   try {
     parseMotionPicks(JSON.stringify(file), MOTION_PICKS_FILE, cat, id);
   } catch (e) {
-    if (e instanceof MotionPicksError) refuse(fieldOfPicksError(e.message));
+    if (e instanceof MotionPicksError) {
+      // The file's picks and ratings are the body's, in the body's order: picks[i] names body.picks[i].
+      const { field, list, index } = fieldOfPicksError(e.message);
+      const entry = list !== null && index !== null ? (list === 'picks' ? body.picks : body.ratings)[index] : undefined;
+      refuse(field, undefined, entry && list && index !== null ? { list, pick: index, kind: entry.kind } : null);
+    }
     throw e;
   }
 
@@ -437,7 +460,12 @@ async function savePicks(id: string, deps: PicksDeps, date: string): Promise<{ w
       for (const p of defaults) next = withHouseDefault(next, p.kind, p.option);
       houseDefaultsText(next as HouseDefaults);
     } catch (e) {
-      if (e instanceof HouseDefaultsError) refuse(HOUSE_DEFAULTS_NAME, 'exists and cannot be read, or would be past its limits; it is not replaced');
+      if (e instanceof HouseDefaultsError && e.reason === 'too-large') {
+        const tooLarge = new PicksRefused('invalid-config', `motion picks refused: ${HOUSE_DEFAULTS_NAME} would grow past its size limits; it is not replaced; nothing written`, HOUSE_DEFAULTS_NAME);
+        tooLarge.reason = 'too-large';
+        throw tooLarge;
+      }
+      if (e instanceof HouseDefaultsError) refuse(HOUSE_DEFAULTS_NAME, 'exists and cannot be read; it is not replaced');
       throw e;
     }
   }

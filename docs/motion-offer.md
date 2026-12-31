@@ -325,7 +325,8 @@ runs `ariadne motion picks --json -- <snapshot id>` with the body on stdin. The 
   `YYYY-MM-DD`;
 - refuses, with nothing written: a `motion-picks.json` its reader refuses (malformed, another schema, a symbolic link,
   over 1 MiB, a FIFO; route 409, field `motion-picks.json`), a `house-defaults.yaml` its reader refuses or that the
-  save would push past 256 KiB or 20000 nodes (409, field `house-defaults.yaml`), and "my default" on a private pick
+  save would push past 256 KiB or 20000 nodes (409, field `house-defaults.yaml`, and for the size limits
+  `reason: "too-large"`), and "my default" on a private pick
   (400, field `myDefault`). It also checks, before either file is written, that the snapshot's folder and (for "my
   default") the house-defaults folder can be written (500 `internal`, nothing written). Every check for both files
   comes before the first write;
@@ -338,12 +339,28 @@ runs `ariadne motion picks --json -- <snapshot id>` with the body on stdin. The 
   `{ ok: false, error: { code, message }, field: "house-defaults.yaml", written: ["motion-picks.json"] }`, code
   `invalid-config` for a refused file and `internal` otherwise. The message says which file was written; it never says
   "nothing written". `house-defaults.yaml` is left as it was;
-- prints one envelope, `{ ok: true, data: { written, date } }` or `{ ok: false, error: { code, message }, field }`
-  (plus `written` for a partial save). The message names the field, never stdin text, a note or a path. Exit 0, 1 on a
-  refusal or a partial save, 2 on a usage error (no `--json`, not exactly one id, stdin a terminal).
+- prints one envelope, `{ ok: true, data: { written, date } }` or
+  `{ ok: false, error: { code, message }, field, list?, pick?, kind?, reason? }` (plus `written` for a partial save).
+  `field` is the leaf field (`note`, `option`, `myDefault`, `source`, `rating`, `kind`, `picks`, ...). A refusal that
+  concerns one pick or rating adds `list` (`"picks"` or `"ratings"`), `pick` (the index into the body's `picks[]` or
+  `ratings[]`) and `kind` (that entry's kind id), all three or none; a refusal of the whole body (`run`, `pickedBy`,
+  `body`) or of a file has none. `reason: "too-large"` comes only with `field: "house-defaults.yaml"`, when the save
+  would grow that file past 256 KiB or 20000 nodes (an existing file its reader refuses has no reason). The message
+  names the field, never stdin text, a note or a path. Exit 0, 1 on a refusal or a partial save, 2 on a usage error
+  (no `--json`, not exactly one id, stdin a terminal).
 
 The route (`picksAnswer` in `ui/lib/motion-picks.ts`) answers 200 `{ ok, data: { written, date } }`, 400, 404 (no
-snapshot, no offer, no catalogue), 409, 413 or 500, with `error.code` and `field` only. A partial save answers 409
+snapshot, no offer, no catalogue), 409, 413 or 500, with `error.code` and `field` only, plus:
+
+- for a 400 that concerns one pick or rating, `list`, `pick` and `kind`, forwarded only when `pick` is an integer index
+  into that list of the body the route sent and `kind` is that entry's kind (else none of the three). The route's own
+  parse (before any spawn) answers the same three for the entry it refuses. Example, a bad note in the second pick:
+  `400 { "ok": false, "error": { "code": "invalid-config" }, "field": "note", "list": "picks", "pick": 1, "kind": "rows-lists" }`;
+- for a save that would grow `house-defaults.yaml` past its size limits,
+  `409 { "ok": false, "error": { "code": "invalid-config" }, "field": "house-defaults.yaml", "reason": "too-large" }`
+  (no other reason value is forwarded). The page says the file would grow past its size limit, so it was not changed.
+
+A partial save answers 409
 (`invalid-config`) or 500 (`internal`) with `field: "house-defaults.yaml"` and `written: ["motion-picks.json"]`, and
 only that exact shape is forwarded. The page then marks the picks saved and says, in fixed words, that the picks,
 ratings and notes were written to `motion-picks.json` but `house-defaults.yaml` was not, so the house defaults are
