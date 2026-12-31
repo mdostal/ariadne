@@ -18,8 +18,8 @@
 //
 // Privacy: `pickedBy` is a role (owner, client, user, team), never a name. A note is bounded single-line text and is
 // refused when it holds an e-mail address, query text, a cookie name or a credential (findings-format.ts).
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readContractFile } from './read-file.ts';
 import { writePrivateAtomic } from '../paths.ts';
 import { credentialIn, FORBIDDEN_CHAR, secretIn } from '../quality/findings-format.ts';
 import { isSnapshotId } from '../read/validate.ts';
@@ -212,16 +212,19 @@ export function publicPick(catalogue: MotionCatalogue, p: Omit<MotionPick, 'sour
   return { ...p, source: 'public', outsideBudget: o.budget.trips.length > 0, trips: [...o.budget.trips] };
 }
 
-/** `<runDir>/motion-picks.json`, or null when the run has none. Errors name the file. */
+/** The most a motion-picks.json may hold; a larger file is refused unread. */
+export const MOTION_PICKS_MAX_BYTES = 1024 * 1024;
+
+/** `<runDir>/motion-picks.json`, or null when the run has none. Read with readContractFile: a symbolic link, a FIFO or anything not a regular file, or a file over MOTION_PICKS_MAX_BYTES is refused unread. Errors name the file. */
 export function readMotionPicks(runDir: string, catalogue: MotionCatalogue, expectedRun?: string): MotionPicksFile | null {
   const path = join(runDir, MOTION_PICKS_FILE);
-  let text: string;
+  let text: string | null;
   try {
-    text = readFileSync(path, 'utf8');
+    text = readContractFile(path, MOTION_PICKS_MAX_BYTES);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw new MotionPicksError(`${path}: ${(e as Error).message}`, { cause: e });
   }
+  if (text === null) return null;
   return parseMotionPicks(text, path, catalogue, expectedRun);
 }
 
