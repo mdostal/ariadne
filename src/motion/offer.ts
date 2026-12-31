@@ -14,15 +14,15 @@
 // (OfferRefused, nothing written). No timestamp: the same inputs give the same bytes.
 //
 // buildOffer is pure (no I/O, no clock, no network); src/motion/cli.ts reads the files and writes the result.
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readContractFile } from './read-file.ts';
 import type { Graph } from '../model.ts';
 import { writePrivateAtomic } from '../paths.ts';
 import { credentialIn, FORBIDDEN_CHAR, secretIn } from '../quality/findings-format.ts';
 import { isSnapshotId } from '../read/validate.ts';
 import { scrub, scrubPath, type ToolsJudgeFile } from '../judge/tools-judge.ts';
 import { MOTION_LIVELINESS, MOTION_PICK_ROLES, MOTION_TRIGGERS, type MotionCatalogue, type MotionLiveliness, type MotionOption, type MotionOptionSpec, type MotionPickRole, type MotionTrigger } from './catalogue.ts';
-import { HOUSE_DEFAULTS_NAME, type HouseDefaults } from './house-defaults.ts';
+import { HOUSE_DEFAULTS_NAME, shownText, type HouseDefaults } from './house-defaults.ts';
 import { detectKinds, KIND_STATUSES, kindStatus, type KindFrom, type KindStatus } from './kinds.ts';
 import { MOTION_ID_RE, optionsFitting } from './picks.ts';
 
@@ -153,17 +153,27 @@ export interface OfferInputs {
 const LIVELINESS_ORDER: Record<MotionLiveliness, number> = { calm: 0, lively: 1, playful: 2 };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** The house-default ids per kind that the catalogue holds and that fit the kind, and a warning for each one skipped. */
+/**
+ * The house-default ids per kind that the catalogue holds and that fit the kind, and a warning for each entry skipped:
+ * a kind id that is not a catalogue kind (the whole entry), an option that is not an id at all, one the catalogue does
+ * not hold, or one that does not fit its kind. Text from the file is printed only through shownText.
+ */
 export function houseDefaultsFor(catalogue: MotionCatalogue, hd: HouseDefaults | null): { byKind: Map<string, string[]>; warnings: string[] } {
   const byKind = new Map<string, string[]>();
   const warnings: string[] = [];
   const ids = new Set(catalogue.options.map((o) => o.id));
+  const kindIds = new Set(catalogue.kinds.map((k) => k.id));
   for (const [kind, list] of Object.entries(hd?.defaults ?? {})) {
+    if (!MOTION_ID_RE.test(kind) || !kindIds.has(kind)) {
+      warnings.push(`${HOUSE_DEFAULTS_NAME}: kind ${shownText(kind)} is not a kind of the pinned catalogue; its ${list.length} option${list.length === 1 ? '' : 's'} skipped`);
+      continue;
+    }
     const fits = new Set(optionsFitting(catalogue, kind).map((o) => o.id));
     const ok: string[] = [];
     for (const id of list) {
-      if (!ids.has(id)) warnings.push(`${HOUSE_DEFAULTS_NAME}: option ${id} (kind ${kind}) is not in the pinned catalogue; skipped`);
-      else if (!fits.has(id)) warnings.push(`${HOUSE_DEFAULTS_NAME}: option ${id} does not fit kind ${kind}; skipped`);
+      if (!MOTION_ID_RE.test(id)) warnings.push(`${HOUSE_DEFAULTS_NAME}: option ${shownText(id)} (kind ${kind}) is not an option id; skipped`);
+      else if (!ids.has(id)) warnings.push(`${HOUSE_DEFAULTS_NAME}: option ${shownText(id)} (kind ${kind}) is not in the pinned catalogue; skipped`);
+      else if (!fits.has(id)) warnings.push(`${HOUSE_DEFAULTS_NAME}: option ${shownText(id)} does not fit kind ${kind}; skipped`);
       else ok.push(id);
     }
     byKind.set(kind, ok);
@@ -411,16 +421,19 @@ export function parseMotionOffer(text: string, file: string, catalogue: MotionCa
   };
 }
 
-/** `<runDir>/motion-offer.json`, or null when the run has none. Errors name the file. */
+/** The most a motion-offer.json may hold; a larger file is refused unread. */
+export const MOTION_OFFER_MAX_BYTES = 8 * 1024 * 1024;
+
+/** `<runDir>/motion-offer.json`, or null when the run has none. Read with readContractFile: a symbolic link, a FIFO or anything not a regular file, or a file over MOTION_OFFER_MAX_BYTES is refused unread. Errors name the file. */
 export function readMotionOffer(runDir: string, catalogue: MotionCatalogue, expectedRun?: string): MotionOfferFile | null {
   const path = join(runDir, MOTION_OFFER_FILE);
-  let text: string;
+  let text: string | null;
   try {
-    text = readFileSync(path, 'utf8');
+    text = readContractFile(path, MOTION_OFFER_MAX_BYTES);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw new MotionOfferError(`${path}: ${(e as Error).message}`, { cause: e });
   }
+  if (text === null) return null;
   return parseMotionOffer(text, path, catalogue, expectedRun);
 }
 

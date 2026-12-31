@@ -150,7 +150,7 @@ export async function offerCommand(argv: string[], deps: OfferDeps = {}): Promis
   let runDirs: string[];
   let graphs: Graph[];
   try {
-    houseDefaults = readHouseDefaults(kindIds);
+    houseDefaults = readHouseDefaults();
     const m = membersOf(positionals[0]);
     for (const s of m.skipped) console.error(`skipped ${s}`);
     if (m.runDirs.length === 0) throw new Refused(`no member of crawl set ${m.setId} has a graph.json yet`);
