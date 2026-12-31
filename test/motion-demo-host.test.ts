@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  buildEmbed, DEMO_ORIGIN_ENV, demoCsp, demoEmbedPath, demoHostOrigin, ensureDemoHost, inlineScriptHashes, privateDemoPath, startDemoHost, type DemoHost,
+  buildEmbed, DEMO_ORIGIN_ENV, demoCsp, demoEmbedPath, demoHostOrigin, ensureDemoHost, inlineScriptHashes, privateDemoAvailable, privateDemoPath,
+  privateDemoSandbox, PUBLIC_FILE_CACHE, publicDemoSandbox, startDemoHost, type DemoHost,
 } from '../src/motion/demo-host.ts';
 import { readPin } from '../src/judge/dostal-tools.ts';
 import { buildTimePathUses } from './import-walk.ts';
@@ -188,7 +189,9 @@ test('@demo-host: the pinned public files are served byte for byte, with a type,
   }
 });
 
-const CSP_RE = /^default-src 'none'; script-src 'self'(?<hashes>(?: 'sha256-[A-Za-z0-9+/=]+')*); style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors http:\/\/127\.0\.0\.1:\* http:\/\/localhost:\*; sandbox allow-scripts$/;
+const CSP_BODY = "^default-src 'none'; script-src 'self'(?:(?: 'sha256-[A-Za-z0-9+/=]+')*); style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors http://127\\.0\\.0\\.1:\\* http://localhost:\\*; ";
+const CSP_RE = new RegExp(`${CSP_BODY}sandbox allow-scripts$`);
+const PRIVATE_CSP_RE = new RegExp(`${CSP_BODY}sandbox allow-scripts allow-same-origin$`);
 
 test('@demo-host @security: every response carries the strict headers, a 200, 403, 404 and 405 among them', async () => {
   const replies = [
@@ -201,9 +204,25 @@ test('@demo-host @security: every response carries the strict headers, a 200, 40
     assert.match(csp, CSP_RE, csp);
     assert.equal(r.headers['x-content-type-options'], 'nosniff');
     assert.equal(r.headers['referrer-policy'], 'no-referrer');
-    assert.equal(r.headers['cache-control'], 'no-store');
+    assert.equal(r.headers['cross-origin-resource-policy'], undefined, 'CORP is for private files');
   }
   assert.equal(String(replies[0].headers['content-security-policy']), demoCsp());
+  assert.equal(publicDemoSandbox, 'allow-scripts');
+  assert.equal(privateDemoSandbox, 'allow-scripts allow-same-origin');
+});
+
+test('@demo-host: pinned public files are cached and shared; embed HTML, frame assets and refusals are no-store', async () => {
+  assert.equal(PUBLIC_FILE_CACHE, 'private, max-age=86400, immutable');
+  for (const p of [dist('motion-kit.js'), dist('options.css'), `/public/${C()}/embed/js/fixture-demos.js`, `/public/${C()}/LICENSE`]) {
+    const r = await get(p);
+    assert.equal(r.status, 200, p);
+    assert.equal(r.headers['cache-control'], PUBLIC_FILE_CACHE, p);
+    assert.equal((await get(p, { method: 'HEAD' })).headers['cache-control'], PUBLIC_FILE_CACHE, `${p} HEAD`);
+  }
+  for (const r of [await get(embed('kit-press')), await get(embed('kit-press', '?motion=reduce')), await get('/host/frame.js'), await get('/host/frame.css'),
+    await get(dist('no-such.js')), await get(dist('motion-kit.js'), { host: 'evil.example' }), await get(dist('motion-kit.js'), { method: 'POST' }), await get('/private/dist/index.js')]) {
+    assert.equal(r.headers['cache-control'], 'no-store', String(r.status));
+  }
 });
 
 test('@demo-host @security: Access-Control-Allow-Origin * on public files only', async () => {
@@ -277,6 +296,15 @@ test('@demo-host: the frame assets are served from outside ui/', async () => {
   assert.equal(sha(js.body), sha(readFileSync(join(REPO, 'src', 'motion', 'demo-host', 'frame.js'))));
 });
 
+/** The headers of every /private/* answer: the same-origin sandbox, CORP same-site, no-store and never ACAO. */
+function assertPrivateHeaders(r: Reply, what: string): void {
+  assert.match(String(r.headers['content-security-policy']), PRIVATE_CSP_RE, what);
+  assert.equal(r.headers['cross-origin-resource-policy'], 'same-site', what);
+  assert.equal(r.headers['cache-control'], 'no-store', what);
+  assert.equal(r.headers['access-control-allow-origin'], undefined, `${what}: never ACAO on a private file`);
+  assert.equal(r.headers['x-content-type-options'], 'nosniff', what);
+}
+
 test('@demo-host: private demo files are served only while the judge\'s checkout is present, read in place', async () => {
   const pin = readPin();
   const checkout = tmp('checkout');
@@ -284,34 +312,94 @@ test('@demo-host: private demo files are served only while the judge\'s checkout
   mkdirSync(join(pkg, 'demo'), { recursive: true });
   mkdirSync(join(pkg, 'dist'), { recursive: true });
   mkdirSync(join(pkg, 'src'), { recursive: true });
-  writeFileSync(join(pkg, 'demo', 'invented-hold.html'), '<!doctype html><html lang="en"><head><title>Invented hold</title></head><body><main><button>Hold</button></main><script>window.x = 1;</script></body></html>');
+  // A synthetic demo page: one page for every entry, its own anchors (the real page is never read into this repo).
+  writeFileSync(join(pkg, 'demo', 'index.html'), '<!doctype html><html lang="en"><head><title>Invented demos</title></head><body><main><section id="invented-hold"><button>Hold</button></section><section id="invented-fade"></section></main><script>window.x = 1;</script></body></html>');
+  writeFileSync(join(pkg, 'demo', 'invented-hold.html'), '<!doctype html><title>not the embed</title>');
   writeFileSync(join(pkg, 'demo', 'invented.css'), '.x { color: red; }\n');
   writeFileSync(join(pkg, 'dist', 'index.js'), 'export const invented = 1;\n');
   writeFileSync(join(pkg, 'src', 'secret.ts'), 'export const secret = 1;\n');
   writeFileSync(join(checkout, 'README.md'), 'invented\n');
-  assert.equal((await get('/private/dist/index.js')).status, 404, 'absent checkout: 404');
+  for (const r of [await get('/private/dist/index.js', { host: 'evil.example' }), await get('/private/dist/index.js', { method: 'POST' }), await get('/private')]) {
+    assert.ok([403, 404, 405].includes(r.status), String(r.status));
+    assertPrivateHeaders(r, `refusal ${r.status}`);
+  }
+  const absent = await get('/private/dist/index.js');
+  assert.equal(absent.status, 404, 'absent checkout: 404');
+  assertPrivateHeaders(absent, 'absent checkout');
   process.env.ARIADNE_DOSTAL_TOOLS_DIR = checkout;
   try {
     const js = await get('/private/dist/index.js');
     assert.equal(js.status, 200);
     assert.equal(js.body.toString(), 'export const invented = 1;\n');
-    assert.equal(js.headers['access-control-allow-origin'], undefined, 'no ACAO on a private file');
-    assert.equal((await get('/private/demo/invented.css')).status, 200);
-    assert.equal((await get('/private/embed/invented.css')).status, 200);
-    const page = await get(privateDemoPath('invented-hold'));
-    assert.equal(page.status, 200);
-    const doc = page.body.toString();
-    assert.ok(doc.includes('data-ariadne-private="invented-hold"') && doc.includes('<script src="/host/frame.js"></script>'));
-    assert.equal(String(page.headers['content-security-policy']), demoCsp([`'sha256-${createHash('sha256').update('window.x = 1;').digest('base64')}'`]));
-    assert.equal(page.headers['access-control-allow-origin'], undefined);
-    assert.ok((await get(`${privateDemoPath('invented-hold')}?motion=reduce`)).body.toString().includes('data-motion="reduce"'));
-    for (const p of ['/private/src/secret.ts', '/private/../README.md', '/private/README.md', '/private/embed/no-such-entry', '/private/dist/../src/secret.ts', '/private/dist/%2e%2e/src/secret.ts']) {
-      assert.equal((await get(p)).status, 404, p);
+    assertPrivateHeaders(js, 'dist file');
+    assertPrivateHeaders(await get('/private/dist/index.js', { method: 'HEAD' }), 'dist file HEAD');
+    for (const p of ['/private/demo/invented.css', '/private/embed/invented.css']) {
+      const r = await get(p);
+      assert.equal(r.status, 200, p);
+      assertPrivateHeaders(r, p);
     }
+    for (const id of ['invented-hold', 'invented-fade', 'any-entry']) {
+      const page = await get(privateDemoPath(id));
+      assert.equal(page.status, 200, id);
+      const doc = page.body.toString();
+      assert.ok(doc.includes('<title>Invented demos</title>') && doc.includes('<section id="invented-hold">'), `${id}: the package's demo/index.html`);
+      assert.ok(doc.includes(`data-ariadne-private="${id}"`) && doc.includes('<script src="/host/frame.js"></script>'), id);
+      assert.equal(String(page.headers['content-security-policy']), demoCsp([`'sha256-${createHash('sha256').update('window.x = 1;').digest('base64')}'`], privateDemoSandbox));
+      assertPrivateHeaders(page, id);
+    }
+    assert.ok((await get(`${privateDemoPath('invented-hold')}?motion=reduce`)).body.toString().includes('data-motion="reduce"'));
+    for (const p of ['/private/src/secret.ts', '/private/../README.md', '/private/README.md', '/private/embed/Not_An_Id', '/private/dist/../src/secret.ts', '/private/dist/%2e%2e/src/secret.ts', '/private/index.html', '/private/demo']) {
+      const r = await get(p);
+      assert.equal(r.status, 404, p);
+      assertPrivateHeaders(r, p);
+    }
+    rmSync(join(pkg, 'demo', 'index.html'));
+    assert.equal((await get(privateDemoPath('invented-hold'))).status, 404, 'no demo/index.html: 404');
+    assert.equal((await get('/private/dist/index.js')).status, 200, 'the dist files stay');
   } finally {
     delete process.env.ARIADNE_DOSTAL_TOOLS_DIR;
   }
   assert.equal((await get('/private/dist/index.js')).status, 404, 'checkout gone again: 404');
+});
+
+test('@demo-host: privateDemoAvailable is true only while the checkout holds demo/index.html', () => {
+  const pin = readPin();
+  const home = tmp('avail-home');
+  assert.equal(privateDemoAvailable({ repoRoot: REPO, home }), false, 'no checkout');
+  const pkg = join(home, 'deps', 'dostal-tools-internal', pin.ref, ...pin.motion.split('/'));
+  mkdirSync(join(pkg, 'dist'), { recursive: true });
+  assert.equal(privateDemoAvailable({ repoRoot: REPO, home }), false, 'dist only');
+  mkdirSync(join(pkg, 'demo'));
+  assert.equal(privateDemoAvailable({ repoRoot: REPO, home }), false, 'demo/ without index.html');
+  mkdirSync(join(pkg, 'demo', 'index.html'));
+  assert.equal(privateDemoAvailable({ repoRoot: REPO, home }), false, 'index.html is a folder');
+  rmSync(join(pkg, 'demo', 'index.html'), { recursive: true });
+  const elsewhere = join(tmp('avail-target'), 'index.html');
+  writeFileSync(elsewhere, 'x');
+  symlinkSync(elsewhere, join(pkg, 'demo', 'index.html'));
+  assert.equal(privateDemoAvailable({ repoRoot: REPO, home }), false, 'a symbolic link is not the page');
+  rmSync(join(pkg, 'demo', 'index.html'));
+  writeFileSync(join(pkg, 'demo', 'index.html'), '<!doctype html><title>x</title>');
+  assert.equal(privateDemoAvailable({ repoRoot: REPO, home }), true, 'demo/index.html present');
+  // Paths resolve at the call: ARIADNE_HOME and ARIADNE_DOSTAL_TOOLS_DIR are read each time.
+  const savedHome = process.env.ARIADNE_HOME;
+  process.env.ARIADNE_HOME = home;
+  try {
+    assert.equal(privateDemoAvailable({ repoRoot: REPO }), true, 'ARIADNE_HOME read at the call');
+    process.env.ARIADNE_DOSTAL_TOOLS_DIR = tmp('avail-empty');
+    assert.equal(privateDemoAvailable({ repoRoot: REPO }), false, 'ARIADNE_DOSTAL_TOOLS_DIR wins, and is empty');
+  } finally {
+    delete process.env.ARIADNE_DOSTAL_TOOLS_DIR;
+    if (savedHome === undefined) delete process.env.ARIADNE_HOME;
+    else process.env.ARIADNE_HOME = savedHome;
+  }
+  assert.equal(privateDemoAvailable({ repoRoot: tmp('avail-norepo'), home }), false, 'no configs/dostal-tools.json');
+});
+
+test('@demo-host: demo-origin.ts imports nothing at load (the page and the proxy import it)', () => {
+  const text = readFileSync(join(REPO, 'src', 'motion', 'demo-origin.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.deepEqual([...text.matchAll(/^\s*import\s(?!type\b)/gm)].map((m) => m[0]), []);
+  assert.ok(!/\brequire\(|import\.meta|from ['"]node:/.test(text.replace(/typeof import\('node:[a-z]+'\)/g, '')), 'no require, import.meta or node: import');
 });
 
 test('@demo-host: the host imports no module that computes a path from import.meta.url at load', () => {

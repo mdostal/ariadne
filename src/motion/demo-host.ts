@@ -20,32 +20,45 @@
 //   /public/<pin commit>/embed/<file>            the same dist files, at the URLs the embed view's relative links
 //                                                 resolve to (its inline scripts stay byte-identical to the pinned page's)
 //   /host/frame.css, /host/frame.js              the frame assets (src/motion/demo-host/)
-//   /private/embed/<entry id>                    only while the judge's dostal-tools checkout is present:
-//   /private/embed/<file>, /private/demo/<file>,  packages/motion-transitions/demo/<entry id>.html and the package's
-//   /private/dist/<file>                          demo and dist folders, read in place, never copied
+//   /private/embed/<entry id>                    only while the judge's dostal-tools checkout is present: the
+//   /private/embed/<file>, /private/demo/<file>,  package's demo page (packages/motion-transitions/demo/index.html,
+//   /private/dist/<file>                          one page for every entry; the offer page adds #<entry id>) and the
+//                                                 package's demo and dist folders, read in place, never copied
 // Only the pinned commit (configs/motion-catalogue.json) is served. A file is served only when every path segment is
 // a plain name (no dot first, so no .git and no dotfile; no %, no backslash), its real path is exactly that path under
 // the served folder (no symbolic link anywhere below it, checked with realpath and an O_NOFOLLOW open) and it is a
 // regular file of a known type.
 //
 // Every response carries the same strict headers: the CSP below (script-src gains the sha256 of each inline script of
-// the served document), X-Content-Type-Options nosniff, Referrer-Policy no-referrer and Cache-Control no-store.
-// Access-Control-Allow-Origin: * is sent on public dist files and LICENSE only: the frames are sandboxed without
-// allow-same-origin, so their documents have an opaque origin and load the catalogue's module scripts in CORS mode.
-// Private files never carry it (another site's page could otherwise read them from the loopback port).
+// the served document), X-Content-Type-Options nosniff and Referrer-Policy no-referrer.
+// - Public (/public/, /host/, refusals): CSP `sandbox allow-scripts`, so a public document always has an opaque
+//   origin. Access-Control-Allow-Origin: * on public dist files and LICENSE only: the public frames load the
+//   catalogue's module scripts and stylesheets in CORS mode. Those files are fixed per pinned commit, so they are
+//   cached (Cache-Control: private, max-age=86400, immutable) and shared by every frame; everything else is no-store.
+// - Private (/private/*): CSP `sandbox allow-scripts allow-same-origin`, so the private demo page runs with this
+//   host's own origin (never the app's) and loads its modules same-origin; Cross-Origin-Resource-Policy: same-site;
+//   Cache-Control: no-store; and never Access-Control-Allow-Origin (with it, any website could frame a sandboxed,
+//   opaque-origin page and read the private code from the loopback port).
 //
 // Paths are passed in or read at call time: nothing here computes a path from import.meta.url, because this module is
 // bundled into the UI server (test/tree.test.ts import-walk rule). The repo root (for configs/ and the frame assets)
 // comes from opts.repoRoot, else ARIADNE_REPO_ROOT (`ariadne ui` sets it), else the working directory or the nearest
-// folder above it that holds configs/motion-catalogue.json and src/motion/demo-host/frame.js.
+// folder above it that holds configs/motion-catalogue.json and src/motion/demo-host/frame.js (findDemoRepoRoot in
+// src/motion/demo-origin.ts, which also finds the private package for privateDemoAvailable).
 import { createHash } from 'node:crypto';
-import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { join, sep } from 'node:path';
 import { ariadneHome } from '../paths.ts';
-import { DEMO_ORIGIN_ENV, demoEmbedPath, demoHostOrigin, isDemoOrigin, privateDemoPath } from './demo-origin.ts';
+import {
+  DEMO_ORIGIN_ENV, demoEmbedPath, demoHostOrigin, findDemoRepoRoot, FRAME_ASSET_DIR, isDemoOrigin, PRIVATE_DEMO_PAGE, privateDemoAvailable,
+  privateDemoPath, privateDemoSandbox, privatePackageDir, publicDemoSandbox, REPO_ROOT_ENV,
+} from './demo-origin.ts';
 
-export { DEMO_ORIGIN_ENV, demoEmbedPath, demoHostOrigin, isDemoOrigin, privateDemoPath };
+export {
+  DEMO_ORIGIN_ENV, demoEmbedPath, demoHostOrigin, FRAME_ASSET_DIR, isDemoOrigin, PRIVATE_DEMO_PAGE, privateDemoAvailable, privateDemoPath,
+  privateDemoSandbox, publicDemoSandbox, REPO_ROOT_ENV,
+};
 
 /**
  * Where the demo host may be framed from: the UI on 127.0.0.1 or localhost, any port. [::1] is left out: CSP source
@@ -53,10 +66,8 @@ export { DEMO_ORIGIN_ENV, demoEmbedPath, demoHostOrigin, isDemoOrigin, privateDe
  * the UI binds 127.0.0.1 only, so it is never served from [::1].
  */
 export const DEMO_FRAME_ANCESTORS = 'http://127.0.0.1:* http://localhost:*';
-/** The environment variable that names the repo root for the UI server (`ariadne ui` sets it). */
-export const REPO_ROOT_ENV = 'ARIADNE_REPO_ROOT';
-/** The frame assets, relative to the repo root. */
-export const FRAME_ASSET_DIR = ['src', 'motion', 'demo-host'] as const;
+/** Cache-Control of a public dist file or LICENSE: fixed per pinned commit, so shared by every frame for a day. */
+export const PUBLIC_FILE_CACHE = 'private, max-age=86400, immutable';
 /** The largest file the host serves (the pinned catalogue.html is about 1 MB). */
 export const DEMO_MAX_FILE_BYTES = 8 * 1024 * 1024;
 /** An option or private entry id (MOTION_ID_RE in src/motion/picks.ts, which this module must not import). */
@@ -86,8 +97,11 @@ const TYPES: Record<string, string> = {
   '.map': 'application/json; charset=utf-8',
 };
 
-/** The Content-Security-Policy of every demo host response; `hashes` are 'sha256-…' sources of inline scripts. */
-export function demoCsp(hashes: readonly string[] = []): string {
+/**
+ * The Content-Security-Policy of every demo host response; `hashes` are 'sha256-…' sources of inline scripts.
+ * `sandbox` is publicDemoSandbox (opaque origin) except on /private/* responses (privateDemoSandbox).
+ */
+export function demoCsp(hashes: readonly string[] = [], sandbox: string = publicDemoSandbox): string {
   return [
     "default-src 'none'",
     ["script-src 'self'", ...hashes].join(' '),
@@ -98,7 +112,7 @@ export function demoCsp(hashes: readonly string[] = []): string {
     "form-action 'none'",
     "base-uri 'none'",
     `frame-ancestors ${DEMO_FRAME_ANCESTORS}`,
-    'sandbox allow-scripts',
+    `sandbox ${sandbox}`,
   ].join('; ');
 }
 
@@ -116,16 +130,11 @@ export interface DemoHost {
 
 // ---------- paths ----------
 
-/** The repo root the host reads configs/ and its frame assets from. Throws when none is found. */
+/** The repo root the host reads configs/ and its frame assets from (findDemoRepoRoot). Throws when none is found. */
 export function demoRepoRoot(given?: string): string {
-  const looksLikeRoot = (d: string) =>
-    existsSync(join(/*turbopackIgnore: true*/ d, 'configs', 'motion-catalogue.json')) && existsSync(join(/*turbopackIgnore: true*/ d, ...FRAME_ASSET_DIR, 'frame.js'));
-  if (given) return resolve(/*turbopackIgnore: true*/ given);
-  const env = process.env[REPO_ROOT_ENV];
-  if (env && isAbsolute(env) && !env.includes('\0')) return resolve(/*turbopackIgnore: true*/ env);
-  // The working directory or the nearest folder above it (the standalone server runs in ui/.next/standalone/ui).
-  for (let d = process.cwd(), up = ''; d !== up; up = d, d = resolve(/*turbopackIgnore: true*/ d, '..')) if (looksLikeRoot(d)) return d;
-  throw new Error(`demo host: no repo root (set ${REPO_ROOT_ENV})`);
+  const root = findDemoRepoRoot(given);
+  if (root === null) throw new Error(`demo host: no repo root (set ${REPO_ROOT_ENV})`);
+  return root;
 }
 
 interface CataloguePin {
@@ -149,30 +158,6 @@ function readCataloguePin(repoRoot: string): CataloguePin | null {
   }
 }
 
-/** The private motion package folder in the judge's checkout, or null when the checkout is not here. */
-function privatePackageDir(repoRoot: string, home: string): string | null {
-  let ref: unknown;
-  let motion: unknown;
-  try {
-    ({ ref, motion } = JSON.parse(readFileSync(join(/*turbopackIgnore: true*/ repoRoot, 'configs', 'dostal-tools.json'), 'utf8')) as { ref?: unknown; motion?: unknown });
-  } catch {
-    return null;
-  }
-  if (typeof ref !== 'string' || !SHA_RE.test(ref) || typeof motion !== 'string' || !REPO_PATH_RE.test(motion) || motion.split('/').some((p) => p.startsWith('.'))) return null;
-  // As findCheckout (src/judge/dostal-tools.ts) finds it, without running git and without importing that module.
-  const override = process.env.ARIADNE_DOSTAL_TOOLS_DIR;
-  const dir = override ? resolve(/*turbopackIgnore: true*/ override) : join(/*turbopackIgnore: true*/ home, 'deps', 'dostal-tools-internal', ref);
-  const pkg = join(/*turbopackIgnore: true*/ dir, ...motion.split('/'));
-  return isDir(join(/*turbopackIgnore: true*/ pkg, 'demo')) || isDir(join(/*turbopackIgnore: true*/ pkg, 'dist')) ? pkg : null;
-}
-
-function isDir(p: string): boolean {
-  try {
-    return statSync(/*turbopackIgnore: true*/ p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /** Plain-name segments only; null for anything else (empty, dot first, %, backslash, NUL). */
 function segmentsOf(rel: string[]): string[] | null {
@@ -351,6 +336,8 @@ interface Answer {
   type: string;
   hashes?: string[];
   cors?: boolean;
+  /** A /private/* answer: the private sandbox and CORP, never ACAO. */
+  priv?: boolean;
   allow?: string;
 }
 
@@ -400,7 +387,8 @@ function route(pathname: string, search: URLSearchParams, repoRoot: string, home
     const rest = segs.slice(1);
     const demo = join(/*turbopackIgnore: true*/ pkg, 'demo');
     if (rest[0] === 'embed' && rest.length === 2 && ID_RE.test(rest[1])) {
-      const page = readServedFile(demo, [`${rest[1]}.html`]);
+      // One demo page for every entry; the entry id names the frame and the page's own anchors pick the demo.
+      const page = readServedFile(pkg, [...PRIVATE_DEMO_PAGE]);
       if (page === null) return notFound();
       const doc = frameDocument(page.toString('utf8'), ` data-ariadne-private="${rest[1]}"${embedQuery(search).reduce ? ' data-motion="reduce"' : ''}`);
       return { status: 200, body: doc, type: TYPES['.html'], hashes: inlineScriptHashes(doc) };
@@ -421,15 +409,17 @@ export function isOwnHost(host: string | undefined, port: number): boolean {
 
 function send(req: IncomingMessage, res: ServerResponse, a: Answer): void {
   const body = typeof a.body === 'string' ? Buffer.from(a.body, 'utf8') : a.body;
+  const pub = a.cors === true && a.priv !== true && a.status === 200;
   const headers: Record<string, string> = {
-    'Content-Security-Policy': demoCsp(a.hashes),
+    'Content-Security-Policy': demoCsp(a.hashes, a.priv ? privateDemoSandbox : publicDemoSandbox),
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
-    'Cache-Control': 'no-store',
+    'Cache-Control': pub ? PUBLIC_FILE_CACHE : 'no-store',
     'Content-Type': a.type,
     'Content-Length': String(body.length),
   };
-  if (a.cors && a.status === 200) headers['Access-Control-Allow-Origin'] = '*';
+  if (pub) headers['Access-Control-Allow-Origin'] = '*';
+  if (a.priv) headers['Cross-Origin-Resource-Policy'] = 'same-site';
   if (a.allow) headers.Allow = a.allow;
   res.writeHead(a.status, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
@@ -438,17 +428,20 @@ function send(req: IncomingMessage, res: ServerResponse, a: Answer): void {
 /** The request handler for a host listening on `port()`. */
 export function demoHandler(port: () => number, opts: DemoHostOptions = {}): (req: IncomingMessage, res: ServerResponse) => void {
   return (req, res) => {
+    // Every answer to a /private/* request, a 403, 404, 405 or 500 included, carries the private headers (send()).
+    const priv = /^\/private(?:[/?#]|$)/.test(req.url ?? '');
+    const reply = (a: Answer) => send(req, res, priv ? { ...a, priv: true } : a);
     try {
-      if (!isOwnHost(req.headers.host, port())) return send(req, res, { status: 403, body: 'Forbidden\n', type: TEXT });
-      if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, { status: 405, body: 'Method not allowed\n', type: TEXT, allow: 'GET, HEAD' });
+      if (!isOwnHost(req.headers.host, port())) return reply({ status: 403, body: 'Forbidden\n', type: TEXT });
+      if (req.method !== 'GET' && req.method !== 'HEAD') return reply({ status: 405, body: 'Method not allowed\n', type: TEXT, allow: 'GET, HEAD' });
       const url = req.url ?? '/';
-      if (!url.startsWith('/')) return send(req, res, notFound());
+      if (!url.startsWith('/')) return reply(notFound());
       const q = url.indexOf('?');
       const pathname = q < 0 ? url : url.slice(0, q);
       const search = new URLSearchParams(q < 0 ? '' : url.slice(q + 1));
-      send(req, res, route(pathname, search, demoRepoRoot(opts.repoRoot), opts.home ?? ariadneHome()));
+      reply(route(pathname, search, demoRepoRoot(opts.repoRoot), opts.home ?? ariadneHome()));
     } catch {
-      if (!res.headersSent) send(req, res, { status: 500, body: 'Internal error\n', type: TEXT });
+      if (!res.headersSent) reply({ status: 500, body: 'Internal error\n', type: TEXT });
       else res.destroy();
     }
   };
