@@ -49,7 +49,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
       every entry) at /private/embed/<entry id> on the demo host, framed with sandbox
       "allow-scripts allow-same-origin", so it runs with the demo host's own origin, never the app's. Every
       /private/* answer carries sandbox allow-scripts allow-same-origin, Cross-Origin-Resource-Policy
-      same-site, no-store and never Access-Control-Allow-Origin. With no checkout the slot reads
+      same-origin, no-store and never Access-Control-Allow-Origin. With no checkout the slot reads
       "No demo: the private package's demo page is not on this machine."
     - "History beside each pick" is Q7's pick.pickedBy (a role) and pick.date; the page shows the catalogue
       history (picked elsewhere, panel mean as advice) beside each option. Q7 schema 1 does not change.
@@ -468,7 +468,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     And the pinned dist files and LICENSE carry Cache-Control "private, max-age=86400, immutable" (fixed per
       commit, cached a day), while the embed HTML, /host/*, every /private/* answer and every refusal carry
       Cache-Control "no-store"
-    And every /private/* answer carries Cross-Origin-Resource-Policy "same-site"
+    And every /private/* answer carries Cross-Origin-Resource-Policy "same-origin"
 
   @ac1 @node @demo-host @security
   Scenario: Access-Control-Allow-Origin is sent on public files only
@@ -510,7 +510,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Then it answers 200 with that file's bytes, read from the checkout (never copied into the repo or ARIADNE_HOME)
     And /private/embed/<entry id> answers the package's demo page, demo/index.html, the same page for every entry
     And every /private/* answer carries sandbox allow-scripts allow-same-origin, Cross-Origin-Resource-Policy
-      "same-site", Cache-Control "no-store" and no Access-Control-Allow-Origin
+      "same-origin", Cache-Control "no-store" and no Access-Control-Allow-Origin
     And privateDemoAvailable() is true
     But when the checkout is absent the same GET answers 404 and privateDemoAvailable() is false
     And the host resolves the checkout without importing modules that compute import.meta.url paths at load
@@ -641,6 +641,23 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Then motion-picks.json is replaced whole by the new content, with mode 0600
     And no temporary file is left in the run folder
     And the writer checked its text with parseMotionPicks before renaming it into place
+
+  @ac2 @node @e2e @edge
+  Scenario Outline: A partial save names what was written and never says nothing was written
+    Given a save with a pick marked "my default"
+    And every check on motion-picks.json and house-defaults.yaml passes
+    And the house-defaults.yaml write itself then fails with <failure>
+    When the save is sent
+    Then the CLI exits 1 with code "<code>", field "house-defaults.yaml" and written ["motion-picks.json"]
+    And its message says motion-picks.json was written and never says "nothing written"
+    And the route answers <status> with only that field, code and written list, never a path or the CLI's text
+    And motion-picks.json holds the new picks and house-defaults.yaml is unchanged
+    And the page marks the picks saved and says, in fixed words, that house-defaults.yaml was not written
+
+    Examples:
+      | failure                              | code           | status |
+      | the file refused after the check     | invalid-config | 409    |
+      | a disk error                         | internal       | 500    |
 
   @ac2 @node @edge
   Scenario Outline: An existing picks file the reader refuses is never overwritten
