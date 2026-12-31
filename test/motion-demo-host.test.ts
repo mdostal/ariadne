@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  buildEmbed, DEMO_ORIGIN_ENV, demoCsp, demoEmbedPath, demoHostCaches, demoHostOrigin, EMBED_CACHE_MAX, ensureDemoHost, escapeTitleText, inlineScriptHashes, privateDemoAvailable, privateDemoPath,
+  buildEmbed, DEMO_ORIGIN_ENV, demoCsp, readServedFile, demoEmbedPath, demoHostCaches, demoHostOrigin, EMBED_CACHE_MAX, ensureDemoHost, escapeTitleText, inlineScriptHashes, privateDemoAvailable, privateDemoPath,
   privateDemoSandbox, PUBLIC_FILE_CACHE, publicDemoSandbox, startDemoHost, type DemoHost,
 } from '../src/motion/demo-host.ts';
 import { readPin } from '../src/judge/dostal-tools.ts';
@@ -163,6 +163,24 @@ test('@demo-host @security: only allowlisted paths are served; the rest is 404 w
     assert.ok(!body.includes(HOME) && !body.includes(REPO) && !body.includes('export'), `${p}: no content or path (${body})`);
     assert.equal(r.headers['access-control-allow-origin'], undefined, `${p}: no ACAO on a 404`);
   }
+});
+
+test('@demo-host @security: a symbolic link inside the served folder is refused, even one that points inside it', async () => {
+  // Each target is a real file or folder the host serves under its own name; only the link's name is refused.
+  symlinkSync(join(SEED.dist, 'motion-kit.js'), join(SEED.dist, 'alias.js'));
+  symlinkSync('options.css', join(SEED.dist, 'alias-relative.css'));
+  symlinkSync(join(SEED.dist, 'js'), join(SEED.dist, 'js-alias'));
+  writeFileSync(join(HOME, 'away.js'), 'export const away = 1;\n');
+  symlinkSync(join(HOME, 'away.js'), join(SEED.dist, 'away.js'));
+  for (const [segs, what] of [[['alias.js'], 'a link to a file in the folder'], [['alias-relative.css'], 'a relative link in the folder'], [['js-alias', 'fixture-demos.js'], 'a file under a linked folder'], [['away.js'], 'a link out of the folder']] as const) {
+    assert.equal(readServedFile(SEED.dist, segs), null, what);
+    const r = await get(dist(segs.join('/')));
+    assert.equal(r.status, 404, what);
+    assert.ok(!r.body.toString().includes('export'), `${what}: no content`);
+  }
+  // The targets themselves are served.
+  assert.ok(readServedFile(SEED.dist, ['motion-kit.js']) !== null);
+  assert.equal((await get(dist('js/fixture-demos.js'))).status, 200);
 });
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');

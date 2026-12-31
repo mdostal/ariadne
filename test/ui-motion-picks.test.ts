@@ -18,7 +18,7 @@ import { parseMotionCatalogue, readMotionCataloguePin } from '../src/motion/cata
 import { buildOffer, motionOfferText, writeMotionOffer } from '../src/motion/offer.ts';
 import { MOTION_ID_RE, MOTION_PICKS_FILE, PICK_NOTE_MAX, parseMotionPicks } from '../src/motion/picks.ts';
 import { MOTION_PICK_ROLES } from '../src/motion/catalogue.ts';
-import { NOTE_MAX, PICK_ID_RE, PICK_ROLES } from '../src/motion/picks-body.ts';
+import { isPicksSnapshotId, NOTE_MAX, PICK_ID_RE, PICK_ROLES } from '../src/motion/picks-body.ts';
 import { graph, state } from './chart-helpers.ts';
 import { MOTION_FIXTURE, seedPinnedCatalogue } from './helpers/motion-catalogue-home.ts';
 
@@ -100,6 +100,15 @@ test('AC2 @edge: the route\'s own parse refuses a bad body before any spawn, nam
   assert.ok(!bad.ok && bad.problem.in === 'picks' && bad.problem.index === 0 && bad.problem.kind === 'solid-buttons' && bad.problem.option === 'kit-press', 'the page can mark the control');
   assert.ok(parseMotionPicksBody(p({ note: 'é'.repeat(300) })).ok, '300 characters, not bytes');
   assert.ok(isPicksField('house-defaults.yaml') && isPicksField('note') && !isPicksField('message') && !isPicksField(1));
+});
+
+test('AC2 @security: a run id holding `..` is refused even where the id pattern allows it (field run)', () => {
+  for (const run of ['snap..1', 'a..', 'x...y', '20261231T000000Z..b']) {
+    assert.equal(isPicksSnapshotId(run), false, run);
+    const parsed = parseMotionPicksBody({ ...BODY, run });
+    assert.ok(!parsed.ok && parsed.problem.field === 'run', run);
+  }
+  for (const run of ['snap.1', 'a.b.c', 'snap-1_x']) assert.equal(isPicksSnapshotId(run), true, `${run}: a single dot is fine`);
 });
 
 test('AC2 [SEC MOD-2]: the call is `motion picks --json -- <id>` with the checked body on stdin', () => {
