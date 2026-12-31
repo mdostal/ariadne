@@ -1,0 +1,9 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-30T22:38:15Z"
+artifacts:
+  - configs/motion-catalogue.json
+  - scripts/motion-catalogue.sh
+  - src/motion/catalogue.ts
+  - test/motion-catalogue.test.ts
+  - test/ui-motion-guard.test.ts

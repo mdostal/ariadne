@@ -1,0 +1,6 @@
+step_id: review
+status: completed
+timestamp: "2026-12-30T22:59:48Z"
+skill_invoked: skills/review/SKILL.md
+artifacts:
+  - /pantheon/scratch/ariadne/motion-intake-1228/catalogue-pin/review/review.md
