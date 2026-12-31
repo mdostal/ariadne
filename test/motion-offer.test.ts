@@ -551,6 +551,49 @@ test('AC3 Every picked entry counts as a pick elsewhere (three, one on this same
   assert.equal(kindIn(f, 'cards').options.find((o) => o.id === base.id)!.rank.pickedElsewhere, 3);
 });
 
+// Test swarm addition: the vendored rows-lists options have no picks and no panel means, so the two house-default
+// tests above cannot tell "house default first" from "house default after picks and panel". These can.
+test('AC3 A house default outranks picks elsewhere, panel means and liveliness (pure, and through the offer)', async () => {
+  const cat = sixOptionCatalogue();
+  // f has no picks, no panel mean and comes last in catalogue order: only the house default can lift it.
+  const one1 = rankOptions(cat, 'cards', ['f']);
+  assert.deepEqual(one1.map((o) => o.id), ['f', 'c', 'd', 'e', 'b', 'a']);
+  assert.deepEqual(one1.map((o) => o.preselected), [true, false, false, false, false, false]);
+  const two = rankOptions(cat, 'cards', ['f', 'a']);
+  assert.deepEqual(two.map((o) => o.id), ['f', 'a', 'c', 'd', 'e', 'b'], 'the file order, then the D24 keys');
+  assert.deepEqual(two.slice(0, 2).map((o) => o.rank.houseDefault), [0, 1]);
+
+  // Through the offer, on the vendored catalogue: solid-buttons has an option picked elsewhere and options with panel
+  // means; the house default is the option that ranks last without the file.
+  const g = one([btn('Open')]);
+  const plain = ids(kindIn(built({ graph: g }), 'solid-buttons'));
+  const top = kindIn(built({ graph: g }), 'solid-buttons').options[0];
+  assert.ok(top.rank.pickedElsewhere > 0, `precondition: the first option without defaults was picked elsewhere (${top.id})`);
+  const last = plain.at(-1)!;
+  const lastOpt = kindIn(built({ graph: g }), 'solid-buttons').options.at(-1)!;
+  assert.equal(lastOpt.rank.pickedElsewhere, 0, 'precondition: the last option was never picked');
+  writeHouseDefaults(`schema: 1\ndefaults:\n  solid-buttons: [${last}]\n`);
+  try {
+    const { f } = await offerOn(g);
+    const solid = kindIn(f, 'solid-buttons');
+    assert.equal(solid.options[0].id, last, 'the house default is first, ahead of the option picked elsewhere');
+    assert.equal(solid.options[0].preselected, true);
+    assert.deepEqual(ids(solid).slice(1), plain.slice(0, -1), 'the rest keep their order');
+  } finally {
+    removeHouseDefaults();
+  }
+});
+
+test('AC3 Liveliness orders calm, lively, playful when picks and panel means tie', () => {
+  const base = CATALOGUE.options.find((o) => o.kind === 'cards')!;
+  const opt = (id: string, liveliness: MotionOption['liveliness']): MotionOption => ({ ...structuredClone(base), id, alsoFits: [], liveliness, history: [] });
+  const cat: MotionCatalogue = {
+    ...CATALOGUE,
+    options: [...CATALOGUE.options.filter((o) => o.kind !== 'cards' && !o.alsoFits.includes('cards')), opt('p', 'playful'), opt('l', 'lively'), opt('k', 'calm'), opt('l2', 'lively')],
+  };
+  assert.deepEqual(rankOptions(cat, 'cards').map((o) => o.id), ['k', 'l', 'l2', 'p'], 'calm, lively, playful; catalogue order breaks the tie');
+});
+
 test('AC3 The ranking is the same every time (two runs, byte-equal files)', async () => {
   const g = graph([state(S(1), { controls: [btn('Open'), link('Docs'), c({ name: 'Week', role: 'tab' })] }), state(S(2), { route: '/b' })], []);
   const a = runFolder(g);
@@ -632,6 +675,25 @@ test('AC4 Private entries stay outside a smaller N too (--per-kind 5)', async ()
   const solid = kindIn(f, 'solid-buttons');
   assert.equal(solid.options.length, 5);
   assert.deepEqual(solid.private.map((e) => [e.id, e.spotted]), [[PRIVATE_ID, 3]]);
+});
+
+// Test swarm addition: in the test above every screen holds exactly one option and it is the entry, so counting
+// screens, or every option, also gives 3. Here only the per-screen entries whose transition is the id count (O3).
+test('AC4 "spotted here" counts the screens[].options[] entries for that transition only (not screens, other options or ranked)', async () => {
+  const g = BUTTONS();
+  const { f } = await offerOn(g, [], WITH_CHECKOUT(), (d) => {
+    writeJudge(d, g, [
+      { state: S(1), options: [jopt(PRIVATE_ID), jopt('invented-other')] },
+      { state: S(2), options: [jopt('invented-other')] },
+      { state: S(3), options: [jopt(PRIVATE_ID)] },
+    ]);
+    const p = join(d, 'tools-judge.json');
+    const j = JSON.parse(readFileSync(p, 'utf8'));
+    j.motion.ranked = [S(1), S(2), S(3)].map((s) => ({ ...jopt(PRIVATE_ID), state: s, path: '/' }));
+    writeFileSync(p, JSON.stringify(j));
+  });
+  assert.equal(f.private.note, null, 'tools-judge.json was read (motion checked)');
+  assert.deepEqual(kindIn(f, 'solid-buttons').private.map((e) => [e.id, e.spotted]), [[PRIVATE_ID, 2]]);
 });
 
 test('AC4 A private entry is listed only under a kind that is offered (not an unoffered kind, not one with no kind)', async () => {
@@ -833,6 +895,21 @@ test('Q7 An out-of-budget pick is marked, not a preference', () => {
   writeMotionPicks(dir, q7({ picks: [p], ratings: [] }), CATALOGUE);
   assert.deepEqual(readdirSync(dir), [MOTION_PICKS_FILE], 'no preferences file is written');
   assert.equal(existsSync(join(HOME, 'scenarios', 'motion', 'preferences.yaml')), false);
+});
+
+// Test swarm addition: the Q7 rule table checks outsideBudget against trips, but not trips against the option's own
+// catalogue label. A pick may not relabel its option: trips must be the label.
+test('Q7 A public pick whose trips are not its option\'s budget label is refused', () => {
+  const p = publicPick(CATALOGUE, { kind: tripping.kind, option: tripping.id, myDefault: false, note: null, pickedBy: 'owner', date: '2026-12-30' });
+  const other = CATALOGUE.budget.rules.map((r) => r.id).find((id) => !tripping.budget.trips.includes(id))!;
+  for (const trips of [[other], [...tripping.budget.trips, other]]) {
+    const f = q7({ picks: [{ ...p, trips }], ratings: [] });
+    assert.throws(() => parseMotionPicks(picksText(f), 'motion-picks.json', CATALOGUE), (e: Error) => e instanceof MotionPicksError && /^motion-picks\.json: picks\[0\]\.trips must be the option's budget label/.test(e.message), JSON.stringify(trips));
+    assert.throws(() => writeMotionPicks(tmp('q7-label'), f, CATALOGUE), MotionPicksError);
+  }
+  // The same rule ids in another order are the label.
+  const reordered = q7({ picks: [{ ...p, trips: [...p.trips].reverse() }], ratings: [] });
+  assert.equal(parseMotionPicks(picksText(reordered), 'motion-picks.json', CATALOGUE).picks.length, 1);
 });
 
 // =====================================================================================================================
