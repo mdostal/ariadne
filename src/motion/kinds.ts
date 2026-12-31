@@ -13,8 +13,9 @@ import type { ToolsJudgeFile } from '../judge/tools-judge.ts';
 import type { UiLawsSample } from '../ui-laws.ts';
 import type { Control, Graph, State } from '../model.ts';
 
-export const KIND_STATUSES = ['detected', 'not-seen', 'ask-the-person'] as const;
-export type KindStatus = (typeof KIND_STATUSES)[number];
+// The status list and KindFrom are declared with Q8's file half (offer-file.ts), so its reader needs no detection code.
+export { KIND_STATUSES, type KindFrom, type KindStatus } from './offer-file.ts';
+import type { KindFrom, KindStatus } from './offer-file.ts';
 
 /** The kinds stored data can show, each from the fields named in detectKinds. */
 export const DETECTABLE_KINDS = [
@@ -26,12 +27,6 @@ export const ROWS_MIN = 6;
 /** How many sample controls a detected kind keeps. */
 export const SAMPLES_MAX = 3;
 
-/** One field a kind was detected from, and on how many states it held. */
-export interface KindFrom {
-  field: string;
-  states: number;
-  note?: string;
-}
 
 export interface Detection {
   from: KindFrom[];

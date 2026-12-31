@@ -1739,14 +1739,27 @@ img, svg, video, canvas { max-width: 100%; }
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
-  /* Pressed buttons: the system highlight in place of the solid fill (the doubled class outranks the
-     overlay's and the graph's own pressed rules, which load later). A solid button reads as a button. */
-  .btn[aria-pressed="true"], .ov-view .btn.btn[aria-pressed="true"], .hotspot.hotspot[aria-pressed="true"] {
+  /* Pressed buttons, the offer page's chosen rating chip and pressed Pick (offer.css): the system highlight in
+     place of the solid fill. forced-color-adjust: none, because the browser otherwise paints its Canvas backplate
+     behind the text, and HighlightText on Canvas cannot be read; every colour that then stays as written is a
+     system keyword (the sweep, the hover and focus colours, the icon and the graph's thread shadow below). The
+     doubled class outranks the overlay's, the graph's and offer.css's own pressed rules, which load later. */
+  .btn[aria-pressed="true"], .ov-view .btn.btn[aria-pressed="true"], .hotspot.hotspot[aria-pressed="true"],
+  .mo-chip.mo-chip input:checked + span, .mo-pick.mo-pick[aria-pressed="true"] {
+    forced-color-adjust: none;
     background-color: Highlight;
     border-color: Highlight;
     color: HighlightText;
+    box-shadow: none;
   }
+  .btn.btn.btn[aria-pressed="true"]:is(:hover, :focus-visible) { color: HighlightText; border-color: Highlight; box-shadow: none; }
+  .btn.btn[aria-pressed="true"]::before { background: Highlight; }
+  .mo-pick.mo-pick[aria-pressed="true"] svg { color: HighlightText; }
   .btn-solid:not([aria-pressed="true"]) { color: ButtonText; }
+  /* The offer page: the picked card, and the rating chip's focus. Focus sits on the checked chip of a radio
+     group, so the ring is CanvasText outside the Highlight fill (the doubled class outranks offer.css's ring). */
+  .mo-option[data-picked] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mo-chip.mo-chip input:focus-visible + span { outline: 2px solid CanvasText; outline-offset: 2px; }
 
   /* The progress bar, the inbox thread and the logo are SVG paint, which keeps its colours: map them. */
   .job-bar .track { fill: Canvas; stroke: CanvasText; }

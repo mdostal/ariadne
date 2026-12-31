@@ -1,0 +1,39 @@
+  1) [chromium] › e2e/graph.spec.ts:669:7 › [SEC MAJ-1] CSP › the graph page's CSP is ui-scaffold-guards' policy plus worker-src 'self' only 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 0
+    + Received  + 3
+
+    @@ -15,10 +15,13 @@
+          "'self'",
+        ],
+        "frame-ancestors": Array [
+          "'none'",
+        ],
+    +   "frame-src": Array [
+    +     "http://127.0.0.1:39771",
+    +   ],
+        "img-src": Array [
+          "'self'",
+        ],
+        "object-src": Array [
+          "'none'",
+
+      674 |     const nonce = (d.get("script-src") ?? [])[1];
+      675 |     expect(nonce).toMatch(/^'nonce-[A-Za-z0-9+/=]{16,}'$/);
+    > 676 |     expect(Object.fromEntries(d)).toEqual({
+          |                                   ^
+      677 |       "default-src": ["'self'"],
+      678 |       "script-src": ["'self'", nonce],
+      679 |       "style-src": ["'self'", nonce],
+        at /pantheon/code/worktrees/ariadne/motion-offer-page/ui/e2e/graph.spec.ts:676:35
+
+    Error Context: test-results/graph--SEC-MAJ-1-CSP-the-g-528d5-y-plus-worker-src-self-only-chromium/error-context.md
+
+    Error Context: test-results/graph--SEC-MAJ-1-CSP-the-g-528d5-y-plus-worker-src-self-only-chromium/error-context.md
+
+  1 failed
+    [chromium] › e2e/graph.spec.ts:669:7 › [SEC MAJ-1] CSP › the graph page's CSP is ui-scaffold-guards' policy plus worker-src 'self' only 
+  19 did not run
+  437 passed (16.1m)

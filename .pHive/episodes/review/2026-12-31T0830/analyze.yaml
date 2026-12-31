@@ -1,0 +1,12 @@
+step_id: analyze
+agent: researcher
+status: completed
+completed_at: "2026-12-31T14:14:42Z"
+summary: >-
+  44 files, +6895/-304 vs origin/dev. High risk: new in-process loopback demo host (file serving, regex HTML
+  rewriting, CSP hashes computed on output, private frames allow-same-origin on a same-site 127.0.0.1 origin),
+  CSP frame-src from process.env, new POST /api/motion/picks with stdin to the CLI, runAriadne signature change,
+  new motion picks CLI verb and house-defaults writer. Flags: partial write (motion-picks.json written,
+  house-defaults.yaml fails) is shown as "Nothing was written"; last-save-wins on shared house-defaults;
+  future cookie token readable by private frames. proxy.ts, src/cli.ts and picks.ts unchanged.
+output_path: /pantheon/scratch/ariadne/motion-intake-1228/offer-page/review/analyze.md

@@ -1,0 +1,185 @@
+# plugin-hive test swarm, step 5 (test-sentinel), story motion-offer-page (epic motion-grading).
+# Multica (the bug tracker) was down at filing time (hermes-multica MCP: connection closed), so these
+# records are files only. File them as Multica tickets when it is back.
+# Paths: logs/ = .pHive/test-artifacts/motion-grading/motion-offer-page/logs/. Code refs are at f731ca7.
+# No failure carries a screenshot: all five assert on source text, file lists, env values or response headers.
+sentinel_bugs:
+  story_id: motion-offer-page
+  epic_id: motion-grading
+  filed_at: "2026-12-31T05:31:00-06:00"
+  source: .pHive/test-artifacts/motion-grading/motion-offer-page/results.yaml
+  tracker: { adapter: multica, status: down, filed_as: files_only }
+  commit_tested: f731ca7 (code same as 0ee1726)
+  note: >-
+    A developer was fixing bug-001..003 in this worktree while these records were written (ui/app/motion/offer/OfferForm.tsx
+    already modified, uncommitted). The sentinel changed no code or tests.
+
+  bugs:
+    - bug_id: bug-001
+      title: "OfferForm.tsx calls requestAnimationFrame; the fold guard allows it only in LogoFold.tsx"
+      origin: introduced
+      severity: medium
+      routing: auto-routed   # to the developer working in this worktree
+      platform: Web (node guard test)
+      test_id: "test/ui-fold-guard.test.ts > pass 1: requestAnimationFrame is used in ui/app and ui/lib only by the logo fold"
+      requirement_ref: "motion-offer-page.feature AC1 'The page's own CSS and markup pass the UI motion guard unchanged' (feature line 356: the existing guards pass unchanged)"
+      expected: "Only app/components/LogoFold.tsx calls requestAnimationFrame in ui/app and ui/lib (the guard's single owner-approved exception)."
+      actual: "The walk finds ['app/components/LogoFold.tsx', 'app/motion/offer/OfferForm.tsx']: fail 1 of 3. Same file passes 3 of 3 on origin/dev 809d24b."
+      screenshot: none (source-text guard)
+      repro_steps:
+        - "cd /pantheon/code/worktrees/ariadne/motion-offer-page && export TMPDIR=/pantheon/scratch/tmp"
+        - "scripts/env.sh node --import tsx --test test/ui-fold-guard.test.ts"
+        - "Expect pass 3 of 3"
+        - "Observe fail 1: users = [LogoFold.tsx, motion/offer/OfferForm.tsx] (test/ui-fold-guard.test.ts:34)"
+      ai_hypothesis: >-
+        ui/app/motion/offer/OfferForm.tsx:49 defines `const focusSoon = (id) => requestAnimationFrame(() =>
+        document.getElementById(id)?.focus())`, used by the jump-list rows (line 545) and the "next kind" link (line 951) to
+        move focus after the hash jump. It animates nothing, but the guard (test/ui-fold-guard.test.ts:32-35) matches any
+        `requestAnimationFrame(` call in served files, because rAF loops are invisible to the CSS/Web Animations motion
+        guard. The story's AC1 says the existing guards pass unchanged, so the fix belongs in OfferForm.tsx, not in the guard:
+        defer focus without rAF (setTimeout(..., 0) or queueMicrotask after the default anchor jump, or focus the target in
+        the click handler with preventDefault plus history.replaceState for the hash, or give targets tabIndex=-1 and let
+        the browser focus on :target).
+      affected_code:
+        - ui/app/motion/offer/OfferForm.tsx:49 (focusSoon)
+        - ui/app/motion/offer/OfferForm.tsx:545, 951 (callers)
+        - test/ui-fold-guard.test.ts:32-35 (guard; do not widen)
+      logs:
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/ui-fold-guard-alone-and-base.txt
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/part1-rc.txt
+
+    - bug_id: bug-002
+      title: "New route ui/app/motion/offer/[id]/page.tsx has no ui-quality view-manifest entry"
+      origin: introduced
+      severity: medium
+      routing: auto-routed   # to the developer working in this worktree
+      platform: Web (node contract test)
+      test_id: "test/ui-quality-manifest.test.ts (4 of 57: 'the walk sees the 16 page.tsx files and not-found.tsx'; 'each route has one entry, with Quality and Sets pending the next seed version'; 'a planted route file with no entry fails the check, which names the file'; 'the walk also sees page.ts, page.js and page.jsx and a nested not-found file')"
+      requirement_ref: "ui-quality-passes contracts C1/C15 (.pHive/epics/ui-quality-passes/specs/view-manifest.feature): every route file has exactly one view entry or is a named pending route; motion-offer-page AC1 (existing guards pass unchanged)"
+      expected: "routeFiles() returns 17 files (16 page.tsx + not-found.tsx); routeWalk(entries) = { unclaimed: [Quality, Sets pending], claimedTwice: [], strays: [] }."
+      actual: "18 !== 17; unclaimed gains 'ui/app/motion/offer/[id]/page.tsx' ahead of the two pending routes; the two planted-route tests fail on the same extra unclaimed entry. origin/dev 809d24b passes 57 of 57."
+      screenshot: none (file-walk contract)
+      repro_steps:
+        - "cd /pantheon/code/worktrees/ariadne/motion-offer-page && export TMPDIR=/pantheon/scratch/tmp"
+        - "scripts/env.sh node --import tsx --test test/ui-quality-manifest.test.ts"
+        - "Expect pass 57 of 57"
+        - "Observe fail 4: test/ui-quality-manifest.test.ts:107 (18 !== 17) and the routeWalk deepEqual naming ui/app/motion/offer/[id]/page.tsx as unclaimed"
+      ai_hypothesis: >-
+        The story adds a route (ui/app/motion/offer/[id]/page.tsx) but neither a view file under scenarios/ui-quality/views/
+        (with its sizes-table row) nor a pending-route entry. scripts/ui-quality/manifest.ts routeWalk() claims route files
+        by each entry's `source`, so the new page is unclaimed, and the test's hard-coded counts (test/ui-quality-manifest.test.ts:
+        106-109, 17 files / 16 page.tsx; :113, 15 routes) and the `pending` list (:98-102) no longer match. Two valid fixes, a
+        developer call: (a) add a motion-offer view entry (view YAML + sizes row, IDS list 18 -> 19, counts 17/16/15 -> 18/17/16)
+        so the ui-quality gate grades the page; or (b) add the route to `pending` with a dated reason, as Quality and Sets are,
+        and bump the file counts. (a) matches the "every page gets graded" intent of C1; (b) defers it to the next seed
+        version. Either way the planted-route expectations follow from `pending`.
+      affected_code:
+        - ui/app/motion/offer/[id]/page.tsx (new route)
+        - scenarios/ui-quality/views/ (no entry for it)
+        - scripts/ui-quality/manifest.ts (routeFiles, routeWalk)
+        - test/ui-quality-manifest.test.ts:21-24, 98-117
+      logs:
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/ui-quality-manifest-alone-and-base.txt
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/part1-rc.txt
+
+    - bug_id: bug-003
+      title: "graph.spec.ts:669 exact-CSP assertion predates D8's frame-src for the demo host"
+      origin: introduced
+      severity: medium
+      routing: auto-routed   # to the developer working in this worktree; reviewer checks the security delta
+      platform: Web (Playwright e2e, chromium)
+      test_id: "ui/e2e/graph.spec.ts:669 [SEC MAJ-1] CSP > the graph page's CSP is ui-scaffold-guards' policy plus worker-src 'self' only"
+      requirement_ref: "motion-offer-page.feature AC1 @security 'The app's CSP gains frame-src for the demo origin only' (ac-map row 27): frame-src is exactly http://127.0.0.1:<demo port>, every other directive as before, frame-ancestors 'none', X-Frame-Options DENY"
+      expected: "The graph page's CSP equals the ui-scaffold-guards policy plus worker-src 'self' and, after D8, frame-src <demo origin> and nothing else."
+      actual: "Received an extra directive \"frame-src\": [\"http://127.0.0.1:39771\"]; the spec's exact object (graph.spec.ts:676-688) lacks it. Because graph.spec.ts runs serial, the other 19 tests in the file did not run. origin/dev 809d24b: 39 passed."
+      screenshot: none (assertion on response headers); error context at .pHive/test-artifacts/motion-grading/motion-offer-page/logs/ui-e2e-graph-csp-error-context.md
+      repro_steps:
+        - "cd /pantheon/code/worktrees/ariadne/motion-offer-page && export TMPDIR=/pantheon/scratch/tmp"
+        - "scripts/env.sh npm --prefix ui run build && scripts/env.sh npm --prefix ui run test:e2e -- e2e/graph.spec.ts"
+        - "Expect 39 passed"
+        - "Observe 1 failed (graph.spec.ts:676 toEqual, +frame-src), 19 did not run, 19 passed"
+      ai_hypothesis: >-
+        ui/lib/security-headers.ts:36-45 now builds `frame-src ${demoHostOrigin() ?? "'none'"}` into the app-wide CSP
+        (D8, amended 2026-12-31), so every page, the graph page included, carries frame-src. The code does what the story asks;
+        the e2e spec's hard-coded directive map at ui/e2e/graph.spec.ts:676-688 is the stale side. Fix the test, not the
+        header: add "frame-src": [<demo origin>] to the expected object, reading the origin the same way headers.spec / the
+        MOTION_DEMO_HOST guard does (the e2e server's ARIADNE_MOTION_DEMO_ORIGIN or the parsed value checked against
+        ^http://127\.0\.0\.1:\d+$), and keep every other directive exact. The test's title should name the new directive.
+        Re-run the whole graph.spec.ts afterwards, since its 19 serial followers never ran.
+      affected_code:
+        - ui/e2e/graph.spec.ts:669-689
+        - ui/lib/security-headers.ts:17-24, 36-45 (correct per D8; no change)
+      logs:
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/ui-e2e-excerpt.txt
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/ui-e2e-graph-alone-tail.txt
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/base-ui-e2e-graph.txt
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/ui-e2e-graph-csp-error-context.md
+
+    - bug_id: bug-004
+      title: "host-rule test: PLAYWRIGHT_BROWSERS_PATH canonicalizes through the ms-playwright symlink on dragon"
+      origin: known_host   # not introduced by this story; env.sh and the test are untouched by it
+      severity: low
+      routing: escalated   # host layout, outside the story
+      platform: Backend (node test, host environment)
+      test_id: "test/host-rule.test.ts > env.sh exports the defaults under the root, creates them and keeps the caller HOME for reference"
+      requirement_ref: "host rule (scripts/env.sh defaults under /pantheon); not a motion-offer-page criterion"
+      expected: "PLAYWRIGHT_BROWSERS_PATH = /pantheon/scratch/ms-playwright (test/host-rule.test.ts:254)."
+      actual: "PLAYWRIGHT_BROWSERS_PATH = /pantheon/scratch/cardea/browsers (assert at test/host-rule.test.ts:295)."
+      screenshot: none
+      repro_steps:
+        - "ls -la /pantheon/scratch/ms-playwright   # a symlink to /pantheon/scratch/cardea/browsers since 2026-12-25"
+        - "cd /pantheon/code/worktrees/ariadne/motion-offer-page && scripts/env.sh node --import tsx --test test/host-rule.test.ts"
+        - "Observe the deepEqual diff on PLAYWRIGHT_BROWSERS_PATH only"
+      ai_hypothesis: >-
+        scripts/env.sh:83-95 _ariadne_env_value passes every value through _ariadne_canonical, which uses `realpath -m`
+        (scripts/env.sh:49-50) and so resolves symlinks. On dragon /pantheon/scratch/ms-playwright is a symlink to
+        /pantheon/scratch/cardea/browsers (the shared browser store), so the exported value is the target, while the test
+        expects the literal default. Code and test agree on a host without the symlink. Either the host keeps a real
+        ms-playwright folder, or the test (outside this story) compares against the canonicalized default.
+      affected_code:
+        - scripts/env.sh:49-50, 83-95, 101
+        - test/host-rule.test.ts:254, 295
+      logs:
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/host-rule-fail.txt
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/npm-test-full-excerpt.txt
+
+    - bug_id: bug-005
+      title: "ui-sandbox tests refuse: no node 24 on the server PATH /usr/bin:/bin (system node is 22)"
+      origin: known_host
+      severity: low
+      routing: escalated   # host package, outside the story
+      platform: Backend (node tests, host environment)
+      test_id: "test/ui-sandbox-build.test.ts (6/20), test/ui-sandbox-seed.test.ts (11/32), test/ui-sandbox.test.ts (15/167 + 11 cancelled), test/ui-sandbox-viewer-guide.test.ts (5/9)"
+      requirement_ref: "ui-sandbox contract (scripts/ui-sandbox.sh refusal no-node-on-path); not a motion-offer-page criterion"
+      expected: "ui-sandbox.sh finds node >= 24 on the server PATH and the stubs run."
+      actual: "37 fail, 11 cancelled, each with 'ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin'."
+      screenshot: none
+      repro_steps:
+        - "/usr/bin/node -v   # v22.23.5 on dragon"
+        - "cd /pantheon/code/worktrees/ariadne/motion-offer-page && scripts/env.sh node --import tsx --test test/ui-sandbox.test.ts"
+        - "Observe the no-node-on-path refusals"
+      ai_hypothesis: >-
+        scripts/ui-sandbox.sh:1847-1855 builds the server PATH from the folder of the running node unless it lies under a home
+        or temp folder, then falls back to /usr/bin:/bin. The test runs node 24.18.1 from nvm under /home/mdostal/.nvm, which
+        is a home folder, so the fallback applies, and /usr/bin/node is v22.23.5, below package.json's engines (>= 24). The
+        refusal is the script working as designed. The fix is a host one: a node >= 24 at /usr/bin (system package) or under
+        /pantheon outside any home or temp folder.
+      affected_code:
+        - scripts/ui-sandbox.sh:1847-1855 (node_path, no-node-on-path; correct, no change)
+        - host: /usr/bin/node v22.23.5
+      logs:
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/ui-sandbox-no-node24.txt
+        - .pHive/test-artifacts/motion-grading/motion-offer-page/logs/part2-rc.txt
+
+  triage_summary:
+    story_id: motion-offer-page
+    triaged_at: "2026-12-31T05:31:00-06:00"
+    total_failures: 5   # failing test groups: 5 introduced node/e2e tests in 3 bugs, 38 known-host node tests in 2 bugs
+    by_severity: { high: 0, medium: 3, low: 2 }
+    routing: { auto_routed: 3, escalated: 2 }
+    bugs:
+      - { bug_id: bug-001, title: "OfferForm.tsx calls requestAnimationFrame outside LogoFold.tsx", severity: medium, routing: auto-routed, test_id: test/ui-fold-guard.test.ts, requirement_ref: "AC1 motion guard, existing guards unchanged" }
+      - { bug_id: bug-002, title: "New offer route has no view-manifest entry", severity: medium, routing: auto-routed, test_id: test/ui-quality-manifest.test.ts, requirement_ref: "C1/C15 route walk; AC1 existing guards unchanged" }
+      - { bug_id: bug-003, title: "graph.spec exact CSP lacks D8 frame-src", severity: medium, routing: auto-routed, test_id: "ui/e2e/graph.spec.ts:669", requirement_ref: "AC1 @security CSP gains frame-src for the demo origin only" }
+      - { bug_id: bug-004, title: "host-rule PLAYWRIGHT_BROWSERS_PATH symlink", severity: low, routing: escalated, test_id: test/host-rule.test.ts, requirement_ref: "host rule (not this story)" }
+      - { bug_id: bug-005, title: "ui-sandbox: no node 24 on /usr/bin", severity: low, routing: escalated, test_id: "test/ui-sandbox*.test.ts (4 files)", requirement_ref: "ui-sandbox contract (not this story)" }
