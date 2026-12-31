@@ -666,13 +666,17 @@ function directives(csp: string): Map<string, string[]> {
 }
 
 test.describe("[SEC MAJ-1] CSP", () => {
-  test("the graph page's CSP is ui-scaffold-guards' policy plus worker-src 'self' only", async () => {
+  test("the graph page's CSP is ui-scaffold-guards' policy plus worker-src 'self' and the demo host's frame-src only", async () => {
     const { fixture } = runs();
     const res = await raw({ path: `/graph/${fixture.id}`, headers: { Accept: "text/html" } });
     expect(res.status).toBe(200);
     const d = directives(res.headers["content-security-policy"] as string);
     const nonce = (d.get("script-src") ?? [])[1];
     expect(nonce).toMatch(/^'nonce-[A-Za-z0-9+/=]{16,}'$/);
+    // motion-offer-page (D8 amended): frame-src is exactly the motion demo host's loopback origin.
+    const frame = d.get("frame-src") ?? [];
+    expect(frame).toHaveLength(1);
+    expect(frame[0]).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(Object.fromEntries(d)).toEqual({
       "default-src": ["'self'"],
       "script-src": ["'self'", nonce],
@@ -681,6 +685,7 @@ test.describe("[SEC MAJ-1] CSP", () => {
       "font-src": ["'self'"],
       "connect-src": ["'self'"],
       "worker-src": ["'self'"],
+      "frame-src": [frame[0]],
       "object-src": ["'none'"],
       "base-uri": ["'none'"],
       "form-action": ["'self'"],
