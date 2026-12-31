@@ -10,10 +10,10 @@
 // here is the invented "Invented hold". Every other private-looking id below is invented for the test.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import childProcess from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -35,11 +35,11 @@ import { HouseDefaultsError, houseDefaultsPath, readHouseDefaults } from '../src
 import { motionCommand, offerCommand, type OfferDeps } from '../src/motion/cli.ts';
 import { DETECTABLE_KINDS } from '../src/motion/kinds.ts';
 import {
-  buildOffer, MOTION_OFFER_FILE, MotionOfferError, motionOfferText, OfferRefused, parseMotionOffer, rankOptions, readMotionOffer,
+  buildOffer, MOTION_OFFER_FILE, MOTION_OFFER_MAX_BYTES, MotionOfferError, motionOfferText, OfferRefused, parseMotionOffer, rankOptions, readMotionOffer,
   UnsupportedMotionOfferError, type MotionOfferFile, type OfferInputs, type OfferKind,
 } from '../src/motion/offer.ts';
 import {
-  MOTION_PICKS_FILE, MotionPicksError, parseMotionPicks, publicPick, readMotionPicks, UnsupportedMotionPicksError, writeMotionPicks, type MotionPicksFile,
+  MOTION_PICKS_FILE, MOTION_PICKS_MAX_BYTES, MotionPicksError, parseMotionPicks, publicPick, readMotionPicks, UnsupportedMotionPicksError, writeMotionPicks, type MotionPicksFile,
 } from '../src/motion/picks.ts';
 import { MOTION_LAB } from './fixtures/pages/v2-motion.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
@@ -394,6 +394,17 @@ test('AC1 contrast: With contrast.json the fill decides solid or outline', async
   assert.equal(outline.status, 'detected');
   assert.deepEqual(outline.from.map((x) => x.field), ['Control.role=button named in no ActionFill']);
   assert.deepEqual(outline.samples.map((s) => s.name), ['Open']);
+
+  // ActionFill covers the first viewport (800 px tall here) only: a button below the fold was not sampled, so it is
+  // not outline. "Buy" at y=100 is primary; "Below" at y=2400 is a solid button the pass never saw (review of #70).
+  const g2 = one([btn('Buy', { box: { x: 0, y: 100, width: 80, height: 32 } }), btn('Below', { key: 'button|Below|0', box: { x: 0, y: 2400, width: 80, height: 32 } })], { pageHeight: 3000 });
+  const { f: f2 } = await offerOn(g2, [], NO_CHECKOUT, (d) => writeContrast(d, { [S(1)]: { light: ok([['Buy', 4.5]]) } }));
+  assert.deepEqual(kindIn(f2, 'solid-buttons').samples.map((s) => s.name), ['Buy']);
+  assert.equal(kindIn(f2, 'outline-buttons').status, 'not-seen', 'a button below the sampled viewport is not counted as outline');
+  // The same button inside the viewport, with no fill, is outline.
+  const g3 = one([btn('Buy', { box: { x: 0, y: 100, width: 80, height: 32 } }), btn('Above', { key: 'button|Above|0', box: { x: 0, y: 700, width: 80, height: 32 } })]);
+  const { f: f3 } = await offerOn(g3, [], NO_CHECKOUT, (d) => writeContrast(d, { [S(1)]: { light: ok([['Buy', 4.5]]) } }));
+  assert.deepEqual(kindIn(f3, 'outline-buttons').samples.map((s) => s.name), ['Above']);
 });
 
 test('AC1 contrast: Every button filled means no outline buttons', async () => {
@@ -608,8 +619,8 @@ test('AC3 The ranking is the same every time (two runs, byte-equal files)', asyn
 
 test('AC3 house-defaults: An absent house-defaults file reads as none', () => {
   removeHouseDefaults();
-  assert.equal(readHouseDefaults(KIND_IDS), null);
-  assert.equal(readHouseDefaults(KIND_IDS, join(tmp('hd'), 'house-defaults.yaml')), null);
+  assert.equal(readHouseDefaults(), null);
+  assert.equal(readHouseDefaults(join(tmp('hd'), 'house-defaults.yaml')), null);
 });
 
 test('AC3 house-defaults: A house default the catalogue does not hold is warned and skipped', async () => {
@@ -618,8 +629,8 @@ test('AC3 house-defaults: A house default the catalogue does not hold is warned 
   writeHouseDefaults(`schema: 1\ndefaults:\n  rows-lists: [invented-missing, ${notRows}]\n`);
   try {
     const { f, r } = await offerOn(ROWS_GRAPH());
-    assert.match(r.err, /option invented-missing \(kind rows-lists\) is not in the pinned catalogue; skipped/);
-    assert.match(r.err, new RegExp(`option ${notRows} does not fit kind rows-lists; skipped`));
+    assert.match(r.err, /option "invented-missing" \(kind rows-lists\) is not in the pinned catalogue; skipped/);
+    assert.match(r.err, new RegExp(`option "${notRows}" does not fit kind rows-lists; skipped`));
     const plain = built({ graph: ROWS_GRAPH() });
     assert.deepEqual(ids(kindIn(f, 'rows-lists')), ids(kindIn(plain, 'rows-lists')), 'ranked as if those entries were absent');
     assert.ok(ids(kindIn(f, 'rows-lists')).every((id) => rows.includes(id)));
@@ -629,21 +640,61 @@ test('AC3 house-defaults: A house default the catalogue does not hold is warned 
   }
 });
 
+test('AC3 house-defaults: An unknown kind id is warned and skipped, like an unknown option id; the offer goes on', async () => {
+  const rows = rowsInCatalogue();
+  writeHouseDefaults(`schema: 1\ndefaults:\n  sparkles: [a, b]\n  rows-lists: [${rows.at(-1)}]\n`);
+  try {
+    assert.deepEqual(Object.keys(readHouseDefaults()!.defaults), ['sparkles', 'rows-lists'], 'the reader keeps it; the offer decides');
+    const { f, r } = await offerOn(ROWS_GRAPH());
+    assert.equal(r.code, 0);
+    assert.match(r.err, /house-defaults\.yaml: kind "sparkles" is not a kind of the pinned catalogue; its 2 options skipped/);
+    assert.equal(ids(kindIn(f, 'rows-lists'))[0], rows.at(-1), 'the known kind still gets its house default');
+  } finally {
+    removeHouseDefaults();
+  }
+});
+
+test('AC3 house-defaults: A kind or option id with control or bidi characters is printed escaped, never raw', async () => {
+  // YAML double-quoted escapes, so the file itself is plain ASCII and the parsed ids hold the raw characters.
+  const evilKind = 'rows\\u202e-lists';
+  const evilOption = 'opt\\e[31m\\u2066x';
+  writeHouseDefaults(`schema: 1\ndefaults:\n  "${evilKind}": [a]\n  rows-lists: ["${evilOption}", "UPPER case"]\n`);
+  try {
+    const { r } = await offerOn(ROWS_GRAPH());
+    assert.equal(r.code, 0);
+    assert.doesNotMatch(r.err + r.out, /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u, 'no control or bidi character reaches the terminal');
+    assert.ok(r.err.includes('kind "rows\\u{202e}-lists" is not a kind of the pinned catalogue'), r.err);
+    assert.ok(r.err.includes('option "opt\\u001b[31m\\u{2066}x" (kind rows-lists) is not an option id; skipped'), r.err);
+    assert.ok(r.err.includes('option "UPPER case" (kind rows-lists) is not an option id; skipped'), r.err);
+  } finally {
+    removeHouseDefaults();
+  }
+});
+
 for (const [problem, text, named] of [
   ['schema 2', 'schema: 2\ndefaults: {}\n', /schema 2/],
   ['an unknown top-level key "x"', 'schema: 1\ndefaults: {}\nx: 1\n', /unknown key "x"/],
-  ['an unknown kind id "sparkles"', 'schema: 1\ndefaults:\n  sparkles: [a]\n', /unknown kind id "sparkles"/],
+  ['a bad YAML tag', 'schema: 1\ndefaults: !!nope {}\n', /not valid YAML/],
+  ['an unclosed list', 'schema: 1\ndefaults:\n  rows-lists: [a, b\n', /not valid YAML/],
+  ['a duplicate key', 'schema: 1\nschema: 1\ndefaults: {}\n', /not valid YAML/],
+  ['a kind whose value is not a list of ids', 'schema: 1\ndefaults:\n  rows-lists: 3\n', /must be a list of option ids/],
   ['defaults that is not a mapping', 'schema: 1\ndefaults: [a, b]\n', /defaults must be a mapping/],
 ] as const) {
   test(`AC3 house-defaults: A malformed house-defaults file is refused: ${problem}`, async () => {
     writeHouseDefaults(text);
     try {
-      assert.throws(() => readHouseDefaults(KIND_IDS), (e: Error) => e instanceof HouseDefaultsError && named.test(e.message));
+      assert.throws(() => readHouseDefaults(), (e: Error) => e instanceof HouseDefaultsError && named.test(e.message));
       const dir = runFolder(ROWS_GRAPH());
       const r = await offer(dir);
       assert.equal(r.code, 1);
       assert.match(r.err, named);
       assert.match(r.err, /house-defaults\.yaml/);
+      // The message names the file, never its path under the user's home (review of #70).
+      for (const msg of [r.err, (() => { try { readHouseDefaults(); return ''; } catch (e) { return (e as Error).message; } })()]) {
+        assert.ok(!msg.includes(ariadneHome()), `no ARIADNE_HOME in: ${msg}`);
+        assert.ok(!msg.includes(houseDefaultsPath()), `no path in: ${msg}`);
+        assert.ok(!msg.includes(homedir()), `no home folder in: ${msg}`);
+      }
       assert.equal(existsSync(join(dir, MOTION_OFFER_FILE)), false, 'nothing is written');
     } finally {
       removeHouseDefaults();
@@ -854,6 +905,31 @@ test('Q7 A valid file is accepted and round-trips (0600, atomic, after the write
 test('Q7 An absent file reads as none', () => {
   assert.equal(readMotionPicks(tmp('q7-none'), CATALOGUE), null);
 });
+
+for (const [what, file, read, cap] of [
+  ['Q7', MOTION_PICKS_FILE, (d: string) => readMotionPicks(d, CATALOGUE), MOTION_PICKS_MAX_BYTES],
+  ['Q8', MOTION_OFFER_FILE, (d: string) => readMotionOffer(d, CATALOGUE), MOTION_OFFER_MAX_BYTES],
+] as const) {
+  test(`${what} The reader reads only a regular file under its size cap: a link, a FIFO, a folder and an over-size file are refused unread`, () => {
+    const real = join(tmp(`${what}-real`), 'elsewhere.json');
+    writeFileSync(real, '{}');
+    const link = tmp(`${what}-link`);
+    symlinkSync(real, join(link, file));
+    assert.throws(() => read(link), (e: Error) => e.message === `${join(link, file)}: is a symbolic link; not read`);
+    const fifo = tmp(`${what}-fifo`);
+    execFileSync('mkfifo', [join(fifo, file)]);
+    assert.throws(() => read(fifo), (e: Error) => e.message.endsWith(': is not a regular file; not read'), 'a FIFO is refused without blocking');
+    const folder = tmp(`${what}-dir`);
+    mkdirSync(join(folder, file));
+    assert.throws(() => read(folder), (e: Error) => e.message.endsWith(': is not a regular file; not read'));
+    const big = tmp(`${what}-big`);
+    writeFileSync(join(big, file), Buffer.alloc(cap + 1, 0x20));
+    assert.throws(() => read(big), (e: Error) => e.message.endsWith(`: is over the ${cap}-byte limit; not read`));
+    const dangling = tmp(`${what}-dangling`);
+    symlinkSync(join(dangling, 'gone.json'), join(dangling, file));
+    assert.throws(() => read(dangling), (e: Error) => e.message.endsWith(': is a symbolic link; not read'), 'a dangling link is refused, not read as absent');
+  });
+}
 
 const pick0 = (f: MotionPicksFile) => f.picks[0];
 const Q7_PROBLEMS: [string, (f: MotionPicksFile) => void, RegExp][] = [
