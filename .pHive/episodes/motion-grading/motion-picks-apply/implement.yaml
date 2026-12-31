@@ -1,0 +1,19 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-31T20:02:32Z"
+artifacts:
+  - src/motion/apply.ts
+  - src/motion/apply-check.ts
+  - src/motion/guard-copy.ts
+  - src/motion/guard-copy/motion-budget.js
+  - src/motion/guard-copy/motion-budget.d.ts
+  - src/motion/cli.ts
+  - src/motion/usage.ts
+  - src/judge/dostal-tools.ts
+  - test/fixtures/server.ts
+  - test/motion-apply.test.ts
+  - test/motion-guard-copy.test.ts
+  - docs/motion-offer.md
+  - docs/reference.md
+  - THIRD_PARTY_NOTICES.md
+notes: "One backend-developer agent. Extra decisions: new-toasts-* scripts that export names refused; hover-media trips refused like reduced-motion; motion.js guarded by typeof document; layout one finding per pick."
