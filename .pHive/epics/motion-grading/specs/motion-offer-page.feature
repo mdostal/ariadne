@@ -9,6 +9,13 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   CLI). The CLI writes motion-picks.json (Q7) and, for picks marked as a default, the person's
   <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml. People choose; the panel advises (D22, D24).
 
+  Revised after test step 2 (spec drift), 2026-12-31: the wording now follows the lane's settled decisions
+  (ARCH.md "After design review round 2", CONTRACT.md, design brief revision 3 section 0b and revision 3.1,
+  docs/decisions.md D8 "the motion offer page" and docs/motion-offer.md). Changed: no theme query, the demo
+  host's frame-ancestors, the constant "Pick" label and "Picked" badge, the plain "Clear pick" button, 409 for
+  a refused existing file, private frames, cache headers and the measured reduced-motion counts. Scenario titles
+  are kept where their meaning holds, so ac-map.md still maps by number and title.
+
   Acceptance criteria (story yaml):
     AC1  Given an offer, when the page opens, then each offered kind shows its options with live demos in the
          sandboxed frame and the page passes test/ui-motion-guard.test.ts
@@ -19,27 +26,52 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
          existing routes
     AC5  Given reduced motion, when a demo shows, then it shows its end state and says so
 
-  Decisions this spec follows (ARCH.md "Revision after research" and "Open decisions settled" win over the
-  design brief and the research brief where they differ):
+  Decisions this spec follows (ARCH.md "Revision after research", "Open decisions settled" and "After design
+  review round 2", CONTRACT.md, brief revision 3 section 0b and revision 3.1, and the D8 amendment of
+  2026-12-31 win over the rest of the design brief and the research brief where they differ):
     - The demo host (src/motion/demo-host.ts) is started inside the UI server process by ui/instrumentation.ts
-      register() (nodejs runtime only), listens on 127.0.0.1:0, and publishes its origin through a globalThis
-      registry getter. Its origin is http://127.0.0.1:<demo port>, a different origin from the app.
-    - The embed view is /public/<commit>/embed/<option id>?theme=light|dark[&motion=reduce], built from the
-      pinned catalogue.html, plus the host's /host/frame.css and /host/frame.js. The frame posts
-      {type: "ariadne-demo", id, endState: "played" | "forced" | "rest"}. ("ready" = the first such message.)
+      register() (nodejs runtime only), listens on 127.0.0.1:0, and publishes its origin as
+      ARIADNE_MOTION_DEMO_ORIGIN (src/motion/demo-origin.ts). Its origin is http://127.0.0.1:<demo port>, a
+      different origin from the app.
+    - The embed view is /public/<commit>/embed/<option id>[?motion=reduce], built from the pinned
+      catalogue.html, plus the host's /host/frame.css and /host/frame.js. The page sends no theme query:
+      frame.js follows matchMedia('(prefers-color-scheme: dark)') live, sets the stage's dark theme and
+      color-scheme on <html>, and frame.css paints the page ground. (The host still accepts an optional
+      &theme=light|dark that fixes the stage's theme for direct use; the page never sends it.)
+    - The frame posts {type: "ariadne-demo", id, endState: "played" | "forced" | "rest" | "moving", hasPlay}
+      once; "moving" means motion is allowed and the demo is live. ("ready" = the first such message.)
+    - The demo host's frame-ancestors is http://127.0.0.1:* http://localhost:*. http://[::1]:* is left out:
+      Chromium rejects [::1] as a CSP source (CSP has no IPv6 literal source), and the UI binds 127.0.0.1 only.
+    - Public answers (/public/, /host/) carry sandbox allow-scripts. The pinned dist files and LICENSE carry
+      Access-Control-Allow-Origin "*" and Cache-Control "private, max-age=86400, immutable" (fixed per commit,
+      cached a day and shared by every frame); the embed HTML, /host/* and every refusal are no-store.
+    - Private frames: the package's demo page (packages/motion-transitions/demo/index.html, the same page for
+      every entry) at /private/embed/<entry id> on the demo host, framed with sandbox
+      "allow-scripts allow-same-origin", so it runs with the demo host's own origin, never the app's. Every
+      /private/* answer carries sandbox allow-scripts allow-same-origin, Cross-Origin-Resource-Policy
+      same-site, no-store and never Access-Control-Allow-Origin. With no checkout the slot reads
+      "No demo: the private package's demo page is not on this machine."
     - "History beside each pick" is Q7's pick.pickedBy (a role) and pick.date; the page shows the catalogue
       history (picked elsewhere, panel mean as advice) beside each option. Q7 schema 1 does not change.
     - AC5: played and forced say "this shows the end state, without movement"; rest says "this demo has no
       still end state; it shows its resting state, without movement". The option's reducedMotion text is
-      always shown.
+      always shown. Measured at the pin (end-state-counts.json, 179 options): 118 played (every scroll reveal
+      among them), 57 forced, 4 rest (kit-press, ha-new-outline-squish, kit-title-morph, kit-navigation-line).
     - axe: the page scan excludes the demo frames by a named exclusion; the embed document gets its own full
       axe scan, opened directly at the demo host URL.
-    - Pick is a toggle button per card ("Pick this", aria-pressed); "No pick for this kind" clears it.
+    - Pick is a toggle button per card with the constant visible label "Pick" and the accessible name
+      "Pick <option name>" (the option name is hidden text, no aria-label); its state is aria-pressed, and the
+      picked card shows a "Picked" badge outside the button ("Picked, not saved" until saved). Pressing it again
+      unpicks. Each kind has a plain "Clear pick" button (hidden " for <kind>", no aria-pressed), aria-disabled
+      when nothing is picked.
     - Concurrent saves take no lock; each file write is atomic and the last write wins.
-    - A refused motion-picks.json turns Save off on the page, and the CLI refuses to overwrite it.
-    - Private picks cannot be house defaults (the UI disables it and the CLI refuses it).
+    - A refused motion-picks.json turns Save off on the page, and the CLI refuses to overwrite it (exit 1,
+      invalid-config). The route answers 409 with field "motion-picks.json" for a refused existing picks file and
+      409 with field "house-defaults.yaml" for a refused (or over-limit) house-defaults.yaml; other invalid
+      input stays 400.
+    - Private picks cannot be house defaults (the UI disables it and the CLI refuses it, 400 field myDefault).
     - Private demo frames are served only when the judge's checkout is present, from
-      packages/motion-transitions/demo and dist only, never copied into the repo.
+      packages/motion-transitions/demo and dist only, read in place, never copied into the repo.
     - The per-launch UI token does not exist yet (backlog ui-per-launch-token). This route inherits it from
       ui/proxy.ts when it lands; AC4 proves the four checks that exist today.
     - Test fixtures: a small synthetic public catalogue dist (catalogue.html with 3 or 4 option articles in the
@@ -81,11 +113,13 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   @ac1 @e2e @security
   Scenario: Every demo frame is sandboxed with scripts only and points at the demo host origin
     When the person opens /motion/offer/snap-1
-    Then every demo iframe has sandbox exactly "allow-scripts" (no allow-same-origin, no other token)
+    Then every public demo iframe has sandbox exactly "allow-scripts" (no allow-same-origin, no other token)
+      (a private entry's frame is the one exception, see "A private demo frame appears only when ...")
     And every demo iframe has referrerpolicy "no-referrer" and loading "lazy"
     And every demo iframe's title is "Demo: <option name>"
     And every demo iframe's src starts with the demo host origin http://127.0.0.1:<demo port>
-    And its path is /public/<pin commit>/embed/<option id> with theme "light" or "dark"
+    And its path is /public/<pin commit>/embed/<option id> with no theme query (the frame follows the OS
+      colour scheme itself)
     And the option id in each src is an id from the parsed motion-offer.json
     And no iframe src points at the app's own origin
 
@@ -93,6 +127,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario: The demo frame loads, then reports its state to its own card only
     When the person opens /motion/offer/snap-1
     Then each demo slot shows the static text "Loading demo…" until its frame posts its first "ariadne-demo" message
+      ({type, id, endState: played | forced | rest | moving, hasPlay})
     And after that message the slot shows the frame and no "Loading demo…" text
 
   @ac1 @e2e @edge @security
@@ -114,7 +149,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Given the demo host answers the embed document for one option with a page that never posts a message
     When the person opens /motion/offer/snap-1 and the demo timeout passes
     Then that slot shows "The demo did not load. The rest of this card still works; reload the page to try again."
-    And that card's rating chips and "Pick this" button still work
+    And that card's rating chips and "Pick" button still work
 
   @ac1 @e2e
   Scenario: Kinds without options are listed, not offered
@@ -129,7 +164,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Given an offered kind whose options list is empty
     When the person opens the page
     Then that kind's section says "No catalogue option fits this kind yet. There is nothing to pick here; the kind is left out of your picks."
-    And it has no "Pick this" button, no rating group and no demo frame
+    And it has no "Pick" button, no rating group and no demo frame
 
   @ac1 @e2e
   Scenario: The page states the beta posture and that people choose
@@ -162,23 +197,24 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     And option "P" of solid-buttons has the highest panel mean and preselected false
     And there is no motion-picks.json
     When the person opens the page
-    Then the "Pick this" button of "H" is pressed (aria-pressed true) and "H" carries the badge "Your house default"
-    And the "Pick this" button of "P" is not pressed
-    And in rows-lists, where no option is preselected, no "Pick this" button is pressed
-      and "No pick for this kind" is pressed
+    Then the "Pick" button of "H" is pressed (aria-pressed true), "H" shows the "Picked" badge
+      and carries the badge "Your house default"
+    And the "Pick" button of "P" is not pressed
+    And in rows-lists, where no option is preselected, no "Pick" button is pressed
+      and its "Clear pick" button is aria-disabled
 
   @ac1 @e2e @edge
   Scenario: The panel mean never preselects, whatever its value
     Given an offer with no house defaults, where one option has panelMean 10 and is picked elsewhere three times
     When the person opens the page
-    Then no "Pick this" button on the page is pressed
+    Then no "Pick" button on the page is pressed and no card shows the "Picked" badge
     And that option shows "Panel: 10 of 10 (advice)" and its three picked-elsewhere labels
 
   @ac1 @e2e
   Scenario: A saved pick wins over a house default on load
     Given motion-picks.json picks option "S" for solid-buttons and the house default for solid-buttons is "H"
     When the person opens the page
-    Then the "Pick this" button of "S" is pressed and that of "H" is not
+    Then the "Pick" button of "S" is pressed and that of "H" is not
     And the saved ratings are checked and the saved note is in the note field
 
   @ac1 @e2e
@@ -219,15 +255,18 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Then the solid-buttons section has an h3 "Private" with a card for "Invented hold"
     And the card carries the tag "Private", the warn badge "No public budget label; counted as outside the budget"
       and "Spotted here: 3"
-    And the card has a rating group and a "Pick this" button
+    And the card has a rating group and a "Pick" button
     And a private entry whose name is null is shown by its id
 
   @ac1 @e2e @demo-host
   Scenario: A private demo frame appears only when the judge's checkout is present
-    Given the fake judge checkout is present with packages/motion-transitions/demo holding a demo page
+    Given the fake judge checkout is present with packages/motion-transitions/demo/index.html
     When the person opens the page
-    Then the private card's frame src is on the demo host origin under /private/
-    And the frame has the same sandbox, referrerpolicy, loading and title attributes as a public frame
+    Then the private card's frame src is the package's demo page on the demo host origin,
+      /private/embed/<entry id>, never the app's origin
+    And the frame has sandbox exactly "allow-scripts allow-same-origin", so it runs with the demo host's own
+      origin (a different origin from the app, which it cannot read)
+    And it has the same referrerpolicy, loading and title attributes as a public frame
     But given no judge checkout
     Then the private card shows "No demo: the private package's demo page is not on this machine." and no iframe
 
@@ -334,7 +373,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Then it exports MOTION_DEMO_HOST with reason D24, as its own entry and not inside MOTION_EXCEPTIONS
     And its test proves the demo host serves only files from the pinned catalogue checkout
       (motion-kit/catalogue/dist and LICENSE), the embed view, /host/frame.css, /host/frame.js
-      and the private demo files
+      and the private package's demo page and its demo/ and dist/ files
     And its test proves the app's CSP frame-src equals the demo host origin
 
   @ac1 @e2e @security
@@ -416,9 +455,17 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Then its Content-Security-Policy is exactly:
       default-src 'none'; script-src 'self' <sha256 of each inline script in the served document>;
       style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none';
-      form-action 'none'; base-uri 'none'; frame-ancestors http://127.0.0.1:* http://localhost:* http://[::1]:*;
-      sandbox allow-scripts
+      form-action 'none'; base-uri 'none'; frame-ancestors http://127.0.0.1:* http://localhost:*;
+      sandbox <sandbox>
+      where <sandbox> is "allow-scripts" on every public answer (/public/, /host/ and refusals outside /private/)
+      and "allow-scripts allow-same-origin" on every /private/* answer, refusals included
+    And frame-ancestors holds no http://[::1]:* source: Chromium rejects [::1] as a CSP source (CSP has no IPv6
+      literal source), and the UI binds 127.0.0.1 only
     And X-Content-Type-Options is "nosniff" and Referrer-Policy is "no-referrer"
+    And the pinned dist files and LICENSE carry Cache-Control "private, max-age=86400, immutable" (fixed per
+      commit, cached a day), while the embed HTML, /host/*, every /private/* answer and every refusal carry
+      Cache-Control "no-store"
+    And every /private/* answer carries Cross-Origin-Resource-Policy "same-site"
 
   @ac1 @node @demo-host @security
   Scenario: Access-Control-Allow-Origin is sent on public files only
@@ -429,7 +476,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   @ac1 @node @demo-host
   Scenario: The embed view shows one option only, with no autofocus and no autoplay
     Given the fixture catalogue.html holds four option articles, one of them with an autofocus attribute
-    When a GET is sent for /public/<pin commit>/embed/<option B>?theme=light
+    When a GET is sent for /public/<pin commit>/embed/<option B> (no query, as the page sends it)
     Then the document holds exactly one article.cat-option, the one for option B
     And it holds no autofocus attribute anywhere
     And it links /host/frame.css and /host/frame.js
@@ -439,11 +486,15 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
 
   @ac1 @node @demo-host
   Scenario Outline: The embed view follows the theme and reduced-motion query
+    # The page sends only ?motion=reduce (or nothing); with no theme query frame.js follows the OS colour scheme
+    # live. The optional theme query fixes the stage's theme for direct use and is never sent by the page.
     When a GET is sent for /public/<pin commit>/embed/<option B><query>
     Then <outcome>
 
     Examples:
       | query                       | outcome                                                                  |
+      | (none)                      | <html> has no data-motion="reduce" and the stage has no data-cat-theme="dark" (frame.js sets it from the OS scheme) |
+      | ?motion=reduce              | <html> has data-motion="reduce" and the stage has no data-cat-theme="dark" in the served HTML |
       | ?theme=light                | <html> has no data-motion="reduce" and the stage has no data-cat-theme="dark" |
       | ?theme=dark                 | the stage has data-cat-theme="dark"                                     |
       | ?theme=light&motion=reduce  | <html> has data-motion="reduce"                                         |
@@ -454,7 +505,11 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Given the fake judge checkout is present
     When a GET is sent for /private/<a file under packages/motion-transitions/demo or dist>
     Then it answers 200 with that file's bytes, read from the checkout (never copied into the repo or ARIADNE_HOME)
-    But when the checkout is absent the same GET answers 404
+    And /private/embed/<entry id> answers the package's demo page, demo/index.html, the same page for every entry
+    And every /private/* answer carries sandbox allow-scripts allow-same-origin, Cross-Origin-Resource-Policy
+      "same-site", Cache-Control "no-store" and no Access-Control-Allow-Origin
+    And privateDemoAvailable() is true
+    But when the checkout is absent the same GET answers 404 and privateDemoAvailable() is false
     And the host resolves the checkout without importing modules that compute import.meta.url paths at load
 
   # ================================================================ AC2: saving ratings, picks and notes
@@ -502,7 +557,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   @ac2 @e2e
   Scenario: The page saves through the route and shows history beside each pick
     Given the person opens /motion/offer/snap-1
-    When they rate options, press "Pick this" on one option per kind, write a note per kind,
+    When they rate options, press "Pick" on one option per kind, write a note per kind,
       choose "Picking as: client" and press "Save picks"
     Then the stub CLI log shows argv ["motion", "picks", "--json", "--", "snap-1"] and the JSON body on stdin
     And the status line says "✓ Saved at hh:mm: 2 picks, r ratings, d defaults."
@@ -518,11 +573,13 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
 
   @ac2 @e2e
   Scenario: One pick per kind, and a kind may have none
-    Given "Pick this" is pressed on option A of solid-buttons
-    When the person presses "Pick this" on option B of the same kind
-    Then B is pressed and A is not, so at most one option per kind is pressed
+    Given "Pick" is pressed on option A of solid-buttons
+    When the person presses "Pick" on option B of the same kind
+    Then B is pressed and shows the "Picked" badge, and A is not, so at most one option per kind is pressed
     When the person presses B's button again
-    Then nothing is picked in that kind and "No pick for this kind" is pressed
+    Then nothing is picked in that kind, no card shows the "Picked" badge and "Clear pick" is aria-disabled
+    When the person picks B again and presses the plain "Clear pick" button (no aria-pressed)
+    Then nothing is picked in that kind and focus stays on "Clear pick"
     And a save then holds no pick for that kind, while its ratings are still saved
 
   @ac2 @e2e
@@ -530,7 +587,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Given the page has just loaded (or just saved)
     When the person changes a rating, a pick, a note, the default or "Picking as"
     Then the status says "● Unsaved changes: n", the jump list's Save entry and the phone bar mirror it
-    And each changed kind's summary says "not saved" and its picked card says "✓ Picked, not saved"
+    And each changed kind's summary says "not saved" and its picked card's badge says "✓ Picked, not saved"
     And "Saved at" is no longer shown
     And leaving the page (reload, BackLink) asks first (beforeunload and the in-app link guard)
 
@@ -585,7 +642,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario Outline: An existing picks file the reader refuses is never overwritten
     Given <run>/motion-picks.json is <bad file>
     When a valid save is sent
-    Then the CLI exits 1 with code "invalid-config" and the route answers 400
+    Then the CLI exits 1 with code "invalid-config" and the route answers 409 with field "motion-picks.json"
     And the file (or the link's target) is byte-identical afterwards
     And house-defaults.yaml is unchanged
 
@@ -670,7 +727,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario: A private pick cannot be a house default
     Given a save whose pick is a private entry with myDefault true
     When it is sent
-    Then the CLI refuses it (route answer 400, code "invalid-config")
+    Then the CLI refuses it (route answer 400, code "invalid-config", field "myDefault")
     And neither motion-picks.json nor house-defaults.yaml is written
 
   @ac3 @e2e
@@ -686,7 +743,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario Outline: An existing house-defaults.yaml that is refused is never overwritten
     Given house-defaults.yaml is <bad file>
     When a save with a myDefault pick is sent
-    Then the CLI exits 1 and the route answers 400 with code "invalid-config"
+    Then the CLI exits 1 and the route answers 409 with code "invalid-config" and field "house-defaults.yaml"
     And house-defaults.yaml is byte-identical and motion-picks.json is not written
     And the message names house-defaults.yaml, never its path under the home folder
 
@@ -702,7 +759,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario: A write that would exceed the house-defaults limits is refused
     Given house-defaults.yaml near 256 KiB or 20000 nodes
     When a save would make it larger than either limit
-    Then it is refused and the file is unchanged
+    Then it is refused (route 409, field "house-defaults.yaml") and the file is unchanged
 
   # ================================================================ AC4: writes from elsewhere are refused
 
@@ -767,19 +824,22 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario Outline: Under the OS reduced-motion setting each demo shows its end state, or says it has none
     Given the browser context has reducedMotion "reduce"
     When the person opens the page and the frame of <demo> has loaded
-    Then the frame's src has &motion=reduce and its document's <html> has data-motion="reduce"
+    Then the frame's src has ?motion=reduce (and no theme query) and its document's <html> has data-motion="reduce"
     And the frame reports endState <endState>
     And no animation in the frame is running after that report
     And the card shows the chip <chip> outside the frame
     And the card says <copy>
     And the option's reducedMotion text is shown after it
+    And across the real pinned catalogue (179 options, end-state-counts.json) the reports are 118 played (every
+      scroll reveal among them), 57 forced and 4 rest (kit-press, ha-new-outline-squish, kit-title-morph,
+      kit-navigation-line), as docs/motion-offer.md states; the fixture covers one option per row
 
     Examples:
       | demo                                    | endState | chip                  | copy                                                                                                    |
       | an option with play()                   | played   | "End state shown"     | "Reduced motion is on: this shows the end state, without movement."                                     |
       | a hover or focus option without play()  | forced   | "End state shown"     | "Reduced motion is on: this shows the end state, without movement."                                     |
       | a press-only option without play()      | rest     | "Resting state shown" | "Reduced motion is on: this demo has no still end state; it shows its resting state, without movement." |
-      | a scroll option                         | rest     | "Resting state shown" | "Reduced motion is on: this demo has no still end state; it shows its resting state, without movement." |
+      | a scroll option (a scroll reveal)       | played   | "End state shown"     | "Reduced motion is on: this shows the end state, without movement."                                     |
 
   @ac5 @e2e
   Scenario: A forced end state applies the hover and focus rules without hovering
@@ -802,7 +862,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     And "Show demos without motion" is not pressed (aria-pressed false)
     When the person presses it
     Then it is pressed (aria-pressed true) with a ✓ icon
-    And every frame reloads with &motion=reduce and reports its endState, and each card shows its chip and copy
+    And every frame reloads with ?motion=reduce and reports its endState, and each card shows its chip and copy
     When the person presses it again
     Then the frames reload without motion=reduce and the chips and reduced-motion copy go away
 
@@ -827,8 +887,8 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario: Keyboard reaches every control in a sensible order
     When the person tabs through the page
     Then the order is the header and snapshot link, the jump list and its toggle, then per kind the linked
-      screenshot, "Note and default ↓" and "No pick for this kind", then per card the frame's own stops,
-      the rating radios and "Pick this", then the kind's note, default checkbox and "Next: <kind> ↓",
+      screenshot, "Note and default ↓" and "Clear pick", then per card the frame's own stops,
+      the rating radios and "Pick", then the kind's note, default checkbox and "Next: <kind> ↓",
       then "Not offered here", "Picking as" and "Save picks"
     And Tab moves into each frame and back out of it
     And inside a frame the demo target is focusable (the keyboard twin of hover), not only Play
@@ -843,12 +903,14 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     And the focused chip's visible square shows the focus-ring outline with a 2 px offset (:focus-visible)
 
   @ac2 @a11y @e2e
-  Scenario: "Pick this" is a toggle button with a full name
+  Scenario: "Pick" is a toggle button with a full name
     When the person focuses an option's Pick button
-    Then it is a button of type "button" named "Pick this (<option name>)" with aria-pressed false
+    Then it is a button of type "button" with the visible label "Pick" and the accessible name
+      "Pick <option name>" (the option name is hidden text, no aria-label), with aria-pressed false
     And it is described by its card's budget badge
     When they press it with Enter or Space
-    Then aria-pressed is true, its text reads "✓ Picked", and the kind's summary (aria-live polite) announces the pick
+    Then aria-pressed is true, its visible label still reads "Pick" (with a ✓ icon), the card shows a "Picked"
+      badge outside the button, and the kind's summary (aria-live polite) announces the pick
 
   @ac1 @a11y @e2e
   Scenario Outline: The page has no axe violations, with the demo frames excluded by name
@@ -864,14 +926,15 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
 
   @ac1 @a11y @e2e @demo-host
   Scenario Outline: The embed document passes its own axe scan
-    When axe scans http://127.0.0.1:<demo port>/public/<pin commit>/embed/<option id>?theme=<theme> opened directly
+    Given the browser's colour scheme is <scheme>
+    When axe scans http://127.0.0.1:<demo port>/public/<pin commit>/embed/<option id> opened directly (no theme query)
     Then there are no violations
     And the document has a lang attribute and a non-empty <title>
 
     Examples:
-      | theme |
-      | light |
-      | dark  |
+      | scheme |
+      | light  |
+      | dark   |
 
   @ac1 @a11y @e2e
   Scenario: Errors and states are announced without relying on colour
@@ -887,7 +950,9 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario Outline: The page and its frames follow the colour scheme
     Given the browser's colour scheme is <scheme>
     When the person opens the page
-    Then every demo frame's src has theme=<scheme>
+    Then no demo frame's src has a theme query
+    And each frame follows <scheme> itself: frame.js sets color-scheme on <html> and, in dark, data-cat-theme="dark"
+      on the stage
     And each frame's background is the theme's paper colour from the first paint (no white flash)
     And the picked card shows the --verdigris-soft wash and the thread edge
     And a screenshot of the desktop page is taken for visual QA
@@ -901,7 +966,8 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
   Scenario: Changing the colour scheme while the page is open updates the frames
     Given the page is open in light
     When the colour scheme changes to dark
-    Then the frames reload with theme=dark
+    Then each frame follows it live, without a reload and without a theme query
+      (frame.js's matchMedia('(prefers-color-scheme: dark)') listener)
 
   @ac1 @mobile @e2e
   Scenario Outline: The page works on a phone
@@ -909,7 +975,7 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     When the person opens the page
     Then there is no sideways scroll
     And the cards take one column and each demo frame is full width and 312 px tall, never scaled
-    And the rating chips, "Pick this" and the footer links are at least 44 px tall
+    And the rating chips, "Pick", "Clear pick" and the footer links are at least 44 px tall
     And the jump list is a "Kinds" disclosure, open on first load
     And the sticky save bar holds "Kinds", "Save picks" and the "Picking as" select
     And only one Save region and one "Save picks" button exist in the accessibility tree
