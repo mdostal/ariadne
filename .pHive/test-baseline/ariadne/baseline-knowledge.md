@@ -60,3 +60,17 @@ Before you call one of these a bug, re-run the file alone or in a smaller run. C
 - "A checkout at the pin gives pinned true, a catalogueKind on every option and a checked cta part (fakes)": covers judge-wiring AC-1 in the default suite.
   - Path: `test/judge.test.ts`
   - Added: 2026-12-30, from motion-grading/judge-wiring
+
+## UI e2e (updated 2026-12-31, story motion-grading/motion-offer-page)
+- Playwright ui e2e confirmed working on 2026-12-31 at `acfdcd0`: `ARIADNE_E2E_SLOT=3 TMPDIR=/pantheon/scratch/tmp scripts/env.sh npm --prefix ui run test:e2e -- <spec files>`. The webServer runs `npm ci`, the build and the standalone server itself, which takes about 2 minutes before the first test. Check that the slot's lock (`/pantheon/scratch/ariadne/ui-quality/slots/slot-<n>.lock`) and ports (3301 + 3 * (slot - 1), three ports) are free.
+- Since 2026-12-31 `posttest:e2e` (`scripts/check-sandbox-home.mjs`) exits 1 after green tests: `/pantheon/scratch/ariadne/sandbox-home` holds `.local` (2026-12-09) and `.config` (2026-12-09, 2026-12-18), left by older runs. This is host setup, not a story bug. Read the "N passed" line, not the exit code.
+- Patterns:
+  - Fixture graphs have `screenshot: null`. To exercise a screenshot, give a state `{ path: "screens/<id>.png", ... }` and write the file. The reader accepts only `screens/<name>.webp|png` (`src/read/validate.ts`).
+  - With `raw()` (ui/e2e/helpers.ts), set `Content-Length` yourself for a DELETE with a body. Node does not frame it, and the server answers 400 from its parser.
+  - Under ui/ (ui/e2e included), no file may contain `motion-kit`, `options.css`, `catalogue.html` or `data-cat-`. `test/ui-motion-demo-host-guard.test.ts` fails on any of them.
+  - A demo frame is cross-origin, but `frame.evaluate` works (Chromium). `window.parent.postMessage` from inside the frame is how to send messages "from that frame".
+- The motion offer's e2e lives in `ui/e2e/motion-offer.spec.ts` (developers, 28 tests) and `ui/e2e/motion-offer-ac.spec.ts` (test swarm, 32). Both rebuild the fixtures from `ui/e2e/fixtures/make-motion-offer.ts` in beforeAll. Together they take about 4 minutes.
+
+## Regression Suite (added 2026-12-31)
+- "AC2 (metric motion.offer.page_saves): a save from the offer page holds a pick for every offered kind": `test/motion-offer-page.test.ts`, the story metric (from motion-grading/motion-offer-page).
+- "AC1 @edge @security: a message from another card's frame, or one not well formed, changes no card" and "AC4 @security: a demo frame cannot write": `ui/e2e/motion-offer-ac.spec.ts`.
