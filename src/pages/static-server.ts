@@ -1,4 +1,4 @@
-// A small read-only file server for `ariadne pages`: one folder, on a free loopback port.
+// A small read-only file server for `ariadne pages`: one folder, on a loopback port (a free one by default).
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
@@ -12,7 +12,7 @@ const TYPES: Record<string, string> = {
   '.webm': 'video/webm', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm',
 };
 
-export async function serveFolder(folder: string, mount = '/'): Promise<{ url: string; close: () => Promise<void> }> {
+export async function serveFolder(folder: string, mount = '/', port = 0): Promise<{ url: string; close: () => Promise<void> }> {
   const root = resolve(folder);
   const server = createServer((req, res) => {
     let path: string;
@@ -40,7 +40,7 @@ export async function serveFolder(folder: string, mount = '/'): Promise<{ url: s
   });
   await new Promise<void>((done, fail) => {
     server.once('error', fail);
-    server.listen(0, '127.0.0.1', done);
+    server.listen(port, '127.0.0.1', done);
   });
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}${mount}`,

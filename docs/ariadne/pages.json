@@ -109,6 +109,26 @@
         { "path": "progress", "name": "progress" },
         { "path": "sets", "name": "sets" }
       ]
+    },
+    {
+      "name": "chart",
+      "url": "http://127.0.0.1:43903/",
+      "servers": [
+        {
+          "command": [
+            "node",
+            "docs/ariadne/tools/serve.mjs",
+            "chart",
+            "43903"
+          ],
+          "readyUrl": "http://127.0.0.1:43903/"
+        }
+      ],
+      "pages": [
+        { "path": "", "name": "graph" },
+        { "path": "", "name": "table", "click": ["#table-btn"] },
+        { "path": "", "name": "flows", "click": ["#flows-btn"] }
+      ]
     }
   ],
   "leftOut": []
