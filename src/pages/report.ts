@@ -182,6 +182,7 @@ export function reportText(r: PagesReport, notes = ''): string {
     const shift = Math.max(0, ...full.map((x) => x.motion?.layoutShift ?? 0));
     return `| ${cell(p)} | ${movesText(full, 'load')} | ${later} | ${longest ? `${longest.ms} ms, \`${longest.property}\` on \`${cell(longest.on)}\`` : 'none'} | ${loops.join(', ') || 'none'} | ${shift} | ${left.slice(0, 4).join('; ') || 'nothing'} |`;
   });
+  const notRead = [...new Set(r.rows.flatMap((x) => (x.contrast?.undecidedOpen ?? []).map((f) => `${cell(pageId(x))}, \`${cell(f.on)}\`: "${cell(f.text)}"`)))];
   const c = r.contrast, m = r.motion;
   return `# ${r.repo}: contrast and motion, every page
 
@@ -204,7 +205,7 @@ ${r.oneTheme.length ? `\nOne theme only (same background in light and dark): ${r
 
 ${open.length ? head + open.map(line).join('\n') : 'None.'}
 
-${accepted.length ? `## Looked at and accepted\n\n${accepted.map((f) => `- **${f.kind}**, ${f.page}, \`${cell(f.on)}\` (${f.at.join(', ')}): ${cell(f.detail)}. ${f.accepted}`).join('\n')}\n\n` : ''}## Contrast
+${notRead.length ? `## Text the tool could not read\n\nCheck these by eye.\n\n${notRead.map((x) => `- ${x}`).join('\n')}\n\n` : ''}${accepted.length ? `## Looked at and accepted\n\n${accepted.map((f) => `- **${f.kind}**, ${f.page}, \`${cell(f.on)}\` (${f.at.join(', ')}): ${cell(f.detail)}. ${f.accepted}`).join('\n')}\n\n` : ''}## Contrast
 
 Failing text of all text checked, by width and theme.
 
@@ -220,6 +221,6 @@ ${motion.join('\n')}
 
 ${r.leftOut.length ? `## Left out\n\n${r.leftOut.map((l) => `- ${l.page}: ${l.why}`).join('\n')}\n\n` : ''}## How it was measured
 
-Each page was loaded in Chromium. Contrast is axe-core's WCAG 2 rule with reduced motion, after scrolling the whole page. Where axe can't decide, because a picture or gradient is behind the text, the tool compares the text colour with the pixels behind it. Motion was watched on every frame from the start of the load, then while scrolling, then for one second at rest. These are measurements, not an Ariadne score. The figures for every page are in \`results.json\`.
+Each page was loaded in Chromium. Contrast is axe-core's WCAG 2 rule with reduced motion, after scrolling the whole page. Where axe can't decide, because a picture or gradient is behind the text, the tool compares the text colour with the pixels behind the letters. Motion was watched on every frame from the start of the load, then while scrolling, then for one second at rest. These are measurements, not an Ariadne score. The figures for every page are in \`results.json\`.
 `;
 }

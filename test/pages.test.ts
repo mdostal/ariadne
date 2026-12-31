@@ -24,6 +24,7 @@ const PAGES: Record<string, string> = {
   'sub/wide.html': html('div{width:700px;height:9px}', '<div></div><p>wide on a phone</p>'),
   'sub/shift.html': html('', '<b></b><p>pushed down</p>', 'setTimeout(()=>{document.querySelector("b").style.cssText="display:block;height:600px"},300)'),
   'sub/picture.html': html('p{color:#888;background:linear-gradient(#999,#777)}', '<p>text on a gradient</p>'),
+  'sub/chip.html': html('p{color:#333;background:linear-gradient(#fff,#eee)}code{border:3px solid #444;padding:4px 0}a{color:#333;text-decoration:underline 3px #444}', '<p>words<code>c</code>words <a href="#x">link</a></p>'),
   'sub/throws.html': html('', '<p>x</p>', 'throw new Error("planted")'),
   'dialog.html': html('dialog{color:#aaa;background:#fff}', '<button>open</button><dialog><p>pale words</p></dialog>', 'document.querySelector("button").onclick=()=>document.querySelector("dialog").showModal()'),
 };
@@ -94,9 +95,12 @@ test('pages config: a contrast failure cannot be accepted, and a site stays insi
   assert.throws(() => parsePagesConfig(JSON.stringify({ repo: 'x', sites: [{ name: 'a' }] }), root), /either static or url/);
 });
 
-test('worstRatio: the pixels behind the text decide, and text outside the picture has no ratio', () => {
-  const img = { width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]) } as unknown as Parameters<typeof worstRatio>[0];
-  assert.equal(worstRatio(img, { x: 0, y: 0, w: 1, h: 1 }, [0, 0, 0, 1]), 21);
-  assert.equal(worstRatio(img, { x: 0, y: 0, w: 2, h: 1 }, [0, 0, 0, 1]), 1);
-  assert.equal(worstRatio(img, { x: 5, y: 0, w: 2, h: 1 }, [0, 0, 0, 1]), null);
+test('worstRatio: only the pixels under a letter count, and a box without letters has no ratio', () => {
+  type Img = Parameters<typeof worstRatio>[0];
+  const img = (...px: number[]) => ({ width: px.length, height: 1, data: new Uint8Array(px.flatMap((v) => [v, v, v, 255])) }) as unknown as Img;
+  const bare = img(255, 0, 255), text = img(0, 0, 255), box = { x: 0, y: 0, w: 3, h: 1 };
+  // The black pixel in the middle is a border next to the letter, not behind it.
+  assert.equal(worstRatio(bare, text, box, [0, 0, 0, 1]), 21);
+  assert.equal(worstRatio(img(255, 100, 255), img(0, 0, 255), box, [0, 0, 0, 1]), 3.55);
+  assert.equal(worstRatio(bare, text, { ...box, x: 1 }, [0, 0, 0, 1]), null);
 });

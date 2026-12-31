@@ -89,23 +89,28 @@ const lin = (c: number): number => {
 };
 const lum = (r: number, g: number, b: number): number => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 
-/** The contrast of a text colour against the pixels in a box: the 2nd percentile, so one stray pixel doesn't decide. */
-export function worstRatio(img: Rgba, box: { x: number; y: number; w: number; h: number }, fg: [number, number, number, number]): number | null {
+/**
+ * The contrast of a text colour against the pixels behind its letters. The two pictures are the page with
+ * and without its text: only where they differ is there a letter, so a neighbour's border, an underline
+ * that stays, or a button over the box doesn't count. The 2nd percentile, so one stray pixel doesn't
+ * decide. Null when no letter shows in the box.
+ */
+export function worstRatio(bare: Rgba, withText: Rgba, box: { x: number; y: number; w: number; h: number }, fg: [number, number, number, number]): number | null {
   const x0 = Math.max(0, Math.floor(box.x)), y0 = Math.max(0, Math.floor(box.y));
-  const x1 = Math.min(img.width, Math.ceil(box.x + box.w)), y1 = Math.min(img.height, Math.ceil(box.y + box.h));
-  if (x1 <= x0 || y1 <= y0) return null;
-  const step = Math.max(1, Math.floor(Math.sqrt(((x1 - x0) * (y1 - y0)) / 4000)));
+  const x1 = Math.min(bare.width, withText.width, Math.ceil(box.x + box.w)), y1 = Math.min(bare.height, withText.height, Math.ceil(box.y + box.h));
   const out: number[] = [];
-  for (let y = y0; y < y1; y += step) {
-    for (let x = x0; x < x1; x += step) {
-      const i = (y * img.width + x) * 4;
-      const [r, g, b] = [img.data[i], img.data[i + 1], img.data[i + 2]];
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * bare.width + x) * 4, j = (y * withText.width + x) * 4;
+      const [r, g, b] = [bare.data[i], bare.data[i + 1], bare.data[i + 2]];
+      if (Math.abs(r - withText.data[j]) + Math.abs(g - withText.data[j + 1]) + Math.abs(b - withText.data[j + 2]) < 3) continue;
       const a = fg[3];
       const f = lum(fg[0] * a + r * (1 - a), fg[1] * a + g * (1 - a), fg[2] * a + b * (1 - a));
       const k = lum(r, g, b);
       out.push((Math.max(f, k) + 0.05) / (Math.min(f, k) + 0.05));
     }
   }
+  if (out.length === 0) return null;
   out.sort((p, q) => p - q);
   return Math.round(out[Math.floor(out.length * 0.02)] * 100) / 100;
 }
@@ -140,7 +145,8 @@ const TEXT_FACTS = (selector: string) => {
   return { boxes, text: text.trim().slice(0, 60), fg: [d[0], d[1], d[2], (d[3] / 255) * opacity] as [number, number, number, number], gradientText: c.backgroundClip === 'text' || c.webkitBackgroundClip === 'text', required: large ? 3 : 4.5 };
 };
 
-const HIDE_TEXT = '*,*::before,*::after{transition:none!important;animation-play-state:paused!important;color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important}svg text,svg tspan{fill:transparent!important;stroke:none!important}';
+const FREEZE = '*,*::before,*::after{transition:none!important;animation-play-state:paused!important;caret-color:transparent!important}';
+const HIDE_TEXT = '*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}svg text,svg tspan{fill:transparent!important;stroke:none!important}';
 
 async function measureContrast(page: Page): Promise<ContrastFacts> {
   const r = await bounded(new AxeBuilder({ page }).withRules(['color-contrast']).setLegacyMode(true).analyze(), 'the contrast audit');
@@ -154,16 +160,13 @@ async function measureContrast(page: Page): Promise<ContrastFacts> {
   if (undecided.length === 0) return out;
   const facts = [];
   for (const n of undecided) facts.push({ row: shape(n), f: n.target.length === 1 ? await bounded(page.evaluate(TEXT_FACTS, String(n.target[0])), 'reading a text box') : null });
-  const style = await bounded(page.addStyleTag({ content: HIDE_TEXT }), 'hiding the text');
-  let img: Rgba;
-  try {
-    img = decodePng(await bounded(page.screenshot({ fullPage: true, type: 'png', timeout: 30_000 }), 'the picture behind the text'));
-  } finally {
-    await bounded(style.evaluate((s) => (s as unknown as Element).remove()), 'showing the text again');
-  }
+  const shot = async (what: string): Promise<Rgba> => decodePng(await bounded(page.screenshot({ fullPage: true, type: 'png', timeout: 30_000 }), what));
+  await bounded(page.addStyleTag({ content: FREEZE }), 'holding the page still');
+  const withText = await shot('the picture with text');
+  await bounded(page.addStyleTag({ content: HIDE_TEXT }), 'hiding the text');
+  const bare = await shot('the picture behind the text');
   for (const { row, f } of facts) {
-    const inside = f?.boxes.filter((b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= img.width + 1 && b.y + b.h <= img.height + 1) ?? [];
-    const ratios = f && !f.gradientText && f.fg[3] > 0 ? inside.map((b) => worstRatio(img, b, f.fg)).filter((x) => x !== null) : [];
+    const ratios = f && !f.gradientText && f.fg[3] > 0 ? f.boxes.map((b) => worstRatio(bare, withText, b, f.fg)).filter((x) => x !== null) : [];
     if (f) Object.assign(row, { required: f.required, text: f.text || row.text });
     if (ratios.length === 0) {
       out.undecidedOpen.push(row);
