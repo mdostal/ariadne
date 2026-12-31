@@ -52,8 +52,11 @@
 // checks its shape the way the route's contract fixes it, and writes ARIADNE_RUNS/<id>/motion-picks.json (schema 1,
 // date today, outsideBudget and trips from the pinned catalogue in ARIADNE_HOME, as the real CLI does). It writes no
 // house-defaults.yaml; `written` names it when a pick is marked myDefault. ARIADNE_HOME/stub-motion.json steers it:
-//   { "delayMs": 0, "outcome": "<JobErrorCode>", "field": "<a PicksField name>", "partial": "<JobErrorCode>" }
-// an outcome prints an error envelope whose message the UI must never show. "partial" writes motion-picks.json and
+//   { "delayMs": 0, "outcome": "<JobErrorCode>", "field": "<a PicksField name>", "partial": "<JobErrorCode>",
+//     "list": "picks" | "ratings", "pick": <index>, "kind": "<kind id>", "reason": "too-large" }
+// an outcome prints an error envelope whose message the UI must never show; list, pick and kind (one pick or rating)
+// and reason (house-defaults.yaml past its size limit) ride beside its field, as the refusal contract fixes them. Like
+// the real CLI it refuses a pick or rating whose option the run's motion-offer.json does not list for its kind. "partial" writes motion-picks.json and
 // then answers a partial save (house-defaults.yaml not written) with that code, as the real CLI does.
 "use strict";
 const { spawn, spawnSync } = require("node:child_process");
@@ -556,8 +559,15 @@ if (!isWorker && argv[0] === "motion" && argv[1] === "picks") {
     // no plan: answer normally
   }
   if (plan.delayMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, plan.delayMs);
-  const fail = (code, field) => out({ ok: false, error: { code, message: "stub: RAW-STDERR-motion at /secret/path", ...(field ? { field } : {}) }, ...(field ? { field } : {}) }, 1);
-  if (plan.outcome) fail(plan.outcome, plan.field);
+  const fail = (code, field, where = {}) => {
+    const at = { ...(field ? { field } : {}), ...where };
+    out({ ok: false, error: { code, message: "stub: RAW-STDERR-motion at /secret/path", ...at }, ...at }, 1);
+  };
+  if (plan.outcome) {
+    const where = {};
+    for (const k of ["list", "pick", "kind", "reason"]) if (plan[k] !== undefined) where[k] = plan[k];
+    fail(plan.outcome, plan.field, where);
+  }
   let body;
   try {
     body = JSON.parse(stdinText);
@@ -573,15 +583,26 @@ if (!isWorker && argv[0] === "motion" && argv[1] === "picks") {
   const pin = JSON.parse(fs.readFileSync(path.join(repo, "configs", "motion-catalogue.json"), "utf8"));
   const catalogue = JSON.parse(fs.readFileSync(path.join(HOME, "deps", "motion-catalogue", pin.commit, ...pin.catalogue.split("/")), "utf8"));
   const byId = new Map(catalogue.options.map((o) => [o.id, o]));
+  const offer = JSON.parse(fs.readFileSync(path.join(runDir, "motion-offer.json"), "utf8"));
+  const offeredKind = (kind) => (offer.kinds || []).find((k) => k.kind === kind);
+  const listed = (kind, option, source) => {
+    const k = offeredKind(kind);
+    if (!k) return false;
+    return source === "public" ? k.options.some((o) => o.id === option) : source === "private" ? k.private.some((e) => e.id === option) : k.options.some((o) => o.id === option) || k.private.some((e) => e.id === option);
+  };
   const now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const picks = body.picks.map((p, i) => {
-    if (typeof p.note === "string" && (p.note.length > 300 || p.note === "" || /@|[?&]\w+=/.test(p.note))) fail("invalid-config", "note");
+    const at = { list: "picks", pick: i, kind: p.kind };
+    if (typeof p.note === "string" && (p.note.length > 300 || p.note === "" || /@|[?&]\w+=/.test(p.note))) fail("invalid-config", "note", at);
     const label = p.source === "public" ? byId.get(p.option) : null;
-    if (p.source === "public" && !label) fail("invalid-config", "option");
-    if (p.source === "private" && p.myDefault) fail("invalid-config", "myDefault");
+    if ((p.source === "public" && !label) || !listed(p.kind, p.option, p.source)) fail("invalid-config", "option", at);
+    if (p.source === "private" && p.myDefault) fail("invalid-config", "myDefault", at);
     const trips = label ? [...label.budget.trips] : [];
     return { kind: p.kind, option: p.option, source: p.source, outsideBudget: label ? trips.length > 0 : true, trips, myDefault: p.myDefault === true, note: p.note ?? null, pickedBy: body.pickedBy, date };
+  });
+  body.ratings.forEach((r, i) => {
+    if (!listed(r.kind, r.option, null)) fail("invalid-config", "option", { list: "ratings", pick: i, kind: r.kind });
   });
   const file = { schema: 1, kind: "ariadne-motion-picks", run: id, catalogue: { commit: pin.commit }, picks, ratings: body.ratings };
   const target = path.join(runDir, "motion-picks.json");

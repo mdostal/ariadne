@@ -46,6 +46,12 @@ const EDGE_OFFERS = {
   hostile: `${MO_TARGET}-hostile2-desktop-20261231T000000Z`,
 } as const;
 
+/** Extra snapshots the PR #71 review tests write: a saved private pick the rebuilt offer no longer holds; a planted reason. */
+const REVIEW_OFFERS = {
+  stale: `${MO_TARGET}-stalepick-desktop-20261231T000000Z`,
+  reason: `${MO_TARGET}-reason-desktop-20261231T000000Z`,
+} as const;
+
 const picksCalls = () => stubCalls().filter((c) => c.argv[0] === "motion" && c.argv[1] === "picks");
 
 function resetRunFiles(): void {
@@ -62,7 +68,7 @@ test.beforeAll(() => {
 test.afterEach(() => resetRunFiles());
 test.afterAll(() => {
   resetRunFiles();
-  for (const id of [...MO_ALL, ...Object.values(BAD_OFFERS), ...Object.values(EDGE_OFFERS)]) fs.rmSync(path.join(E2E_RUNS, id), { recursive: true, force: true });
+  for (const id of [...MO_ALL, ...Object.values(BAD_OFFERS), ...Object.values(EDGE_OFFERS), ...Object.values(REVIEW_OFFERS)]) fs.rmSync(path.join(E2E_RUNS, id), { recursive: true, force: true });
 });
 
 async function open(page: Page, id = MO_MAIN): Promise<void> {
@@ -751,5 +757,200 @@ test.describe("on a 1440 px desktop", () => {
       expect(scroll, `${id}: nothing scrolls inside the frame`).toBeLessThanOrEqual(height);
       if (play) expect(controls, `${id}: the Play row ends inside the frame`).toBeLessThanOrEqual(height);
     }
+  });
+});
+
+// ---------------------------------------------------------------- PR #71 independent review (should-fix and nits)
+
+const saveButton = (page: Page): Locator => page.locator("[data-save-button]");
+const saveStatus = (page: Page): Locator => page.locator('[data-save] [role="status"]');
+async function closeKind(page: Page, k: string): Promise<void> {
+  if (await fold(page, k).evaluate((el) => (el as HTMLDetailsElement).open)) await fold(page, k).locator(":scope > summary").click();
+  await expect(fold(page, k)).not.toHaveAttribute("open", /.*/);
+}
+const lastBody = (before: number) => JSON.parse((picksCalls().slice(before)[0] as { stdin?: string } | undefined)?.stdin ?? "null") as { picks: { kind: string }[]; ratings: unknown[] } | null;
+
+test.describe("PR #71 review", () => {
+  test("review 1: a saved pick the rebuilt offer no longer holds is not restored; the kind says so and Save works", async ({ page }) => {
+    // The offer was built again without the private checkout: no private entry, while motion-picks.json still holds one.
+    snapshotFromMain(REVIEW_OFFERS.stale, (o) => {
+      o.private = { status: "skipped", reason: null, pinned: null, note: null };
+      for (const k of o.kinds) k.private = [];
+    });
+    const saved = {
+      schema: 1, kind: "ariadne-motion-picks", run: REVIEW_OFFERS.stale, catalogue: { commit: PIN.commit },
+      picks: [{ kind: "rows-lists", option: MO_PRIVATE_ID, source: "private", outsideBudget: true, trips: [], myDefault: false, note: "Held on purpose", pickedBy: "owner", date: "2026-12-30" }],
+      ratings: [{ kind: "rows-lists", option: MO_PRIVATE_ID, rating: 4 }],
+    };
+    fs.writeFileSync(path.join(E2E_RUNS, REVIEW_OFFERS.stale, "motion-picks.json"), JSON.stringify(saved), { mode: 0o600 });
+    await open(page, REVIEW_OFFERS.stale);
+    // Save works: the stale pick and its rating are not posted (the CLI refuses an option the offer does not list).
+    const before = picksCalls().length;
+    await saveButton(page).click();
+    await expect(saveStatus(page)).toContainText(/Saved at \d\d:\d\d: 0 picks, 0 ratings, 0 defaults\./);
+    expect(lastBody(before)).toEqual(expect.objectContaining({ picks: [], ratings: [] }));
+    // The kind starts open, with no pick, and says the saved pick is no longer offered.
+    await expect(fold(page, "rows-lists")).toHaveAttribute("open", "");
+    await expect(kind(page, "rows-lists").locator("[data-stale-pick]")).toHaveText(`Your saved pick “${MO_PRIVATE_ID}” is no longer offered here; pick again or leave it.`);
+    await expect(kind(page, "rows-lists").locator("[data-summary]")).toContainText("No pick yet");
+    await expect(page.locator("#note-rows-lists")).toHaveValue("");
+    // Picking again replaces the note.
+    await pick(page, "rows-lists", "new-rows-undo-strip").click();
+    await expect(kind(page, "rows-lists").locator("[data-stale-pick]")).toHaveCount(0);
+  });
+
+  test("review 2: a refusal of the second kind's note marks and focuses that note, opening its kind, not the first kind's", async ({ page }) => {
+    await open(page);
+    await page.locator("#note-solid-buttons").fill("Calm forms");
+    await openKind(page, "rows-lists");
+    await pick(page, "rows-lists", "new-rows-undo-strip").click();
+    await page.locator("#note-rows-lists").fill("Calm rows");
+    await closeKind(page, "rows-lists");
+    // The refusal contract: the leaf field, its list, the index in the posted picks and the kind.
+    fs.writeFileSync(PLAN, JSON.stringify({ outcome: "invalid-config", field: "note", list: "picks", pick: 1, kind: "rows-lists" }));
+    await saveButton(page).click();
+    const rowsName = (await page.locator('[data-jump="rows-lists"] .row-title').textContent())?.trim();
+    await expect(saveStatus(page)).toContainText(`Not saved: 1 note needs a change (${rowsName}). Nothing was written.`);
+    await expect(fold(page, "rows-lists")).toHaveAttribute("open", "");
+    await expect(page.locator("#note-rows-lists")).toBeFocused();
+    await expect(page.locator("#note-rows-lists")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#note-rows-lists-error")).toContainText("e-mail address");
+    await expect(page.locator("#note-solid-buttons")).not.toHaveAttribute("aria-invalid", /.*/);
+    await expect(page.locator("#note-solid-buttons-error")).toHaveCount(0);
+  });
+
+  test("review 3a: with unsaved edits an in-app link asks first (dismiss stays, accept leaves) and a close asks; with none nothing asks", async ({ page, context }) => {
+    const overview = `/snapshots/${MO_MAIN}/overview`;
+    const back = page.locator(`a[data-back][href="${overview}"]`);
+    // No unsaved edits: the link leaves at once and a close asks nothing.
+    const asked: string[] = [];
+    const onDialog = (d: { type: () => string; dismiss: () => Promise<void> }) => {
+      asked.push(d.type());
+      void d.dismiss();
+    };
+    page.on("dialog", onDialog);
+    await open(page);
+    await back.click();
+    await expect(page).toHaveURL(new RegExp(`${overview}$`));
+    page.off("dialog", onDialog);
+    expect(asked, "nothing asks without unsaved edits").toEqual([]);
+
+    // Unsaved edits: the link asks; dismissing keeps the page and the edit.
+    await open(page);
+    await pick(page, "solid-buttons", "kit-bounce").click();
+    await expect(page.locator("[data-save] [data-unsaved]")).toBeVisible();
+    const first = page.waitForEvent("dialog", { timeout: 5_000 });
+    const click1 = back.click();
+    const d1 = await first;
+    expect(d1.type()).toBe("confirm");
+    expect(d1.message()).toBe("You have unsaved changes. Leave this page without saving them?");
+    await d1.dismiss();
+    await click1;
+    await expect(page).toHaveURL(new RegExp(`/motion/offer/${MO_MAIN}$`));
+    await expect(pick(page, "solid-buttons", "kit-bounce")).toHaveAttribute("aria-pressed", "true");
+    // Accepting leaves.
+    const second = page.waitForEvent("dialog", { timeout: 5_000 });
+    const click2 = back.click();
+    await (await second).accept();
+    await click2;
+    await expect(page).toHaveURL(new RegExp(`${overview}$`));
+
+    // beforeunload is registered while edits are unsaved: closing the page fires its dialog.
+    const p2 = await context.newPage();
+    await open(p2);
+    await pick(p2, "solid-buttons", "kit-bounce").click();
+    await expect(p2.locator("[data-save] [data-unsaved]")).toBeVisible();
+    const unload = p2.waitForEvent("dialog", { timeout: 5_000 });
+    await p2.close({ runBeforeUnload: true });
+    const d3 = await unload;
+    expect(d3.type()).toBe("beforeunload");
+    await d3.accept();
+    await expect.poll(() => p2.isClosed()).toBe(true);
+
+    // And with no unsaved edits a close asks nothing.
+    const p3 = await context.newPage();
+    const asked3: string[] = [];
+    p3.on("dialog", (d) => {
+      asked3.push(d.type());
+      void d.accept();
+    });
+    await open(p3);
+    await p3.locator("#note-solid-buttons").click();
+    await p3.close({ runBeforeUnload: true });
+    await expect.poll(() => p3.isClosed()).toBe(true);
+    expect(asked3).toEqual([]);
+  });
+
+  test("review 4: private.reason and private.note never reach the browser, in the HTML or the page data", async ({ page }) => {
+    const planted = "PLANTED-REASON-7f3a";
+    const plantedNote = "PLANTED-NOTE-7f3a";
+    snapshotFromMain(REVIEW_OFFERS.reason, (o) => {
+      o.private = { status: "failed", reason: planted, pinned: true, note: plantedNote };
+      for (const k of o.kinds) k.private = [];
+    });
+    const r = await raw({ method: "GET", path: page$(REVIEW_OFFERS.reason) });
+    expect(r.status).toBe(200);
+    expect(r.body).toContain("Failed: the private checkout could not be read");
+    expect(r.body).not.toContain(planted);
+    expect(r.body).not.toContain(plantedNote);
+    await open(page, REVIEW_OFFERS.reason);
+    await expect(fact(page, "Private entries")).toHaveText("Failed: the private checkout could not be read");
+    expect(await page.content()).not.toContain(planted);
+  });
+
+  test("review 5: an edit made while a save is in flight still shows as unsaved once the save answers", async ({ page }) => {
+    fs.writeFileSync(PLAN, JSON.stringify({ delayMs: 2500 }));
+    await open(page);
+    await pick(page, "solid-buttons", "kit-bounce").click();
+    const before = picksCalls().length;
+    await saveButton(page).click();
+    await expect(saveButton(page)).toHaveText("Saving…");
+    await page.locator("label:has(#rate-solid-buttons-kit-bounce-2)").click();
+    await expect(saveStatus(page)).toContainText("Saved at", { timeout: 15_000 });
+    // The save holds what was sent (no rating); the rating made meanwhile is still unsaved.
+    expect(lastBody(before)?.ratings).toEqual([]);
+    await expect(page.locator("[data-save] [data-unsaved]")).toHaveText("Unsaved changes: 1");
+    await expect(page.locator("[data-jump-save]")).toHaveText("Unsaved changes: 1");
+    await expect(page.locator("#rate-solid-buttons-kit-bounce-2")).toBeChecked();
+    // The pick that was sent is saved.
+    await expect(kind(page, "solid-buttons").locator("[data-summary]")).toContainText("· saved");
+  });
+
+  test("review 6: Clear pick (or pressing the picked option again) also clears the kind's note and default, and the save sends none", async ({ page }) => {
+    await open(page);
+    await expect(pick(page, "solid-buttons", "kit-press")).toHaveAttribute("aria-pressed", "true");
+    await page.locator("#note-solid-buttons").fill("Calm forms");
+    await page.locator("#default-solid-buttons").check();
+    await kind(page, "solid-buttons").locator("[data-clear-pick]").click();
+    await expect(page.locator("#note-solid-buttons")).toHaveValue("");
+    await expect(page.locator("#default-solid-buttons")).not.toBeChecked();
+    await expect(page.locator(".mo-writes")).not.toContainText("house-defaults.yaml");
+    // A pick made after that starts with no note and no default.
+    await pick(page, "solid-buttons", "kit-press").click();
+    await expect(page.locator("#note-solid-buttons")).toHaveValue("");
+    await expect(page.locator("#default-solid-buttons")).not.toBeChecked();
+    // Pressing the picked option's Pick again clears it the same way.
+    await page.locator("#note-solid-buttons").fill("Again");
+    await pick(page, "solid-buttons", "kit-press").click();
+    await expect(pick(page, "solid-buttons", "kit-press")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator("#note-solid-buttons")).toHaveValue("");
+    const before = picksCalls().length;
+    await saveButton(page).click();
+    await expect(saveStatus(page)).toContainText(/Saved at \d\d:\d\d: 0 picks, 0 ratings, 0 defaults\./);
+    expect(lastBody(before)?.picks).toEqual([]);
+  });
+
+  test("review 7: a house-defaults.yaml past its size limit says so; an unreadable one keeps its own words", async ({ page }) => {
+    fs.writeFileSync(PLAN, JSON.stringify({ outcome: "invalid-config", field: "house-defaults.yaml", reason: "too-large" }));
+    await open(page);
+    await page.locator("#default-solid-buttons").check();
+    await saveButton(page).click();
+    await expect(saveStatus(page)).toHaveText(
+      "✕ Not saved: these defaults would make house-defaults.yaml larger than its size limit, so it was not changed. Nothing was written; mark fewer picks as your default.",
+    );
+    fs.writeFileSync(PLAN, JSON.stringify({ outcome: "invalid-config", field: "house-defaults.yaml" }));
+    await saveButton(page).click();
+    await expect(saveStatus(page)).toHaveText("✕ Not saved: your house-defaults.yaml could not be read, so it was not overwritten. Nothing was written.");
+    await expect(page.locator("body")).not.toContainText("RAW-STDERR");
   });
 });
