@@ -399,10 +399,12 @@ npx tsx src/cli.ts motion offer runs/<snapshot-id> [--kinds solid-buttons,cards]
   never count toward N. Without the checkout, the offer prints why and offers public options only.
 - **Refusals (exit 1, nothing written).** A catalogue that was never fetched (the message names
   `scripts/env.sh scripts/motion-catalogue.sh`), a malformed catalogue or pin
-  (`readMotionCataloguePin` makes the script's checks), a malformed `house-defaults.yaml`, no `graph.json`, or
-  text that would still be secret-shaped after the scrub.
+  (`readMotionCataloguePin` makes the script's checks), a malformed `house-defaults.yaml` (named without its
+  path), no `graph.json`, or text that would still be secret-shaped after the scrub. An unknown kind or option id
+  in `house-defaults.yaml` is a warning, printed escaped, and is skipped.
 - **Contracts.** Q8 `motion-offer.json` (`src/motion/offer.ts`) and Q7 `motion-picks.json`
-  (`src/motion/picks.ts`, for the offer page), both schema 1 with strict readers. Rules and shapes:
+  (`src/motion/picks.ts`, for the offer page), both schema 1 with strict readers that read only a regular file
+  under a size cap (no symbolic link, no FIFO). Rules and shapes:
   [docs/motion-offer.md](motion-offer.md).
 
 ### Release diff

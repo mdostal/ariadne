@@ -52,7 +52,7 @@ The kind ids are the catalogue's. Only controls a person can meet count: a contr
 |---|---|---|
 | `solid-buttons`, `outline-buttons` | a control with role `button`, when there is no `contrast.json` with an `ok` UI-law sample (both kinds are offered, and `from` says the contrast pass did not run) | `Control.role=button` |
 | `solid-buttons` | when the contrast pass ran: `contrast.json` names a primary-styled action on some state (an ActionFill at or above `measures.json`'s primary threshold, default 3:1) | `contrast.json ActionFill` |
-| `outline-buttons` | when the contrast pass ran: a button on a sampled state whose name is in no ActionFill | `Control.role=button named in no ActionFill` |
+| `outline-buttons` | when the contrast pass ran: a button on a sampled state, inside the sampled first viewport (`box.y` below `uiLaws.viewport.height`), whose name is in no ActionFill. ActionFill covers the first viewport only, so a button lower down was not sampled and counts as neither solid nor outline | `Control.role=button named in no ActionFill` |
 | `text-links` | a control with role `link` and no `navLandmark` | `Control.role=link outside nav` |
 | `tabs-navigation` | a control with role `tab`; a state with a selected tab; a control inside a navigation landmark | `Control.role=tab`, `State.selectedTabs`, `Control.navLandmark` |
 | `dialogs-menus` | a control with role `menuitem`, `menuitemcheckbox` or `menuitemradio`; a control in a dialog; a state with an open dialog | `Control.role=menuitem`, `Control.inDialog`, `State.dialogs` |
@@ -162,6 +162,9 @@ kind. It lists them under that kind, only when that kind is offered:
 
 Rules for the reader:
 
+- `readMotionOffer` reads `motion-offer.json` only when it is a regular file of at most 8 MiB
+  (`MOTION_OFFER_MAX_BYTES`), opened once with `O_NOFOLLOW`: a symbolic link, a FIFO, a folder or an over-size file is
+  refused unread (`src/motion/read-file.ts`, the rules of `scripts/ui-quality/manifest.ts`).
 - Another `schema` or `kind` is an `UnsupportedMotionOfferError`. Every error message starts with the file's
   name.
 - `run` must be a snapshot id, and the expected one when the caller gives it.
@@ -197,7 +200,9 @@ defines the contract. The offer page (story motion-offer-page) writes the file.
 }
 ```
 
-The reader refuses:
+The reader reads `motion-picks.json` only when it is a regular file of at most 1 MiB (`MOTION_PICKS_MAX_BYTES`). It
+opens the file once with `O_NOFOLLOW`, so a symbolic link, a FIFO, a folder or an over-size file is refused unread,
+as `scripts/ui-quality/manifest.ts` reads its files. It refuses:
 
 - another `schema` or `kind` (`UnsupportedMotionPicksError`)
 - more than one pick for a kind
@@ -238,11 +243,15 @@ defaults:
 ```
 
 - It has exactly two keys: `schema` (1) and `defaults`, a mapping of catalogue kind id to a list of option ids.
-- These are refused, with exit 1 and a message naming the problem: another schema, an unknown top-level key,
-  an unknown kind id, a `defaults` that is not a mapping, or a kind whose value is not a list of ids.
-- An option id the pinned catalogue does not hold, or one that does not fit the kind it is listed under, is
-  warned and skipped. The pin can move under your file, so this is not an error. The kind is then ranked as if
-  that entry were absent.
+- These are refused, with exit 1 and a message naming the problem: a file that is not valid YAML, another
+  schema, an unknown top-level key, a `defaults` that is not a mapping, or a kind whose value is not a list of
+  strings. The message names the file `house-defaults.yaml`, never its path under your home.
+- A kind id that is not a kind of the pinned catalogue is warned and skipped with all its options, and so is an
+  option that is not an id at all, one the catalogue does not hold, or one that does not fit the kind it is listed
+  under. The pin can move under your file, so none of this stops the offer. A kind is then ranked as if those
+  entries were absent.
+- A warning quotes the kind or option id from your file as JSON, with every character outside printable ASCII
+  (control and bidi characters among them) written as a `\u{...}` escape, so none reaches the terminal raw.
 - An absent file is no defaults. `motion-offer.json` records only `houseDefaults.present`, never the path.
 
 ## Not done yet

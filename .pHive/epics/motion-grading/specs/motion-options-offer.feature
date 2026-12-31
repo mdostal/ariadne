@@ -104,6 +104,9 @@ Feature: D24 the motion offer, `ariadne motion offer` (motion grading, beta, CLI
     When offer runs
     Then solid-buttons is "detected" from contrast.json ActionFill
     And outline-buttons is "detected" from the button named in no ActionFill
+    # Review of #70: ActionFill covers the first viewport only.
+    And given a primary "Buy" at y=100 and a solid "Below" at y=2400 with a sampled viewport 800 px tall
+    Then solid-buttons holds "Buy" and outline-buttons is "not-seen": a button below the sampled viewport is neither
 
   @AC1 @contrast
   Scenario: Every button filled means no outline buttons
@@ -221,8 +224,25 @@ Feature: D24 the motion offer, `ariadne motion offer` (motion grading, beta, CLI
       | problem                        | named                    |
       | schema 2                       | the schema               |
       | an unknown top-level key "x"   | the key x                |
-      | an unknown kind id "sparkles"  | the kind id sparkles     |
       | defaults that is not a mapping | the defaults field       |
+      | a bad YAML tag                 | not valid YAML           |
+      | an unclosed list               | not valid YAML           |
+      | a duplicate key                | not valid YAML           |
+      | a kind whose value is no list  | the kind's list          |
+    And the message names house-defaults.yaml and never ARIADNE_HOME, the file's path or the home folder
+
+  @AC3 @house-defaults @edge
+  Scenario: An unknown kind id is warned and skipped, like an unknown option id
+    Given house-defaults.yaml naming kind "sparkles", which the pinned catalogue does not have, and a known kind
+    When offer runs
+    Then it exits 0, warns that kind "sparkles" and its options are skipped, and ranks the known kind's default first
+
+  @AC3 @house-defaults @edge
+  Scenario: Ids from the file are printed escaped
+    Given house-defaults.yaml whose kind and option ids hold control or bidi characters, or are not ids
+    When offer runs
+    Then each is warned and skipped, quoted as JSON with every non-printable-ASCII character as a \u{...} escape
+    And no control or bidi character reaches stdout or stderr
 
   # ---------------------------------------------------------------- AC4: private entries
 
@@ -307,6 +327,16 @@ Feature: D24 the motion offer, `ariadne motion offer` (motion grading, beta, CLI
     When the writer writes it and the reader reads it back
     Then the reader returns the same picks and ratings
     And the file is mode 0600, written atomically after the writer re-parses its own output
+
+  @Q7
+  Scenario Outline: The Q7 and Q8 readers read only a regular file under their size cap
+    Given a run folder whose <file> is <what>
+    When it is read
+    Then it is refused unread, and the message names the file
+    Examples:
+      | file               | what                                                              |
+      | motion-picks.json  | a symbolic link, a dangling link, a FIFO, a folder, or over 1 MiB |
+      | motion-offer.json  | a symbolic link, a dangling link, a FIFO, a folder, or over 8 MiB |
 
   @Q7
   Scenario: An absent Q7 file reads as none
