@@ -43,6 +43,7 @@ const EDGE_OFFERS = {
   measured: `${MO_TARGET}-measured-desktop-20261231T000000Z`,
   skipped: `${MO_TARGET}-skipped-desktop-20261231T000000Z`,
   unpinned: `${MO_TARGET}-unpinned-desktop-20261231T000000Z`,
+  hostile: `${MO_TARGET}-hostile2-desktop-20261231T000000Z`,
 } as const;
 
 const picksCalls = () => stubCalls().filter((c) => c.argv[0] === "motion" && c.argv[1] === "picks");
@@ -322,9 +323,10 @@ test("AC1 @security: a refused offer file shows the refusal and no paths, and th
 });
 
 interface OfferJson {
+  target: string;
   measured: boolean;
   private: { status: string; reason: string | null; pinned: boolean | null; note: string | null };
-  kinds: { kind: string; options: unknown[]; private: { name: string | null }[]; samples: { state: string }[] }[];
+  kinds: { kind: string; name: string; options: unknown[]; private: { name: string | null }[]; samples: { state: string }[] }[];
 }
 
 /** Writes snapshot `id` as a copy of MO_MAIN (graph and offer, ids renamed), with `edit` applied to its offer. */
@@ -408,6 +410,41 @@ test("AC1: the fact tiles read a measured offer, a skipped private merge and an 
   await open(page, EDGE_OFFERS.unpinned);
   await expect(fact(page, "Private entries")).toHaveText("Merged: 1 named, 1 spotted here · checkout not pinned");
   await expect(page.locator(`li[data-private="${MO_PRIVATE_ID}"] .card-title`)).toHaveText(MO_PRIVATE_ID);
+});
+
+test("AC1 @security: a kind name, private.reason and the target holding markup are shown as text", async ({ page }) => {
+  const shown = `Hostile ${HTML_PAYLOAD}`;
+  snapshotFromMain(EDGE_OFFERS.hostile, (o) => {
+    o.target = shown;
+    o.kinds.find((k) => k.kind === "solid-buttons")!.name = shown;
+    o.private = { status: "skipped", reason: shown, pinned: null, note: null };
+    for (const k of o.kinds) k.private = [];
+  });
+  armXss(page);
+  await open(page, EDGE_OFFERS.hostile);
+  await expect(fact(page, "Target")).toHaveText(shown);
+  await expect(kind(page, "solid-buttons").locator("h2")).toContainText(shown);
+  await expect(fact(page, "Private entries")).toHaveText(`Skipped: ${shown}`);
+  await expectNoXss(page, { shown: [HTML_PAYLOAD] });
+  expect(await page.locator("img[src='x']").count()).toBe(0);
+});
+
+test("AC2 AC3 @edge: a picks or house-defaults file the CLI refuses to replace is a 409 naming the file", async () => {
+  // The CLI's side (exit 1, invalid-config, the file byte-identical) is test/motion-picks-cli.test.ts; here the route's
+  // answer for it (CONTRACT.md: 409 with the field; the feature's "400" predates it).
+  const body = JSON.stringify({ run: MO_MAIN, pickedBy: "owner", picks: [], ratings: [] });
+  for (const field of ["motion-picks.json", "house-defaults.yaml"]) {
+    fs.writeFileSync(PLAN, JSON.stringify({ outcome: "invalid-config", field }));
+    const r = await raw({ method: "POST", path: "/api/motion/picks", headers: { "Content-Type": "application/json", Origin: ORIGIN }, body });
+    expect(r.status, field).toBe(409);
+    expect(JSON.parse(r.body), field).toEqual({ ok: false, error: { code: "invalid-config" }, field });
+    expect(r.body).not.toContain("RAW-STDERR");
+  }
+  // Any other refused field is a 400.
+  fs.writeFileSync(PLAN, JSON.stringify({ outcome: "invalid-config", field: "note" }));
+  const r = await raw({ method: "POST", path: "/api/motion/picks", headers: { "Content-Type": "application/json", Origin: ORIGIN }, body });
+  expect(r.status).toBe(400);
+  expect(JSON.parse(r.body)).toEqual({ ok: false, error: { code: "invalid-config" }, field: "note" });
 });
 
 test("AC1: saved picks that cannot be read say so, and ratings and picks still change", async ({ page }) => {
