@@ -6,7 +6,8 @@
 // the server sets the date and the budget labels. Nothing here builds markup from a string: every value from Q7, Q8 or
 // the catalogue is a React text node or an attribute React sets.
 //
-// Demo frames (CONTRACT "Page"): <iframe sandbox="allow-scripts"> on the demo host's own origin, lazy, no referrer.
+// Demo frames (CONTRACT "Page"): <iframe sandbox="allow-scripts"> (a private entry: allow-scripts allow-same-origin) on
+// the demo host's own origin, lazy, no referrer.
 // They are mounted after hydration, so the message listener is live before a frame can post and the src already
 // carries motion=reduce when the OS asks for reduced motion. A message counts only when event.source is that frame's
 // own contentWindow (the sandboxed origin is "null", so the origin cannot be the check), its type is "ariadne-demo",
@@ -260,7 +261,7 @@ function DemoSlot({ optionId, name, demo, reduce, mounted, none, onStatus }: {
             className="mo-frame"
             src={src}
             title={`Demo: ${name}`}
-            sandbox="allow-scripts"
+            sandbox={demo?.sandbox ?? "allow-scripts"}
             loading="lazy"
             referrerPolicy="no-referrer"
             onLoad={onLoad}
@@ -347,16 +348,10 @@ function PickToggle({ id, name, pressed, describedBy, onPress, error }: {
         onClick={onPress}
         data-pick
       >
-        {/* The name holds the visible words (WCAG 2.5.3) and then the option, for a screen reader's list of buttons. */}
-        {pressed ? (
-          <>
-            <Icon name="check" />
-            Picked
-          </>
-        ) : (
-          "Pick this"
-        )}
-        <span className="sr-only"> ({name})</span>
+        {/* A constant label (O1): the name is the visible word plus the option (WCAG 2.5.3); the state is aria-pressed,
+            and the card shows a "Picked" badge outside the button. */}
+        {pressed && <Icon name="check" />}
+        Pick<span className="sr-only"> {name}</span>
       </button>
       {error && (
         <p className="mo-error" id={`${id}-error`}>
@@ -385,10 +380,11 @@ interface CardProps {
 
 function TouchLine({ hasHover, frame }: { hasHover: boolean; frame: FrameStatus | undefined }) {
   if (!hasHover) return null;
-  const noPlay = frame?.kind === "ready" && frame.hasPlay === false;
+  // Play exists only when the option has play() (the frame says so); until then the line is the no-Play one.
+  const play = frame?.kind === "ready" && frame.hasPlay === true;
   return (
     <p className="mo-touch" data-touch>
-      {noPlay ? "Hover demo: on touch, focus it with a keyboard, or open it on a device with a pointer." : "Hover demo: on touch, use Play or focus it with a keyboard."}
+      {play ? "Hover demo: on touch, use Play or focus it with a keyboard." : "Hover demo: runs on hover or keyboard focus. A touch screen never shows it, here or on your site."}
     </p>
   );
 }
@@ -865,8 +861,16 @@ export function OfferForm({ data }: { data: OfferPageData }) {
                         <a href={`#foot-${k.kind}`} className="mo-next">
                           Note and default ↓
                         </a>
-                        <button type="button" className="mo-pick mo-nopick" aria-pressed={p === null} onClick={() => clearPick(k.kind)} data-nopick>
-                          No pick for this kind<span className="sr-only"> ({k.name})</span>
+                        <button
+                          type="button"
+                          className="btn mo-clear"
+                          aria-disabled={p === null ? true : undefined}
+                          onClick={() => {
+                            if (p !== null) clearPick(k.kind);
+                          }}
+                          data-clear-pick
+                        >
+                          Clear pick<span className="sr-only"> for {k.name}</span>
                         </button>
                       </div>
                     </div>

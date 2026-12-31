@@ -23,7 +23,7 @@ import { MOTION_FILE, parseMotionFile } from "../../src/motion/contract.ts";
 import { MOTION_OFFER_FILE, MOTION_OFFER_MAX_BYTES, parseMotionOffer, type MotionOfferFile, type OfferKind } from "../../src/motion/offer-file.ts";
 import { MOTION_PICKS_FILE, MOTION_PICKS_MAX_BYTES, parseMotionPicks, type MotionPick, type MotionRating } from "../../src/motion/picks.ts";
 import { readContractFile } from "../../src/motion/read-file.ts";
-import { demoEmbedPath, demoHostOrigin, privateDemoPath } from "../../src/motion/demo-origin.ts";
+import { demoEmbedPath, demoHostOrigin, privateDemoAvailable, privateDemoPath, privateDemoSandbox, publicDemoSandbox } from "../../src/motion/demo-origin.ts";
 import { isSnapshotId, isStateId, loadGraph, NotFoundError } from "@/lib/read";
 
 // ---------- the view model (also imported, as types only, by the client components) ----------
@@ -33,6 +33,8 @@ export interface OfferDemo {
   src: string;
   /** The same URL with motion=reduce. */
   reduceSrc: string;
+  /** The frame's sandbox: exactly allow-scripts for a public demo; allow-scripts allow-same-origin for a private one. */
+  sandbox: string;
 }
 
 export interface OfferPageOption {
@@ -187,13 +189,15 @@ function measuredOf(dir: string, id: string): OfferPageData["measured"] {
 
 function demoFor(origin: string | null, commit: string, optionId: string): OfferDemo | null {
   if (origin === null) return null;
-  return { src: origin + demoEmbedPath(commit, optionId, { reduce: false }), reduceSrc: origin + demoEmbedPath(commit, optionId, { reduce: true }) };
+  return { src: origin + demoEmbedPath(commit, optionId, { reduce: false }), reduceSrc: origin + demoEmbedPath(commit, optionId, { reduce: true }), sandbox: publicDemoSandbox };
 }
 
 function privateDemoFor(origin: string | null, entryId: string): OfferDemo | null {
   if (origin === null) return null;
+  // One page serves every entry; the #<id> anchor picks the demo (CONTRACT, demo host).
   const path = privateDemoPath(entryId);
-  return { src: origin + path, reduceSrc: `${origin}${path}?motion=reduce` };
+  const hash = `#${encodeURIComponent(entryId)}`;
+  return { src: `${origin}${path}${hash}`, reduceSrc: `${origin}${path}?motion=reduce${hash}`, sandbox: privateDemoSandbox };
 }
 
 /** Everything the offer page shows for snapshot `id`. Never throws for a file problem: it returns a state. */
@@ -246,6 +250,8 @@ export function loadMotionOfferPage(id: string): OfferPageView {
   const origin = fetched ? demoHostOrigin() : null;
   const demos: DemoState = !fetched ? "not-fetched" : origin === null ? "host-off" : "on";
   const byId = new Map((catalogue?.options ?? []).map((o) => [o.id, o]));
+  // A private demo is framed only when the judge's checkout was read (merged) and its demo page is on this machine.
+  const privateFrames = origin !== null && offer.private.status === "merged" && offer.kinds.some((k) => k.private.length > 0) && privateDemoAvailable();
   const commit = offer.catalogue.commit;
   const snap = encodeURIComponent(id);
 
@@ -270,8 +276,7 @@ export function loadMotionOfferPage(id: string): OfferPageView {
           demo: demoFor(origin, commit, o.id),
         };
       }),
-      // A private demo is served only from the judge's checkout; the merged status says the checkout was read.
-      private: k.private.map((e) => ({ id: e.id, name: e.name, spotted: e.spotted, demo: offer.private.status === "merged" ? privateDemoFor(origin, e.id) : null })),
+      private: k.private.map((e) => ({ id: e.id, name: e.name, spotted: e.spotted, demo: privateFrames ? privateDemoFor(origin, e.id) : null })),
     };
   });
 

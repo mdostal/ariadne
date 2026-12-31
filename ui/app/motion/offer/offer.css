@@ -212,6 +212,6 @@
 /* 44 px targets on phones and wherever the pointer is coarse (mobile addendum 1.2). */
 @media (max-width: 720px), (pointer: coarse) {
   .mo-chip > span { min-width: 2.75rem; min-height: 2.75rem; }
-  .mo-pick, .mo-picking select { min-height: 2.75rem; }
+  .mo-pick, .mo-clear, .mo-picking select { min-height: 2.75rem; }
   .mo-next, .mo-source > summary { min-height: 2.75rem; }
 }
