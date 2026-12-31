@@ -707,21 +707,35 @@ the pre-exec security verdict
   started. Its origin, `http://127.0.0.1:<port>`, is a different origin from the app; it is published in
   `ARIADNE_MOTION_DEMO_ORIGIN` (`src/motion/demo-origin.ts`). It answers GET and HEAD only (405), a loopback Host with
   its own port only (403), and only the pinned public catalogue's dist files and `LICENSE`, the one-option embed view,
-  `/host/frame.css`, `/host/frame.js` and, while the judge's checkout is present, the private package's `demo/` and
-  `dist/` files, read in place (404 otherwise; no dotfile, no `.git`, no `%`, no symbolic link below a served folder).
+  `/host/frame.css`, `/host/frame.js` and, while the judge's checkout is present, the private package's demo page
+  (`demo/index.html`, served at `/private/embed/<entry id>` for every entry) and its `demo/` and `dist/` files, read
+  in place (404 otherwise; no dotfile, no `.git`, no `%`, no symbolic link below a served folder).
   Every response has `default-src 'none'`, `script-src 'self'` plus the sha256 of the served document's inline
   scripts, `connect-src 'none'`, `form-action 'none'`, `base-uri 'none'`,
-  `frame-ancestors http://127.0.0.1:* http://localhost:*` and `sandbox allow-scripts`, with nosniff, no-referrer and
-  no-store. `[::1]` is not in frame-ancestors: CSP has no IPv6 literal source and the UI binds 127.0.0.1 only.
-  `Access-Control-Allow-Origin: *` is sent on public files only (the sandboxed frames have an opaque origin and load
-  the catalogue's modules and stylesheets in CORS mode); private files never carry it, so another site's page cannot
-  read them from the loopback port. `ariadne ui` passes `ARIADNE_REPO_ROOT` so the host finds `configs/` and its frame
-  assets without any path computed from `import.meta.url` in the bundle.
+  `frame-ancestors http://127.0.0.1:* http://localhost:*` and a `sandbox` directive, with nosniff and no-referrer.
+  `[::1]` is not in frame-ancestors: CSP has no IPv6 literal source and the UI binds 127.0.0.1 only.
+- **Public and private answers differ in three headers.**
+  - Public (`/public/`, `/host/`): `sandbox allow-scripts`, so a public document always has an opaque origin.
+    `Access-Control-Allow-Origin: *` on the pinned dist files and `LICENSE` only (the opaque frames load the
+    catalogue's modules and stylesheets in CORS mode). Those files are fixed per pinned commit, so they carry
+    `Cache-Control: private, max-age=86400, immutable` and every frame shares one copy; the embed HTML, `/host/*` and
+    every refusal are `no-store`. With `no-store` on everything, 179 frames on one page made Chromium refuse over
+    6000 loads (`net::ERR_INSUFFICIENT_RESOURCES`); cached, all 179 report in under a second.
+  - Private (every `/private/*` answer, refusals included): `sandbox allow-scripts allow-same-origin`, so the private
+    demo page runs with the demo host's own origin (never the app's, which the story allows) and loads its modules
+    same-origin; `Cross-Origin-Resource-Policy: same-site`; `no-store`; and never `Access-Control-Allow-Origin`.
+    With ACAO, any website could create a sandboxed (origin `null`) frame and read the private code from the
+    loopback port. The page uses `privateDemoSandbox` (`src/motion/demo-origin.ts`) for private frames only and asks
+    `privateDemoAvailable()` (synchronous: the checkout is found and holds `demo/index.html`) before it shows one.
+- `ariadne ui` passes `ARIADNE_REPO_ROOT` so the host finds `configs/` and its frame assets without any path computed
+  from `import.meta.url` in the bundle.
 - **frame-src.** The app's CSP (`ui/lib/security-headers.ts`, still the one place) gains `frame-src <demo origin>`,
   read per request, or `frame-src 'none'` when no host runs. Every other directive is unchanged, the app's own
-  `frame-ancestors 'none'` and `X-Frame-Options: DENY` included. The page's frames are `sandbox="allow-scripts"`
-  without `allow-same-origin`: a frame cannot read the app, and a POST it sends carries `Origin: null`, which the
-  proxy refuses.
+  `frame-ancestors 'none'` and `X-Frame-Options: DENY` included. The page's public frames are
+  `sandbox="allow-scripts"` without `allow-same-origin`: a frame cannot read the app, and a POST it sends carries
+  `Origin: null`, which the proxy refuses. A private frame adds `allow-same-origin` and so runs with the demo host's
+  origin: a different origin from the app (another port), so it cannot read the app either, and its POST carries the
+  demo origin, which the proxy refuses as cross-origin.
 - **stdin carries the body for one verb.** `POST /api/motion/picks` runs `ariadne motion picks --json -- <snapshot
   id>` with the JSON body on stdin: `runAriadne` takes an optional `stdin` (at most 1 MiB, a pipe only when given;
   every other call keeps stdin ignored). The argv rules (pair allowlist, `--name=value`, `--json`, `--` then the
@@ -2244,7 +2258,9 @@ motion pieces on any product, with new options where a kind has few. Plan: desig
   view). Under reduced motion the frame shows the option's end state: `played` (its `play()` run once, focus moves
   and modal traps off), `forced` (a hover or focus option's hover and focus rules copied onto the target) or `rest`
   (press, change and scroll demos, and private demos, show their resting state). At the pin, 118 of the 179 options
-  are played, 57 forced and 4 rest.
+  are played, 57 forced and 4 rest. A frame reports whether or not it is in view (Chromium runs no animation frames
+  in an out-of-view cross-origin frame, so frame.js waits two frames or 100 ms). A private entry's frame is the
+  package's one demo page at `#<entry id>`, in the private sandbox (D8 amendment).
 - **The CTA check follows D23's order.** It is built in dostal-tools-internal (`scripts/ui/cta_check.mjs`,
   `dostal-cta-result` schema 1) and wired into `ariadne judge` as a third part of J1 (an added optional part).
   "More than one primary action" is not re-measured: the summary cites `measures.json` (PANT-3229).

@@ -266,13 +266,17 @@ preselected (D22, D24).
 The demos never run in the review UI's own origin. `ui/instrumentation.ts` starts `src/motion/demo-host.ts` inside
 the UI server process: a second listener on `127.0.0.1` with an ephemeral port, published as
 `ARIADNE_MOTION_DEMO_ORIGIN`. The page frames `<origin>/public/<pin commit>/embed/<option id>` (add `?motion=reduce`
-for the end state, `&theme=light|dark` to fix the stage's theme) in an `<iframe sandbox="allow-scripts">`.
+for the end state, `&theme=light|dark` to fix the stage's theme) in an `<iframe sandbox="allow-scripts">`
+(`publicDemoSandbox`). A private entry's frame is `<origin>/private/embed/<entry id>#<entry id>` in an
+`<iframe sandbox="allow-scripts allow-same-origin">` (`privateDemoSandbox`, private frames only), shown only when
+`privateDemoAvailable()` is true; both come from `src/motion/demo-origin.ts`.
 
 - **The embed view** is the pinned `catalogue.html` with every other option card and every `autofocus` attribute
   removed, its inline scripts byte for byte (their sha256 values are the CSP's script sources), its stylesheets
   loaded in CORS mode, and `/host/frame.css` and `/host/frame.js` linked. Only the stage and its Play button show.
 - **frame.js** turns viewport autoplay off (the kit's `whenVisible` never fires) and keeps transitions off until the
-  demo has set up, follows the colour scheme, and under reduced motion shows the end state: `played` (the option's
+  demo has set up, follows the colour scheme, reports whether or not its frame is in view (two animation frames or
+  100 ms), and under reduced motion shows the end state: `played` (the option's
   `play()` once, with `focus()` and `showModal()` neutralised while it runs), `forced` (every `:hover`, `:focus`,
   `:focus-visible` and `:focus-within` rule copied onto `[data-mk-end]`, out of `(hover: hover)` and fine-pointer
   wrappers, never from `(prefers-reduced-motion: no-preference)` blocks) or `rest`. It posts
@@ -281,8 +285,15 @@ for the end state, `&theme=light|dark` to fix the stage's theme) in an `<iframe 
   `kit-navigation-line`).
 - **What it serves**, nothing else: the pinned commit's `motion-kit/catalogue/dist/` files and `LICENSE`, the embed
   view, the two frame assets, and, only while the judge's dostal-tools checkout is present,
-  `packages/motion-transitions/demo/<entry id>.html` (`/private/embed/<entry id>`) and that package's `demo/` and
-  `dist/` files, read in place and never copied. Headers, Host and method rules: [D8](decisions.md).
+  the package's demo page `packages/motion-transitions/demo/index.html` (`/private/embed/<entry id>`, the same page
+  for every entry; its own anchors pick the demo) and that package's `demo/` and `dist/` files, read in place and
+  never copied.
+- **Headers.** Public answers: `sandbox allow-scripts` (an opaque origin), `Access-Control-Allow-Origin: *` on the
+  pinned files, and those files cached (`private, max-age=86400, immutable`, fixed per commit, so every frame shares
+  the catalogue's scripts); the embed HTML and `/host/*` are `no-store`. Private answers: `sandbox allow-scripts
+  allow-same-origin` (the demo host's own origin, never the app's), `Cross-Origin-Resource-Policy: same-site`,
+  `no-store`, and never `Access-Control-Allow-Origin`, so no other website can read private code from the loopback
+  port. Host and method rules: [D8](decisions.md).
 - If the host cannot start, the app's `frame-src` stays `'none'` and the page says the demos are off.
 
 ### Saving: `POST /api/motion/picks` and `ariadne motion picks`
