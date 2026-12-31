@@ -293,7 +293,7 @@ for the end state, `&theme=light|dark` to fix the stage's theme) in an `<iframe 
 - **Headers.** Public answers: `sandbox allow-scripts` (an opaque origin), `Access-Control-Allow-Origin: *` on the
   pinned files, and those files cached (`private, max-age=86400, immutable`, fixed per commit, so every frame shares
   the catalogue's scripts); the embed HTML and `/host/*` are `no-store`. Private answers: `sandbox allow-scripts
-  allow-same-origin` (the demo host's own origin, never the app's), `Cross-Origin-Resource-Policy: same-site`,
+  allow-same-origin` (the demo host's own origin, never the app's), `Cross-Origin-Resource-Policy: same-origin`,
   `no-store`, and never `Access-Control-Allow-Origin`, so no other website can read private code from the loopback
   port. Host and method rules: [D8](decisions.md).
 - If the host cannot start, the app's `frame-src` stays `'none'` and the page says the demos are off.

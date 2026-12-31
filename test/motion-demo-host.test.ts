@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  buildEmbed, DEMO_ORIGIN_ENV, demoCsp, demoEmbedPath, demoHostOrigin, ensureDemoHost, inlineScriptHashes, privateDemoAvailable, privateDemoPath,
+  buildEmbed, DEMO_ORIGIN_ENV, demoCsp, demoEmbedPath, demoHostCaches, demoHostOrigin, EMBED_CACHE_MAX, ensureDemoHost, escapeTitleText, inlineScriptHashes, privateDemoAvailable, privateDemoPath,
   privateDemoSandbox, PUBLIC_FILE_CACHE, publicDemoSandbox, startDemoHost, type DemoHost,
 } from '../src/motion/demo-host.ts';
 import { readPin } from '../src/judge/dostal-tools.ts';
@@ -285,6 +285,67 @@ test('@demo-host: buildEmbed keeps a nested <article> inside the kept card and r
   assert.equal(buildEmbed(page, 'zz', { reduce: false, theme: null }), null);
 });
 
+test('@demo-host @security: the title takes the card name as text: no $-pattern expansion, < > and a bare & escaped', () => {
+  const page = (h3: string) => `<html><head><title>T</title></head><body><section class="cat-kind"><article class="cat-option" data-option="a"><h3>${h3}</h3></article></section><svg><title>later</title></svg><p>REST-OF-PAGE</p></body></html>`;
+  for (const [h3, want] of [
+    ["A $' B", "A $' B"], ['A $& $` $1 B', 'A $&amp; $` $1 B'], ['Fade &amp; slide', 'Fade &amp; slide'], ['Tom & Jerry', 'Tom &amp; Jerry'],
+    ['x <i>y</i> 1 < 2', 'x y 1 &lt; 2'], ['a > b', 'a &gt; b'], ["Q $' </title><b>x</b>", "Q $' x"],
+  ] as const) {
+    const doc = buildEmbed(page(h3), 'a', { reduce: false, theme: null }) ?? '';
+    assert.equal(doc.match(/<title>[\s\S]*?<\/title>/)?.[0], `<title>Demo: ${want}</title>`, h3);
+    assert.equal(doc.split('REST-OF-PAGE').length, 2, `${h3}: the rest of the page is not copied into the title`);
+  }
+  assert.equal(escapeTitleText('&#38; &#x26; &lt; & &zz'), '&#38; &#x26; &lt; &amp; &amp;zz');
+});
+
+test('@demo-host: built embeds are cached per (commit, option, query), bounded, and an unknown id costs no build', async () => {
+  demoHostCaches.clear();
+  const first = await get(embed('kit-press', '?theme=dark'));
+  assert.equal(demoHostCaches.embeds(), 1);
+  const again = await get(embed('kit-press', '?theme=dark'));
+  assert.equal(demoHostCaches.embeds(), 1, 'a repeat load is a cache hit');
+  assert.deepEqual(again.body, first.body);
+  assert.equal(again.headers['content-security-policy'], first.headers['content-security-policy']);
+  assert.equal(again.headers['cache-control'], 'no-store', 'the embed HTML stays no-store');
+  await get(embed('kit-press', '?theme=light&motion=reduce'));
+  assert.equal(demoHostCaches.embeds(), 2, 'another query is another entry');
+  assert.equal((await get(embed('not-an-option'))).status, 404);
+  assert.equal(demoHostCaches.embeds(), 2, 'an id with no card is never built or kept');
+  assert.ok(EMBED_CACHE_MAX >= 179 * 2, 'the real pin\'s options fit, with reduced motion');
+  demoHostCaches.bound(2);
+  try {
+    for (const id of [...FIXTURE_OPTIONS['solid-buttons'], ...FIXTURE_OPTIONS['rows-lists']]) assert.equal((await get(embed(id))).status, 200, id);
+    assert.equal(demoHostCaches.embeds(), 2, 'bounded: the least recently used are dropped');
+    demoHostCaches.bound(100, 1);
+    await get(embed('kit-press', '?motion=reduce'));
+    assert.ok(demoHostCaches.bytes() <= 1 || demoHostCaches.embeds() <= 2, 'an entry past the byte bound is not kept');
+  } finally {
+    demoHostCaches.bound();
+    demoHostCaches.clear();
+  }
+});
+
+test('@demo-host @security: a changed catalogue page is read again; an embed with an inline script the page lacks is refused', async () => {
+  const file = join(SEED.dist, 'catalogue.html');
+  const original = readFileSync(file);
+  try {
+    assert.equal((await get(embed('kit-press'))).status, 200);
+    // Markup split around another card: removing that card would join "<scr" and "ipt>" into a new inline script.
+    const crafted = '<html><head><title>T</title></head><body><section class="cat-kind"><article class="cat-option" data-option="kit-press"><h3>Press</h3></article>'
+      + '<p><scr<article class="cat-option" data-option="kit-bounce"><h3>B</h3></article>ipt>alert(1)</script></p></section></body></html>';
+    writeFileSync(file, crafted);
+    const r = await get(embed('kit-press'));
+    assert.equal(r.status, 500, 'refused, not allowed by its own hash');
+    assert.ok(!r.body.toString().includes('alert'), 'no content');
+    writeFileSync(file, original.toString().replace('tabindex="-1">Press</h3>', 'tabindex="-1">Press again</h3>'));
+    const doc = (await get(embed('kit-press'))).body.toString();
+    assert.match(doc, /<title>Demo: Press again<\/title>/, 'the new page is read and built');
+  } finally {
+    writeFileSync(file, original);
+    demoHostCaches.clear();
+  }
+});
+
 test('@demo-host: the frame assets are served from outside ui/', async () => {
   const css = await get('/host/frame.css');
   const js = await get('/host/frame.js');
@@ -296,10 +357,10 @@ test('@demo-host: the frame assets are served from outside ui/', async () => {
   assert.equal(sha(js.body), sha(readFileSync(join(REPO, 'src', 'motion', 'demo-host', 'frame.js'))));
 });
 
-/** The headers of every /private/* answer: the same-origin sandbox, CORP same-site, no-store and never ACAO. */
+/** The headers of every /private/* answer: the same-origin sandbox, CORP same-origin, no-store and never ACAO. */
 function assertPrivateHeaders(r: Reply, what: string): void {
   assert.match(String(r.headers['content-security-policy']), PRIVATE_CSP_RE, what);
-  assert.equal(r.headers['cross-origin-resource-policy'], 'same-site', what);
+  assert.equal(r.headers['cross-origin-resource-policy'], 'same-origin', what);
   assert.equal(r.headers['cache-control'], 'no-store', what);
   assert.equal(r.headers['access-control-allow-origin'], undefined, `${what}: never ACAO on a private file`);
   assert.equal(r.headers['x-content-type-options'], 'nosniff', what);

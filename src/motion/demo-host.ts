@@ -30,13 +30,18 @@
 // regular file of a known type.
 //
 // Every response carries the same strict headers: the CSP below (script-src gains the sha256 of each inline script of
-// the served document), X-Content-Type-Options nosniff and Referrer-Policy no-referrer.
+// the served document, and an embed whose inline scripts are not all the source page's own is refused with a 500),
+// X-Content-Type-Options nosniff and Referrer-Policy no-referrer.
+//
+// The pinned public catalogue is fixed per commit: its page is read once (again only when the file changes) and each
+// built embed is kept in a bounded LRU (EMBED_CACHE_MAX entries, EMBED_CACHE_MAX_BYTES), so a repeat load never
+// rebuilds on the UI server's event loop. Private embeds are not cached (one small page, read per request).
 // - Public (/public/, /host/, refusals): CSP `sandbox allow-scripts`, so a public document always has an opaque
 //   origin. Access-Control-Allow-Origin: * on public dist files and LICENSE only: the public frames load the
 //   catalogue's module scripts and stylesheets in CORS mode. Those files are fixed per pinned commit, so they are
 //   cached (Cache-Control: private, max-age=86400, immutable) and shared by every frame; everything else is no-store.
 // - Private (/private/*): CSP `sandbox allow-scripts allow-same-origin`, so the private demo page runs with this
-//   host's own origin (never the app's) and loads its modules same-origin; Cross-Origin-Resource-Policy: same-site;
+//   host's own origin (never the app's) and loads its modules same-origin; Cross-Origin-Resource-Policy: same-origin;
 //   Cache-Control: no-store; and never Access-Control-Allow-Origin (with it, any website could frame a sandboxed,
 //   opaque-origin page and read the private code from the loopback port).
 //
@@ -46,7 +51,7 @@
 // folder above it that holds configs/motion-catalogue.json and src/motion/demo-host/frame.js (findDemoRepoRoot in
 // src/motion/demo-origin.ts, which also finds the private package for privateDemoAvailable).
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join, sep } from 'node:path';
 import { ariadneHome } from '../paths.ts';
@@ -243,14 +248,19 @@ interface Span {
 /** The spans of every `tag` element whose start tag matches `open`, counting nested `tag` elements. */
 function elementSpans(text: string, tag: string, open: RegExp): Span[] {
   const spans: Span[] = [];
+  // One tag scanner, moved with lastIndex: no copy of the text per element (a 1 MB page has about 180 cards).
+  const tags = new RegExp(`<${tag}\\b[^>]*>|</${tag}\\s*>`, 'gi');
   for (const m of text.matchAll(new RegExp(open.source, 'gi'))) {
-    if (spans.some((s) => m.index >= s.start && m.index < s.end)) continue;
+    // Matches come in document order and spans never overlap: only the last span can hold this start.
+    const last = spans[spans.length - 1];
+    if (last && m.index < last.end) continue;
     let depth = 0;
     let end = -1;
-    for (const t of text.slice(m.index).matchAll(new RegExp(`<${tag}\\b[^>]*>|</${tag}\\s*>`, 'gi'))) {
+    tags.lastIndex = m.index;
+    for (let t = tags.exec(text); t !== null; t = tags.exec(text)) {
       depth += t[0][1] === '/' ? -1 : 1;
       if (depth === 0) {
-        end = m.index + t.index + t[0].length;
+        end = t.index + t[0].length;
         break;
       }
     }
@@ -260,10 +270,16 @@ function elementSpans(text: string, tag: string, open: RegExp): Span[] {
   return spans;
 }
 
+/** `text` without `spans` (which never overlap): the pieces between them, joined once (no copy of the text per span). */
 const removeSpans = (text: string, spans: Span[]): string => {
-  let out = text;
-  for (const s of [...spans].sort((a, b) => b.start - a.start)) out = out.slice(0, s.start) + out.slice(s.end);
-  return out;
+  const pieces: string[] = [];
+  let at = 0;
+  for (const sp of [...spans].sort((a, b) => a.start - b.start)) {
+    if (sp.start > at) pieces.push(text.slice(at, sp.start));
+    at = Math.max(at, sp.end);
+  }
+  pieces.push(text.slice(at));
+  return pieces.join('');
 };
 
 /**
@@ -314,19 +330,110 @@ export function buildEmbed(html: string, optionId: string, q: EmbedQuery): strin
   });
   if (name === null) return null;
   let out = frameDocument(parts.join(''), ` data-ariadne-option="${optionId}"${q.reduce ? ' data-motion="reduce"' : ''}`);
-  if (name) out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>Demo: ${name}</title>`);
+  // A replacer function (a replacement string would expand $&, $' and $` from the catalogue's text) and the name
+  // escaped as title text (its tags are already stripped; a stray < or > or a bare & stays text).
+  const title = `<title>Demo: ${escapeTitleText(name)}</title>`;
+  if (name) out = out.replace(/<title>[\s\S]*?<\/title>/i, () => title);
   return out;
 }
 
-/** The catalogue page text, re-read only when the file changes. */
-let pageCache: { key: string; text: string } | null = null;
-function cataloguePage(dist: string): string | null {
+/**
+ * `s` (an h3's text, tags stripped) as <title> text: < and > as references, and & as &amp; unless it already starts a
+ * character reference (the h3 is markup, so its "&amp;" stays one ampersand, not "&amp;amp;").
+ */
+export const escapeTitleText = (s: string): string =>
+  s.replace(/&(?!(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});)|[<>]/gi, (c) => (c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&amp;'));
+
+// ---------- caches (the pinned public catalogue only) ----------
+//
+// The public catalogue is fixed per pinned commit, so its page is read and checked once (re-read when the file's
+// identity, size or mtime changes) and each built embed is kept in a bounded LRU: a repeat load costs a map lookup,
+// not a build on the UI server's event loop. Private embeds are never cached: they are one small page read per
+// request (the owner's checkout can change at any time) and keep their no-store semantics.
+
+interface CataloguePage {
+  key: string;
+  text: string;
+  /** The 'sha256-…' sources of the page's own inline scripts: an embed may carry these and no other. */
+  hashes: Set<string>;
+  /** Every data-option value in the page: an id outside it has no card (404 without a build). */
+  ids: Set<string>;
+}
+
+let pageCache: { stamp: string; page: CataloguePage } | null = null;
+
+/** The pinned catalogue page under `dist` (for commit `commit`), re-read only when the file changes. */
+function cataloguePage(dist: string, commit: string): CataloguePage | null {
+  let stamp = '';
+  try {
+    const st = lstatSync(/*turbopackIgnore: true*/ join(/*turbopackIgnore: true*/ dist, 'catalogue.html'));
+    stamp = `${commit}\0${dist}\0${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}`;
+  } catch {
+    return null;
+  }
+  if (pageCache?.stamp === stamp) return pageCache.page;
   const buf = readServedFile(dist, ['catalogue.html']);
   if (buf === null) return null;
-  const key = `${dist}\0${createHash('sha256').update(buf).digest('hex')}`;
-  if (pageCache?.key !== key) pageCache = { key, text: buf.toString('utf8') };
-  return pageCache.text;
+  const text = buf.toString('utf8');
+  const key = `${commit}\0${createHash('sha256').update(buf).digest('hex')}`;
+  const ids = new Set([...text.matchAll(/data-option="([a-z0-9-]{1,81})"/g)].map((m) => m[1]));
+  pageCache = { stamp, page: { key, text, hashes: new Set(inlineScriptHashes(text)), ids } };
+  return pageCache.page;
 }
+
+/** The most built embeds kept, and the most bytes they may hold together (about 21 KiB each for the real pin). */
+export const EMBED_CACHE_MAX = 512;
+export const EMBED_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+let embedMax = EMBED_CACHE_MAX;
+let embedMaxBytes = EMBED_CACHE_MAX_BYTES;
+const embedCache = new Map<string, { doc: string; hashes: string[] }>();
+let embedCacheBytes = 0;
+
+/** The built embed for one (page, option, query), from the LRU or built and kept; null when there is no card. */
+function cachedEmbed(page: CataloguePage, optionId: string, q: EmbedQuery): { doc: string; hashes: string[] } | null {
+  if (!page.ids.has(optionId)) return null;
+  const key = `${page.key}\0${optionId}\0${q.reduce ? 'reduce' : ''}\0${q.theme ?? ''}`;
+  const hit = embedCache.get(key);
+  if (hit) {
+    embedCache.delete(key);
+    embedCache.set(key, hit);
+    return hit;
+  }
+  const doc = buildEmbed(page.text, optionId, q);
+  if (doc === null) return null;
+  const hashes = inlineScriptHashes(doc);
+  // Every inline script of the embed must be one of the pinned page's own (D24: trust rests on the pin); a rewrite
+  // that produced another would be refused, not allowed by its own hash.
+  if (hashes.some((h) => !page.hashes.has(h))) throw new Error('demo host: the embed holds an inline script the pinned page does not');
+  const built = { doc, hashes };
+  const size = doc.length * 2;
+  if (size <= embedMaxBytes) {
+    embedCache.set(key, built);
+    embedCacheBytes += size;
+    for (const [k, v] of embedCache) {
+      if (embedCache.size <= embedMax && embedCacheBytes <= embedMaxBytes) break;
+      embedCache.delete(k);
+      embedCacheBytes -= v.doc.length * 2;
+    }
+  }
+  return built;
+}
+
+/** The demo host's caches: their sizes, and a reset (tests). */
+export const demoHostCaches = {
+  embeds: (): number => embedCache.size,
+  bytes: (): number => embedCacheBytes,
+  clear(): void {
+    embedCache.clear();
+    embedCacheBytes = 0;
+    pageCache = null;
+  },
+  /** Sets the bounds (tests); with no arguments, back to EMBED_CACHE_MAX and EMBED_CACHE_MAX_BYTES. */
+  bound(entries: number = EMBED_CACHE_MAX, bytes: number = EMBED_CACHE_MAX_BYTES): void {
+    embedMax = entries;
+    embedMaxBytes = bytes;
+  },
+};
 
 // ---------- the handler ----------
 
@@ -373,9 +480,9 @@ function route(pathname: string, search: URLSearchParams, repoRoot: string, home
     const rest = segs.slice(2);
     if (rest.length === 1 && rest[0] === 'LICENSE') return file(root, ['LICENSE'], true, TEXT);
     if (rest[0] === 'embed' && rest.length === 2 && ID_RE.test(rest[1])) {
-      const page = cataloguePage(dist);
-      const doc = page === null ? null : buildEmbed(page, rest[1], embedQuery(search));
-      return doc === null ? notFound() : { status: 200, body: doc, type: TYPES['.html'], hashes: inlineScriptHashes(doc) };
+      const page = cataloguePage(dist, pin.commit);
+      const built = page === null ? null : cachedEmbed(page, rest[1], embedQuery(search));
+      return built === null ? notFound() : { status: 200, body: built.doc, type: TYPES['.html'], hashes: built.hashes };
     }
     if (rest[0] === 'embed') return file(dist, segmentsOf(rest.slice(1)), true);
     if (rest.length > pin.dist.length && pin.dist.every((p, i) => rest[i] === p)) return file(dist, segmentsOf(rest.slice(pin.dist.length)), true);
@@ -390,8 +497,13 @@ function route(pathname: string, search: URLSearchParams, repoRoot: string, home
       // One demo page for every entry; the entry id names the frame and the page's own anchors pick the demo.
       const page = readServedFile(pkg, [...PRIVATE_DEMO_PAGE]);
       if (page === null) return notFound();
-      const doc = frameDocument(page.toString('utf8'), ` data-ariadne-private="${rest[1]}"${embedQuery(search).reduce ? ' data-motion="reduce"' : ''}`);
-      return { status: 200, body: doc, type: TYPES['.html'], hashes: inlineScriptHashes(doc) };
+      const text = page.toString('utf8');
+      const doc = frameDocument(text, ` data-ariadne-private="${rest[1]}"${embedQuery(search).reduce ? ' data-motion="reduce"' : ''}`);
+      const hashes = inlineScriptHashes(doc);
+      // As for the public embed: only the private page's own inline scripts are allowed.
+      const own = new Set(inlineScriptHashes(text));
+      if (hashes.some((h) => !own.has(h))) throw new Error('demo host: the private embed holds an inline script its page does not');
+      return { status: 200, body: doc, type: TYPES['.html'], hashes };
     }
     if (rest[0] === 'embed') return file(demo, segmentsOf(rest.slice(1)), false);
     if (rest[0] === 'demo' || rest[0] === 'dist') return file(join(/*turbopackIgnore: true*/ pkg, rest[0]), segmentsOf(rest.slice(1)), false);
@@ -419,7 +531,8 @@ function send(req: IncomingMessage, res: ServerResponse, a: Answer): void {
     'Content-Length': String(body.length),
   };
   if (pub) headers['Access-Control-Allow-Origin'] = '*';
-  if (a.priv) headers['Cross-Origin-Resource-Policy'] = 'same-site';
+  // same-origin: another loopback port (same site) cannot include a private file as a no-cors script or image either.
+  if (a.priv) headers['Cross-Origin-Resource-Policy'] = 'same-origin';
   if (a.allow) headers.Allow = a.allow;
   res.writeHead(a.status, headers);
   res.end(req.method === 'HEAD' ? undefined : body);

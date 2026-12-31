@@ -723,7 +723,7 @@ the pre-exec security verdict
     6000 loads (`net::ERR_INSUFFICIENT_RESOURCES`); cached, all 179 report in under a second.
   - Private (every `/private/*` answer, refusals included): `sandbox allow-scripts allow-same-origin`, so the private
     demo page runs with the demo host's own origin (never the app's, which the story allows) and loads its modules
-    same-origin; `Cross-Origin-Resource-Policy: same-site`; `no-store`; and never `Access-Control-Allow-Origin`.
+    same-origin; `Cross-Origin-Resource-Policy: same-origin` (so no other loopback port, which is the same site, can include a private file); `no-store`; and never `Access-Control-Allow-Origin`.
     With ACAO, any website could create a sandboxed (origin `null`) frame and read the private code from the
     loopback port. The page uses `privateDemoSandbox` (`src/motion/demo-origin.ts`) for private frames only and asks
     `privateDemoAvailable()` (synchronous: the checkout is found and holds `demo/index.html`) before it shows one.
