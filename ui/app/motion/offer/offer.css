@@ -52,7 +52,8 @@
 
 /* The kind's body: "Your site" (once per kind, design critique D1), the summary and the option lists. Up to 1100 px
    the figure sits at the top of the kind beside the summary (one column on phones) and the lists run full width under
-   them (.mo-kind-list is display: contents). From 1101 px the figure is a sticky aside beside the lists. */
+   them (.mo-kind-list is display: contents). From 1101 px the figure is a sticky aside beside the lists, as wide as
+   two cards still allow (up to 21rem), and its box follows the image (visual QA 2026-12-31T0757, finding 2). */
 .mo-kind-body { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: var(--space-3) var(--space-4); align-items: start; min-width: 0; }
 .mo-kind-body:not(:has(.mo-site)) { grid-template-columns: minmax(0, 1fr); }
 .mo-kind-list { display: contents; }
@@ -68,12 +69,15 @@
 .mo-pointer { margin: 0; font-size: var(--text-sm); color: var(--ink-soft); }
 
 @media (min-width: 1101px) {
-  .mo-kind-body:has(.mo-site) { grid-template-columns: minmax(0, 1fr) 13rem; }
+  .mo-kind-body:has(.mo-site) { grid-template-columns: minmax(0, 1fr) minmax(13rem, 21rem); }
   .mo-kind-body:has(.mo-site) .mo-kind-list { display: flex; flex-direction: column; gap: var(--space-3); grid-column: 1; grid-row: 1; min-width: 0; }
   .mo-kind-body:has(.mo-site) .mo-kind-list > .mo-sub { margin-top: var(--space-2); }
-  .mo-kind-body:has(.mo-site) .mo-cards { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); }
+  .mo-kind-body:has(.mo-site) .mo-cards { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
   .mo-site { grid-column: 2; grid-row: 1; position: sticky; top: 4.75rem; }
-  .mo-site-link { height: clamp(12rem, calc(100vh - 14rem), 36rem); }
+  /* The box is the image at its own aspect ratio (the aside's width, or less for a tall page held to the screen's
+     height), so no empty band shows. The aside has its own column, so nothing else moves when the image lands. */
+  .mo-site-link { width: fit-content; max-width: 100%; height: auto; }
+  .mo-site-img { width: auto; max-width: 100%; height: auto; max-height: calc(100vh - 14rem); }
 }
 
 .mo-summary {
@@ -108,8 +112,9 @@
 /* Only under reduced motion, the one mode where the chip lands. */
 .mo-figcap[data-reserve] { min-block-size: 1.375rem; }
 .mo-case { text-transform: none; letter-spacing: 0; }
-/* The demo slot: a fixed 312 px at full card width, never scaled. With Play: a 256 px stage and a 56 px Play row;
-   without it the stage fills the slot (the demo host's frame.css), so no empty band shows under it. */
+/* The demo slot: a fixed 312 px at full card width, never scaled. The frame fills it inside its 1 px border (310 px),
+   and the demo host's frame.css lays the embed out to exactly that height, so nothing is cut and nothing scrolls:
+   with Play a 254 px stage and a 56 px Play row; without it the stage fills the frame, so no empty band shows. */
 .mo-demo { position: relative; height: 19.5rem; border: 1px solid var(--field-border); background: var(--paper); overflow: hidden; }
 .mo-frame { position: absolute; inset: 0; z-index: var(--z-raised); display: block; width: 100%; height: 100%; border: 0; background: transparent; }
 .mo-demo-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: var(--space-4); text-align: center; color: var(--steel-text); font-size: var(--text-sm); }
@@ -205,6 +210,8 @@
   .mo-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .mo-aside { position: static; max-height: none; overflow: visible; }
   .mo-toggle { order: -1; }
+  /* Under the Kinds summary, the first group keeps the same gap as the others (visual QA finding 10). */
+  .mo-jump-group:first-child { margin-top: var(--space-3); }
   .mo-kind-body { grid-template-columns: minmax(0, 1fr); }
   .mo-cards { grid-template-columns: minmax(0, 1fr); }
   .mo-controls { flex-direction: column; align-items: stretch; }

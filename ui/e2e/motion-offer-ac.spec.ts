@@ -233,6 +233,15 @@ async function shotChecks(page: Page): Promise<void> {
     await expect(img).toHaveAttribute("loading", "lazy");
     await expect(img).toHaveAttribute("alt", /^Your site's whole page \/, where button “Open” was seen$/);
     expect(await img.evaluate((el) => getComputedStyle(el).objectFit)).toBe("contain");
+    // From 1101 px the box follows the image at its own aspect ratio: only the 1 px border lies between them, so no
+    // empty band shows (visual QA 2026-12-31T0757, finding 2).
+    if ((page.viewportSize()?.width ?? 0) >= 1101) {
+      await link.scrollIntoViewIfNeeded();
+      await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+      const [box, pic] = await Promise.all([link.boundingBox(), img.boundingBox()]);
+      expect(Math.abs((box?.height ?? 0) - (pic?.height ?? 0)), `${k}: no empty band`).toBeLessThanOrEqual(2);
+      expect(Math.abs((box?.width ?? 0) - (pic?.width ?? 0)), `${k}: no empty band`).toBeLessThanOrEqual(2);
+    }
     // No .thumb here: the figure has no motion.
     await expect(shot.locator(".thumb")).toHaveCount(0);
     await expect(shot.locator("a[data-site-state]")).toHaveAttribute("href", `/snapshots/${MO_MAIN}/states/${MO_STATE}`);
@@ -709,12 +718,18 @@ test.describe("on a 1440 px desktop", () => {
       await expect(card(page, id).locator("[data-demo-status]"), id).toHaveAttribute("data-demo-status", "ready", { timeout: 20_000 });
       const demo = page.frames().find((f) => f.url().includes(`/embed/${id}`));
       expect(demo, `${id}'s frame`).toBeTruthy();
-      const [stage, height, play] = await demo!.evaluate(() => [
+      const [stage, height, play, scroll, controls] = await demo!.evaluate(() => [
         document.querySelector(".cat-stage")?.getBoundingClientRect().height ?? 0,
         window.innerHeight,
         document.querySelector(".cat-controls :not([hidden])") !== null,
+        document.documentElement.scrollHeight,
+        document.querySelector(".cat-controls")?.getBoundingClientRect().bottom ?? 0,
       ] as const);
       if (!play) expect(Math.abs(stage - height), `${id}: the stage fills the frame`).toBeLessThanOrEqual(1);
+      // Visual QA 2026-12-31T0757 finding 1: the embed is exactly the frame's height, so the Play row is never cut and
+      // the frame never scrolls.
+      expect(scroll, `${id}: nothing scrolls inside the frame`).toBeLessThanOrEqual(height);
+      if (play) expect(controls, `${id}: the Play row ends inside the frame`).toBeLessThanOrEqual(height);
     }
   });
 });
