@@ -1,0 +1,11 @@
+step_id: optimize
+status: completed
+timestamp: "2026-12-31T01:46:18Z"
+artifacts:
+  - src/motion/offer.ts
+  - src/motion/picks.ts
+  - src/motion/cli.ts
+  - test/motion-offer.test.ts
+  - docs/motion-offer.md
+  - docs/reference.md
+  - .pHive/epics/motion-grading/specs/motion-options-offer.feature
