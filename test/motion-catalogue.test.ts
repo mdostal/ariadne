@@ -12,7 +12,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -436,9 +436,28 @@ test('motion-catalogue-pin: the script refuses a repo that is not https:// or fi
     for (const path of ['/etc/passwd', '../LICENSE', 'motion-kit/../../x', '..', 'motion-kit//budget.json', 'motion-kit/budget.json/', 'motion-kit/*.json', '!x', 'a b', '']) {
       refused({ [key]: path }, new RegExp(`configs/motion-catalogue\\.json: ${key} must be a relative path in the repo`));
     }
+    for (const path of ['.git/config', 'motion-kit/.git/budget.json', 'motion-kit/.GIT/x', 'motion-kit/.git']) {
+      refused({ [key]: path }, new RegExp(`configs/motion-catalogue\\.json: ${key} must not have a \\.git part`));
+    }
   }
-  // git may use only those two transports, whatever the user's git config allows.
-  assert.match(readFileSync(SCRIPT, 'utf8'), /^export GIT_ALLOW_PROTOCOL=https:file$/m);
+  // ARIADNE_HOME must be absolute: unset or relative is refused (exit 2) before anything is created, --print included.
+  for (const home of [undefined, '', 'relative/home', './home']) {
+    for (const args of [[], ['--print']]) {
+      const cwd = tmp();
+      const env: Record<string, string | undefined> = { ...process.env, ARIADNE_HOME: home };
+      if (home === undefined) delete env.ARIADNE_HOME;
+      const r = spawnSync('bash', [SCRIPT, ...args], { cwd, env, encoding: 'utf8' });
+      assert.equal(r.status, 2, `${home} ${args}`);
+      assert.match(r.stderr, /ARIADNE_HOME must be set to an absolute path/);
+      assert.deepEqual(readdirSync(cwd), [], 'nothing is created');
+    }
+  }
+  // git may use only those two transports, whatever the user's git config allows, and never asks for credentials.
+  const text = readFileSync(SCRIPT, 'utf8');
+  assert.match(text, /^export GIT_ALLOW_PROTOCOL=https:file$/m);
+  assert.match(text, /^export GIT_TERMINAL_PROMPT=0$/m);
+  assert.match(text, /^nogit_creds=\(-c credential\.helper=\)$/m);
+  assert.equal(text.match(/git (-C "\$work" )?"\$\{nogit_creds\[@\]\}" (fetch|ls-remote)/g)?.length, 2, 'fetch and ls-remote run without a credential helper');
 });
 
 // Without the network: the remote is a bare clone of this host's fetched copy, with the tag made here.
@@ -464,11 +483,16 @@ test('motion-catalogue-pin: the script fetches the pinned commit once, checks th
   assert.equal(r1.status, 0, r1.stderr);
   assert.ok(r1.stdout.includes(`fetched at ${COMMIT}`) && r1.stdout.endsWith(`${dir}\n`), r1.stdout);
   for (const f of [pin.catalogue, pin.budget, 'LICENSE']) assert.ok(existsSync(join(dir, f)), f);
-  // Only those three files are checked out: the sparse patterns are the pin's own paths, plus LICENSE.
+  // Checked out: the catalogue's folder (the built catalogue and its demos, for the offer), the budget file and
+  // LICENSE; nothing else of the repo.
+  const distDir = dirname(pin.catalogue);
+  const inTree = (p: string) => git('-C', dir, 'ls-tree', '-r', '--name-only', 'HEAD', '--', p).split('\n').filter(Boolean).sort();
+  const onDisk = (p: string): string[] => readdirSync(join(dir, p), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? onDisk(join(p, e.name)) : [join(p, e.name)])).sort();
   assert.deepEqual(readdirSync(dir).sort(), ['.git', 'LICENSE', 'motion-kit']);
   assert.deepEqual(readdirSync(join(dir, 'motion-kit')).sort(), ['budget.json', 'catalogue']);
   assert.deepEqual(readdirSync(join(dir, 'motion-kit', 'catalogue')), ['dist']);
-  assert.deepEqual(readdirSync(join(dir, 'motion-kit', 'catalogue', 'dist')), ['catalogue.json']);
+  assert.deepEqual(onDisk(distDir), inTree(distDir));
+  assert.ok(inTree(distDir).includes(pin.catalogue) && inTree(distDir).length > 1, 'the demos come with the catalogue');
   assert.equal(spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), COMMIT);
   assert.deepEqual(readdirSync(dirname(dir)), [COMMIT], 'no .fetch-* folder is left');
   // Second run: re-checks HEAD and the tag, and does not fetch again.
@@ -477,6 +501,53 @@ test('motion-catalogue-pin: the script fetches the pinned commit once, checks th
   assert.equal(r2.status, 0, r2.stderr);
   assert.ok(r2.stdout.includes('(not fetched again)'), r2.stdout);
   assert.equal(statSync(join(dir, '.git', 'FETCH_HEAD')).mtimeMs, fetchedAt);
+  // A folder from the earlier layout (only the two pinned files and LICENSE), or one changed since, is checked out
+  // again from its own objects on the next run, without the network (the tag check fails over to a warning here
+  // only if the remote does not answer; this remote answers).
+  const repaired = (why: string, spoil: () => void) => {
+    spoil();
+    const r = runScript(home, [], script);
+    assert.equal(r.status, 0, `${why}: ${r.stderr}`);
+    assert.ok(r.stdout.includes('checked out again'), `${why}: ${r.stdout}`);
+    assert.deepEqual(onDisk(distDir), inTree(distDir), why);
+    for (const f of [pin.catalogue, pin.budget, 'LICENSE']) {
+      assert.ok(!lstatSync(join(dir, f)).isSymbolicLink(), `${why}: ${f}`);
+      assert.equal(git('-C', dir, 'hash-object', join(dir, f)), git('-C', dir, 'rev-parse', `HEAD:${f}`), `${why}: ${f}`);
+    }
+    assert.equal(git('-C', dir, 'status', '--porcelain', '--untracked-files=all', '--ignored'), '', why);
+    assert.equal(statSync(join(dir, '.git', 'FETCH_HEAD')).mtimeMs, fetchedAt, `${why}: not fetched again`);
+  };
+  repaired('earlier layout', () => git('-C', dir, 'sparse-checkout', 'set', '--no-cone', `/${pin.catalogue}`, `/${pin.budget}`, '/LICENSE'));
+  repaired('a pinned file replaced by a symlink', () => {
+    rmSync(join(dir, pin.budget));
+    symlinkSync('../LICENSE', join(dir, pin.budget));
+  });
+  repaired('a pinned file edited, its time kept', () => {
+    const f = join(dir, pin.catalogue);
+    const { atime, mtime } = statSync(f);
+    const bytes = readFileSync(f);
+    const at = bytes.indexOf('"kind"');
+    bytes[at + 1] = 'K'.charCodeAt(0); // the same size, one byte changed
+    writeFileSync(f, bytes);
+    utimesSync(f, atime, mtime);
+  });
+  repaired('a file added', () => writeFileSync(join(dir, distDir, 'extra.js'), 'x'));
+  // A commit whose pinned file is a symlink (git ls-tree: 120000, not 100644 blob) is refused, and nothing is left.
+  const index = join(work, 'index');
+  const gi = (...a: string[]) => {
+    const r = spawnSync('git', ['-C', remote, ...a], { env: { ...process.env, GIT_INDEX_FILE: index }, encoding: 'utf8', input: '../LICENSE' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  gi('read-tree', COMMIT);
+  gi('update-index', '--cacheinfo', `120000,${gi('hash-object', '-w', '--stdin')},${pin.budget}`);
+  const linked = git('-C', remote, 'commit-tree', gi('write-tree'), '-p', COMMIT, '-m', 'budget.json is a symlink');
+  git('-C', remote, 'update-ref', 'refs/heads/linked', linked);
+  const linkHome = tmp();
+  const r6 = runScript(linkHome, [], besidePin({ ...pin, repo: `file://${remote}`, commit: linked }));
+  assert.equal(r6.status, 1, r6.stderr);
+  assert.ok(r6.stderr.includes(`${pin.budget} is not a regular file (git ls-tree: "120000 blob`), r6.stderr);
+  assert.deepEqual(readdirSync(join(linkHome, 'deps', 'motion-catalogue')), [], 'nothing is left');
   // Two runs at once: a git on PATH puts another run's folder in place while this run fetches, so the folder
   // appears after the script's first check. At the pin it is accepted; on another commit it is refused. Either
   // way this run's .fetch-* folder is removed, and never moved inside the other one.
@@ -515,7 +586,8 @@ test('motion-catalogue-pin: the script fetches the pinned commit once, checks th
   const missing = 'f'.repeat(40);
   const home2 = tmp();
   const r5 = runScript(home2, [], besidePin({ ...pin, repo: `file://${remote}`, commit: missing }));
-  assert.notEqual(r5.status, 0);
+  assert.equal(r5.status, 1);
+  assert.ok(r5.stderr.includes(`could not fetch ${missing} from file://${remote} (offline, or the remote does not have that commit); nothing was written`), r5.stderr);
   assert.deepEqual(readdirSync(join(home2, 'deps', 'motion-catalogue')), [], 'no folder, finished or not');
 });
 
