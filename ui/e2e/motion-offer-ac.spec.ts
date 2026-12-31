@@ -40,6 +40,9 @@ const BAD_OFFERS = {
 const EDGE_OFFERS = {
   empty: `${MO_TARGET}-emptykind-desktop-20261231T000000Z`,
   badState: `${MO_TARGET}-badstate-desktop-20261231T000000Z`,
+  measured: `${MO_TARGET}-measured-desktop-20261231T000000Z`,
+  skipped: `${MO_TARGET}-skipped-desktop-20261231T000000Z`,
+  unpinned: `${MO_TARGET}-unpinned-desktop-20261231T000000Z`,
 } as const;
 
 const picksCalls = () => stubCalls().filter((c) => c.argv[0] === "motion" && c.argv[1] === "picks");
@@ -319,7 +322,9 @@ test("AC1 @security: a refused offer file shows the refusal and no paths, and th
 });
 
 interface OfferJson {
-  kinds: { kind: string; options: unknown[]; private: unknown[]; samples: { state: string }[] }[];
+  measured: boolean;
+  private: { status: string; reason: string | null; pinned: boolean | null; note: string | null };
+  kinds: { kind: string; options: unknown[]; private: { name: string | null }[]; samples: { state: string }[] }[];
 }
 
 /** Writes snapshot `id` as a copy of MO_MAIN (graph and offer, ids renamed), with `edit` applied to its offer. */
@@ -369,6 +374,40 @@ test("AC1 @edge @security: a sample state that is not a state id builds no scree
   await page.waitForLoadState("networkidle");
   for (const u of shots) expect(u, "no request for the bad state").toMatch(new RegExp(`/api/screenshot/${EDGE_OFFERS.badState}/${MO_STATE}$`));
   expect(shots.some((u) => /etc|%2E|\.\./i.test(u))).toBe(false);
+});
+
+test("AC1: the fact tiles read a measured offer, a skipped private merge and an unpinned one; a nameless private entry shows its id", async ({ page }) => {
+  // measured is true and motion.json (Q5, the minimal valid file of test/motion-offer.test.ts) gives 2 of 2 states, 0 probes.
+  snapshotFromMain(EDGE_OFFERS.measured, (o) => {
+    o.measured = true;
+  });
+  const motion = {
+    schema: 1, kind: "ariadne-quality-motion", run: EDGE_OFFERS.measured, crawler: "0.3.1", rules_version: "0.1.0",
+    stats: {
+      started_at: "2026-12-22T12:00:00.000Z", updated_at: "2026-12-22T12:01:30.000Z", complete: true, sessions: 1,
+      states_total: 2, states_measured: 2, probes: 0, frames: 0, settle_ms: 0, settle_capped: 0, blocked_requests: 0,
+      limits: { max_states: 200, max_probes_per_state: 12, settle_cap_ms: 3000 },
+    },
+    probes: [], findings: [], not_reachable: [], not_measurable: [],
+  };
+  fs.writeFileSync(path.join(E2E_RUNS, EDGE_OFFERS.measured, "motion.json"), JSON.stringify(motion), { mode: 0o600 });
+  await open(page, EDGE_OFFERS.measured);
+  await expect(fact(page, "Motion measured")).toHaveText("Yes: 2 of 2 states, 0 probes");
+
+  snapshotFromMain(EDGE_OFFERS.skipped, (o) => {
+    o.private = { status: "skipped", reason: "no checkout on this machine", pinned: null, note: null };
+    for (const k of o.kinds) k.private = [];
+  });
+  await open(page, EDGE_OFFERS.skipped);
+  await expect(fact(page, "Private entries")).toHaveText("Skipped: no checkout on this machine");
+
+  snapshotFromMain(EDGE_OFFERS.unpinned, (o) => {
+    o.private.pinned = false;
+    o.kinds.find((k) => k.kind === "rows-lists")!.private[0].name = null;
+  });
+  await open(page, EDGE_OFFERS.unpinned);
+  await expect(fact(page, "Private entries")).toHaveText("Merged: 1 named, 1 spotted here · checkout not pinned");
+  await expect(page.locator(`li[data-private="${MO_PRIVATE_ID}"] .card-title`)).toHaveText(MO_PRIVATE_ID);
 });
 
 test("AC1: saved picks that cannot be read say so, and ratings and picks still change", async ({ page }) => {
