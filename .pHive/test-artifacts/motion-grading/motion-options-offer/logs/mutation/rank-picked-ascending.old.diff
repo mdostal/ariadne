@@ -1,0 +1,11 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/offer.ts	2026-12-30 19:03:48.428190088 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/rank-picked-ascending.old/repo/src/motion/offer.ts	2026-12-30 19:22:45.997921162 -0600
+@@ -181,7 +181,7 @@
+   });
+   ranked.sort((a, b) =>
+     (a.hd ?? Infinity) - (b.hd ?? Infinity)
+-    || b.picked - a.picked
++    || a.picked - b.picked
+     || (a.mean === null ? (b.mean === null ? 0 : 1) : b.mean === null ? -1 : b.mean - a.mean)
+     || LIVELINESS_ORDER[a.o.liveliness] - LIVELINESS_ORDER[b.o.liveliness]
+     || a.idx - b.idx);

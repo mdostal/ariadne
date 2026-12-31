@@ -1,0 +1,11 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/house-defaults.ts	2026-12-30 19:00:58.090219470 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/house-defaults-file-order-lost.old/repo/src/motion/house-defaults.ts	2026-12-30 19:24:44.392466252 -0600
+@@ -60,7 +60,7 @@
+   for (const [kind, ids] of Object.entries(raw.defaults as Record<string, unknown>)) {
+     if (!kinds.includes(kind)) fail(`defaults: unknown kind id ${JSON.stringify(kind)} (the kinds are ${kinds.join(', ')})`);
+     if (!Array.isArray(ids) || !ids.every((x) => typeof x === 'string' && x.trim() !== '')) fail(`defaults.${kind} must be a list of option ids`);
+-    defaults[kind] = [...new Set(ids as string[])];
++    defaults[kind] = [...new Set(ids as string[])].sort();
+   }
+   return { defaults };
+ }

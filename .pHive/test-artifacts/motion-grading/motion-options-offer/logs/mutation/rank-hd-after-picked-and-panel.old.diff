@@ -1,0 +1,14 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/offer.ts	2026-12-30 19:03:48.428190088 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/rank-hd-after-picked-and-panel.old/repo/src/motion/offer.ts	2026-12-30 19:22:08.367435418 -0600
+@@ -180,9 +180,9 @@
+     return { o, idx, hd: hd < 0 ? null : hd, picked: picks.length, mean: means.length ? round2(means.reduce((a, b) => a + b, 0) / means.length) : null, picks };
+   });
+   ranked.sort((a, b) =>
+-    (a.hd ?? Infinity) - (b.hd ?? Infinity)
+-    || b.picked - a.picked
++    b.picked - a.picked
+     || (a.mean === null ? (b.mean === null ? 0 : 1) : b.mean === null ? -1 : b.mean - a.mean)
++    || (a.hd ?? Infinity) - (b.hd ?? Infinity)
+     || LIVELINESS_ORDER[a.o.liveliness] - LIVELINESS_ORDER[b.o.liveliness]
+     || a.idx - b.idx);
+   return ranked.map(({ o, hd, picked, mean, picks }) => offerOption(o, hd, picked, mean, picks.map((h) => ({ site: h.site, date: h.date, pickedBy: h.pickedBy! }))));

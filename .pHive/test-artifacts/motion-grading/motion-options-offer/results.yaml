@@ -1,0 +1,204 @@
+# Test swarm results: story motion-options-offer (epic motion-grading). Local path; Multica binding down,
+# tracker/dispatch steps skipped; no devices (Node/TypeScript library). Story/epic status NOT written.
+story: motion-options-offer
+epic: motion-grading
+date: 2026-12-30
+branch: motion-options-offer
+head: 3c0dbcf   # after the swarm's test commit (implementation head was c5d4286)
+framework: node:test + tsx (node --import tsx --test), assertions node:assert/strict; Playwright Chromium for the AC1 in-test lab crawl
+commands:
+  story_file: scripts/env.sh node --import tsx --test --test-concurrency=1 test/motion-offer.test.ts
+  related: scripts/env.sh node --import tsx --test --test-concurrency=1 test/judge.test.ts test/judge-cta.test.ts test/motion-catalogue.test.ts test/cli-help.test.ts test/motion-contract.test.ts
+  typecheck: scripts/env.sh npm run typecheck
+  lint: scripts/env.sh npm run lint   # no "lint" script in package.json (pre-existing); no "build" script either
+  metric: scripts/env.sh node --import tsx logs/metric/metric.mts   # the AC1 lab crawl again, printing the metric's parts
+  full_suite: pending — orchestrator's background run (scratch logs/full-suite.txt); not run here
+totals:
+  story_file: { tests: 116, pass: 116, fail: 0, skipped: 0, duration_ms: 86441 }   # 112 committed + 4 added in 3c0dbcf
+  related: { tests: 138, pass: 137, fail: 0, skipped: 1, duration_ms: 58526 }   # the skip: judge.test.ts "real package at the pin" (ARIADNE_DOSTAL_TOOLS_DIR not set; gated by design)
+  typecheck: pass
+  lint: not-applicable (no script)
+  full_suite: pending — orchestrator's background run
+  metric:
+    name: motion.offer.detected_kinds_with_full_set
+    value: 1.0
+    numerator: 6    # solid-buttons, outline-buttons, text-links, tabs-navigation, rows-lists, page-changes: 10 options each
+    of: 6           # kinds detected from stored data on the local /v2/motion fixture lab (crawled in the test)
+    target: 1.0
+    status: met
+    note: no stored /v2/motion snapshot exists (orchestrator decision O4); dialogs-menus and form-feedback are not-seen on the lab; 13 kinds are ask-the-person
+logs:
+  story_file: .pHive/test-artifacts/motion-grading/motion-options-offer/logs/motion-offer-test.txt
+  related: .pHive/test-artifacts/motion-grading/motion-options-offer/logs/related-tests.txt
+  typecheck: .pHive/test-artifacts/motion-grading/motion-options-offer/logs/typecheck.txt
+  lint: .pHive/test-artifacts/motion-grading/motion-options-offer/logs/lint.txt
+  metric: .pHive/test-artifacts/motion-grading/motion-options-offer/logs/metric/metric.txt
+  mutation: .pHive/test-artifacts/motion-grading/motion-options-offer/logs/mutation/summary.txt
+
+acceptance_criteria:
+  - id: AC-1
+    text: "Given the /v2/motion lab snapshot, when offer runs with no flags, then every kind detected from stored data has ten options and kinds it cannot detect are listed as 'ask the person'"
+    tests:
+      - "AC1 (metric): every kind detected on the lab has ten options; kinds it cannot detect are \"ask the person\""
+      - "AC1 Each kind is detected from the stored field it names (14 cases)"
+      - "AC1 A near miss is not a detection (6 cases)"
+      - "AC1 tools-judge.json adds only catalogue kinds, and only when motion was checked"
+      - "AC1 Every kind has exactly one status; only detected kinds have options; loading-progress is ask-the-person"
+      - "AC1 contrast: 3 tests (no contrast.json, fill decides, every button filled)"
+    command: story_file
+    mutation: [kinds-adds-instead-of-replaces]
+    status: pass
+  - id: AC-2
+    text: "Given --kinds cards --per-kind 5, when offer runs, then cards are offered with five options even though they cannot be detected"
+    tests:
+      - "AC2 --kinds cards --per-kind 5 offers cards with five options though they cannot be detected"
+      - "AC2 --kinds can name a detected, a not-seen and an ask-the-person kind together"
+      - "AC2 An unknown kind id is a usage error (exit 2, names it and the known ids, nothing written)"
+      - "AC2 --per-kind must be an integer from 1 to 50 (7 values) and -1 as a separate argument"
+      - "AC2 A kind with fewer options than asked lists all it has"
+    command: story_file
+    mutation: [kinds-adds-instead-of-replaces]
+    status: pass
+  - id: AC-3
+    text: "Given a house-defaults.yaml naming an option, when offer runs, then that option is first in its kind; with no file, ordering uses history then panel then liveliness"
+    tests:
+      - "AC3 The user's own house default is first in its kind and the only preselected option"
+      - "AC3 Several house defaults keep the file's order ahead of everything else"
+      - "AC3 A house default outranks picks elsewhere, panel means and liveliness (pure, and through the offer) (NEW, 3c0dbcf)"
+      - "AC3 With no house-defaults file, history then panel then liveliness decide (c, d, e, b, a, f)"
+      - "AC3 Liveliness orders calm, lively, playful when picks and panel means tie (NEW, 3c0dbcf)"
+      - "AC3 Every picked entry counts as a pick elsewhere (three, one on this same target)"
+      - "AC3 The ranking is the same every time (two runs, byte-equal files)"
+      - "AC3 house-defaults: absent / not held (warned and skipped) / 4 malformed cases"
+    command: story_file
+    mutation: [rank-hd-after-picked-and-panel, rank-liveliness-lively-playful-swapped, rank-panel-none-first, rank-picked-ascending, house-defaults-file-order-lost]
+    status: pass
+    note: before 3c0dbcf the house-default tests used rows-lists, whose vendored options have no picks and no panel means, so house defaults ranked after picks and panel passed (probe rank-hd-after-picked-and-panel.old survived)
+  - id: AC-4
+    text: "Given tools-judge.json with three hold-to-confirm candidates and the private checkout, when offer runs, then the matching kind lists hold-to-confirm with 'spotted here: 3' outside the ten"
+    tests:
+      - "AC4 Private entries are listed with \"spotted here\" outside the ten"
+      - "AC4 Private entries stay outside a smaller N too (--per-kind 5)"
+      - "AC4 \"spotted here\" counts the screens[].options[] entries for that transition only (not screens, other options or ranked) (NEW, 3c0dbcf)"
+      - "AC4 A private entry is listed only under a kind that is offered"
+      - "AC4 No usable tools-judge.json means spotted 0 with a note (absent, refused, motion not checked)"
+      - "AC4 A private entry's name comes from the checkout, then tools-judge.json, then the id (3 cases)"
+      - "AC4 The real loadMotion gives names from the package catalogue (additive; kinds unchanged)"
+      - "AC4 Private entries carry ids, kinds, names and counts, never code; an unpinned checkout warns"
+    command: story_file
+    mutation: [private-counted-toward-n, private-listed-under-unoffered-kind, spotted-counts-every-option, spotted-adds-ranked, spotted-counts-screens]
+    status: pass
+    note: spotted-counts-screens survives both versions; it is equivalent on producer-valid data (one entry per transition per screen), see gap G1
+  - id: AC-5
+    text: "Given no private checkout, when offer runs, then it completes with public options only and says why"
+    tests:
+      - "AC5 Without the private checkout the offer completes with public options only and says why"
+      - "AC5 A checkout that fails to load is a note, not a failure"
+    command: story_file
+    status: pass
+  - id: AC-6
+    text: "Given a Q7 file of another kind or schema, when read, then it is refused"
+    tests:
+      - "AC6 Q7 A file of another kind or schema is refused (UnsupportedMotionPicksError, message starts with the file name)"
+      - "Q7 A file that breaks a rule is refused (23 cases)"
+      - "Q7 A public pick whose trips are not its option's budget label is refused (NEW, 3c0dbcf)"
+    command: story_file
+    mutation: [q7-kind-not-checked, q7-schema-not-checked, q7-public-outsideBudget-not-checked, q7-private-outsideBudget-not-checked, q7-trips-label-not-checked]
+    status: pass
+  - id: AC-7
+    text: "Given offer runs, then it makes no network call"
+    tests:
+      - "AC7 The offer makes no network call and starts no browser (run folder and set)"
+      - "AC7 A catalogue that was never fetched is a refusal that names the fetch command"
+      - "AC7 A malformed catalogue or pin is a refusal (exit 1, the reader's message, nothing written)"
+    command: story_file
+    mutation: [network-fetch-in-offer, network-https-get-in-offer]
+    status: pass
+
+scenarios:   # 48 in .pHive/epics/motion-grading/specs/motion-options-offer.feature; every test name below is in test/motion-offer.test.ts
+  - { n: 1, name: "Every kind detected on the lab has ten options; kinds it cannot detect are \"ask the person\"", test: "AC1 (metric): ...", status: pass, metric: "6/6 = 1.0" }
+  - { n: 2, name: "Each kind is detected from the stored field it names (12 examples)", test: "AC1 Each kind is detected from the stored field it names: * (14 tests; menuitem split into 3 roles)", status: pass }
+  - { n: 3, name: "A near miss is not a detection (5 examples)", test: "AC1 A near miss is not a detection: * (6 tests; hidden and ignored split)", status: pass }
+  - { n: 4, name: "tools-judge.json adds only catalogue kinds, and only when motion was checked", test: "AC1 tools-judge.json adds only catalogue kinds, and only when motion was checked", status: pass }
+  - { n: 5, name: "Every kind has exactly one status", test: "AC1 Every kind has exactly one status; only detected kinds have options; loading-progress is ask-the-person", status: pass }
+  - { n: 6, name: "A detected kind keeps a few scrubbed sample controls", test: "AC1 A detected kind keeps a few scrubbed sample controls; secret-shaped text makes the write refuse", status: pass }
+  - { n: 7, name: "Without contrast.json both button kinds are offered", test: "AC1 contrast: Without contrast.json both button kinds are offered, ...", status: pass }
+  - { n: 8, name: "With contrast.json the fill decides solid or outline", test: "AC1 contrast: With contrast.json the fill decides solid or outline", status: pass }
+  - { n: 9, name: "Every button filled means no outline buttons", test: "AC1 contrast: Every button filled means no outline buttons", status: pass }
+  - { n: 10, name: "--kinds cards --per-kind 5 offers cards with five options though they cannot be detected", test: "AC2 --kinds cards --per-kind 5 ...", status: pass, mutation: kinds-adds-instead-of-replaces }
+  - { n: 11, name: "--kinds can name a detected, a not-seen and an ask-the-person kind together", test: "AC2 --kinds can name a detected, a not-seen and an ask-the-person kind together", status: pass }
+  - { n: 12, name: "An unknown kind id is a usage error", test: "AC2 An unknown kind id is a usage error (exit 2, ...)", status: pass }
+  - { n: 13, name: "--per-kind must be an integer from 1 to 50 (7 examples)", test: "AC2 --per-kind must be an integer from 1 to 50: * (7) + AC2 --per-kind -1 as a separate argument is a usage error too", status: pass }
+  - { n: 14, name: "A kind with fewer options than asked lists all it has", test: "AC2 A kind with fewer options than asked lists all it has", status: pass }
+  - { n: 15, name: "The user's own house default is first in its kind", test: ["AC3 The user's own house default is first in its kind and the only preselected option", "AC3 A house default outranks picks elsewhere, panel means and liveliness (NEW)"], status: pass, mutation: rank-hd-after-picked-and-panel }
+  - { n: 16, name: "Several house defaults keep the file's order ahead of everything else", test: ["AC3 Several house defaults keep the file's order ahead of everything else", "AC3 A house default outranks picks elsewhere, ... (NEW: ['f','a'] ahead of picked c and d)"], status: pass, mutation: house-defaults-file-order-lost }
+  - { n: 17, name: "With no house-defaults file, history then panel then liveliness decide", test: ["AC3 With no house-defaults file, history then panel then liveliness decide (c, d, e, b, a, f)", "AC3 Liveliness orders calm, lively, playful when picks and panel means tie (NEW)"], status: pass, mutation: [rank-panel-none-first, rank-picked-ascending, rank-liveliness-lively-playful-swapped] }
+  - { n: 18, name: "Every picked entry counts as a pick elsewhere", test: "AC3 Every picked entry counts as a pick elsewhere (three, one on this same target)", status: pass }
+  - { n: 19, name: "The ranking is the same every time", test: "AC3 The ranking is the same every time (two runs, byte-equal files)", status: pass }
+  - { n: 20, name: "An absent house-defaults file reads as none", test: "AC3 house-defaults: An absent house-defaults file reads as none", status: pass }
+  - { n: 21, name: "A house default the catalogue does not hold is warned and skipped", test: "AC3 house-defaults: A house default the catalogue does not hold is warned and skipped", status: pass }
+  - { n: 22, name: "A malformed house-defaults file is refused (4 examples)", test: "AC3 house-defaults: A malformed house-defaults file is refused: * (4)", status: pass }
+  - { n: 23, name: "Private entries are listed with \"spotted here\" outside the ten", test: ["AC4 Private entries are listed with \"spotted here\" outside the ten", "AC4 \"spotted here\" counts the screens[].options[] entries for that transition only (NEW)"], status: pass, mutation: [private-counted-toward-n, spotted-counts-every-option, spotted-adds-ranked] }
+  - { n: 24, name: "Private entries stay outside a smaller N too", test: "AC4 Private entries stay outside a smaller N too (--per-kind 5)", status: pass }
+  - { n: 25, name: "A private entry is listed only under a kind that is offered", test: "AC4 A private entry is listed only under a kind that is offered (...)", status: pass, mutation: private-listed-under-unoffered-kind }
+  - { n: 26, name: "No usable tools-judge.json means spotted 0 with a note", test: "AC4 No usable tools-judge.json means spotted 0 with a note: * (3)", status: pass }
+  - { n: 27, name: "A private entry's name comes from the checkout, then tools-judge.json, then the id (3 examples)", test: "AC4 A private entry's name comes from ...: * (3) + AC4 The real loadMotion gives names from the package catalogue", status: pass }
+  - { n: 28, name: "Private entries carry ids, kinds, names and counts, never code", test: "AC4 Private entries carry ids, kinds, names and counts, never code; an unpinned checkout warns", status: pass }
+  - { n: 29, name: "Without the private checkout the offer completes with public options only and says why", test: "AC5 Without the private checkout ...", status: pass }
+  - { n: 30, name: "A checkout that fails to load is a note, not a failure", test: "AC5 A checkout that fails to load is a note, not a failure", status: pass }
+  - { n: 31, name: "A Q7 file of another kind or schema is refused", test: "AC6 Q7 A file of another kind or schema is refused (...)", status: pass, mutation: [q7-kind-not-checked, q7-schema-not-checked] }
+  - { n: 32, name: "A valid Q7 file is accepted and round-trips", test: "Q7 A valid file is accepted and round-trips (0600, atomic, ...)", status: pass, mutation: q7-written-without-0600 }
+  - { n: 33, name: "An absent Q7 file reads as none", test: "Q7 An absent file reads as none", status: pass }
+  - { n: 34, name: "A Q7 file that breaks a rule is refused (18 examples)", test: ["Q7 A file that breaks a rule is refused: * (23)", "Q7 a null note is allowed", "Q7 A public pick whose trips are not its option's budget label is refused (NEW)"], status: pass, mutation: [q7-public-outsideBudget-not-checked, q7-private-outsideBudget-not-checked, q7-trips-label-not-checked] }
+  - { n: 35, name: "An out-of-budget pick is marked, not a preference", test: "Q7 An out-of-budget pick is marked, not a preference", status: pass }
+  - { n: 36, name: "The offer makes no network call", test: "AC7 The offer makes no network call and starts no browser (run folder and set)", status: pass, mutation: [network-fetch-in-offer, network-https-get-in-offer] }
+  - { n: 37, name: "A catalogue that was never fetched is a refusal that names the fetch command", test: "AC7 A catalogue that was never fetched ...", status: pass }
+  - { n: 38, name: "A malformed catalogue or pin is a refusal", test: "AC7 A malformed catalogue or pin is a refusal (...)", status: pass }
+  - { n: 39, name: "motion-offer.json has its own kind and schema and is written safely", test: ["Q8 motion-offer.json has its own kind and schema and is written safely", "Q8 the whole catalogue can be offered (every kind, 50 per kind) without tripping the secret check"], status: pass, mutation: q8-written-without-0600 }
+  - { n: 40, name: "The Q8 reader refuses another kind or schema", test: "Q8 The reader refuses another kind or schema (...)", status: pass, mutation: q8-kind-not-checked }
+  - { n: 41, name: "The Q8 reader refuses a file that breaks a rule (4 examples)", test: "Q8 The reader refuses a file that breaks a rule: * (8)", status: pass }
+  - { n: 42, name: "An absent motion-offer.json reads as none", test: "Q8 An absent motion-offer.json reads as none; a present one reads back", status: pass }
+  - { n: 43, name: "motion.json is shown when present", test: "Q8 motion.json is shown when present (measured true); without it measured is false", status: pass }
+  - { n: 44, name: "A set with several members gets one offer per member", test: "set: A set with several members gets one offer per member; a member without graph.json is skipped", status: pass }
+  - { n: 45, name: "The command is labelled beta and has its own usage", test: "cli: The command is labelled beta and has its own usage; an unknown subcommand is a usage error", status: pass }
+  - { n: 46, name: "The offer reads and writes only its own file", test: "boundary: The offer reads and writes only its own file", status: pass }
+  - { n: 47, name: "Private text never reaches Ariadne's public files", test: "boundary privacy: Private text never reaches the files this story adds", status: pass, also: "swarm diff check against the private package (counts only): 21 ids, 21 names, 54 CSS tokens; only hit hold-to-confirm" }
+  - { n: 48, name: "The lab is not changed", test: "AC1 boundary: the lab is not changed (MOTION_LAB still has 21 pages)", status: pass, also: "git diff origin/dev...HEAD touches no test/fixtures/ file" }
+
+mutation:   # copies under scratch mut/<probe>.<old|new>/repo: real src/ and test/, symlinks for the rest; worktree never edited; lab crawl skipped
+  control: { old: "111/111 pass", new: "115/115 pass" }
+  probes: 27 runs of 21 mutations
+  caught_by_committed_tests: 15
+  gaps_shown_and_closed_by_3c0dbcf: [rank-hd-after-picked-and-panel, rank-liveliness-lively-playful-swapped, spotted-counts-every-option, spotted-adds-ranked, q7-trips-label-not-checked]
+  survived_both: [spotted-counts-screens]   # equivalent on producer-valid data, gap G1
+
+coverage:
+  acceptance_criteria: 7/7 covered
+  scenarios: 48/48 covered
+  gaps:
+    - id: G1
+      severity: low
+      text: "\"spotted here\" counting screens that hold the transition, instead of entries, passes every test. The two only differ when one screen lists the same transition twice, which the judge does not write. Decision O3 says entries. Pin it only if O3 has to hold for hand-made files."
+    - id: G2
+      severity: low
+      text: "AC1 names a /v2/motion lab snapshot, but none is stored (O4). The test crawls the local fixture lab (about 80 s, Playwright Chromium). dialogs-menus and form-feedback are not-seen on the lab, so the AC1 metric covers 6 detected kinds."
+    - id: G3
+      severity: low
+      text: "The story's tech_stack names npm run lint and npm run build. package.json has neither (pre-existing)."
+    - id: G4
+      severity: low
+      text: "The real private package is never loaded. The offer tests use fake modules and a fake on-disk checkout for the real loadMotion. judge.test.ts's gated real-package test skips without ARIADNE_DOSTAL_TOOLS_DIR, by design."
+  closed_here:
+    - "AC3: the house-default tests ranked rows-lists, which has no picks or panel means, so house-default precedence over history and panel was not proven. Now tested on the six-option table and on solid-buttons, which has an option picked 4 times (3c0dbcf)."
+    - "AC3: lively and playful could swap unnoticed. Now pinned (3c0dbcf)."
+    - "AC4: spotted 3 on three one-option screens let 'count every option' and 'add ranked entries' pass. Now tested with mixed screens and ranked entries: spotted 2 (3c0dbcf)."
+    - "Q7: trips had to match outsideBudget, but nothing checked that trips equal the option's own label. Now tested (3c0dbcf)."
+
+bugs: []
+routing:
+  transient: []
+  story_issue: []
+  human_blocker: []
+commits:
+  - sha: 3c0dbcf
+    message: "motion-options-offer: tests that pin house-default precedence, liveliness order, the spotted count and the Q7 label rule"

@@ -1,0 +1,11 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/picks.ts	2026-12-30 19:00:36.077649120 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/q7-public-outsideBudget-not-checked.old/repo/src/motion/picks.ts	2026-12-30 19:23:53.430798265 -0600
+@@ -144,7 +144,7 @@
+     if (source === 'public') {
+       const o = publicOption(kind, p.option, `${f}.option`);
+       option = o.id;
+-      if (outsideBudget !== trips.length > 0) fail(`${f}.outsideBudget`, `must be ${trips.length > 0} when trips has ${trips.length} rule(s)`);
++      if (false) fail(`${f}.outsideBudget`, `must be ${trips.length > 0} when trips has ${trips.length} rule(s)`);
+       if (JSON.stringify([...trips].sort()) !== JSON.stringify([...o.budget.trips].sort())) {
+         fail(`${f}.trips`, `must be the option's budget label ${JSON.stringify(o.budget.trips)}`);
+       }

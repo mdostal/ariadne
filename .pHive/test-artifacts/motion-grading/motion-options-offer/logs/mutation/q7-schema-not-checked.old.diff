@@ -1,0 +1,11 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/picks.ts	2026-12-30 19:00:36.077649120 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/q7-schema-not-checked.old/repo/src/motion/picks.ts	2026-12-30 19:23:40.715632263 -0600
+@@ -104,7 +104,7 @@
+     throw new MotionPicksError(`${file}: is not valid JSON: ${(e as Error).message}`);
+   }
+   if (!isObj(raw)) throw new MotionPicksError(`${file}: must be a JSON object`);
+-  if (raw.schema !== MOTION_PICKS_SCHEMA) throw new UnsupportedMotionPicksError(`${file}: unsupported schema ${JSON.stringify(raw.schema)} (expected ${MOTION_PICKS_SCHEMA})`);
++  if (false) throw new UnsupportedMotionPicksError(`${file}: unsupported schema ${JSON.stringify(raw.schema)} (expected ${MOTION_PICKS_SCHEMA})`);
+   if (raw.kind !== MOTION_PICKS_KIND) throw new UnsupportedMotionPicksError(`${file}: unsupported kind ${JSON.stringify(raw.kind)} (expected ${MOTION_PICKS_KIND})`);
+   if (!isSnapshotId(raw.run)) fail('run', `must be a snapshot id (got ${JSON.stringify(raw.run)})`);
+   const run = raw.run as string;

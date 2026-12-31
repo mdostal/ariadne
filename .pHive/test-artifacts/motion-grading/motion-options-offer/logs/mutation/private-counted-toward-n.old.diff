@@ -1,0 +1,11 @@
+--- /pantheon/code/worktrees/ariadne/motion-options-offer/src/motion/offer.ts	2026-12-30 19:03:48.428190088 -0600
++++ /pantheon/scratch/ariadne/motion-intake-1228/options-offer/mut/private-counted-toward-n.old/repo/src/motion/offer.ts	2026-12-30 19:22:53.512018488 -0600
+@@ -232,7 +232,7 @@
+         role: scrub(c.role, null, 40), name: scrub(c.name, address, 120), css: scrub(String(c.selector?.css ?? ''), address, 300),
+       })),
+       available: all.length,
+-      options: offered ? all.slice(0, inp.perKind) : [],
++      options: offered ? all.slice(0, inp.perKind - priv.length) : [],
+       private: priv,
+     };
+   });
