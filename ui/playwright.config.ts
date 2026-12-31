@@ -160,6 +160,8 @@ export default defineConfig({
       ARIADNE_CURVES_REPO: E2E_CURVES_REPO,
       ARIADNE_BIN: STUB_BIN,
       ARIADNE_STUB_LOG: STUB_LOG,
+      // The motion demo host the server starts reads configs/ and its frame assets from the repo (motion-offer-page).
+      ARIADNE_REPO_ROOT: path.resolve(__dirname, ".."),
       NEXT_TELEMETRY_DISABLED: "1",
     },
   },
