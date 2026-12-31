@@ -11,6 +11,6 @@ export async function register(): Promise<void> {
   try {
     await ensureDemoHost();
   } catch (e) {
-    process.stderr.write(`ariadne-ui: the motion demo host did not start (${e instanceof Error ? e.message.slice(0, 200) : "error"}); demos are off\n`);
+    console.error(`ariadne-ui: the motion demo host did not start (${e instanceof Error ? e.message.slice(0, 200) : "error"}); demos are off`);
   }
 }
