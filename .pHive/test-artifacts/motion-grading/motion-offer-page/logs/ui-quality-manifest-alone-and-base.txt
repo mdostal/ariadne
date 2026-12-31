@@ -1,0 +1,48 @@
+# alone on motion-offer-page
+✖ failing tests:
+
+test at test/ui-quality-manifest.test.ts:1:3322
+✖ the walk sees the 16 page.tsx files and not-found.tsx (4.39016ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  18 !== 17
+  
+      at TestContext.<anonymous> (/pantheon/code/worktrees/ariadne/motion-offer-page/test/ui-quality-manifest.test.ts:107:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1325:25)
+      at Test.start (node:internal/test_runner/test:1191:17)
+      at node:internal/test_runner/test:1792:71
+      at node:internal/per_context/primordials:466:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:435:3)
+      at node:internal/per_context/primordials:466:9
+      at Array.map (<anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 18,
+    expected: 17,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/ui-quality-manifest.test.ts:1:3560
+✖ each route has one entry, with Quality and Sets pending the next seed version (2.532368ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+      claimedTwice: [],
+      strays: [],
+      unclaimed: [
+  +     'ui/app/motion/offer/[id]/page.tsx',
+        'ui/app/sets/[setId]/quality/page.tsx',
+        'ui/app/sets/page.tsx'
+      ]
+    }
+ℹ tests 57
+ℹ pass 53
+ℹ fail 4
+# origin/dev 809d24b
+ℹ tests 57
+ℹ pass 57
+ℹ fail 0

@@ -1,0 +1,32 @@
+# alone on motion-offer-page
+✖ failing tests:
+
+test at test/ui-fold-guard.test.ts:1:937
+✖ pass 1: requestAnimationFrame is used in ui/app and ui/lib only by the logo fold (8.733746ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'app/components/LogoFold.tsx',
+  +   'app/motion/offer/OfferForm.tsx'
+    ]
+  
+      at TestContext.<anonymous> (/pantheon/code/worktrees/ariadne/motion-offer-page/test/ui-fold-guard.test.ts:34:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1325:25)
+      at Test.start (node:internal/test_runner/test:1191:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'app/components/LogoFold.tsx', 'app/motion/offer/OfferForm.tsx' ],
+    expected: [ 'app/components/LogoFold.tsx' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+ℹ tests 3
+ℹ pass 2
+ℹ fail 1
+# origin/dev 809d24b
+ℹ tests 3
+ℹ pass 3
+ℹ fail 0

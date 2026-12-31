@@ -1,0 +1,146 @@
+# plugin-hive test swarm, step 3 (test-worker), story motion-offer-page. Local substrate: node + web (no devices).
+execution_results:
+  story_id: motion-offer-page
+  epic_id: motion-grading
+  executed_at: "2026-12-31T03:27:23-06:00 .. 2026-12-31T05:28:00-06:00"
+  worktree: /pantheon/code/worktrees/ariadne/motion-offer-page
+  commits_tested: >-
+    0ee1726 (typecheck, build, full npm test, ui e2e) and 5a6428f (split parts, re-runs). 0ee1726..5a6428f changes only
+    .pHive/epics/motion-grading/specs/motion-offer-page.feature, so the code under test is the same.
+  platform: "linux (dragon), node v24.18.1 (nvm), Playwright chromium-1259 headless shell"
+  environment: >-
+    Every command ran as `cd <worktree> && export TMPDIR=/pantheon/scratch/tmp
+    ARIADNE_SANDBOX_HOME=/pantheon/scratch/ariadne/sandbox-home/offer-page && scripts/env.sh <cmd>`. scripts/env.sh honours
+    ARIADNE_SANDBOX_HOME (validated under the host root, created 0700, exported as HOME), so the sandbox HOME was fresh. Split
+    parts used their own TMPDIR and sandbox HOME (offer-page-part<N>). Host load 12-52 on 32 cores; the ui e2e ran alongside the
+    node suite's first 16 minutes.
+  full_logs: /pantheon/scratch/ariadne/motion-intake-1228/offer-page/test/
+  log_excerpts: .pHive/test-artifacts/motion-grading/motion-offer-page/logs/
+
+  results:
+    - test_id: typecheck
+      command: scripts/env.sh npm run typecheck
+      status: pass
+      exit_code: 0
+      duration_ms: 18000
+      started_at: "2026-12-31T03:27:23-06:00"
+      finished_at: "2026-12-31T03:27:41-06:00"
+      log: logs/typecheck.txt
+    - test_id: lint
+      command: npm run lint
+      status: skipped
+      reason: no lint script in package.json (nor in ui/package.json)
+    - test_id: ui-typecheck
+      command: scripts/env.sh npm --prefix ui run typecheck
+      status: pass
+      exit_code: 0
+      duration_ms: 5000
+      started_at: "2026-12-31T03:27:41-06:00"
+      finished_at: "2026-12-31T03:27:46-06:00"
+      log: logs/typecheck.txt
+    - test_id: ui-build
+      command: scripts/env.sh npm --prefix ui run build
+      status: pass
+      exit_code: 0
+      duration_ms: 13600
+      started_at: "2026-12-31T03:27:54-06:00"
+      finished_at: "2026-12-31T03:28:07-06:00"
+      note: postbuild copy-standalone-assets and check-trace ok; no warnings in the log (the Edge-runtime warning scout saw is gone after 0ee1726)
+      log: logs/ui-build-tail.txt
+
+    - test_id: node-suite-full
+      command: scripts/env.sh npm test   # pretest; node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'; posttest
+      status: stopped
+      exit_code: 1   # after the stop; posttest did not run
+      duration_ms: 5989100
+      started_at: "2026-12-31T03:28:14-06:00"
+      finished_at: "2026-12-31T05:08:03-06:00"
+      note: >-
+        Not finished after ~100 min (file 67 of 143, test/overlay.test.ts, running), so it was stopped by its PIDs (runner 1351312,
+        then npm 1351065 and its descendants). Files 1-66 (sorted) had completed: tests 1276, pass 1274, fail 1, skipped 1. The
+        runner then reported files 67-143 as cancelled (77). Those 77 files were re-run as four split parts below.
+      completed_files: logs/part0-files-completed-in-full-run.txt
+      counts_completed_files: { tests: 1276, pass: 1274, fail: 1, skipped: 1 }
+      failures:
+        - test: "test/host-rule.test.ts: env.sh exports the defaults under the root, creates them and keeps the caller HOME for reference"
+          classification: known_host
+          error: "PLAYWRIGHT_BROWSERS_PATH resolves to /pantheon/scratch/cardea/browsers (the ms-playwright symlink), expected /pantheon/scratch/ms-playwright"
+      log: logs/npm-test-full-excerpt.txt, logs/host-rule-fail.txt
+
+    - test_id: node-suite-split
+      split: true
+      reason: the full run did not finish within ~100 min
+      command: >-
+        logs/run-part.sh <part> <files>: pretest once (check-test-env, check-tmp-spill start), then for each file
+        scripts/env.sh node --import tsx --test --test-concurrency=1 <file>, then posttest once (check-sandbox-home,
+        check-tmp-spill check). Four parts ran in parallel.
+      coverage: >-
+        all 143 files (logs/all-files.txt) are in exactly one of part0 (completed in the full run) and parts 1-4 (files 67-143,
+        balanced by prior per-file durations)
+      started_at: "2026-12-31T05:08:45-06:00"
+      finished_at: "2026-12-31T05:22:20-06:00"
+      parts:
+        - { part: part1, files: 34, tests: 420, pass: 398, fail: 22, cancelled: 0, skipped: 0, pretest: 0, posttest: "sandbox 0, spill 0", ended: "05:22:20", log: logs/part1-rc.txt }
+        - { part: part2, files: 14, tests: 451, pass: 425, fail: 15, cancelled: 11, skipped: 0, pretest: 0, posttest: "sandbox 0, spill 0", ended: "05:18:36", log: logs/part2-rc.txt }
+        - { part: part3, files: 14, tests: 271, pass: 270, fail: 0, cancelled: 0, skipped: 1, pretest: 0, posttest: "sandbox 0, spill 0", ended: "05:19:43", log: logs/part3-rc.txt }
+        - { part: part4, files: 15, tests: 310, pass: 304, fail: 5, cancelled: 0, skipped: 1, pretest: 0, posttest: "sandbox 0, spill 0", ended: "05:15:16", log: logs/part4-rc.txt }
+      failures:
+        - file: test/ui-fold-guard.test.ts
+          classification: introduced
+          failing: "pass 1: requestAnimationFrame is used in ui/app and ui/lib only by the logo fold (1 of 3)"
+          error: "actual ['app/components/LogoFold.tsx', 'app/motion/offer/OfferForm.tsx'], expected ['app/components/LogoFold.tsx']"
+          in_part: "fail 1 (part1)"
+          alone: "fail 1 of 3 (exit 1)"
+          origin_dev_809d24b: "pass 3 of 3 (exit 0)"
+          log: logs/ui-fold-guard-alone-and-base.txt
+        - file: test/ui-quality-manifest.test.ts
+          classification: introduced
+          failing: >-
+            4 of 57: the walk sees the 16 page.tsx files and not-found.tsx (18 !== 17); each route has one entry; the route walk
+            matches route files to entries by source; a planted route file with no entry / the walk also sees page.ts... (each
+            lists ui/app/motion/offer/[id]/page.tsx as an unclaimed route file)
+          in_part: "fail 4 (part1)"
+          alone: "fail 4 of 57 (exit 1)"
+          origin_dev_809d24b: "pass 57 of 57 (exit 0)"
+          log: logs/ui-quality-manifest-alone-and-base.txt
+        - files: [test/ui-sandbox-build.test.ts, test/ui-sandbox-seed.test.ts, test/ui-sandbox.test.ts, test/ui-sandbox-viewer-guide.test.ts]
+          classification: known_host
+          counts: "build fail 6/20; seed fail 11/32; ui-sandbox fail 15/167 + cancelled 11; viewer-guide fail 5/9 (37 fail, 11 cancelled)"
+          error: "ui-sandbox.sh: refused [no-node-on-path]: no node 24 or later on the server's PATH /usr/bin:/bin"
+          log: logs/ui-sandbox-no-node24.txt
+
+    - test_id: ui-e2e
+      command: scripts/env.sh npm --prefix ui run test:e2e   # default ui/playwright.config.ts, slot 1, workers 1, retries 0
+      status: fail
+      exit_code: 1
+      duration_ms: 967100
+      started_at: "2026-12-31T03:28:30-06:00"
+      finished_at: "2026-12-31T03:44:37-06:00"
+      counts: { total: 457, passed: 437, failed: 1, did_not_run: 19 }
+      note: >-
+        The 19 "did not run" are the rest of e2e/graph.spec.ts (test.describe.configure mode serial) after its failure. npm skips
+        posttest:e2e after a failure; check-sandbox-home run by hand afterwards: sandbox-home/offer-page is empty (exit 0).
+        All other specs, including e2e/motion-offer-*.spec.ts, passed.
+      failures:
+        - test: "e2e/graph.spec.ts:669 [SEC MAJ-1] CSP > the graph page's CSP is ui-scaffold-guards' policy plus worker-src 'self' only"
+          classification: introduced
+          error: "the CSP now has frame-src http://127.0.0.1:<demo port> (ui/lib/security-headers.ts, D8); the spec's exact policy lacks it"
+          alone: "scripts/env.sh npm --prefix ui run test:e2e -- e2e/graph.spec.ts: 1 failed, 19 did not run, 19 passed (exit 1, 189 s)"
+          origin_dev_809d24b: "same command in a temporary worktree (ui build + e2e/graph.spec.ts): 39 passed (exit 0, 223 s); posttest ok; worktree removed"
+          screenshot: none (assertion on response headers); error context at logs/ui-e2e-graph-csp-error-context.md
+          log: logs/ui-e2e-excerpt.txt, logs/ui-e2e-graph-alone-tail.txt, logs/base-ui-e2e-graph.txt
+
+  summary:
+    node_suite: "143 files; tests 2728, pass 2671, fail 43, cancelled 11, skipped 3 (full run files 1-66 + split parts 1-4)"
+    node_failures_by_class: { known_host: 38, introduced: 5, load_flaky: 0, pre_existing: 0 }
+    ui_e2e: "457: 437 passed, 1 failed (introduced), 19 did not run (serial file after that failure)"
+    static: "typecheck pass, ui typecheck pass, ui build pass, lint n/a"
+    introduced_failures:
+      - test/ui-fold-guard.test.ts (OfferForm.tsx uses requestAnimationFrame; the guard allows only LogoFold.tsx)
+      - test/ui-quality-manifest.test.ts (new route ui/app/motion/offer/[id]/page.tsx has no manifest entry)
+      - ui/e2e/graph.spec.ts:669 (exact CSP now includes frame-src for the motion demo host)
+    split: true
+  artifacts:
+    screenshots_dir: none (no screenshot-bearing failure)
+    logs_dir: .pHive/test-artifacts/motion-grading/motion-offer-page/logs/
+    results_file: .pHive/test-artifacts/motion-grading/motion-offer-page/results.yaml

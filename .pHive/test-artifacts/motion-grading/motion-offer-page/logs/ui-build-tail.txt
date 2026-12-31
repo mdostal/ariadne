@@ -1,0 +1,8 @@
+
+> ariadne-ui@0.2.0 postbuild
+> node scripts/copy-standalone-assets.mjs && node scripts/check-trace.mjs
+
+copy-standalone-assets: static assets copied to .next/standalone/ui
+check-trace: read library found (READ_API_VERSION in ui/.next/server/chunks/ssr/_218z4pv9haa6w._.js, ui/.next/server/chunks/ui_lib_read_ts_11lbmaova7_cc._.js)
+check-trace: 1643 files scanned for "node:sqlite"
+check-trace: ok
