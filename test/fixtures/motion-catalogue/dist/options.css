@@ -1,0 +1,27 @@
+/* Synthetic fixture styles for Ariadne's demo host tests (not dostal-tools code). */
+.fx-bounce { background-color: #2f5d8a; color: #ffffff; }
+@media (hover: hover) {
+  .fx-bounce:hover { background-color: #1b3a5a; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fx-bounce { transition: transform 400ms ease-out, background-color 400ms ease-out; }
+  @media (hover: hover) {
+    .fx-bounce:hover { transform: scale(1.08); }
+  }
+}
+.fx-bounce:focus-visible { outline: 3px solid #1d4ed8; }
+@media (prefers-reduced-motion: reduce) {
+  .fx-bounce { transition: none; }
+}
+html[data-motion="reduce"] .fx-bounce { transition: none; }
+
+.fx-press.is-down { background-color: #1b3a5a; }
+
+.fx-edge { position: relative; }
+.fx-edge::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: 3px; background: #2f5d8a; opacity: 0; }
+.fx-edge:focus-within::before { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .fx-edge::before { transition: opacity 160ms ease-out; }
+}
+
+.fx-row.is-gone { display: none; }
