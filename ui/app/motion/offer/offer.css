@@ -42,6 +42,26 @@
 /* ---------- a kind ---------- */
 .mo-kind { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-4); border-top: 2px solid var(--ink); min-width: 0; }
 .mo-kind > .section-heading { margin: 0; flex-wrap: wrap; }
+
+/* The fold (orchestrator ruling 2026-12-31): each offered kind is a native <details>. The summary is a two-column
+   grid: the chevron, then the kind's heading over its pick and rating. Opening and closing is instant: no
+   transition or keyframes here (motion stays in ui/app/motion.css). A closed fold's body takes no box
+   (globals.css: details:not([open]) > :not(summary)). The focus ring is the house summary:focus-visible one. */
+.mo-fold { min-width: 0; }
+.mo-fold > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: 2.75rem;
+  cursor: pointer;
+  list-style: none;
+}
+.mo-fold > summary::-webkit-details-marker { display: none; }
+.mo-fold > summary > svg { grid-column: 1; grid-row: 1; }
+.mo-fold-summary > .section-heading { grid-column: 2; margin: 0; flex-wrap: wrap; }
+.mo-fold-state { grid-column: 2; font-size: var(--text-sm); color: var(--ink-soft); overflow-wrap: anywhere; }
+.mo-fold-body { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-3); min-width: 0; }
 .mo-why { margin: 0; color: var(--ink-soft); }
 .mo-why strong { color: var(--ink); }
 .mo-source { font-size: var(--text-sm); color: var(--ink-soft); }

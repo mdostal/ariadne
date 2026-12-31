@@ -2,7 +2,13 @@
 // The motion offer page's client half (story motion-offer-page; design brief §3, §5, §8): the kinds jump list and the
 // "Show demos without motion" toggle, one section per offered kind (the "Your site" screenshot, once per kind, the live
 // pick summary, the option and private cards with their demo frames, ratings and Pick toggles, the note and the default), "Not offered
-// here", and the one Save region (sticky on phones). Save posts the Q7 body to /api/motion/picks (CONTRACT "Save");
+// here", and the one Save region (sticky on phones).
+//
+// The fold (orchestrator ruling 2026-12-31): each offered kind is a native <details> whose <summary> holds the kind's
+// heading and its pick and rating. The first kind, and any kind with a house default or a saved pick, start open; the
+// rest start closed. A closed kind renders no demo frame and no "Your site" picture: they mount when it opens and
+// unmount when it closes. Every pick, rating, note and default lives in React state, so a closed kind's unsaved
+// changes are kept, counted and saved. A jump link, and a refused field, open their kind first. Nothing animates. Save posts the Q7 body to /api/motion/picks (CONTRACT "Save");
 // the server sets the date and the budget labels. Nothing here builds markup from a string: every value from Q7, Q8 or
 // the catalogue is a React text node or an attribute React sets.
 //
@@ -53,11 +59,15 @@ const headingId = (kind: string) => `kh-${kind}`;
 // finished loading (the demo frames load late), so focus jumped back to the heading while the user was already
 // tabbing on. Clicks with a modifier keep the browser's behaviour (a new tab or window). No requestAnimationFrame:
 // test/ui-fold-guard.test.ts keeps rAF to the logo fold alone.
+// A target inside a closed kind opens that kind first (its <details> opens at once, in the DOM; its toggle event then
+// brings the form's open state along, which mounts the kind's frames).
 function jumpTo(e: React.MouseEvent<HTMLAnchorElement>, id: string): void {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const el = document.getElementById(id);
   if (!el) return;
   e.preventDefault();
+  const fold = el.closest("details");
+  if (fold && !fold.open) fold.open = true;
   el.scrollIntoView({ block: "start" });
   el.focus({ preventScroll: true });
   if (window.location.hash !== `#${id}`) window.history.pushState(null, "", `#${id}`);
@@ -95,6 +105,15 @@ function initialState(data: OfferPageData, kinds: OfferPageKind[]): { state: For
     if (pre) s.picks[k.kind] = { option: pre.id, source: "public" };
   }
   return { state: s, saved: null, who };
+}
+
+/** The kinds open on load: the first offered kind, and any kind with a house default or a saved pick. */
+function initialOpen(kinds: OfferPageKind[], saved: FormState | null): Record<string, boolean> {
+  const open: Record<string, boolean> = {};
+  kinds.forEach((k, i) => {
+    open[k.kind] = i === 0 || k.options.some((o) => o.preselected) || Boolean(saved?.picks[k.kind]);
+  });
+  return open;
 }
 
 const samePick = (a: Pick, b: Pick) => (a === null || b === null ? a === b : a.option === b.option && a.source === b.source);
@@ -220,11 +239,14 @@ function DemoSlot({ optionId, name, demo, reduce, mounted, none, onStatus }: {
     report.current = onStatus;
   });
 
+  // `mounted` is false before hydration and while the slot's kind is closed: then no frame is drawn, and a frame that
+  // was drawn is gone, so the slot goes back to loading (reopening the kind loads the frame again).
   useEffect(() => {
-    if (!src || !mounted) return;
+    if (!src) return;
     setStatus({ kind: "loading" });
     setLoaded(false);
     report.current({ kind: "loading" });
+    if (!mounted) return;
     const onMessage = (e: MessageEvent) => {
       const win = frame.current?.contentWindow;
       if (!win || e.source !== win) return;
@@ -640,6 +662,8 @@ export function OfferForm({ data }: { data: OfferPageData }) {
   const [osReduce, setOsReduce] = useState(false);
   const [userReduce, setUserReduce] = useState(false);
   const [noteSaid, setNoteSaid] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>(() => initialOpen(offered, start.saved));
+  const folds = useRef<Record<string, HTMLDetailsElement | null>>({});
   const kindsBox = useRef<HTMLDetailsElement>(null);
   const saveBox = useRef<HTMLElement>(null);
 
@@ -651,6 +675,13 @@ export function OfferForm({ data }: { data: OfferPageData }) {
 
   useEffect(() => {
     setMounted(true);
+    // A kind toggled before hydration (no toggle listener yet), or opened by the browser for a #fragment or a
+    // find-in-page match, keeps its DOM state: the form reads it once here; later toggles arrive through onToggle.
+    setOpen((o) => {
+      const next = { ...o };
+      for (const [k, el] of Object.entries(folds.current)) if (el) next[k] = el.open;
+      return next;
+    });
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sync = () => setOsReduce(mq.matches);
     sync();
@@ -708,6 +739,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
     document.getElementById(id)?.focus();
   }, [fieldError]);
 
+  const setKindOpen = (kind: string, v: boolean) => setOpen((o) => (o[kind] === v ? o : { ...o, [kind]: v }));
   const edit = (f: (s: FormState) => FormState) => {
     setState(f);
     setFieldError(null);
@@ -783,6 +815,8 @@ export function OfferForm({ data }: { data: OfferPageData }) {
     const field = typeof json?.field === "string" ? json.field : undefined;
     const where = field && res.status === 400 ? locate(field, body) : null;
     if (where) {
+      // The refused field's kind opens (if it was closed) in the same render, so the focus effect finds the field shown.
+      if (where.kind) setKindOpen(where.kind, true);
       setFieldError(where);
       const kindName = offered.find((k) => k.kind === where.kind)?.name;
       setStatus({ kind: "failed", text: `✕ Not saved: ${WHICH_WORD[where.which]} needs a change${kindName ? ` (${kindName})` : ""}. Nothing was written.` });
@@ -875,6 +909,8 @@ export function OfferForm({ data }: { data: OfferPageData }) {
           const defDisabled = !p ? "Pick an option first" : p.source === "private" ? "house defaults hold public catalogue options only" : null;
           const note = state.notes[k.kind] ?? "";
           const w = who[k.kind];
+          const isOpen = open[k.kind] === true;
+          const pickRating = p ? state.ratings[rk(k.kind, p.option)] ?? 0 : 0;
           const cardProps = (option: string, source: Source): CardProps => ({
             kind: k,
             picked: p !== null && p.option === option && p.source === source,
@@ -883,168 +919,200 @@ export function OfferForm({ data }: { data: OfferPageData }) {
             onRate: (n) => rate(k.kind, option, n),
             onPick: () => press(k.kind, option, source),
             reduce,
-            mounted,
+            // A closed kind draws no frame (the ruling: frames load only while their kind is open).
+            mounted: mounted && isOpen,
             noDemo,
             error: fieldError && fieldError.kind === k.kind ? fieldError : null,
           });
           return (
             <section className="mo-kind" key={k.kind} aria-labelledby={headingId(k.kind)} data-kind={k.kind}>
-              <h2 className="section-heading" id={headingId(k.kind)} tabIndex={-1}>
-                {k.name}{" "}
-                <span className="count">
-                  {k.options.length} of {k.available} options{k.private.length ? ` · ${k.private.length} private` : ""}
-                </span>
-              </h2>
-              <p className="mo-why">
-                <strong>Why it is offered:</strong> {whyOffered(k.from)}
-              </p>
-              {k.from.length > 0 && (
-                <details className="mo-source">
-                  <summary>Source</summary>
-                  <ul>
-                    {k.from.map((f, i) => (
-                      <li key={i}>
-                        <code>{f.field}</code> on {f.states} {f.states === 1 ? "state" : "states"}
-                        {f.note ? ` (${f.note})` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-              {empty ? (
-                <p className="empty" data-empty-kind>
-                  No catalogue option fits this kind yet. There is nothing to pick here; the kind is left out of your picks.
-                </p>
-              ) : (
-                <>
-                  {/* "Your site" once per kind, then the summary and the option lists (offer.css places them). */}
-                  <div className="mo-kind-body">
-                    <SiteShot kind={k} />
-                    <div className="mo-kind-list">
-                      <div className="mo-summary" data-summary={k.kind}>
-                        <p aria-live="polite" className="mo-summary-text">
-                          {p ? (
+              <details
+                className="mo-fold"
+                open={isOpen}
+                ref={(el) => {
+                  folds.current[k.kind] = el;
+                }}
+                onToggle={(e) => setKindOpen(k.kind, e.currentTarget.open)}
+                data-fold={k.kind}
+              >
+                {/* The summary is the fold's one control (Enter and Space toggle it); it holds the kind's heading, so the
+                    heading stays a heading and a jump link still focuses it, and the kind's pick and its rating. */}
+                <summary className="mo-fold-summary" data-fold-summary>
+                  <Icon name={isOpen ? "chevron-down" : "chevron-right"} />
+                  <h2 className="section-heading" id={headingId(k.kind)} tabIndex={-1}>
+                    {k.name}{" "}
+                    <span className="count">
+                      {k.options.length} of {k.available} options{k.private.length ? ` · ${k.private.length} private` : ""}
+                    </span>
+                  </h2>
+                  <span className="mo-fold-state" data-fold-state>
+                    {empty ? (
+                      "Nothing to pick"
+                    ) : p ? (
+                      <>
+                        <span data-fold-pick>{`Picked: ${optionName(k, p)}`}</span>
+                        {" · "}
+                        <span data-fold-rating>{pickRating > 0 ? `rated ${pickRating}` : "not rated"}</span>
+                        {isSaved ? "" : " · not saved"}
+                      </>
+                    ) : (
+                      <span data-fold-pick>No pick</span>
+                    )}
+                  </span>
+                </summary>
+                <div className="mo-fold-body">
+                  <p className="mo-why">
+                    <strong>Why it is offered:</strong> {whyOffered(k.from)}
+                  </p>
+                  {k.from.length > 0 && (
+                    <details className="mo-source">
+                      <summary>Source</summary>
+                      <ul>
+                        {k.from.map((f, i) => (
+                          <li key={i}>
+                            <code>{f.field}</code> on {f.states} {f.states === 1 ? "state" : "states"}
+                            {f.note ? ` (${f.note})` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  {empty ? (
+                    <p className="empty" data-empty-kind>
+                      No catalogue option fits this kind yet. There is nothing to pick here; the kind is left out of your picks.
+                    </p>
+                  ) : (
+                    <>
+                      {/* "Your site" once per kind, then the summary and the option lists (offer.css places them). */}
+                      <div className="mo-kind-body">
+                        {isOpen && <SiteShot kind={k} />}
+                        <div className="mo-kind-list">
+                          <div className="mo-summary" data-summary={k.kind}>
+                            <p aria-live="polite" className="mo-summary-text">
+                              {p ? (
+                                <>
+                                  <span className="eyebrow">Picked</span> <strong>{optionName(k, p)}</strong>
+                                  {` · ${outside === "fits" ? "fits the budget" : "outside the budget"}`}
+                                  {p.source === "public" && state.defaults[k.kind] ? " · your default" : ""}
+                                  {` · ${isSaved ? "saved" : "not saved"}`}
+                                  {isSaved && w ? ` · picked as ${w.pickedBy}${w.date ? ` on ${w.date}` : ""}` : ""}
+                                </>
+                              ) : (
+                                "No pick yet"
+                              )}
+                            </p>
+                            {outside === "outside" && pickedOption && (
+                              <p className="mo-outside-line" data-outside>
+                                <Icon name="alert-triangle" />
+                                {`Outside the budget: ${ruleWords(pickedOption.budget.trips)}. ${isSaved ? "It is saved and marked as outside the budget." : "When you save it, it is marked as outside the budget."} It changes no check.`}
+                              </p>
+                            )}
+                            {outside === "private" && (
+                              <p className="mo-outside-line" data-outside>
+                                <Icon name="alert-triangle" />
+                                No public budget label; counted as outside the budget.
+                              </p>
+                            )}
+                            <div className="mo-summary-actions">
+                              <a href={`#foot-${k.kind}`} className="mo-next">
+                                Note and default ↓
+                              </a>
+                              <button
+                                type="button"
+                                className="btn mo-clear"
+                                aria-disabled={p === null ? true : undefined}
+                                onClick={() => {
+                                  if (p !== null) clearPick(k.kind);
+                                }}
+                                data-clear-pick
+                              >
+                                Clear pick<span className="sr-only"> for {k.name}</span>
+                              </button>
+                            </div>
+                          </div>
+                          {k.options.length > 0 && (
                             <>
-                              <span className="eyebrow">Picked</span> <strong>{optionName(k, p)}</strong>
-                              {` · ${outside === "fits" ? "fits the budget" : "outside the budget"}`}
-                              {p.source === "public" && state.defaults[k.kind] ? " · your default" : ""}
-                              {` · ${isSaved ? "saved" : "not saved"}`}
-                              {isSaved && w ? ` · picked as ${w.pickedBy}${w.date ? ` on ${w.date}` : ""}` : ""}
+                              <h3 className="mo-sub">
+                                Options <span className="count">ranked: your house defaults, picks elsewhere, panel, liveliness</span>
+                              </h3>
+                              <ul className="cards cards-2 mo-cards">
+                                {k.options.map((o, i) => (
+                                  <OptionCard key={o.id} o={o} rank={i + 1} {...cardProps(o.id, "public")} />
+                                ))}
+                              </ul>
                             </>
-                          ) : (
-                            "No pick yet"
                           )}
-                        </p>
-                        {outside === "outside" && pickedOption && (
-                          <p className="mo-outside-line" data-outside>
-                            <Icon name="alert-triangle" />
-                            {`Outside the budget: ${ruleWords(pickedOption.budget.trips)}. ${isSaved ? "It is saved and marked as outside the budget." : "When you save it, it is marked as outside the budget."} It changes no check.`}
-                          </p>
-                        )}
-                        {outside === "private" && (
-                          <p className="mo-outside-line" data-outside>
-                            <Icon name="alert-triangle" />
-                            No public budget label; counted as outside the budget.
-                          </p>
-                        )}
-                        <div className="mo-summary-actions">
-                          <a href={`#foot-${k.kind}`} className="mo-next">
-                            Note and default ↓
-                          </a>
-                          <button
-                            type="button"
-                            className="btn mo-clear"
-                            aria-disabled={p === null ? true : undefined}
-                            onClick={() => {
-                              if (p !== null) clearPick(k.kind);
-                            }}
-                            data-clear-pick
-                          >
-                            Clear pick<span className="sr-only"> for {k.name}</span>
-                          </button>
+                          {k.private.length > 0 && (
+                            <>
+                              <h3 className="mo-sub">
+                                Private <span className="count">{k.private.length} {k.private.length === 1 ? "entry" : "entries"} · they never count toward the options</span>
+                              </h3>
+                              <ul className="cards cards-2 mo-cards">
+                                {k.private.map((e) => (
+                                  <PrivateCard key={e.id} e={e} {...cardProps(e.id, "private")} />
+                                ))}
+                              </ul>
+                            </>
+                          )}
                         </div>
                       </div>
-                      {k.options.length > 0 && (
-                        <>
-                          <h3 className="mo-sub">
-                            Options <span className="count">ranked: your house defaults, picks elsewhere, panel, liveliness</span>
-                          </h3>
-                          <ul className="cards cards-2 mo-cards">
-                            {k.options.map((o, i) => (
-                              <OptionCard key={o.id} o={o} rank={i + 1} {...cardProps(o.id, "public")} />
-                            ))}
-                          </ul>
-                        </>
-                      )}
-                      {k.private.length > 0 && (
-                        <>
-                          <h3 className="mo-sub">
-                            Private <span className="count">{k.private.length} {k.private.length === 1 ? "entry" : "entries"} · they never count toward the options</span>
-                          </h3>
-                          <ul className="cards cards-2 mo-cards">
-                            {k.private.map((e) => (
-                              <PrivateCard key={e.id} e={e} {...cardProps(e.id, "private")} />
-                            ))}
-                          </ul>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <div className="panel mo-kind-foot" id={`foot-${k.kind}`}>
-                    <label className="eyebrow mo-note-label" htmlFor={`note-${k.kind}`}>
-                      Note on your pick (optional)<span className="sr-only"> for {k.name}</span>
-                    </label>
-                    <textarea
-                      id={`note-${k.kind}`}
-                      className="mo-note"
-                      rows={3}
-                      maxLength={NOTE_MAX}
-                      value={note}
-                      disabled={!p}
-                      onChange={(e) => setNote(k.kind, e.target.value)}
-                      aria-describedby={`note-${k.kind}-count${noteErr ? ` note-${k.kind}-error` : ""}`}
-                      aria-invalid={noteErr ? true : undefined}
-                    />
-                    {noteErr && (
-                      <p className="mo-error" id={`note-${k.kind}-error`}>
-                        <Icon name="x" size={12} />
-                        {noteErr}
-                      </p>
-                    )}
-                    <p className="picker-note" id={`note-${k.kind}-count`}>
-                      {!p ? "Pick an option first. " : ""}
-                      {note.length} of {NOTE_MAX} characters
-                    </p>
-                    <p className="sr-only" aria-live="polite">
-                      {noteSaid[k.kind] ?? ""}
-                    </p>
-                    <div className="mo-check">
-                      <input
-                        type="checkbox"
-                        id={`default-${k.kind}`}
-                        checked={Boolean(p && p.source === "public" && state.defaults[k.kind])}
-                        disabled={defDisabled !== null}
-                        onChange={(e) => edit((s) => ({ ...s, defaults: { ...s.defaults, [k.kind]: e.target.checked } }))}
-                        aria-describedby={`default-${k.kind}-why${defErr ? ` default-${k.kind}-error` : ""}`}
-                        aria-invalid={defErr ? true : undefined}
-                      />
-                      <label htmlFor={`default-${k.kind}`}>Make it my default for {k.name.toLowerCase()}</label>{" "}
-                      <span className="picker-note" id={`default-${k.kind}-why`}>
-                        ({defDisabled ?? "writes house-defaults.yaml when you save"})
-                      </span>
-                    </div>
-                    {defErr && (
-                      <p className="mo-error" id={`default-${k.kind}-error`}>
-                        <Icon name="x" size={12} />
-                        {defErr}
-                      </p>
-                    )}
-                    <a className="mo-next" href={`#${nextId}`} onClick={(e) => jumpTo(e, nextId)}>
-                      Next: {nextLabel} ↓
-                    </a>
-                  </div>
-                </>
-              )}
+                      <div className="panel mo-kind-foot" id={`foot-${k.kind}`}>
+                        <label className="eyebrow mo-note-label" htmlFor={`note-${k.kind}`}>
+                          Note on your pick (optional)<span className="sr-only"> for {k.name}</span>
+                        </label>
+                        <textarea
+                          id={`note-${k.kind}`}
+                          className="mo-note"
+                          rows={3}
+                          maxLength={NOTE_MAX}
+                          value={note}
+                          disabled={!p}
+                          onChange={(e) => setNote(k.kind, e.target.value)}
+                          aria-describedby={`note-${k.kind}-count${noteErr ? ` note-${k.kind}-error` : ""}`}
+                          aria-invalid={noteErr ? true : undefined}
+                        />
+                        {noteErr && (
+                          <p className="mo-error" id={`note-${k.kind}-error`}>
+                            <Icon name="x" size={12} />
+                            {noteErr}
+                          </p>
+                        )}
+                        <p className="picker-note" id={`note-${k.kind}-count`}>
+                          {!p ? "Pick an option first. " : ""}
+                          {note.length} of {NOTE_MAX} characters
+                        </p>
+                        <p className="sr-only" aria-live="polite">
+                          {noteSaid[k.kind] ?? ""}
+                        </p>
+                        <div className="mo-check">
+                          <input
+                            type="checkbox"
+                            id={`default-${k.kind}`}
+                            checked={Boolean(p && p.source === "public" && state.defaults[k.kind])}
+                            disabled={defDisabled !== null}
+                            onChange={(e) => edit((s) => ({ ...s, defaults: { ...s.defaults, [k.kind]: e.target.checked } }))}
+                            aria-describedby={`default-${k.kind}-why${defErr ? ` default-${k.kind}-error` : ""}`}
+                            aria-invalid={defErr ? true : undefined}
+                          />
+                          <label htmlFor={`default-${k.kind}`}>Make it my default for {k.name.toLowerCase()}</label>{" "}
+                          <span className="picker-note" id={`default-${k.kind}-why`}>
+                            ({defDisabled ?? "writes house-defaults.yaml when you save"})
+                          </span>
+                        </div>
+                        {defErr && (
+                          <p className="mo-error" id={`default-${k.kind}-error`}>
+                            <Icon name="x" size={12} />
+                            {defErr}
+                          </p>
+                        )}
+                        <a className="mo-next" href={`#${nextId}`} onClick={(e) => jumpTo(e, nextId)}>
+                          Next: {nextLabel} ↓
+                        </a>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </details>
             </section>
           );
         })}
