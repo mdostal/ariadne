@@ -288,6 +288,8 @@ function DemoSlot({ optionId, name, demo, reduce, mounted, none, onStatus }: {
 
 const END_COPY = "Reduced motion is on: this shows the end state, without movement.";
 const REST_COPY = "Reduced motion is on: this demo has no still end state; it shows its resting state, without movement.";
+/** Held in the copy's place while a frame loads under reduced motion, so the cards below do not drop when the report lands. */
+const HOLD_COPY = "Reduced motion is on: loading this demo's still state.";
 
 /** The case chip and the reduced-motion copy for a frame's report, or nothing when motion is allowed. */
 function reducedCase(reduce: boolean, s: FrameStatus | undefined): { chip: string; copy: string } | null {
@@ -449,6 +451,7 @@ function OptionCard({ o, rank, ...p }: CardProps & { o: OfferPageOption; rank: n
   const [frame, setFrame] = useState<FrameStatus>();
   const budgetId = `budget-${p.kind.kind}-${o.id}`;
   const rc = reducedCase(p.reduce, frame);
+  const hold = !rc && p.reduce && o.demo !== null && (!frame || frame.kind === "loading");
   const easing = easingShown(o.spec.easing);
   const err = p.error && p.error.option === o.id ? p.error : null;
   return (
@@ -475,9 +478,9 @@ function OptionCard({ o, rank, ...p }: CardProps & { o: OfferPageOption; rank: n
       <p className="card-sub">{o.sees}</p>
       <TouchLine hasHover={o.hasHover} frame={frame} />
       <DemoFigure id={o.id} name={o.name} demo={o.demo} none={p.noDemo} p={p} setFrame={setFrame} chip={rc?.chip ?? null} />
-      {rc && (
-        <p className="mo-reduced" data-reduced>
-          <strong>{rc.copy}</strong>
+      {(rc || hold) && (
+        <p className="mo-reduced" data-reduced={rc ? "" : undefined} data-reduced-hold={rc ? undefined : ""}>
+          <strong>{rc ? rc.copy : HOLD_COPY}</strong>
           {o.reducedMotion && <> {o.reducedMotion}</>}
         </p>
       )}
@@ -505,6 +508,7 @@ function PrivateCard({ e, ...p }: CardProps & { e: OfferPagePrivate }) {
   const name = e.name ?? e.id;
   const budgetId = `budget-${p.kind.kind}-${e.id}`;
   const rc = reducedCase(p.reduce, frame);
+  const hold = !rc && p.reduce && e.demo !== null && (!frame || frame.kind === "loading");
   const err = p.error && p.error.option === e.id ? p.error : null;
   return (
     <li className="card mo-option" data-private={e.id} data-picked={p.picked ? "" : undefined}>
@@ -521,10 +525,10 @@ function PrivateCard({ e, ...p }: CardProps & { e: OfferPagePrivate }) {
       </div>
       <p className="card-sub">Spotted here: {e.spotted}</p>
       <DemoFigure id={e.id} name={name} demo={e.demo} none={p.noDemo || PRIVATE_NONE} p={p} setFrame={setFrame} chip={rc ? "Resting state shown" : null} />
-      {rc && (
-        <p className="mo-reduced" data-reduced>
+      {(rc || hold) && (
+        <p className="mo-reduced" data-reduced={rc ? "" : undefined} data-reduced-hold={rc ? undefined : ""}>
           {/* A private entry has no reducedMotion text and no still end state the page knows: the resting copy only. */}
-          <strong>{REST_COPY}</strong>
+          <strong>{rc ? REST_COPY : HOLD_COPY}</strong>
         </p>
       )}
       <Picture kind={p.kind} />
@@ -582,6 +586,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
   const [userReduce, setUserReduce] = useState(false);
   const [noteSaid, setNoteSaid] = useState<Record<string, string>>({});
   const kindsBox = useRef<HTMLDetailsElement>(null);
+  const saveBox = useRef<HTMLElement>(null);
 
   const dirty = changes(state, base);
   const reduce = osReduce || userReduce;
@@ -596,6 +601,20 @@ export function OfferForm({ data }: { data: OfferPageData }) {
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  // The phone Save bar is sticky, and its height changes with the status, the note and any error: offer.css reads this
+  // height for the page's scroll-padding, so a control scrolled into view by focus always ends above the bar.
+  useEffect(() => {
+    const el = saveBox.current;
+    if (!el || typeof ResizeObserver !== "function") return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty("--mo-save-block", `${Math.ceil(el.getBoundingClientRect().height)}px`));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty("--mo-save-block");
+    };
   }, []);
 
   // Unsaved changes: the browser asks before a reload or close, and in-app links ask first (design brief §5).
@@ -992,7 +1011,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
         )}
 
         {/* data-ready marks the form once it has hydrated (mounted is set in an effect): before that, Pick and Save do nothing. */}
-        <section className="panel mo-save" aria-labelledby="kh-save" aria-busy={saving} id="save" data-save data-ready={mounted ? "" : undefined}>
+        <section className="panel mo-save" ref={saveBox} aria-labelledby="kh-save" aria-busy={saving} id="save" data-save data-ready={mounted ? "" : undefined}>
           <h2 className="section-heading mo-save-title" id="kh-save" tabIndex={-1}>
             Save picks{" "}
             <span className="count">
@@ -1041,17 +1060,21 @@ export function OfferForm({ data }: { data: OfferPageData }) {
               </span>
             )}
           </div>
-          <p className="mo-status" role="status" data-status={status.kind === "idle" ? (dirty > 0 ? "unsaved" : "idle") : status.kind}>
-            {status.kind === "saving" && "Saving your picks…"}
-            {status.kind === "saved" && (
-              <span className="mo-ok">
-                <Icon name="check" />
-                {`Saved at ${status.at}: ${status.picks} ${status.picks === 1 ? "pick" : "picks"}, ${status.ratings} ${status.ratings === 1 ? "rating" : "ratings"}, ${status.defaults} ${status.defaults === 1 ? "default" : "defaults"}.`}
-              </span>
-            )}
-            {status.kind === "failed" && <span className="mo-bad">{status.text}</span>}
+          {/* Only Saving, Saved and Failed are announced (role=status). The unsaved count is shown beside it, outside the
+              live region: each edit already speaks once, through its own control or the kind's pick summary. */}
+          <p className="mo-status">
+            <span role="status" data-status={status.kind === "idle" ? (dirty > 0 ? "unsaved" : "idle") : status.kind}>
+              {status.kind === "saving" && "Saving your picks…"}
+              {status.kind === "saved" && (
+                <span className="mo-ok">
+                  <Icon name="check" />
+                  {`Saved at ${status.at}: ${status.picks} ${status.picks === 1 ? "pick" : "picks"}, ${status.ratings} ${status.ratings === 1 ? "rating" : "ratings"}, ${status.defaults} ${status.defaults === 1 ? "default" : "defaults"}.`}
+                </span>
+              )}
+              {status.kind === "failed" && <span className="mo-bad">{status.text}</span>}
+            </span>
             {status.kind === "idle" && dirty > 0 && (
-              <span className="mo-unsaved">
+              <span className="mo-unsaved" data-unsaved>
                 <Icon name="circle-filled" size={10} />
                 {`Unsaved changes: ${dirty}`}
               </span>

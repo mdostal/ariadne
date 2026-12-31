@@ -219,7 +219,10 @@ test("Save posts the Q7 body to the CLI on stdin and says Saved", async ({ page 
   await page.locator("#default-solid-buttons").check();
   await expect(page.locator("#default-rows-lists")).toBeEnabled();
   await page.locator("#picked-by").selectOption("team");
-  await expect(status(page)).toContainText("Unsaved changes:");
+  // The unsaved count shows beside the status, outside the live region: an edit is announced once, not twice.
+  await expect(page.locator("[data-save] [data-unsaved]")).toContainText("Unsaved changes:");
+  await expect(status(page)).toHaveAttribute("data-status", "unsaved");
+  await expect(status(page)).not.toContainText("Unsaved changes:");
   await expect(page.locator(".mo-writes")).toContainText("and house-defaults.yaml because 1 pick is marked as your default");
 
   const before = picksCalls().length;
