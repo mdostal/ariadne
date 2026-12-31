@@ -130,11 +130,33 @@ test('motion-catalogue-pin: a malformed catalogue is refused with an error that 
     ['two options with the same id', (r) => (r.options[4].id = r.options[3].id)],
     ['a hover option without hoverTwin', (r) => delete r.options.find((o: any) => o.trigger.includes('hover')).hoverTwin],
     ['use.css that is not a string', (r) => (r.options[3].use.css = null)],
+    ['spec.scale with min over max', (r) => (r.options[3].spec.scale = [1.05, 0.95])],
+    ['picked without pickedBy', (r) => (r.options[3].history = [{ site: 's', date: '2026-12-28', offeredAs: 'x', picked: true }])],
+    ['pickedBy without picked', (r) => (r.options[3].history = [{ site: 's', date: '2026-12-28', offeredAs: 'x', picked: false, pickedBy: 'owner' }])],
+    ['panelMean over 10', (r) => (r.options[3].history = [{ site: 's', date: '2026-12-28', offeredAs: 'x', panelMean: 10.5, picked: false }])],
+    ['panelMean under 0', (r) => (r.options[3].history = [{ site: 's', date: '2026-12-28', offeredAs: 'x', panelMean: -1, picked: false }])],
   ];
   for (const [name, spoil] of cases) {
     const r = raw();
     spoil(r);
     assert.throws(() => parseMotionCatalogue(JSON.stringify(r), file), (e: Error) => e instanceof MotionCatalogueError && !(e instanceof UnsupportedMotionCatalogueError) && e.message.startsWith(`${file}: `), name);
+  }
+  // A wrong trip names the option and quotes the value.
+  {
+    const r = raw();
+    const id = r.options[3].id;
+    r.options[3].budget = { fits: false, trips: ['made-up-rule'] };
+    assert.throws(() => parseMotionCatalogue(JSON.stringify(r), file), (e: Error) => e instanceof MotionCatalogueError && e.message.startsWith(`${file}: ${id}: budget.trips "made-up-rule" is not a budget.json rule id`));
+  }
+  // The edges the history rules allow: panelMean 0 and 10, a pick by a role, no pick with no pickedBy (absent or null).
+  {
+    const r = raw();
+    r.options[3].history = [
+      { site: 's', date: '2026-12-28', offeredAs: 'x', panelMean: 0, picked: false },
+      { site: 's', date: '2026-12-28', offeredAs: 'x', panelMean: 10, picked: true, pickedBy: 'owner' },
+      { site: 's', date: '2026-12-28', offeredAs: 'x', picked: false, pickedBy: null },
+    ];
+    assert.deepEqual(parseMotionCatalogue(JSON.stringify(r), file).options[3].history.map((h) => [h.panelMean, h.picked, h.pickedBy]), [[0, false, null], [10, true, 'owner'], [null, false, null]]);
   }
   for (const text of ['{', '[]', 'null']) {
     assert.throws(() => parseMotionCatalogue(text, file), (e: Error) => e instanceof MotionCatalogueError && e.message.startsWith(`${file}: `), text);
@@ -163,7 +185,7 @@ test('motion-catalogue-pin: an absent catalogue file means "not fetched" (null, 
   assert.throws(() => readMotionCatalogue(bad), (e: Error) => e instanceof UnsupportedMotionCatalogueError && e.message.startsWith(`${bad}: `));
   // Any other read error (here EISDIR) is not "not fetched": it is thrown, naming the path.
   const folder = tmp();
-  assert.throws(() => readMotionCatalogue(folder), (e: Error & { cause?: { code?: string } }) => e.message.startsWith(`${folder}: `) && e.cause?.code === 'EISDIR');
+  assert.throws(() => readMotionCatalogue(folder), (e: Error & { cause?: { code?: string } }) => e instanceof MotionCatalogueError && e.message.startsWith(`${folder}: `) && e.cause?.code === 'EISDIR');
 });
 
 test('motion-catalogue-pin: the embedded budget equals budget.json', () => {
@@ -259,27 +281,30 @@ test('motion-catalogue-pin: a wrong label is reported with the option id and the
   assert.equal(sha256(BUDGET_FILE), SHA256.budget);
 });
 
-test('motion-catalogue-pin: the review UI\'s own guard result is unchanged by the { rule, message } refactor', () => {
+test('motion-catalogue-pin: the review UI\'s own guard result keeps the { rule, message } shape, and its preferences excuse every finding', () => {
+  // Not the findings' text: motion.css may change. The exact messages before and after the refactor (8, byte-identical)
+  // are in the story's guard-before.json and guard-after.json logs. Here: each finding is a budget.json rule id with
+  // the message shape that rule writes, at a line of the file, and the owner's picks (MOTION_PREFERENCES) excuse them all.
   const css = readFileSync(join(REPO, 'ui', MOTION_FILE.file), 'utf8');
-  const only = '(only transform, opacity, color, background-color, border-color, box-shadow, outline-color, background-size)';
-  const found = motionBudget(css, []);
-  // The same 8 messages, in order, without their motion.css line numbers, so an edit elsewhere in that file does not
-  // fail this test. Each still names a line of the file, in file order. (The exact messages with their lines, before
-  // and after the refactor, are in the story's guard-before.json and guard-after.json logs.)
-  const lines = found.map((f) => Number(/^(\d+): /.exec(f.message)?.[1]));
   const fileLines = css.split('\n').length;
-  assert.ok(lines.every((n, i) => n >= 1 && n <= fileLines && (i === 0 || n >= lines[i - 1])), `lines ${lines.join(', ')}`);
-  assert.deepEqual(found.map((f) => f.message.replace(/^\d+: /, '')), [
-    '520ms is over 320 ms',
-    'scale(0.96, 0.94) is outside 0.95-1.05',
-    '380ms is over 320 ms',
-    'scale(0.96, 0.94) is outside 0.95-1.05',
-    `transition of "object-position" ${only}`,
-    '500ms is over 320 ms',
-    `transition of "object-position" ${only}`,
-    '2.2s is over 320 ms',
-  ]);
-  assert.deepEqual(found.map((f) => f.rule), ['max-duration', 'scale-range', 'max-duration', 'scale-range', 'properties', 'max-duration', 'properties', 'max-duration']);
+  const shape: Record<string, RegExp> = {
+    'max-duration': new RegExp(`^\\d+: \\S+ is over ${MAX_MS} ms$`),
+    'max-travel': new RegExp(`^\\d+: .+ travels (over ${MAX_TRAVEL_PX} px|in a unit other than px)$`),
+    'scale-range': /^\d+: .+ (is outside 0\.95-1\.05|\(a line draws from .+\))$/,
+    properties: /^\d+: transition of ".+" \(only .+\)$/,
+    'no-rotate-skew-3d': /^\d+: .+ \(no rotation, skew or 3D\)$/,
+    'hover-media': /^\d+: a hover that moves \(.+\) outside @media \(hover: hover\)$/,
+    'no-keyframes': /^0: animations and keyframes are not in the budget/,
+    'no-view-transitions': /^0: view transitions and smooth scrolling are not in the budget$/,
+    'reduced-motion': /^0: no @media \(prefers-reduced-motion: reduce\) block/,
+  };
+  assert.deepEqual(Object.keys(shape).sort(), [...BUDGET_RULES].sort(), 'a message shape for every rule id');
+  for (const f of motionBudget(css, [])) {
+    assert.ok((BUDGET_RULES as readonly string[]).includes(f.rule), f.rule);
+    assert.match(f.message, shape[f.rule], f.rule);
+    const line = Number(/^(\d+): /.exec(f.message)?.[1]);
+    assert.ok(line >= 0 && line <= fileLines, f.message);
+  }
   assert.deepEqual(motionBudget(css, MOTION_PREFERENCES), []);
 });
 

@@ -269,6 +269,7 @@ function option(c: Check, v: unknown, f: string, kinds: ReadonlySet<string>, rul
     const pair = c.arr(sp.scale, `${f}.spec.scale`);
     if (pair.length !== 2) c.fail(`${f}.spec.scale`, 'must be null or [min, max]');
     scale = [c.num(pair[0], `${f}.spec.scale[0]`), c.num(pair[1], `${f}.spec.scale[1]`)];
+    if (scale[0] > scale[1]) c.fail(`${f}.spec.scale`, `must be [min, max] with min <= max, not ${JSON.stringify(scale)}`);
   }
   const spec: MotionOptionSpec = {
     durationMs: c.num(sp.durationMs, `${f}.spec.durationMs`),
@@ -279,8 +280,11 @@ function option(c: Check, v: unknown, f: string, kinds: ReadonlySet<string>, rul
   };
 
   const b = c.obj(o.budget, `${f}.budget`);
-  const trips = c.unique(b.trips, `${f}.budget.trips`, (x, g) => {
-    if (typeof x !== 'string' || !ruleIds.has(x)) c.fail(g, `must be a budget.json rule id (${[...ruleIds].join(', ')})`);
+  // A wrong trip names the option and quotes the value: `<file>: <option id>: budget.trips "x" is not a budget.json rule id`.
+  const trips = c.unique(b.trips, `${f}.budget.trips`, (x) => {
+    if (typeof x !== 'string' || !ruleIds.has(x)) {
+      c.fail(`${id}:`, `budget.trips ${JSON.stringify(x)} is not a budget.json rule id (${[...ruleIds].join(', ')})`);
+    }
     return x;
   });
   const fits = c.bool(b.fits, `${f}.budget.fits`);
@@ -293,14 +297,26 @@ function option(c: Check, v: unknown, f: string, kinds: ReadonlySet<string>, rul
   const history = o.history === undefined ? [] : c.arr(o.history, `${f}.history`).map((x, i): MotionOptionHistory => {
     const g = `${f}.history[${i}]`;
     const h = c.obj(x, g);
+    // As dostal-tools' own validate.mjs (historyProblems): panelMean is 0 to 10, and pickedBy is a role exactly when
+    // picked is true (absent or null otherwise).
+    let panelMean: number | null = null;
+    if (h.panelMean !== undefined && h.panelMean !== null) {
+      panelMean = c.num(h.panelMean, `${g}.panelMean`);
+      if (panelMean > 10) c.fail(`${g}.panelMean`, `must be a number from 0 to 10, not ${panelMean}`);
+    }
+    const picked = c.bool(h.picked, `${g}.picked`);
+    const pickedBy = h.pickedBy === undefined || h.pickedBy === null ? null : c.oneOf(h.pickedBy, `${g}.pickedBy`, MOTION_PICK_ROLES);
+    if (picked !== (pickedBy !== null)) {
+      c.fail(`${g}.pickedBy`, picked ? `must be a role (${MOTION_PICK_ROLES.join(', ')}) when picked is true` : 'is only set when picked is true');
+    }
     return {
       site: c.text(h.site, `${g}.site`),
       date: c.match(h.date, `${g}.date`, DATE_RE, 'a date (YYYY-MM-DD)'),
       offeredAs: c.text(h.offeredAs, `${g}.offeredAs`),
-      panelMean: h.panelMean === undefined || h.panelMean === null ? null : c.num(h.panelMean, `${g}.panelMean`),
+      panelMean,
       flags: h.flags === undefined ? [] : c.arr(h.flags, `${g}.flags`).map((y, k) => c.text(y, `${g}.flags[${k}]`)),
-      picked: c.bool(h.picked, `${g}.picked`),
-      pickedBy: h.pickedBy === undefined || h.pickedBy === null ? null : c.oneOf(h.pickedBy, `${g}.pickedBy`, MOTION_PICK_ROLES),
+      picked,
+      pickedBy,
     };
   });
   const sources = c.arr(o.sources, `${f}.sources`).map((x, i): MotionOptionSource => {
@@ -387,13 +403,13 @@ export function parseMotionCatalogue(text: string, file = 'catalogue.json'): Mot
   return { schema: MOTION_CATALOGUE_SCHEMA, kind: MOTION_CATALOGUE_KIND, version, budget, kinds, options };
 }
 
-/** The file's text, or null when it does not exist. Any other read error is thrown naming the path (cause: the error). */
+/** The file's text, or null when it does not exist. Any other read error is a MotionCatalogueError naming the path (cause: the error). */
 function readIfPresent(path: string): string | null {
   try {
     return readFileSync(path, 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new Error(`${path}: ${(e as Error).message}`, { cause: e });
+    throw new MotionCatalogueError(`${path}: ${(e as Error).message}`, { cause: e });
   }
 }
 
