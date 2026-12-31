@@ -36,6 +36,12 @@ const BAD_OFFERS = {
   run: `${MO_TARGET}-badrun-desktop-20261231T000000Z`,
 } as const;
 
+/** Extra valid snapshots this file writes: an offered kind with no option, and a sample state that is not a state id. */
+const EDGE_OFFERS = {
+  empty: `${MO_TARGET}-emptykind-desktop-20261231T000000Z`,
+  badState: `${MO_TARGET}-badstate-desktop-20261231T000000Z`,
+} as const;
+
 const picksCalls = () => stubCalls().filter((c) => c.argv[0] === "motion" && c.argv[1] === "picks");
 
 function resetRunFiles(): void {
@@ -52,7 +58,7 @@ test.beforeAll(() => {
 test.afterEach(() => resetRunFiles());
 test.afterAll(() => {
   resetRunFiles();
-  for (const id of [...MO_ALL, ...Object.values(BAD_OFFERS)]) fs.rmSync(path.join(E2E_RUNS, id), { recursive: true, force: true });
+  for (const id of [...MO_ALL, ...Object.values(BAD_OFFERS), ...Object.values(EDGE_OFFERS)]) fs.rmSync(path.join(E2E_RUNS, id), { recursive: true, force: true });
 });
 
 async function open(page: Page, id = MO_MAIN): Promise<void> {
@@ -312,6 +318,59 @@ test("AC1 @security: a refused offer file shows the refusal and no paths, and th
   expect(picksCalls().length, "nothing spawned").toBe(before);
 });
 
+interface OfferJson {
+  kinds: { kind: string; options: unknown[]; private: unknown[]; samples: { state: string }[] }[];
+}
+
+/** Writes snapshot `id` as a copy of MO_MAIN (graph and offer, ids renamed), with `edit` applied to its offer. */
+function snapshotFromMain(id: string, edit: (o: OfferJson) => void): void {
+  const mainDir = path.join(E2E_RUNS, MO_MAIN);
+  const forId = (t: string) => t.split(MO_MAIN).join(id);
+  const dir = path.join(E2E_RUNS, id);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "graph.json"), forId(fs.readFileSync(path.join(mainDir, "graph.json"), "utf8")), { mode: 0o600 });
+  const offer = JSON.parse(forId(fs.readFileSync(path.join(mainDir, "motion-offer.json"), "utf8"))) as OfferJson;
+  edit(offer);
+  fs.writeFileSync(path.join(dir, "motion-offer.json"), JSON.stringify(offer), { mode: 0o600 });
+}
+
+test("AC1 @edge: an offered kind with no fitting option says there is nothing to pick", async ({ page }) => {
+  snapshotFromMain(EDGE_OFFERS.empty, (o) => {
+    const k = o.kinds.find((x) => x.kind === "rows-lists")!;
+    k.options = [];
+    k.private = [];
+  });
+  await open(page, EDGE_OFFERS.empty);
+  const sec = kind(page, "rows-lists");
+  await expect(sec.locator("[data-empty-kind]")).toHaveText(
+    "No catalogue option fits this kind yet. There is nothing to pick here; the kind is left out of your picks.",
+  );
+  await expect(sec.locator("[data-pick], fieldset, iframe, [data-demo-status]")).toHaveCount(0);
+  // The other kind is still offered as before.
+  await expect(kind(page, "solid-buttons").locator("li[data-option]")).toHaveCount(2);
+});
+
+test("AC1 @edge @security: a sample state that is not a state id builds no screenshot URL", async ({ page }) => {
+  snapshotFromMain(EDGE_OFFERS.badState, (o) => {
+    o.kinds.find((x) => x.kind === "solid-buttons")!.samples[0].state = "../../etc";
+  });
+  const shots: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/api/screenshot/")) shots.push(r.url());
+  });
+  await open(page, EDGE_OFFERS.badState);
+  const sec = kind(page, "solid-buttons");
+  await expect(sec.locator("[data-kind-shot], img[data-crop]")).toHaveCount(0);
+  await expect(sec.locator("li[data-option]")).toHaveCount(2);
+  await expect(sec.locator("[data-pick]")).toHaveCount(2);
+  // The other kind's sample is a state id: its screenshot is asked for through the route, and it is the only kind that is.
+  await expect(kind(page, "rows-lists").locator("[data-kind-shot]")).toHaveCount(1);
+  await page.waitForLoadState("networkidle");
+  for (const u of shots) expect(u, "no request for the bad state").toMatch(new RegExp(`/api/screenshot/${EDGE_OFFERS.badState}/${MO_STATE}$`));
+  expect(shots.some((u) => /etc|%2E|\.\./i.test(u))).toBe(false);
+});
+
 test("AC1: saved picks that cannot be read say so, and ratings and picks still change", async ({ page }) => {
   await open(page, MO_BAD_PICKS);
   await expect(page.locator('[data-notice="picks-unreadable"]')).toContainText("Your saved picks could not be read. The page starts from your house defaults.");
@@ -505,7 +564,9 @@ test.describe("AC5 with the OS asking for reduced motion", () => {
     await open(page);
     await framesReady(page);
     const f = frameOf(page, "new-rows-hover-edge");
-    expect(await f.evaluate(() => document.querySelectorAll("[data-cat-stage] [data-mk-end], [data-cat-stage][data-mk-end]").length)).toBeGreaterThan(0);
+    // frame.js marks the stage's target (and its ancestors in the stage) with data-mk-end. (No catalogue attribute is
+    // named here: test/ui-motion-demo-host-guard.test.ts keeps every file under ui/ free of them.)
+    expect(await f.evaluate(() => document.querySelectorAll("[data-mk-end]").length)).toBeGreaterThan(0);
   });
 
   test("axe finds nothing on the page in light and dark (frames excluded)", async ({ page }) => {
