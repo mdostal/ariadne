@@ -83,35 +83,54 @@ function emptyState(kinds: OfferPageKind[]): FormState {
   return s;
 }
 
-/** The state on load: the saved picks win; otherwise each kind's house default (preselected) is picked; never the panel. */
-function initialState(data: OfferPageData, kinds: OfferPageKind[]): { state: FormState; saved: FormState | null; who: Record<string, Who> } {
+/** Whether `option` (from `source`) is still one of `kind`'s options or private entries on this page. */
+const listed = (kind: OfferPageKind, option: string, source: Source): boolean =>
+  source === "public" ? kind.options.some((o) => o.id === option) : kind.private.some((e) => e.id === option);
+
+/**
+ * The state on load: the saved picks win; otherwise each kind's house default (preselected) is picked; never the panel.
+ * A saved pick whose option this offer no longer holds (the offer was built again, say without the private checkout)
+ * is not restored: the kind starts with no pick and says so (`stale`), and its note and default go with it. A rating
+ * of an option the offer no longer holds is dropped too. Neither is posted again: the CLI would refuse the whole save.
+ */
+function initialState(data: OfferPageData, kinds: OfferPageKind[]): { state: FormState; saved: FormState | null; who: Record<string, Who>; stale: Record<string, string> } {
   const s = emptyState(kinds);
   const who: Record<string, Who> = {};
+  const stale: Record<string, string> = {};
   if (data.saved) {
+    const byKind = new Map(kinds.map((k) => [k.kind, k]));
     for (const p of data.saved.picks) {
-      if (!(p.kind in s.picks)) continue;
+      const k = byKind.get(p.kind);
+      if (!k) continue;
+      if (!listed(k, p.option, p.source)) {
+        stale[p.kind] = p.option;
+        continue;
+      }
       s.picks[p.kind] = { option: p.option, source: p.source };
       s.notes[p.kind] = p.note ?? "";
       s.defaults[p.kind] = p.myDefault;
       who[p.kind] = { pickedBy: p.pickedBy, date: p.date };
     }
-    for (const r of data.saved.ratings) s.ratings[rk(r.kind, r.option)] = r.rating;
+    for (const r of data.saved.ratings) {
+      const k = byKind.get(r.kind);
+      if (k && (listed(k, r.option, "public") || listed(k, r.option, "private"))) s.ratings[rk(r.kind, r.option)] = r.rating;
+    }
     const role = data.saved.picks[0]?.pickedBy;
     if (role && (PICK_ROLES as readonly string[]).includes(role)) s.pickedBy = role as PickRole;
-    return { state: s, saved: structuredClone(s), who };
+    return { state: s, saved: structuredClone(s), who, stale };
   }
   for (const k of kinds) {
     const pre = k.options.find((o) => o.preselected);
     if (pre) s.picks[k.kind] = { option: pre.id, source: "public" };
   }
-  return { state: s, saved: null, who };
+  return { state: s, saved: null, who, stale };
 }
 
-/** The kinds open on load: the first offered kind, and any kind with a house default or a saved pick. */
-function initialOpen(kinds: OfferPageKind[], saved: FormState | null): Record<string, boolean> {
+/** The kinds open on load: the first offered kind, and any kind with a house default or a saved pick (stale too). */
+function initialOpen(kinds: OfferPageKind[], saved: FormState | null, stale: Record<string, string>): Record<string, boolean> {
   const open: Record<string, boolean> = {};
   kinds.forEach((k, i) => {
-    open[k.kind] = i === 0 || k.options.some((o) => o.preselected) || Boolean(saved?.picks[k.kind]);
+    open[k.kind] = i === 0 || k.options.some((o) => o.preselected) || Boolean(saved?.picks[k.kind]) || k.kind in stale;
   });
   return open;
 }
@@ -161,42 +180,39 @@ const WHICH_TEXT: Record<Which, string> = {
   pickedBy: "Picking as must be owner, client, user or team.",
 };
 const WHICH_WORD: Record<Which, string> = { note: "1 note", default: "1 default", pick: "1 pick", rating: "1 rating", pickedBy: "Picking as" };
-const FIELD_PATH = /^(picks|ratings)\[(\d+)\](?:\.([A-Za-z]+))?$/;
+/** What the route says about a refusal (CONTRACT "Save"): the leaf field, and for one pick or rating its list, its
+ * index in the posted array and its kind. Anything else in the answer is ignored. */
+interface Refusal {
+  field: string;
+  list?: unknown;
+  pick?: unknown;
+  kind?: unknown;
+}
 
-/** Where a refused field (the route's `field`) sits on the page, from the body that was sent. */
-function locate(field: string, body: ReturnType<typeof bodyOf>): FieldError | null {
-  const m = field.match(FIELD_PATH);
-  let which: Which | null = null;
-  let kind: string | null = null;
-  let option: string | null = null;
-  if (m) {
-    const leaf = m[3] ?? "";
-    if (m[1] === "picks") {
-      const p = body.picks[Number(m[2])];
-      if (!p) return null;
-      [kind, option] = [p.kind, p.option];
-      which = leaf === "note" ? "note" : leaf === "myDefault" ? "default" : "pick";
-    } else {
-      const r = body.ratings[Number(m[2])];
-      if (!r) return null;
-      [which, kind, option] = ["rating", r.kind, r.option];
-    }
-  } else if (field === "pickedBy") {
-    which = "pickedBy";
-  } else if (field === "note") {
-    const p = body.picks.find((x) => x.note !== null);
-    if (p) [which, kind, option] = ["note", p.kind, p.option];
-  } else if (field === "myDefault") {
-    const p = body.picks.find((x) => x.myDefault);
-    if (p) [which, kind, option] = ["default", p.kind, p.option];
-  } else if (field === "rating" || field === "ratings") {
-    const r = body.ratings[0];
-    if (r) [which, kind, option] = ["rating", r.kind, r.option];
-  } else if (["picks", "kind", "option", "source"].includes(field)) {
-    const p = body.picks[0];
-    if (p) [which, kind, option] = ["pick", p.kind, p.option];
+/**
+ * Where a refused field sits on the page, from the refusal and the body that was sent. The refusal's `kind` names the
+ * kind; `list` and `pick` name the entry (its option), and they win only when they agree with `kind`. A refusal that
+ * names no kind and no entry is placed only when the body leaves one candidate (one note, one default); otherwise no
+ * field is marked rather than a wrong one.
+ */
+function locate(r: Refusal, body: ReturnType<typeof bodyOf>): FieldError | null {
+  const { field } = r;
+  if (field === "pickedBy") return { which: "pickedBy", kind: null, option: null, text: WHICH_TEXT.pickedBy };
+  const list: "picks" | "ratings" = r.list === "ratings" || r.list === "picks" ? r.list : field === "rating" || field === "ratings" ? "ratings" : "picks";
+  const which: Which = list === "ratings" ? "rating" : field === "note" ? "note" : field === "myDefault" ? "default" : "pick";
+  if (list === "picks" && !["picks", "kind", "option", "source", "myDefault", "note"].includes(field)) return null;
+  if (list === "ratings" && !["rating", "ratings", "kind", "option"].includes(field)) return null;
+  const entries: { kind: string; option: string }[] = list === "picks" ? body.picks : body.ratings;
+  const kind = typeof r.kind === "string" ? r.kind : null;
+  const at = typeof r.pick === "number" && Number.isInteger(r.pick) ? entries[r.pick] : undefined;
+  let entry = at && (kind === null || at.kind === kind) ? at : undefined;
+  if (!entry && kind !== null) entry = entries.find((x) => x.kind === kind);
+  if (!entry && kind === null && at === undefined) {
+    const only = which === "note" ? body.picks.filter((x) => x.note !== null) : which === "default" ? body.picks.filter((x) => x.myDefault) : [];
+    if (only.length === 1) entry = only[0];
   }
-  return which ? { which, kind, option, text: WHICH_TEXT[which] } : null;
+  if (!entry) return null;
+  return { which, kind: entry.kind, option: entry.option, text: WHICH_TEXT[which] };
 }
 
 /** The line for a partial save (the route's `written` is ["motion-picks.json"], field house-defaults.yaml). */
@@ -204,8 +220,11 @@ const PARTIAL_TEXT =
   "Saved only in part: your picks, ratings and notes were written to motion-picks.json, but house-defaults.yaml was not written, so your house defaults are unchanged. Save again to try once more.";
 
 /** The plain line for a whole-request failure: never the CLI's message, a path or stderr. */
-function failureText(status: number, field: string | undefined): string {
+function failureText(status: number, field: string | undefined, reason?: unknown): string {
   if (field === "motion-picks.json") return "✕ Not saved: your saved picks file could not be read, so it was not overwritten. Nothing was written.";
+  if (field === "house-defaults.yaml" && reason === "too-large") {
+    return "✕ Not saved: these defaults would make house-defaults.yaml larger than its size limit, so it was not changed. Nothing was written; mark fewer picks as your default.";
+  }
   if (field === "house-defaults.yaml") return "✕ Not saved: your house-defaults.yaml could not be read, so it was not overwritten. Nothing was written.";
   if (status === 403 || status === 415) return "✕ Not saved: the request was refused. Nothing was written; reload the page and try again.";
   if (status === 404) return "✕ Not saved: this snapshot or its offer is no longer there. Nothing was written.";
@@ -660,7 +679,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
   const [osReduce, setOsReduce] = useState(false);
   const [userReduce, setUserReduce] = useState(false);
   const [noteSaid, setNoteSaid] = useState<Record<string, string>>({});
-  const [open, setOpen] = useState<Record<string, boolean>>(() => initialOpen(offered, start.saved));
+  const [open, setOpen] = useState<Record<string, boolean>>(() => initialOpen(offered, start.saved, start.stale));
   const folds = useRef<Record<string, HTMLDetailsElement | null>>({});
   const kindsBox = useRef<HTMLDetailsElement>(null);
   const saveBox = useRef<HTMLElement>(null);
@@ -744,13 +763,16 @@ export function OfferForm({ data }: { data: OfferPageData }) {
     if (status.kind === "saved" || status.kind === "partial" || status.kind === "failed") setStatus({ kind: "idle" });
   };
   const pickOf = (kind: string) => state.picks[kind] ?? null;
+  // A kind with no pick has no note and no default, on screen as in the save: clearing the pick (Clear pick, or
+  // pressing the picked option's Pick again) clears both, so a pick made later starts with neither.
+  const withoutPick = (s: FormState, kind: string): FormState => ({ ...s, picks: { ...s.picks, [kind]: null }, notes: { ...s.notes, [kind]: "" }, defaults: { ...s.defaults, [kind]: false } });
   const press = (kind: string, option: string, source: Source) =>
     edit((s) => {
       const cur = s.picks[kind];
-      const next = cur && cur.option === option && cur.source === source ? null : { option, source };
-      return { ...s, picks: { ...s.picks, [kind]: next }, defaults: { ...s.defaults, [kind]: next && next.source === "public" ? s.defaults[kind] : false } };
+      if (cur && cur.option === option && cur.source === source) return withoutPick(s, kind);
+      return { ...s, picks: { ...s.picks, [kind]: { option, source } }, defaults: { ...s.defaults, [kind]: source === "public" ? s.defaults[kind] : false } };
     });
-  const clearPick = (kind: string) => edit((s) => ({ ...s, picks: { ...s.picks, [kind]: null }, defaults: { ...s.defaults, [kind]: false } }));
+  const clearPick = (kind: string) => edit((s) => withoutPick(s, kind));
   const rate = (kind: string, option: string, n: number) =>
     edit((s) => {
       const ratings = { ...s.ratings };
@@ -779,11 +801,14 @@ export function OfferForm({ data }: { data: OfferPageData }) {
 
   async function save() {
     if (saving || blocked) return;
-    const body = bodyOf(data.id, state);
+    // The snapshot sent: once the answer comes, the page is saved as of this state. An edit made meanwhile differs
+    // from it, so it still counts as unsaved after the save (and keeps the leave-the-page guard on).
+    const sent = state;
+    const body = bodyOf(data.id, sent);
     setStatus({ kind: "saving" });
     setFieldError(null);
     let res: Response;
-    let json: { ok?: boolean; data?: { date?: unknown }; field?: unknown } | null = null;
+    let json: { ok?: boolean; data?: { date?: unknown }; field?: unknown; list?: unknown; pick?: unknown; kind?: unknown; reason?: unknown } | null = null;
     try {
       res = await fetch("/api/motion/picks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
       json = await res.json().catch(() => null);
@@ -795,8 +820,8 @@ export function OfferForm({ data }: { data: OfferPageData }) {
       const nextWho: Record<string, Who> = {};
       for (const p of body.picks) nextWho[p.kind] = { pickedBy: body.pickedBy, date };
       setWho(nextWho);
-      setBase(state);
-      setSaved(structuredClone(state));
+      setBase(sent);
+      setSaved(structuredClone(sent));
     };
     if (res.ok && json?.ok === true) {
       markSaved(typeof json.data?.date === "string" ? json.data.date : "");
@@ -811,7 +836,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
       return;
     }
     const field = typeof json?.field === "string" ? json.field : undefined;
-    const where = field && res.status === 400 ? locate(field, body) : null;
+    const where = field && res.status === 400 ? locate({ ...json, field }, body) : null;
     if (where) {
       // The refused field's kind opens (if it was closed) in the same render, so the focus effect finds the field shown.
       if (where.kind) setKindOpen(where.kind, true);
@@ -820,13 +845,15 @@ export function OfferForm({ data }: { data: OfferPageData }) {
       setStatus({ kind: "failed", text: `✕ Not saved: ${WHICH_WORD[where.which]} needs a change${kindName ? ` (${kindName})` : ""}. Nothing was written.` });
       return;
     }
-    setStatus({ kind: "failed", text: failureText(res.status, field) });
+    setStatus({ kind: "failed", text: failureText(res.status, field, json?.reason) });
   }
 
   const optionsCount = (k: OfferPageKind) => `${k.options.length} ${k.options.length === 1 ? "option" : "options"}${k.private.length ? ` (+ ${k.private.length} private)` : ""}`;
   const jumpState = (k: OfferPageKind) => (!pickOf(k.kind) ? "no pick" : kindSaved(state, saved, k.kind) ? "picked" : "picked, not saved");
   const defaultsMarked = Object.entries(state.picks).filter(([k, p]) => p && p.source === "public" && state.defaults[k]).length;
-  const saveLine = status.kind === "saved" ? `Saved at ${status.at}` : status.kind === "partial" ? `Saved in part at ${status.at}` : dirty > 0 ? `Unsaved changes: ${dirty}` : saved ? "Saved" : "Nothing saved yet";
+  // An edit made while a save was in flight is unsaved once the save answers: the count shows beside "Saved at".
+  const unsavedShown = dirty > 0 && !saving;
+  const saveLine = unsavedShown ? `Unsaved changes: ${dirty}` : status.kind === "saved" ? `Saved at ${status.at}` : status.kind === "partial" ? `Saved in part at ${status.at}` : saved ? "Saved" : "Nothing saved yet";
   const kindsCommand = `ariadne motion offer ${data.id} --kinds ${[...offered.map((k) => k.kind), ...(notOffered[0] ? [notOffered[0].kind] : [])].join(",")}`;
   const picksCount = Object.values(state.picks).filter(Boolean).length;
   const ratingsCount = Object.keys(state.ratings).length;
@@ -959,6 +986,11 @@ export function OfferForm({ data }: { data: OfferPageData }) {
                   </span>
                 </summary>
                 <div className="mo-fold-body">
+                  {start.stale[k.kind] !== undefined && !p && (
+                    <p className="notice mo-warn" data-stale-pick>
+                      {`Your saved pick “${start.stale[k.kind]}” is no longer offered here; pick again or leave it.`}
+                    </p>
+                  )}
                   <p className="mo-why">
                     <strong>Why it is offered:</strong> {whyOffered(k.from)}
                   </p>
@@ -1199,7 +1231,7 @@ export function OfferForm({ data }: { data: OfferPageData }) {
               {status.kind === "partial" && <span className="mo-bad" data-partial>{status.text}</span>}
               {status.kind === "failed" && <span className="mo-bad">{status.text}</span>}
             </span>
-            {status.kind === "idle" && dirty > 0 && (
+            {unsavedShown && (status.kind === "idle" || status.kind === "saved" || status.kind === "partial") && (
               <span className="mo-unsaved" data-unsaved>
                 <Icon name="circle-filled" size={10} />
                 {`Unsaved changes: ${dirty}`}
