@@ -1747,6 +1747,10 @@ img, svg, video, canvas { max-width: 100%; }
     color: HighlightText;
   }
   .btn-solid:not([aria-pressed="true"]) { color: ButtonText; }
+  /* The motion offer page (offer.css): the picked card, the chosen rating chip, a pressed Pick and the chip's focus. */
+  .mo-option[data-picked] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mo-chip input:checked + span, .mo-pick[aria-pressed="true"] { background-color: Highlight; border-color: Highlight; color: HighlightText; }
+  .mo-chip input:focus-visible + span { outline: 2px solid Highlight; }
 
   /* The progress bar, the inbox thread and the logo are SVG paint, which keeps its colours: map them. */
   .job-bar .track { fill: Canvas; stroke: CanvasText; }
