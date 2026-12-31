@@ -194,3 +194,19 @@ export const MOTION_PREFERENCES: readonly MotionPreference[] = [
     reason: 'The owner kept lift and label and added the scroll peek for long screenshots, so it is clear there is more below the fold.',
   },
 ];
+
+/**
+ * The motion demo host (story motion-offer-page, D24): not a line of ui/, and so not in MOTION_EXCEPTIONS. The offer
+ * page frames live demos of catalogue options, which move past the UI motion budget by design (a demo of a bounce
+ * bounces). They are served by src/motion/demo-host.ts, outside ui/, on its own loopback origin, into frames
+ * sandboxed with allow-scripts only; the catalogue's CSS and JS and the frame assets (src/motion/demo-host/frame.css,
+ * frame.js) never live in or load from ui/. test/ui-motion-demo-host-guard.test.ts checks that this entry still names
+ * a file outside ui/, what the host serves, that no file under ui/ carries the catalogue's code, and the app's frame-src.
+ */
+export const MOTION_DEMO_HOST: FileException & { assets: readonly string[] } = {
+  file: 'src/motion/demo-host.ts',
+  assets: ['src/motion/demo-host/frame.css', 'src/motion/demo-host/frame.js'],
+  reason:
+    'D24: the offer page shows each motion option as a live demo, so the demos move past the UI budget; they run only '
+    + 'in sandboxed frames on the demo host\'s own loopback origin, served from outside ui/ (repo-relative path).',
+};
