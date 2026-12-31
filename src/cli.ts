@@ -17,6 +17,7 @@
 // ariadne check <run-dir|set-dir|set-id> (findings.json from stored data: docs/quality.md, src/quality/cli.ts)
 // ariadne auth --config <file> [--if-stale] (src/cli/auth.ts, docs/auth.md)
 // ariadne pin record|show ... (src/cli/pin.ts, docs/pinned-crawls.md)
+// ariadne review --config <file> --repo <name> (src/cli/review.ts)
 // ariadne ui [--port N]
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -48,6 +49,7 @@ import { authCommand, AUTH_USAGE } from './cli/auth.ts';
 import { FORECAST_USAGE, forecastCommand } from './cli/forecast.ts';
 import { PARITY_USAGE, parityCommand } from './cli/parity.ts';
 import { pinCommand, PIN_USAGE } from './cli/pin.ts';
+import { REVIEW_USAGE, reviewCommand } from './cli/review.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
@@ -99,6 +101,7 @@ ${JUDGE_USAGE}
 ${MOTION_USAGE}
 ${AUTH_USAGE}
 ${PIN_USAGE}
+${REVIEW_USAGE}
   ariadne jobs list [--active] [--json]   (marks crashed jobs failed)
   ariadne jobs cancel [--json] [--] <job id>
 ${QUEUE_USAGE}
@@ -460,6 +463,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'motion') return (await import('./motion/cli.ts')).motionCommand(rest);
   if (cmd === 'auth') return authCommand(rest);
   if (cmd === 'pin') return pinCommand(rest);
+  if (cmd === 'review') return reviewCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
   return cmd ? 2 : 0;
