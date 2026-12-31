@@ -406,6 +406,10 @@ npx tsx src/cli.ts motion offer runs/<snapshot-id> [--kinds solid-buttons,cards]
   (`src/motion/picks.ts`, for the offer page), both schema 1 with strict readers that read only a regular file
   under a size cap (no symbolic link, no FIFO). Rules and shapes:
   [docs/motion-offer.md](motion-offer.md).
+- **Saving picks.** `ariadne motion picks --json -- <snapshot id>` (beta) is the offer page's save: it reads a JSON
+  body from stdin (at most 1 MiB) and writes `motion-picks.json` and, for picks marked "my default", your
+  `house-defaults.yaml`. The UI runs it from `POST /api/motion/picks`; the page's demos come from the demo host
+  (`ARIADNE_MOTION_DEMO_ORIGIN`). See [docs/motion-offer.md](motion-offer.md#the-offer-page-beta).
 
 ### Release diff
 
@@ -491,6 +495,11 @@ scripts/env.sh npm --prefix ui run test:audit  # npm audit --omit=dev --audit-le
 `ariadne ui` hands the server its roots: `ARIADNE_HOME`, `ARIADNE_RUNS` and `ARIADNE_CURVES_REPO`
 (the repo's committed `curves/`, or an absolute path you set). Started any other way, the server
 has no repo curves source unless `ARIADNE_CURVES_REPO` is set (docs/decisions.md D7 part 2).
+It also sets `ARIADNE_REPO_ROOT`, where the motion demo host (started inside the server by
+`ui/instrumentation.ts`) reads `configs/` and its frame assets; started another way, the host looks in
+the working directory and the folders above it. The host listens on `127.0.0.1` with an ephemeral port
+and publishes `ARIADNE_MOTION_DEMO_ORIGIN` (`http://127.0.0.1:<port>`); the app's CSP gains
+`frame-src` for exactly that origin (docs/decisions.md D8).
 
 **Crawl sets list (`/`).** The home page lists every crawl set under `runs/sets/`, newest first:
 target, role, mode, created time, the set's badges and an "Open set" link to `/sets/<set-id>`. Each

@@ -231,8 +231,8 @@ then there are no preferences (D22), and nothing writes a preferences file.
 
 ## house-defaults.yaml
 
-Your own file, `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml`. It is never in the repo, and the offer
-never writes it (the offer page will).
+Your own file, `<ARIADNE_HOME>/scenarios/motion/house-defaults.yaml`. It is never in the repo. The offer only
+reads it; the offer page writes it through `ariadne motion picks` (below).
 
 ```yaml
 schema: 1
@@ -254,10 +254,72 @@ defaults:
   (control and bidi characters among them) written as a `\u{...}` escape, so none reaches the terminal raw.
 - An absent file is no defaults. `motion-offer.json` records only `houseDefaults.present`, never the path.
 
+## The offer page (beta)
+
+`/motion/offer/<snapshot id>` in the review UI shows a snapshot's `motion-offer.json` one kind at a time. Each
+offered kind shows its options with a live demo; people rate options 1 to 5, pick at most one per kind, write a note
+per kind and may mark a public pick "my default". The panel's mean is shown as advice; only your house defaults are
+preselected (D22, D24).
+
+### The demo host
+
+The demos never run in the review UI's own origin. `ui/instrumentation.ts` starts `src/motion/demo-host.ts` inside
+the UI server process: a second listener on `127.0.0.1` with an ephemeral port, published as
+`ARIADNE_MOTION_DEMO_ORIGIN`. The page frames `<origin>/public/<pin commit>/embed/<option id>` (add `?motion=reduce`
+for the end state, `&theme=light|dark` to fix the stage's theme) in an `<iframe sandbox="allow-scripts">`.
+
+- **The embed view** is the pinned `catalogue.html` with every other option card and every `autofocus` attribute
+  removed, its inline scripts byte for byte (their sha256 values are the CSP's script sources), its stylesheets
+  loaded in CORS mode, and `/host/frame.css` and `/host/frame.js` linked. Only the stage and its Play button show.
+- **frame.js** turns viewport autoplay off (the kit's `whenVisible` never fires) and keeps transitions off until the
+  demo has set up, follows the colour scheme, and under reduced motion shows the end state: `played` (the option's
+  `play()` once, with `focus()` and `showModal()` neutralised while it runs), `forced` (every `:hover`, `:focus`,
+  `:focus-visible` and `:focus-within` rule copied onto `[data-mk-end]`, out of `(hover: hover)` and fine-pointer
+  wrappers, never from `(prefers-reduced-motion: no-preference)` blocks) or `rest`. It posts
+  `{ type: "ariadne-demo", id, endState: "played" | "forced" | "rest" | "moving", hasPlay }` to the page once.
+  At the pin: 118 options played, 57 forced, 4 rest (`kit-press`, `ha-new-outline-squish`, `kit-title-morph`,
+  `kit-navigation-line`).
+- **What it serves**, nothing else: the pinned commit's `motion-kit/catalogue/dist/` files and `LICENSE`, the embed
+  view, the two frame assets, and, only while the judge's dostal-tools checkout is present,
+  `packages/motion-transitions/demo/<entry id>.html` (`/private/embed/<entry id>`) and that package's `demo/` and
+  `dist/` files, read in place and never copied. Headers, Host and method rules: [D8](decisions.md).
+- If the host cannot start, the app's `frame-src` stays `'none'` and the page says the demos are off.
+
+### Saving: `POST /api/motion/picks` and `ariadne motion picks`
+
+```json
+{ "run": "<snapshot id>", "pickedBy": "owner" | "client" | "user" | "team",
+  "picks":   [{ "kind": "<kind id>", "option": "<id>", "source": "public" | "private", "myDefault": false, "note": null }],
+  "ratings": [{ "kind": "<kind id>", "option": "<id>", "rating": 1 }] }
+```
+
+The route reads at most 256 KiB (413), checks the body's shape (`src/motion/picks-body.ts`; 400 with the field), and
+runs `ariadne motion picks --json -- <snapshot id>` with the body on stdin. The UI never writes a file (R15). The CLI:
+
+- reads at most 1 MiB of stdin and takes a snapshot id only, resolved under the runs root;
+- checks each pick and rating against the pinned catalogue and the run's `motion-offer.json`: a public pick is an
+  option offered for its kind, a private pick a private entry listed for its kind (and never a public option id);
+- fills the budget label from the catalogue (`publicPick`; a private pick is `outsideBudget: true, trips: []`). A
+  pick may carry `outsideBudget` and `trips`; they must then equal the label. The date is the CLI's own clock, local,
+  `YYYY-MM-DD`;
+- refuses, with nothing written: a `motion-picks.json` its reader refuses (malformed, another schema, a symbolic link,
+  over 1 MiB, a FIFO; route 409, field `motion-picks.json`), a `house-defaults.yaml` its reader refuses or that the
+  save would push past 256 KiB or 20000 nodes (409, field `house-defaults.yaml`), and "my default" on a private pick
+  (400, field `myDefault`);
+- writes `<run>/motion-picks.json` (`writeMotionPicks`) and, for picks marked "my default",
+  `house-defaults.yaml` (`writeHouseDefaults`): the picked option first for its kind, the rest of that list and every
+  other kind kept, every key and id quoted, mode 0600 in a 0700 folder, read back with `readHouseDefaults` before it
+  replaces the file. Nothing else is written. There is no lock: each write is atomic and the last save wins;
+- prints one envelope, `{ ok: true, data: { written, date } }` or `{ ok: false, error: { code, message }, field }`.
+  The message names the field, never stdin text, a note or a path. Exit 0, 1 on a refusal, 2 on a usage error
+  (no `--json`, not exactly one id).
+
+The route answers 200 `{ ok, data: { written, date } }`, 400, 404 (no snapshot, no offer, no catalogue), 409, 413 or
+500, with `error.code` and `field` only. It is a write route under `ui/proxy.ts` like the others (Host, Origin,
+Sec-Fetch-Site, Content-Type).
+
 ## Not done yet
 
-- **The offer page** (story motion-offer-page): the review UI that shows the offer with its demos, writes
-  `motion-picks.json` and your `house-defaults.yaml`.
 - **Preferences** (story motion-human-preference, S6): a pick does not change a check until then.
 - **Loading progress detection.** `loading-progress` is "ask the person" for now. `State.stepMarkers.progressbar`
   (a visible `role="progressbar"` or `<progress>`) is the later detection candidate.

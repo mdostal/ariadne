@@ -700,6 +700,35 @@ the pre-exec security verdict
   `ui/.next/cache/config`. The e2e keeps `ARIADNE_HOME`, `ARIADNE_RUNS`, its logs and the stub log
   under `$TMPDIR`, and the sandbox HOME stays empty.
 
+### D8, the motion offer page: the demo host, frame-src and a stdin body (2026-12-31, motion-offer-page)
+
+- **The demo host is a second listener in the UI server process.** `ui/instrumentation.ts` (Next's `register()`,
+  nodejs runtime only) starts `src/motion/demo-host.ts` on `127.0.0.1` with an ephemeral port, however the server is
+  started. Its origin, `http://127.0.0.1:<port>`, is a different origin from the app; it is published in
+  `ARIADNE_MOTION_DEMO_ORIGIN` (`src/motion/demo-origin.ts`). It answers GET and HEAD only (405), a loopback Host with
+  its own port only (403), and only the pinned public catalogue's dist files and `LICENSE`, the one-option embed view,
+  `/host/frame.css`, `/host/frame.js` and, while the judge's checkout is present, the private package's `demo/` and
+  `dist/` files, read in place (404 otherwise; no dotfile, no `.git`, no `%`, no symbolic link below a served folder).
+  Every response has `default-src 'none'`, `script-src 'self'` plus the sha256 of the served document's inline
+  scripts, `connect-src 'none'`, `form-action 'none'`, `base-uri 'none'`,
+  `frame-ancestors http://127.0.0.1:* http://localhost:*` and `sandbox allow-scripts`, with nosniff, no-referrer and
+  no-store. `[::1]` is not in frame-ancestors: CSP has no IPv6 literal source and the UI binds 127.0.0.1 only.
+  `Access-Control-Allow-Origin: *` is sent on public files only (the sandboxed frames have an opaque origin and load
+  the catalogue's modules and stylesheets in CORS mode); private files never carry it, so another site's page cannot
+  read them from the loopback port. `ariadne ui` passes `ARIADNE_REPO_ROOT` so the host finds `configs/` and its frame
+  assets without any path computed from `import.meta.url` in the bundle.
+- **frame-src.** The app's CSP (`ui/lib/security-headers.ts`, still the one place) gains `frame-src <demo origin>`,
+  read per request, or `frame-src 'none'` when no host runs. Every other directive is unchanged, the app's own
+  `frame-ancestors 'none'` and `X-Frame-Options: DENY` included. The page's frames are `sandbox="allow-scripts"`
+  without `allow-same-origin`: a frame cannot read the app, and a POST it sends carries `Origin: null`, which the
+  proxy refuses.
+- **stdin carries the body for one verb.** `POST /api/motion/picks` runs `ariadne motion picks --json -- <snapshot
+  id>` with the JSON body on stdin: `runAriadne` takes an optional `stdin` (at most 1 MiB, a pipe only when given;
+  every other call keeps stdin ignored). The argv rules (pair allowlist, `--name=value`, `--json`, `--` then the
+  positionals) do not change, and `ALLOWED_COMMANDS` grows by `["motion", "picks"]` only. The route reads at most
+  256 KiB, checks the body's shape before any spawn, and answers with the envelope's code and field only. The CLI
+  reads at most 1 MiB, takes an id only, checks everything again and never echoes stdin.
+
 ### D8, packaging half: the read library in the standalone build (2026-11-21, ui-read-lib-bridge)
 
 - **Path taken: Turbopack tracing config. No `packages/read` workspace.** The UI imports the read
@@ -2209,6 +2238,13 @@ motion pieces on any product, with new options where a kind has few. Plan: desig
 - **The offer page's demos run outside the guarded UI.** The review UI's own chrome stays inside the UI motion
   guard. The demos play in a sandboxed frame served by a route outside `ui/` from the pinned catalogue, with one
   named exception in `test/ui-guard-exceptions.ts`.
+  Built (motion-offer-page, 2026-12-31): the route is the demo host, `src/motion/demo-host.ts`, a second loopback
+  listener inside the UI server process on its own origin (D8 amendment above); the named exception is
+  `MOTION_DEMO_HOST`, checked by `test/ui-motion-demo-host-guard.test.ts`. Each frame shows one option (the embed
+  view). Under reduced motion the frame shows the option's end state: `played` (its `play()` run once, focus moves
+  and modal traps off), `forced` (a hover or focus option's hover and focus rules copied onto the target) or `rest`
+  (press, change and scroll demos, and private demos, show their resting state). At the pin, 118 of the 179 options
+  are played, 57 forced and 4 rest.
 - **The CTA check follows D23's order.** It is built in dostal-tools-internal (`scripts/ui/cta_check.mjs`,
   `dostal-cta-result` schema 1) and wired into `ariadne judge` as a third part of J1 (an added optional part).
   "More than one primary action" is not re-measured: the summary cites `measures.json` (PANT-3229).
