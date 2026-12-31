@@ -111,6 +111,6 @@ needsReview is 11 on desktop and 19 on mobile, down from 60 and 68, because clos
 audited 1 state per viewport; the others were reached by a click, which contrast never replays.
 
 Motion: the guards pass (90/90 with the story and manifest tests, `test/node-guards-fold-2.log`). Opening and closing a
-kind has no animation. The offer e2e passes 69/69, including the 9 "fold:" tests.
+kind has no animation. The offer e2e passes 69/69, including the 8 "fold:" tests.
 
 The eight screenshots were retaken with the first kind open.
