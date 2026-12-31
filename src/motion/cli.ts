@@ -5,7 +5,8 @@
 // checkout is there, the private transitions' ids, kinds and names. Writes motion-offer.json (Q8) beside graph.json.
 // Read only otherwise, offline: no network, no browser, no crawl lock, no clock in the output, no preferences file.
 // Exit 0 when every member was written; 1 on a refusal (no graph.json, no or a malformed catalogue or pin, a refused
-// house-defaults.yaml, secret-shaped text left; nothing written); 2 on a usage error.
+// house-defaults.yaml, secret-shaped text left; every member is built and checked first, so nothing is written) or on
+// a write that fails (the message names the file and the members already written); 2 on a usage error.
 //
 // `ariadne motion` is D22's verb for the motion pass too; until that lands, any subcommand but `offer` is a usage error.
 import { existsSync, readFileSync } from 'node:fs';
@@ -162,7 +163,7 @@ export async function offerCommand(argv: string[], deps: OfferDeps = {}): Promis
   const priv = await privateSource(deps);
   if (priv.status !== 'merged') console.log(`private motion-transitions entries not offered: ${priv.reason}`);
 
-  const out: { runDir: string; text: string; file: MotionOfferFile; g: Graph }[] = [];
+  const out: { runDir: string; text: string; file: MotionOfferFile; g: Graph; notes: string[] }[] = [];
   const warned = new Set<string>();
   try {
     for (let i = 0; i < graphs.length; i++) {
@@ -176,20 +177,37 @@ export async function offerCommand(argv: string[], deps: OfferDeps = {}): Promis
       } catch (e) {
         console.error(`note: motion.json not used: ${failReason((e as Error).message, address, [runDir, ...homeRoots(null)])}`);
       }
-      const { file, warnings } = buildOffer({
+      const { file, warnings, notes } = buildOffer({
         graph: g, contrast: readJsonBeside(runDir, 'contrast.json'), threshold: primaryThreshold(readMeasuresBeside(runDir)),
         judge, judgeMissing: judge ? null : existsSync(join(runDir, JUDGE_FILE)) ? 'refused' : 'absent',
         catalogue, pin, houseDefaults, measured, perKind, kinds, private: priv, address,
       });
       for (const w of warnings) if (!warned.has(w)) console.error(`warning: ${w}`), warned.add(w);
-      out.push({ runDir, text: motionOfferText(file, catalogue, address), file, g });
+      out.push({ runDir, text: motionOfferText(file, catalogue, address), file, g, notes });
     }
   } catch (e) {
     if (!(e instanceof OfferRefused) && !(e instanceof MotionOfferError)) throw e;
     console.error(`motion offer refused: ${e.message}`);
     return 1;
   }
-  for (const o of out) writeMotionOffer(o.runDir, o.text);
-  for (const o of out) console.log(memberLine(o.file, o.g, join(o.runDir, MOTION_OFFER_FILE)));
+  // Every member was built and checked above; only now is anything written. A write can still fail (no space, no
+  // permission): that is exit 1, naming the file and what was already written (each write is atomic, so no file is
+  // ever half written).
+  const written: string[] = [];
+  for (const o of out) {
+    const path = join(o.runDir, MOTION_OFFER_FILE);
+    try {
+      writeMotionOffer(o.runDir, o.text);
+    } catch (e) {
+      const why = failReason((e as Error).message, null, homeRoots(null));
+      console.error(`motion offer failed: could not write ${path}: ${why}; ${written.length ? `already written: ${written.join(', ')}` : 'nothing written'}`);
+      return 1;
+    }
+    written.push(path);
+  }
+  for (const o of out) {
+    console.log(memberLine(o.file, o.g, join(o.runDir, MOTION_OFFER_FILE)));
+    for (const n of o.notes) console.log(`note: ${n}`);
+  }
   return 0;
 }

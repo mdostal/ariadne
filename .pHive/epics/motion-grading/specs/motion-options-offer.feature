@@ -246,6 +246,8 @@ Feature: D24 the motion offer, `ariadne motion offer` (motion grading, beta, CLI
     Given a fake checkout with one entry whose kind is not offered and one entry with no kind
     When offer runs with no flags
     Then neither entry is listed
+    And when tools-judge.json spots the entry under the unoffered kind, a stdout note gives the count and that kind
+    And with --kinds naming that kind, the entry is listed there and no note is printed
 
   @AC4 @edge
   Scenario: No usable tools-judge.json means spotted 0 with a note
@@ -433,6 +435,15 @@ Feature: D24 the motion offer, `ariadne motion offer` (motion grading, beta, CLI
     Then each member with graph.json gets its own motion-offer.json beside its graph.json
     And the member without graph.json is printed as "skipped" with its reason
     And when no member has graph.json it exits 1 and writes nothing
+
+  @set @edge
+  Scenario: Every member is checked before any is written; a write that fails exits 1 and names the file
+    Given a crawl set whose second member's page text is secret-shaped
+    When offer runs on the set
+    Then it exits 1 and no member's motion-offer.json is written
+    Given a crawl set whose second member's motion-offer.json cannot be written
+    When offer runs on the set
+    Then it exits 1 with "motion offer failed", naming that file and the members already written
 
   @cli
   Scenario: The command is labelled beta and has its own usage

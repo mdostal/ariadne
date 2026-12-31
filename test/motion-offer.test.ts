@@ -698,9 +698,18 @@ test('AC4 "spotted here" counts the screens[].options[] entries for that transit
 
 test('AC4 A private entry is listed only under a kind that is offered (not an unoffered kind, not one with no kind)', async () => {
   const mod = fakeModule({ 'invented-glide': 'cards' }, { 'invented-glide': 'Invented glide', 'invented-nokind': 'Invented no kind' });
-  const { f } = await offerOn(BUTTONS(), [], WITH_CHECKOUT(mod));
+  const { f, r } = await offerOn(BUTTONS(), [], WITH_CHECKOUT(mod));
   assert.deepEqual(f.kinds.flatMap((k) => k.private), []);
   assert.equal(f.private.status, 'merged');
+  assert.doesNotMatch(r.out, /^note: /m, 'not spotted here: no note');
+  // Spotted here under an unoffered kind: the file still leaves it out, and a note on stdout says so.
+  const spotted = (d: string) => writeJudge(d, BUTTONS(), [{ state: S(1), options: [jopt('invented-glide'), jopt('invented-nokind')] }]);
+  const hidden = await offerOn(BUTTONS(), [], WITH_CHECKOUT(mod), spotted);
+  assert.deepEqual(hidden.f.kinds.flatMap((k) => k.private), []);
+  assert.match(hidden.r.out, /^note: 1 private entry spotted here is under kinds not offered \(cards\); --kinds offers them$/m);
+  const asked = await offerOn(BUTTONS(), ['--kinds', 'cards'], WITH_CHECKOUT(mod), spotted);
+  assert.deepEqual(kindIn(asked.f, 'cards').private.map((e) => [e.id, e.spotted]), [['invented-glide', 1]]);
+  assert.doesNotMatch(asked.r.out, /^note: /m, 'offered with --kinds: no note');
 });
 
 for (const [why, setup, note] of [
@@ -1163,6 +1172,28 @@ test('set: A set with several members gets one offer per member; a member withou
   const r = await offer(empty.setDir);
   assert.equal(r.code, 1);
   for (const d of empty.runDirs) assert.deepEqual(readdirSync(d), []);
+});
+
+test('set: Every member is checked before any is written; a write that fails exits 1 and names the file', async () => {
+  // A refusal on the second member writes nothing, not even the first member's file.
+  const refused = handSet([{ name: 'desktop', g: BUTTONS() }, { name: 'mobile', g: one([btn('Key sk-ant-api03-abcdefghijklmnop')]) }]);
+  const r = await offer(refused.setDir);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /motion offer refused: .*would hold an Anthropic API key; nothing written/);
+  for (const d of refused.runDirs) assert.equal(existsSync(join(d, MOTION_OFFER_FILE)), false, d);
+  // A write that fails (here the second member's motion-offer.json is a folder) is exit 1, not a thrown error: the
+  // message names the file and what was already written.
+  const blocked = handSet([{ name: 'desktop', g: BUTTONS() }, { name: 'mobile', g: one([link('Docs')]) }]);
+  const obstacle = join(blocked.runDirs[1], MOTION_OFFER_FILE);
+  mkdirSync(obstacle);
+  const w = await offer(blocked.setDir);
+  assert.equal(w.code, 1, w.err);
+  assert.ok(w.err.includes(`motion offer failed: could not write ${obstacle}: `), w.err);
+  assert.ok(w.err.endsWith(`already written: ${join(blocked.runDirs[0], MOTION_OFFER_FILE)}`), w.err);
+  assert.equal(readOffer(blocked.runDirs[0]).run, 'demo-signed-out-desktop-20261230T000000Z');
+  assert.ok(statSync(obstacle).isDirectory());
+  assert.deepEqual(readdirSync(blocked.runDirs[1]).sort(), ['graph.json', MOTION_OFFER_FILE].sort(), 'no temporary file left');
+  assert.doesNotMatch(w.out, /motion offer \(beta\)/, 'no member line after a failed write');
 });
 
 test('cli: The command is labelled beta and has its own usage; an unknown subcommand is a usage error', async () => {

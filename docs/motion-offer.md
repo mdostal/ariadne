@@ -32,11 +32,16 @@ Exit 0 when every member was written. Exit 1 on a refusal, and nothing is writte
 - a refused `house-defaults.yaml`
 - page text that would still be secret-shaped after the scrub
 
+Every member of a set is built and checked before any file is written, so a refusal on one member writes none.
+A write that still fails (a full disk, no permission) exits 1 with "motion offer failed". The message names the
+file and the members already written. Each write is atomic, so no file is ever half written.
+
 Exit 2 on a usage error. `ariadne motion` with any subcommand but `offer` prints the usage and exits 2. The
 motion pass itself (`ariadne motion <run>`, D22) is a later story.
 
 Each member prints one line: the detected kinds, the "ask the person" kinds, the not-seen kinds, the
-private status (with "spotted here: n" for each private entry) and the path written.
+private status (with "spotted here: n" for each private entry) and the path written. When private entries
+spotted here sit under kinds that are not offered, a `note:` line after it gives their number and those kinds.
 
 ## Kinds and the field each comes from
 
@@ -110,6 +115,8 @@ kind. It lists them under that kind, only when that kind is offered:
   `private.note` says why.
 - `name` comes from the checkout (the package catalogue's entry name), else from the `tools-judge.json` option
   name, else it is null and the entry is shown by its id.
+- An entry under a kind that is not offered is not in the file. When such entries were spotted here, the
+  member's printed line is followed by a `note:` with their number and kinds; `--kinds` offers those kinds.
 - Private entries never count toward N. They hold ids, kinds, names and counts only, never code. An unpinned
   checkout prints a warning, as `ariadne judge` does.
 - Without the checkout, `private.status` is `skipped` with a reason. The offer prints "private

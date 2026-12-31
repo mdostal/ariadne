@@ -196,8 +196,11 @@ function offerOption(o: MotionOption, hd: number | null, picked: number, mean: n
   };
 }
 
-/** The offer for one run: the Q8 file and the warnings to print (house defaults skipped). */
-export function buildOffer(inp: OfferInputs): { file: MotionOfferFile; warnings: string[] } {
+/**
+ * The offer for one run: the Q8 file, the warnings to print (house defaults skipped) and the notes for stdout (private
+ * entries spotted here under a kind that is not offered, which the file does not list).
+ */
+export function buildOffer(inp: OfferInputs): { file: MotionOfferFile; warnings: string[]; notes: string[] } {
   const { graph: g, catalogue, address } = inp;
   const kindIds = catalogue.kinds.map((k) => k.id);
   const detected = detectKinds(g, inp.contrast, inp.threshold, inp.judge, kindIds);
@@ -237,6 +240,18 @@ export function buildOffer(inp: OfferInputs): { file: MotionOfferFile; warnings:
     };
   });
 
+  // A private entry is listed only under an offered kind. Say so when one spotted here sits under a catalogue kind that
+  // is not offered, so it is not silently lost (--kinds offers that kind).
+  const notes: string[] = [];
+  if (inp.private.status === 'merged') {
+    const unoffered = new Set(kinds.filter((k) => !k.offered).map((k) => k.kind));
+    const hidden = inp.private.entries.filter((e) => unoffered.has(e.kind) && judgeOptions.some((o) => o.transition === e.id));
+    if (hidden.length) {
+      const under = [...new Set(hidden.map((e) => e.kind))].sort();
+      notes.push(`${hidden.length} private ${hidden.length === 1 ? 'entry' : 'entries'} spotted here ${hidden.length === 1 ? 'is' : 'are'} under kinds not offered (${under.join(', ')}); --kinds offers them`);
+    }
+  }
+
   const s = g.snapshot;
   const file: MotionOfferFile = {
     schema: MOTION_OFFER_SCHEMA, kind: MOTION_OFFER_KIND, beta: true,
@@ -248,7 +263,7 @@ export function buildOffer(inp: OfferInputs): { file: MotionOfferFile; warnings:
       : { status: inp.private.status, reason: inp.private.reason, pinned: null, note: null },
     kinds,
   };
-  return { file, warnings };
+  return { file, warnings, notes };
 }
 
 // ---------- the reader ----------
