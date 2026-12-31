@@ -91,6 +91,7 @@ A config needs three keys. Everything else has a safe default.
 
 ```sh
 npx ariadne crawl --config my-app.json --viewports desktop,tablet,mobile   # one crawl set, one snapshot per viewport
+npx ariadne probe --base http://127.0.0.1:3000 --routes /,/pricing --out probe/   # overflow, motion and navigation, no product names in the command
 npx ariadne measure <set-id>                                                 # scores every screen and flow
 npx ariadne chart runs/<desktop-snapshot> runs/<mobile-snapshot> --out chart/ --config my-app.json
 npx ariadne guide route --config my-app.json runs/<snapshot> --goal "see pricing"
