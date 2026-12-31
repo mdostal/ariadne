@@ -263,6 +263,14 @@ offered kind shows its options with a live demo; people rate options 1 to 5, pic
 per kind and may mark a public pick "my default". The panel's mean is shown as advice; only your house defaults are
 preselected (D22, D24).
 
+Each offered kind is a fold (a `<details>`; Enter or Space on its summary opens and closes it, with no animation).
+The summary names the kind, its option count, the current pick (or "No pick") and that pick's rating ("rated 4",
+"not rated"). On load the first kind is open, and so is any kind with a house default or a saved pick; the rest
+are closed. A closed kind loads no demo frame and no "Your site" screenshot: they load when it opens and are
+dropped when it closes. Picks, ratings, notes and defaults in a closed kind are kept, counted as unsaved and
+saved with the rest. The kinds list (and the Kinds sheet on phones) opens a closed kind before moving to it, and a
+refused field in a closed kind opens it and takes focus.
+
 ### The demo host
 
 The demos never run in the review UI's own origin. `ui/instrumentation.ts` starts `src/motion/demo-host.ts` inside

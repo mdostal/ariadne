@@ -8,7 +8,7 @@
 | Linked story | `motion-offer-page` (epic `motion-grading`, slice S8), step `ui-design` |
 | Source | standalone `/plugin-hive:design` (Phase 0 inline, sequential; `--include-constraints` off) |
 | Renditions | **1, the only rendition.** `selected.txt` holds `1`. |
-| Revision | **3.3** (2026-12-31): after visual QA `.pHive/audits/visual-qa/2026-12-31T0757/`, the text follows the build: a constant "Pick" label (3.1 O1) with the 3.2 D6 ink fill, the demo embed sized to the 310 px inside the slot's edge (254 px stage + 56 px Play row), and a wider desktop "Your site" box that follows the image. **3.2** (2026-12-31): design critique `.pHive/audits/ui-audit/2026-12-31T065007/03-design.md` D1, D3, D4, D6 and D8, built: one "Your site" figure per kind (whole screenshot, beside the options) in place of the per-card picture and the header thumb; save-state outside-budget copy; a plain Private entries tile; the pressed Pick's ink fill; no empty band under a demo without Play. D2, D5, D7 and D9 wait for the owner. **3** (2026-12-31): matches the build (`ui/app/motion/offer/[id]/page.tsx`, `OfferForm.tsx`, `offer.css`) and the lane's settled decisions, after design review round 2 (`.pHive/audits/design-review/2026-12-31T003931/`; section 0b). Revision 2 (2026-12-31) answered review `2026-12-31T000201` (section 0). Revision 1: 2026-12-30. |
+| Revision | **3.4** (2026-12-31): fold the kinds, orchestrator ruling 2026-12-31 (PR #71; see "Revision 3.4" at the end). **3.3** (2026-12-31): after visual QA `.pHive/audits/visual-qa/2026-12-31T0757/`, the text follows the build: a constant "Pick" label (3.1 O1) with the 3.2 D6 ink fill, the demo embed sized to the 310 px inside the slot's edge (254 px stage + 56 px Play row), and a wider desktop "Your site" box that follows the image. **3.2** (2026-12-31): design critique `.pHive/audits/ui-audit/2026-12-31T065007/03-design.md` D1, D3, D4, D6 and D8, built: one "Your site" figure per kind (whole screenshot, beside the options) in place of the per-card picture and the header thumb; save-state outside-budget copy; a plain Private entries tile; the pressed Pick's ink fill; no empty band under a demo without Play. D2, D5, D7 and D9 wait for the owner. **3** (2026-12-31): matches the build (`ui/app/motion/offer/[id]/page.tsx`, `OfferForm.tsx`, `offer.css`) and the lane's settled decisions, after design review round 2 (`.pHive/audits/design-review/2026-12-31T003931/`; section 0b). Revision 2 (2026-12-31) answered review `2026-12-31T000201` (section 0). Revision 1: 2026-12-30. |
 | Sign-off | **Pending with the owner**, for the wireframes and the brief. The designer cannot ask the owner in this run, so the protocol's two blocking touchpoints are recorded as pending in `index.yaml`. |
 | Wireframe path | **Fallback.** The Frame0 CLI (`cli-anything-frame-zero`) is not installed, and Frame0 cannot run headless here, so there is no `.f0`. The founder accepted HTML, PNG and ASCII as the wireframe of record for G1, and the same applies here. |
 | Files | `wireframe.txt` (ASCII: desktop, the demo slot, mobile, states A to K) · `wireframes.html` (static, no scripts, links `../../brand/tokens.css`) · `v1.png` (whole sheet) · `v1-views/01-desktop-light.png`, `02-desktop-dark.png`, `03-mobile-light.png`, `04-mobile-dark.png`, `05-states.png` |
@@ -480,3 +480,24 @@ Still open (not settled by the lane):
 - O3 and O4 are known limits, documented in docs/motion-offer.md:
   - Under reduced motion, a played demo that clears itself (the undo-timer toast) returns to rest after its own timer.
   - A scroll demo's stage scrolls inside its frame, and the browser may chain the wheel to the page at the stage's end.
+
+## Revision 3.4: fold the kinds, orchestrator ruling 2026-12-31
+
+The page was 28k px tall on desktop and 60k px on a phone. The ruling on PR #71 folds each offered kind:
+
+- Each offered kind is a native `<details class="mo-fold">`. Its `<summary>` holds a chevron, the kind's h2 (the
+  same heading and id, so the jump list still focuses it and the section keeps its name), and one line: the
+  current pick ("Picked: <option>", or "No pick") and that pick's rating ("rated 4" / "not rated"), plus
+  "not saved" while the pick is unsaved. The line follows each edit. Enter and Space on the summary toggle it;
+  the focus ring is the house `summary:focus-visible` ring, which forced colours keep.
+- Open on load: the first offered kind, and any kind with a house default or a saved pick. The rest are closed.
+- A closed kind renders no demo `<iframe>` and no "Your site" picture: the frames mount when the kind opens
+  (tracked through `onToggle`, not lazy loading) and unmount when it closes; reopening reloads them.
+- Opening and closing is instant: no transition or keyframes in `offer.css`. Under reduced motion there is
+  nothing to reduce.
+- Every pick, rating, note and default lives in React state, so a closed kind's unsaved changes are kept, counted
+  in the save bar's "Unsaved changes" and posted with the rest.
+- A jump link (the side list, the phone Kinds sheet, "Next: ...") opens a closed kind before focusing its heading.
+  A refused field in a closed kind (a note, a rating, a pick, a default) opens that kind and focuses the field.
+- Unchanged: Q7/Q8 strings as text, the sandbox and frame contract, the reduced-motion end-state copy while frames
+  show, "Pick" and "Clear pick", existing tokens only.

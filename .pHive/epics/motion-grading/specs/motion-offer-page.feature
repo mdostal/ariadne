@@ -1018,3 +1018,73 @@ Feature: D24 the motion offer page, /motion/offer/<snapshot id> (motion grading,
     Given a 1440 px wide viewport
     When the person opens the page
     Then each demo frame is 312 px tall at the card's full width and has no transform or zoom
+
+  # ================================================================ The fold (orchestrator ruling 2026-12-31, PR #71)
+  # Each offered kind is a native <details>; its <summary> holds the kind's heading, its option count, the current
+  # pick and that pick's rating. The page was 28k px tall on desktop and 60k px on a phone.
+
+  @ac1 @e2e @fold
+  Scenario: The first kind and any kind with a house default or a saved pick start open
+    Given an offer whose first kind holds a house default and whose second kind has neither
+    When the person opens the page
+    Then the first kind's fold is open and the second kind's fold is closed
+    Given an offer with no house defaults and no saved picks
+    Then only the first kind's fold is open
+    Given a saved pick in the second kind
+    When the page is opened again
+    Then the second kind's fold is open too, with its saved pick pressed
+
+  @ac1 @e2e @fold
+  Scenario: A closed kind loads no demo frame
+    Given a kind whose fold is closed
+    Then the DOM holds no iframe under that kind (0) and no "Your site" picture, and no request goes to its demos
+    When the person opens it
+    Then its public frames load and report
+    When the person closes it
+    Then its frames are gone from the DOM (0 iframes), and reopening loads them again
+
+  @ac1 @a11y @e2e @fold
+  Scenario: The fold's summary is a keyboard toggle with no animation
+    Given the focus on a closed kind's summary
+    When the person presses Enter
+    Then the kind opens
+    When the person presses Space
+    Then it closes, and the summary keeps the focus with a visible focus ring, in forced colours too
+    And no animation runs on the page when it opens or closes
+    And the kind's name stays an h2 inside the summary and names the kind's region
+
+  @ac2 @e2e @fold
+  Scenario: The summary shows the kind's pick and its rating as they change
+    Given the house default picked and not rated in the first kind, and no pick in the second
+    Then the first kind's summary says "Picked: <option> · not rated · not saved" and the second says "No pick"
+    When the person picks an option in the second kind and rates it 4
+    Then its summary says "Picked: <option>" and "rated 4"; a rating on another option does not change it
+    When the rating goes back to "Not rated", the summary says "not rated"; after "Clear pick" it says "No pick"
+    And a saved pick with a saved rating of 4 shows "Picked: <option> · rated 4"
+
+  @ac2 @e2e @fold
+  Scenario: Save keeps and posts a closed kind's unsaved changes
+    Given the person picked, rated and wrote a note in a kind and then closed it
+    Then the closed kind holds no frame, its summary still shows the pick, and "Unsaved changes: 3" counts them
+    When the person saves
+    Then the body sent to the CLI holds that kind's pick, note and rating
+    And the kind stays closed, and reopened it shows what was saved
+
+  @ac1 @e2e @fold
+  Scenario Outline: A jump link opens a closed kind before focusing its heading
+    Given the second kind's fold is closed
+    When the person follows <link>
+    Then the kind opens, its heading has the focus and its frames load
+
+    Examples:
+      | link                                          |
+      | its row in the side jump list                 |
+      | "Next: <kind> ↓" at the end of the first kind |
+      | its row in the phone Kinds sheet (390 px)     |
+
+  @ac2 @e2e @fold
+  Scenario: A refused field in a closed kind opens the kind and takes the focus
+    Given a note holding an e-mail address in a kind whose fold is closed
+    When the person saves and the CLI refuses the note
+    Then the status says "Not saved: 1 note needs a change (<kind>). Nothing was written."
+    And the kind's fold is open and the note has the focus, marked aria-invalid, with its error under it
