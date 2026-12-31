@@ -1,0 +1,182 @@
+MOTION OFFER PAGE · rendition 1 (the only rendition) · /motion/offer/<snapshot id> · beta
+Story motion-offer-page (epic motion-grading). Companion: wireframes.html, v1.png, v1-views/.
+Legend: [ Button ]  [Solid]  ( ) radio  (•) chosen radio  [x] checkbox  {tag}  <text>  ▸/▾ closed/open disclosure
+        ┆frame┆ = the sandboxed demo iframe (its own document, from the demo host's origin)
+        ////// = crawled screenshot pixels   … = repeats in the same form
+
+=====================================================================================================
+A. DESKTOP (1440, light; dark is the same layout with the dark token values)
+=====================================================================================================
+┌───────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ ● ARIADNE    Inbox  [Sets]  Progress                                   [ Go to… / ]  127.0.0.1 only│ .topbar (unchanged shell)
+├───────────────────────────────────────────────────────────────────────────────────────────────────┤
+│  ‹ fixture-lab · desktop · Overview                                      .back -> snapshot overview│
+│  MOTION GRADING                                                          .eyebrow                  │
+│  MOTION OFFER {Beta}                                                     h1 + .tag in .title-row   │
+│  ┌TARGET──────────┐┌SNAPSHOT──────────────────┐┌CATALOGUE──────────────────┐┌MOTION MEASURED─────┐ │ .fact-tiles (dl)
+│  │fixture-lab ·   ││fixture-lab-desktop-2026… ││motion-catalogue-v1·3f4c2a1││Yes: 14 of 14 states│ │  snapshot id = link
+│  │signed-out      ││(link to snapshot page)   ││                           ││96 probes           │ │
+│  └────────────────┘└──────────────────────────┘└───────────────────────────┘└────────────────────┘ │
+│  ┌HOUSE DEFAULTS──┐┌PRIVATE ENTRIES──────────────┐                                                 │
+│  │Present (1 kind)││Merged: 11 named, 3 spotted  │   (or "Skipped: <reason>" / "Failed: <reason>") │
+│  └────────────────┘└─────────────────────────────┘                                                 │
+│  ▌How this works. You choose. The panel's score is advice only. Only your own   [ Show demos      ]│ .notice + .btn
+│  ▌house defaults are preselected; someone else's pick is a label.               [ without motion  ]│ aria-pressed
+│                                                                                                   │
+│  ┌ nav "Kinds on this page" ┐  ═══════════════════════════════════════════════════════════════════ │
+│  │OFFERED · 3               │  SOLID BUTTONS  10 of 10 options · 2 private           h2 .section-hd│
+│  │ Solid buttons            │  Why it is offered: the contrast pass found a primary-styled action   │
+│  │  10 + 2 private ✓ Picked │  on 3 states (contrast.json ActionFill).                              │
+│  │ Rows and lists           │  ┌──────────────────┐                                                 │
+│  │  10 options · not picked │  │//// [Start a crawl] (ringed)│ ON THIS SITE                          │ ScreenshotThumb
+│  │ Page changes             │  │//////////////////│ button "Start a crawl" on / · first of 3      │ (links to the state)
+│  │  10 options · not picked │  └──────────────────┘                                                 │
+│  │NOT OFFERED · 18          │  Options  ranked: your house defaults, picks elsewhere, panel, …  h3   │
+│  │ Ask the person  13 kinds │  ┌ card (picked: thread ring) ─────────┐ ┌ card ───────────────────┐ │ .cards.cards-2
+│  │ Not seen here    5 kinds │  │1 Tint and press [Your house default]│ │2 Press                  │ │
+│  │SAVE                      │  │{calm} (✓ Fits the budget) {on hover}│ │{calm} (✓ Fits…) {press} │ │
+│  │ Save picks  1 of 3 picked│  │Pointing at the button darkens its   │ │The button shrinks by 3 %│ │
+│  └──────────────────────────┘  │fill; pressing it shrinks it by 2 %. │ │while it is held down…   │ │
+│   sticky (top 4.75rem),        │150 ms · cubic-bezier(.2,.8,.2,1) ·  │ │80 ms · … · scale .97-1  │ │ mono spec line
+│   a.row links (thread edge     │0 px · scale 0.98-1 · box-shadow,…   │ │                         │ │
+│   on hover/focus, motion.css)  │NEUTRAL DEMO          ON THIS SITE   │ │ …                       │ │
+│                                │┆ sandboxed frame    ┆ ┌──────────┐  │ │                         │ │
+│                                │┆      [Start]       ┆ │//[Start] │  │ │                         │ │ demo 2/3, thumb 1/3
+│                                │┆           [▶ Play] ┆ │//////////│  │ │                         │ │ 16:10 frame
+│                                │PICKED ELSEWHERE mdostal.com ·       │ │PICKED ELSEWHERE flayr…  │ │ dl
+│                                │                 2026-12-21 · owner  │ │                         │ │
+│                                │PANEL            7.9 of 10 (advice)  │ │PANEL 7.4 of 10 (advice) │ │
+│                                │─────────────────────────────────────│ │─────────────────────────│ │
+│                                │RATE TINT AND PRESS (1 to 5)         │ │RATE PRESS (1 to 5)      │ │ fieldset/legend
+│                                │[Not rated][1][2][3][■4][5] (•)Picked│ │[NR][1][2][■3][4][5]     │ │ radios
+│                                └─────────────────────────────────────┘ │            ( ) Pick this│ │
+│                                ┌ 3 Bounce {playful} (! Outside the budget: max-duration, scale-rng)┐│ warn badge
+│                                │ …                                    ┆ 4 Lift and shadow …       ││
+│                                └──────────────────────────────────────┴───────────────────────────┘│
+│                                … up to 10 option cards                                            │
+│                                Private  2 entries · they never count toward the 10             h3  │
+│                                ┌ P1 Magnetic press {Private} ─────────┐                            │
+│                                │(! No public budget label; counted as │                            │
+│                                │   outside the budget)                │                            │
+│                                │Spotted here: 3. Names and counts only│                            │
+│                                │┆ No demo: the private package's demo┆│  (or its demo page, when  │
+│                                │┆ page is not on this machine.       ┆│   the checkout is present)│
+│                                │[Not rated][1]…[5]        ( ) Pick this│                            │
+│                                └──────────────────────────────────────┘                            │
+│                                ┌ .panel kind footer ───────────────────────────────────────────┐   │
+│                                │YOUR PICK Tint and press ✓ fits the budget                      │   │
+│                                │( ) No pick for this kind                                       │   │
+│                                │NOTE ON YOUR PICK (OPTIONAL)                                    │   │
+│                                │<Matches the review UI's own buttons; keep the press.        >  │   │ textarea ≤300
+│                                │52 of 300 characters                                            │   │
+│                                │[x] Make it my default for solid buttons (writes                │   │
+│                                │    house-defaults.yaml when you save)                          │   │
+│                                └────────────────────────────────────────────────────────────────┘   │
+│                                ═══ ROWS AND LISTS 10 of 14 options … (same form)                    │
+│                                ═══ PAGE CHANGES 10 of 11 options … (same form)                      │
+│                                ═══ NOT OFFERED HERE 18 kinds                                        │
+│                                Ask the person: the crawl     Not seen on this site                  │
+│                                cannot see these              {Outline buttons}{Text links}{Tabs…}   │ .chip-row
+│                                {Cards}{Thumbnails}{Image…}   {Dialogs and menus}{Form feedback}     │
+│                                To get options for any of these, run                                 │
+│                                ariadne motion offer <id> --kinds solid-buttons,cards and reload.    │
+│                                [ Copy command ]                                                     │
+│                                ┌ SAVE PICKS 1 of 3 kinds picked · 5 ratings ───────────────────┐   │ .panel, end of page
+│                                │Picking as [owner ▾]  [Save picks]  ✓ Saved at 14:05: 1 pick,   │   │ status aria-live
+│                                │                                     5 ratings, 1 default.      │   │
+│                                │This writes motion-picks.json in this run's folder, and         │   │
+│                                │house-defaults.yaml because one pick is marked as your default. │   │
+│                                │Nothing else changes: a pick changes no check.                  │   │
+│                                └────────────────────────────────────────────────────────────────┘   │
+└───────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+=====================================================================================================
+B. MOBILE (≤ 720 px, the house phone layout; drawn at 390). Single column, 44 px targets.
+=====================================================================================================
+ Top of page                               Scrolled to a card
+┌──────────────────────────────┐          ┌──────────────────────────────┐
+│● ARIADNE              [Go to]│          │● ARIADNE              [Go to]│
+│‹ fixture-lab · desktop · Ov… │          │┌ card (picked) ─────────────┐│
+│MOTION GRADING                │          ││1 Tint and press            ││
+│MOTION OFFER {Beta}           │          ││[Your house default]        ││
+│┌TARGET──────┐┌SNAPSHOT─────┐ │          ││{calm}(✓ Fits the budget)   ││
+││fixture-lab ││fixture-lab-…│ │          ││Pointing at the button…     ││
+│└────────────┘└─────────────┘ │          ││150 ms · … · scale 0.98-1   ││
+│┌CATALOGUE───┐┌MEASURED─────┐ │          ││NEUTRAL DEMO                ││
+││…·3f4c2a1   ││Yes: 14 of 14│ │          ││┆        [Start]          ┆ ││ demo first,
+│└────────────┘└─────────────┘ │          ││┆                [▶ Play] ┆ ││ full width 16:10
+│┌HOUSE DEF.──┐┌PRIVATE──────┐ │          ││ON THIS SITE                ││
+││Present     ││Merged: 11…  │ │          ││┌──────────────────────────┐││ screenshot below,
+│└────────────┘└─────────────┘ │          │││//// [Start a crawl] /////│││ 16:9 crop
+│▌How this works. You choose.  │          ││└──────────────────────────┘││
+│▌The panel's score is advice… │          ││PICKED ELSEWHERE mdostal.com││
+│[ Show demos without motion ] │          ││PANEL 7.9 of 10 (advice)    ││
+│▾ Kinds · 3 offered, 18 not   │          ││RATE TINT AND PRESS (1 to 5)││
+│ Solid buttons  10 · ✓ Picked │          ││[Not rated][1][2][3][■4][5] ││ 44 px chips
+│ Rows and lists 10 · not pick │          ││[        (•) Picked        ]││ 44 px, full width
+│ Page changes   10 · not pick │          │└────────────────────────────┘│
+│ Not offered    18 kinds      │          │YOUR PICK Tint and press ✓    │
+│══ SOLID BUTTONS 10 · 2 priv. │          │( ) No pick for this kind     │
+│Why it is offered: …          │          │NOTE… <                     > │ 16 px text
+├──────────────────────────────┤          ├──────────────────────────────┤
+│[    Save picks    ] 1 of 3 … │ sticky   │[    Save picks    ] ✓ Saved  │ position: sticky
+│Writes motion-picks.json ·    │ bottom   │Writes motion-picks.json ·    │ bottom: 0
+│and house-defaults.yaml (1)   │          │and house-defaults.yaml (1)   │
+└──────────────────────────────┘          └──────────────────────────────┘
+ "Kinds" is a <details> (open on first load, not sticky). The page keeps scroll-padding-bottom equal to
+ the save bar's height, so a focused control is never hidden under it.
+
+=====================================================================================================
+C. STATES
+=====================================================================================================
+A  No offer yet (motion-offer.json absent)
+   MOTION OFFER {Beta}
+   ┌ .panel ────────────────────────────────────────────────────────────────────┐
+   │No motion offer for this snapshot yet. Ariadne builds it from the stored     │
+   │crawl and the pinned catalogue; nothing is crawled again. Run this, reload:  │
+   │ariadne motion offer <snapshot id>                     [ Copy command ]      │
+   └─────────────────────────────────────────────────────────────────────────────┘
+
+B  Catalogue not fetched (offer present; the demo host has no pinned catalogue)
+   ▌The motion catalogue is not on this machine, so the demos cannot play.
+   ▌Everything else on this page still works. Fetch it once, then reload:
+   ▌scripts/env.sh scripts/motion-catalogue.sh
+   each card's frame slot: ┆ No demo: the pinned catalogue is not fetched. ┆ (dashed, no iframe)
+
+C  A refused file (no paths, no error text from the reader)
+   ┌ role=alert ─────────────────────────────────────────────────────────────────┐
+   │Could not read this snapshot's motion offer. The file is damaged, too large   │
+   │or from another version, so nothing is shown and nothing was changed.         │
+   │Build it again: ariadne motion offer <snapshot id>                            │
+   └──────────────────────────────────────────────────────────────────────────────┘
+   picks file refused: "Your saved picks could not be read. The page starts from your house defaults.
+   Saving is off until the file is fixed or removed, so it is not overwritten." [Save picks] aria-disabled
+
+D  Empty kind (offered through --kinds, no catalogue option fits)
+   ═══ COUNTERS 0 options
+   Why it is offered: you asked for it (--kinds).
+   No catalogue option fits this kind yet. There is nothing to pick here; the kind is left out of your picks.
+
+E  Reduced motion (OS prefers-reduced-motion, or "Show demos without motion" pressed)
+   [✓ Show demos without motion]  (aria-pressed=true; frames reload with &motion=reduce)
+   card: ┆ [Start] shown in its end state ┆ [End state]
+         ▌Reduced motion is on: this shows the end state. The fill darkens at once and the button does
+         ▌not shrink.                                        (second sentence = the option's reducedMotion)
+
+F  Save failed
+   field:   <Ask me at someone@example.com>  (aria-invalid, 2 px crit border)
+            ✕ Remove the e-mail address. A note cannot hold e-mail addresses, links with queries, cookies
+              or keys.                       (id tied by aria-describedby; focus moves to the first bad field)
+   status:  ✕ Not saved: 1 note needs a change (Solid buttons). Nothing was written.
+   request: ✕ Not saved: Ariadne did not answer. Nothing was written; try again.
+            ✕ Not saved: open this page from Ariadne's own address. (refused origin / token)
+
+G  Pick outside the budget / private pick (kind footer)
+   ▌This pick is outside the budget: max-duration (longer than 320 ms), scale-range (scales past
+   ▌0.95-1.05). It is saved and marked as outside the budget. It changes no check.
+   ▌No public budget label; counted as outside the budget.        (private pick)
+   [ ] Make it my default (house defaults hold public catalogue options only)   disabled for a private pick
+
+H  Demo did not load / saving
+   ┆ The demo did not load. The rest of this card still works; reload the page to try again. ┆
+   [Saving…] (aria-disabled, keeps focus)  Saving 3 picks…   (region aria-busy=true)

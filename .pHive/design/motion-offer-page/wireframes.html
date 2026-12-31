@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframes: motion offer page (rendition 1)</title>
+<link rel="stylesheet" href="../../brand/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:var(--text-base)/var(--leading-body) var(--font-body)}
+.sheet-intro{padding:24px 32px 8px;max-width:1200px}
+.sheet-intro h1{font:var(--font-weight-medium) var(--text-2xl)/1.2 var(--font-display);text-transform:uppercase;letter-spacing:var(--tracking-display);margin:0 0 6px}
+.sheet-intro p{margin:0 0 6px;color:var(--ink-soft)}
+.sheet{display:flex;flex-direction:column;gap:32px;padding:16px 32px 48px}
+.band{display:flex;gap:32px;align-items:flex-start}
+.frame{background:var(--paper);color:var(--ink);border:2px solid var(--steel);flex:none}
+.frame-label{background:var(--ink);color:var(--paper);font:var(--font-weight-semibold) var(--text-sm) var(--font-mono);padding:6px 12px;letter-spacing:.04em}
+.vp{position:relative;background:var(--paper);color:var(--ink)}
+.vp-desktop{width:1440px}
+.vp-phone{width:390px;height:1180px;overflow:hidden;border-right:2px solid var(--steel)}
+.phone-pair{display:flex}
+.vp-cap{margin:0;padding:4px 10px;font:var(--text-xs) var(--font-mono);color:var(--steel-text);background:var(--paper-raised);border-bottom:1px dashed var(--steel)}
+a{color:var(--link);text-underline-offset:2px;text-decoration:underline}
+h1{font-family:var(--font-display);font-weight:var(--font-weight-medium);line-height:var(--leading-display);text-transform:uppercase;letter-spacing:var(--tracking-display);font-size:var(--text-xl);margin:0}
+code,.mono{font-family:var(--font-mono);font-size:.85rem;overflow-wrap:anywhere}
+.eyebrow{font-family:var(--font-mono);font-size:var(--text-xs);font-weight:var(--font-weight-medium);letter-spacing:var(--tracking-label);text-transform:uppercase;color:var(--steel-text);margin:0}
+.topbar{display:flex;align-items:center;gap:var(--space-6);padding:0 var(--space-6);min-height:3.25rem;background:var(--paper-raised);border-bottom:1px solid var(--hair)}
+.brand{font:var(--font-weight-bold) var(--text-lg) var(--font-display);letter-spacing:.08em;display:flex;align-items:center;gap:8px}
+.mark-dot{width:14px;height:14px;border-radius:var(--radius-full);background:var(--thread)}
+.primary-nav{display:flex;gap:0}
+.primary-nav a{display:inline-flex;align-items:center;min-height:3.25rem;padding:0 var(--space-4);color:var(--ink-soft);text-decoration:none;font-weight:var(--font-weight-medium)}
+.primary-nav a[aria-current]{color:var(--tab-active);box-shadow:inset 0 -3px 0 var(--thread)}
+.topbar-right{margin-left:auto;display:flex;gap:var(--space-4);align-items:center}
+.goto-open{display:inline-flex;align-items:center;gap:6px;min-height:2.25rem;padding:0 var(--space-3);border:1px solid var(--field-border);color:var(--ink-soft);font-size:var(--text-sm)}
+.goto-open kbd{font:var(--text-xs) var(--font-mono);border:1px solid var(--hair);padding:0 4px}
+.loopback-tag{font:var(--text-xs) var(--font-mono);color:var(--steel-text)}
+.page{max-width:80rem;margin:0 auto;padding:1.75rem 2rem 3rem;display:flex;flex-direction:column;gap:.9rem}
+.page-phone{padding:1rem .75rem 7rem;gap:.75rem}
+.page-scrolled{padding-top:.75rem}
+.back{display:inline-flex;align-self:flex-start;align-items:center;min-height:2.25rem;font-weight:var(--font-weight-semibold);text-decoration:none;color:var(--link)}
+.title-row{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+.tag{display:inline-flex;align-items:center;min-height:1.375rem;font-family:var(--font-mono);font-size:var(--text-xs);border:1px solid var(--steel-faint);color:var(--ink-soft);padding:0 .4rem;white-space:nowrap;background:var(--paper)}
+.fact-tiles{display:flex;flex-wrap:wrap;gap:.6rem;margin:0}
+.fact-tile{background:var(--paper-raised);border:1px solid var(--hair);padding:.5rem .8rem;min-width:10rem}
+.fact-tile dt{font-family:var(--font-mono);font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--steel-text)}
+.fact-tile dd{margin:.2rem 0 0;overflow-wrap:anywhere}
+.fact-tiles-phone{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
+.fact-tiles-phone .fact-tile{min-width:0;padding:.4rem .5rem;font-size:var(--text-sm)}
+.how{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center}
+.how .notice{flex:1 1 30rem}
+.notice{margin:0;padding:.5rem .8rem;border-left:3px solid var(--brass);background:var(--paper-raised)}
+.panel{background:var(--paper-raised);border:1px solid var(--hair);padding:.8rem 1rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);min-height:2.25rem;padding:0 .875rem;border:1px solid var(--brass);border-radius:var(--radius-small);background:transparent;color:var(--brass-text);font:var(--font-weight-semibold) var(--text-sm) var(--font-body);white-space:nowrap}
+.btn[aria-pressed="true"]{background:var(--btn-solid-bg);color:var(--btn-solid-ink);border-color:var(--btn-solid-bg)}
+.btn-solid{background:var(--btn-solid-bg);color:var(--btn-solid-ink);border-color:var(--btn-solid-bg)}
+.btn-quiet{border-color:var(--hair);color:var(--ink-soft)}
+.badges{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.badge{display:inline-flex;align-items:center;gap:.375rem;min-height:1.5rem;padding:.125rem .625rem .125rem .5rem;border-radius:var(--radius-full);background:var(--neutral-state-bg);color:var(--ink-soft);font-size:var(--text-sm);font-weight:var(--font-weight-medium);line-height:1.2}
+.badge .ico{color:var(--madder-text);font-weight:700}
+.badge[data-tone="warn"]{background:var(--warn-bg);color:var(--warn-text)}
+.badge[data-tone="warn"] .ico{color:var(--warn-text)}
+.section-heading{display:flex;align-items:baseline;gap:.6rem;margin:0 0 .6rem;font-family:var(--font-display);font-weight:var(--font-weight-medium);text-transform:uppercase;letter-spacing:var(--tracking-display);font-size:1.0625rem}
+.section-heading .count,.mo-sub .count{font-family:var(--font-mono);font-size:.8rem;color:var(--steel-text);letter-spacing:0;text-transform:none;font-weight:400}
+.cards{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}
+.cards-2{grid-template-columns:repeat(auto-fill,minmax(24rem,1fr))}
+.cards-1{grid-template-columns:minmax(0,1fr)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);min-width:0;padding:var(--space-3) var(--space-4);border:1px solid var(--hair);background:var(--paper-raised)}
+.card-title{margin:0;font-size:var(--text-base);font-weight:var(--font-weight-semibold)}
+.card-sub{margin:0;font-size:var(--text-sm);color:var(--ink-soft)}
+.card-rank{font-family:var(--font-mono);font-size:var(--text-xs);color:var(--steel-text)}
+.muted{color:var(--steel-text);font-family:var(--font-mono);font-size:.8rem}
+.chip-row{display:flex;flex-wrap:wrap;gap:var(--space-1);margin:0;padding:0;list-style:none}
+.chip{display:inline-flex;align-items:center;min-height:1.5rem;padding:0 .375rem;border:1px solid var(--hair);background:var(--paper);font-size:var(--text-sm);white-space:nowrap}
+.picker-note{font-family:var(--font-mono);font-size:.75rem;color:var(--steel-text)}
+.field-label{font-family:var(--font-mono);font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--steel-text)}
+.field{display:inline-flex;align-items:center;gap:.35rem;font-size:.9rem}
+.copy-wrap{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+.empty{color:var(--ink-soft);margin:0}
+.thumb{display:block}
+.thumb-frame{position:relative;display:block;overflow:hidden;border:1px solid var(--hair);background:var(--paper)}
+.shot-fake{display:flex;flex-direction:column;gap:6px;padding:10px;height:100%;background:repeating-linear-gradient(135deg,var(--paper) 0 10px,var(--paper-raised) 10px 20px)}
+.shot-fake i{display:block;height:7px;background:var(--hair);width:80%}
+.shot-fake i:nth-child(2){width:55%}
+.shot-fake b{align-self:flex-start;font-size:var(--text-xs);padding:3px 8px;background:var(--btn-solid-bg);color:var(--btn-solid-ink);outline:2px solid var(--brass);outline-offset:3px;margin:6px 0}
+/* ---- the offer page's own layout (new page-local classes: mo-*) ---- */
+.mo-layout{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:var(--space-6);align-items:start}
+.mo-jump{position:sticky;top:4.75rem;display:flex;flex-direction:column;gap:var(--space-2)}
+.mo-jump-list{list-style:none;margin:0;padding:0;background:var(--paper-raised);border:1px solid var(--hair)}
+.mo-jump-list li+li{border-top:1px solid var(--hair)}
+.mo-jump-list a{display:flex;flex-direction:column;min-height:2.75rem;justify-content:center;padding:.35rem .75rem;color:var(--ink);text-decoration:none;font-weight:var(--font-weight-semibold);position:relative}
+.mo-jump-state{font-weight:400;font-size:var(--text-xs);font-family:var(--font-mono);color:var(--steel-text)}
+.mo-jump-phone{border:1px solid var(--hair);background:var(--paper-raised)}
+.mo-jump-phone>summary{min-height:2.75rem;display:flex;align-items:center;padding:0 .75rem;font-weight:var(--font-weight-semibold)}
+.mo-jump-phone .mo-jump-list{border-width:1px 0 0}
+.mo-ok{color:var(--ok-text);font-weight:var(--font-weight-semibold)}
+.mo-main{display:flex;flex-direction:column;gap:var(--space-8);min-width:0}
+.mo-kind{display:flex;flex-direction:column;gap:var(--space-3);border-top:2px solid var(--ink);padding-top:var(--space-4)}
+.mo-kind-short{gap:var(--space-2)}
+.mo-why{margin:0;color:var(--ink-soft)}
+.mo-why strong{color:var(--ink);font-weight:var(--font-weight-semibold)}
+.mo-kind-shot{margin:0;display:flex;gap:var(--space-3);align-items:flex-end}
+.mo-kind-shot .thumb-frame{width:20rem;height:11rem}
+.mo-kind-shot.phone{flex-direction:column;align-items:stretch}
+.mo-kind-shot.phone .thumb-frame{width:100%;height:9rem}
+.mo-kind-shot figcaption{font-size:var(--text-sm);color:var(--ink-soft);max-width:28rem}
+.mo-kind-shot figcaption .eyebrow{display:block}
+.mo-sub{margin:var(--space-2) 0 0;font-size:var(--text-base);font-weight:var(--font-weight-semibold);display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:baseline}
+.mo-option[data-picked]{border-color:var(--thread);box-shadow:0 0 0 1px var(--thread)}
+.mo-option-head{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:baseline}
+.mo-house{display:inline-flex;align-items:center;min-height:1.5rem;padding:0 .5rem;background:var(--madder-soft);color:var(--madder-text);font-size:var(--text-sm);font-weight:var(--font-weight-semibold)}
+.mo-spec{margin:0;font:var(--text-xs)/1.5 var(--font-mono);color:var(--steel-text)}
+.mo-media{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:var(--space-3);align-items:start}
+.mo-media-phone{grid-template-columns:minmax(0,1fr)}
+.mo-fig{margin:0;display:flex;flex-direction:column;gap:4px;min-width:0}
+.mo-demo{position:relative;aspect-ratio:16/10;border:1px solid var(--field-border);background:var(--paper);display:grid;place-items:center}
+.mo-demo-tag{position:absolute;left:6px;top:4px;font:var(--text-xs) var(--font-mono);color:var(--steel-text)}
+.mo-demo-btn{padding:8px 18px;background:var(--btn-solid-bg);color:var(--btn-solid-ink);font-weight:600;border-radius:var(--radius-small)}
+.mo-demo-btn.end{outline:2px solid var(--ink);outline-offset:2px}
+.mo-demo-play{position:absolute;right:6px;bottom:6px;min-height:2rem;display:inline-flex;align-items:center;padding:0 10px;border:1px solid var(--brass);color:var(--brass-text);font-size:var(--text-sm);font-weight:600;background:var(--paper-raised)}
+.mo-demo-none{border-style:dashed;padding:var(--space-3);text-align:center;color:var(--steel-text);font-size:var(--text-sm)}
+.mo-thumb .thumb-frame{aspect-ratio:10/16;width:100%}
+.mo-media-phone .mo-thumb .thumb-frame{aspect-ratio:16/9}
+.mo-reduced{margin:0;padding:.4rem .6rem;border-left:3px solid var(--brass);background:var(--paper);font-size:var(--text-sm)}
+.mo-history{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px var(--space-3);font-size:var(--text-sm)}
+.mo-history div{display:contents}
+.mo-history dt{font-family:var(--font-mono);font-size:var(--text-xs);letter-spacing:.08em;text-transform:uppercase;color:var(--steel-text);padding-top:2px}
+.mo-history dd{margin:0}
+.mo-controls{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:flex-end;justify-content:space-between;border-top:1px solid var(--hair);padding-top:var(--space-2)}
+.mo-rate{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.mo-rate legend{font:var(--text-xs) var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--steel-text);padding:0;margin-bottom:4px}
+.sr-note{text-transform:none;letter-spacing:0}
+.mo-chips{display:flex;gap:4px}
+.mo-chip{position:relative}
+.mo-chip input{position:absolute;opacity:0;inset:0;margin:0}
+.mo-chip span{display:grid;place-items:center;min-width:2.25rem;height:2.25rem;padding:0 6px;border:1px solid var(--field-border);background:var(--paper);font-weight:600;color:var(--ink-soft);border-radius:var(--radius-small)}
+.mo-chip-none span{font-weight:400;font-size:var(--text-xs)}
+.mo-chip span[data-on]{background:var(--btn-solid-bg);color:var(--btn-solid-ink);border-color:var(--btn-solid-bg)}
+.mo-chip-none input:checked+span{border-style:dashed}
+.mo-pick{display:inline-flex;align-items:center;gap:8px;min-height:2.25rem;padding:0 12px;border:1px solid var(--field-border);background:var(--paper);font-weight:600}
+.mo-pick input{width:1.1rem;height:1.1rem;margin:0;accent-color:var(--thread)}
+.mo-option[data-picked] .mo-pick{border-color:var(--thread);color:var(--madder-text)}
+.mo-more{list-style:none;padding:var(--space-3);border:1px dashed var(--steel);color:var(--steel-text);font:var(--text-sm) var(--font-mono);margin:0;display:grid;place-items:center}
+.mo-private .card-title{font-style:normal}
+.mo-kind-foot{display:flex;flex-direction:column;gap:var(--space-3)}
+.mo-kind-pick{margin:0;display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:baseline}
+.mo-no-pick,.mo-check{display:inline-flex;align-items:center;gap:8px;min-height:1.5rem;font-size:var(--text-sm)}
+.mo-check input,.mo-no-pick input{width:1.1rem;height:1.1rem;margin:0;accent-color:var(--thread)}
+.mo-check[aria-disabled]{color:var(--steel-text)}
+.mo-note{display:flex;flex-direction:column;gap:4px;max-width:40rem}
+.mo-note textarea{font:var(--text-base)/1.5 var(--font-body);min-height:4.5rem;padding:.5rem .6rem;border:1px solid var(--field-border);background:var(--paper-raised);color:var(--ink);resize:vertical}
+.mo-note textarea[aria-invalid]{border-color:var(--crit);border-width:2px}
+.mo-error{color:var(--crit-text);font-size:var(--text-sm);font-weight:var(--font-weight-semibold)}
+.mo-refused{border-left:3px solid var(--crit);background:var(--crit-bg)}
+.mo-refused p{margin:0 0 6px}
+.mo-outside{border-left-color:var(--warn)}
+.mo-not-cols{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-6)}
+.mo-how{margin:0;display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;color:var(--ink-soft)}
+.mo-save{display:flex;flex-direction:column;gap:var(--space-2)}
+.mo-save-row{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center}
+.mo-select{display:inline-flex;align-items:center;min-height:2.25rem;padding:0 .5rem;border:1px solid var(--field-border);background:var(--paper-raised);font-family:var(--font-mono);font-size:.8rem}
+.mo-status{font-size:var(--text-sm)}
+.mo-writes{margin:0;font-size:var(--text-sm);color:var(--ink-soft)}
+.mo-save-sticky{position:absolute;left:0;right:0;bottom:0;background:var(--paper-raised);border-top:1px solid var(--hair);box-shadow:var(--shadow-popover);padding:.5rem .75rem calc(.5rem + env(safe-area-inset-bottom));gap:2px}
+.mo-save-sticky .mo-save-btn{min-height:2.75rem;flex:1}
+.mo-save-sticky p{margin:0}
+.vp-phone .btn,.vp-phone .mo-pick,.vp-phone .mo-chip span,.vp-phone .mo-jump-list a,.vp-phone .goto-open{min-height:2.75rem;min-width:2.75rem}
+.vp-phone .mo-chip span{min-width:2.75rem;height:2.75rem}
+.vp-phone .mo-chips{flex-wrap:wrap}
+.vp-phone .mo-check,.vp-phone .mo-no-pick{min-height:2.75rem}
+.vp-phone .mo-controls{flex-direction:column;align-items:stretch}
+.vp-phone .mo-pick{justify-content:center}
+.vp-phone .topbar{padding:0 .75rem;gap:var(--space-3)}
+.vp-phone .mo-note textarea{font-size:16px}
+.states-grid{display:grid;grid-template-columns:repeat(3,minmax(0,620px));gap:2px;background:var(--steel);width:1866px}
+.state{min-height:300px}
+.state .page{padding:1rem 1.25rem 1.25rem}
+.state-wide{grid-column:span 2}
+.state .mo-demo{max-width:24rem}
+</style>
+</head>
+<body data-theme="light">
+<div class="sheet-intro">
+  <h1>Motion offer page · rendition 1</h1>
+  <p>Route <code>/motion/offer/&lt;snapshot id&gt;</code> (beta). Story motion-offer-page, epic motion-grading. Low-fidelity: layout, order, words and token roles; not final type or spacing. No scripts; demos are drawn as boxes.</p>
+  <p>Colours: only .pHive/brand/tokens.css. Dark frames use its [data-theme="dark"] block, the same values the OS-following dark mode uses. Fonts fall back to the token stacks' system faces here.</p>
+</div>
+<div class="sheet">
+  <div class="band">
+<div class="frame" id="desktop-light" data-theme="light">
+  <div class="frame-label">Desktop · 1440 · light · offered kind in full, two kinds folded, not-offered list, save at the end</div>
+  <div class="vp vp-desktop">
+<header class="topbar">
+  <span class="brand"><span class="mark-dot" aria-hidden="true"></span>ARIADNE</span>
+  <nav class="primary-nav" aria-label="Primary"><a>Inbox</a><a aria-current="page">Sets</a><a>Progress</a></nav>
+  <span class="topbar-right"><span class="goto-open">Go to… <kbd>/</kbd></span><span class="loopback-tag">127.0.0.1 only</span></span>
+</header>
+    <main class="page">
+<a class="back">‹ fixture-lab · desktop · Overview</a>
+<p class="eyebrow">Motion grading</p>
+<div class="title-row"><h1>Motion offer</h1><span class="tag">Beta</span></div>
+<dl class="fact-tiles">
+  <div class="fact-tile"><dt>Target</dt><dd>fixture-lab · signed-out</dd></div>
+  <div class="fact-tile"><dt>Snapshot</dt><dd><a class="mono">fixture-lab-desktop-20261228T1400Z</a></dd></div>
+  <div class="fact-tile"><dt>Catalogue</dt><dd><span class="mono">motion-catalogue-v1 · 3f4c2a1</span></dd></div>
+  <div class="fact-tile"><dt>Motion measured</dt><dd>Yes: 14 of 14 states, 96 probes</dd></div>
+  <div class="fact-tile"><dt>House defaults</dt><dd>Present (1 kind)</dd></div>
+  <div class="fact-tile"><dt>Private entries</dt><dd>Merged: 11 named, 3 spotted here</dd></div>
+</dl>
+<div class="how">
+  <p class="notice"><strong>How this works.</strong> You choose. The panel's score is advice only. Only your own house defaults are preselected; someone else's pick is a label.</p>
+  <button class="btn" aria-pressed="false">Show demos without motion</button>
+</div>
+      <div class="mo-layout">
+<nav class="mo-jump" aria-label="Kinds on this page">
+  <p class="eyebrow">Offered · 3</p>
+  <ul class="mo-jump-list">
+    <li><a class="row">Solid buttons<span class="mo-jump-state">10 options + 2 private · <span class="mo-ok">✓ Picked</span></span></a></li>
+    <li><a class="row">Rows and lists<span class="mo-jump-state">10 options · not picked</span></a></li>
+    <li><a class="row">Page changes<span class="mo-jump-state">10 options · not picked</span></a></li>
+  </ul>
+  <p class="eyebrow">Not offered · 18</p>
+  <ul class="mo-jump-list">
+    <li><a class="row">Ask the person<span class="mo-jump-state">13 kinds</span></a></li>
+    <li><a class="row">Not seen here<span class="mo-jump-state">5 kinds</span></a></li>
+  </ul>
+  <p class="eyebrow">Save</p>
+  <ul class="mo-jump-list"><li><a class="row">Save picks<span class="mo-jump-state">1 of 3 kinds picked</span></a></li></ul>
+</nav>
+        <div class="mo-main">
+<section class="mo-kind" aria-labelledby="k-solid">
+  <h2 class="section-heading" id="k-solid">Solid buttons <span class="count">10 of 10 options · 2 private</span></h2>
+  <p class="mo-why"><strong>Why it is offered:</strong> the contrast pass found a primary-styled action on 3 states (contrast.json ActionFill).</p>
+  <figure class="mo-kind-shot">
+    <span class="thumb mo-kind-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span>
+    <figcaption><span class="eyebrow">On this site</span> button “Start a crawl” on <span class="mono">/</span> · first of 3 samples</figcaption>
+  </figure>
+  <h3 class="mo-sub">Options <span class="count">ranked: your house defaults, picks elsewhere, panel, liveliness</span></h3>
+  <ul class="cards cards-2 mo-options">
+    
+<li class="card mo-option" data-picked>
+  <div class="mo-option-head">
+    <span class="card-rank">1</span>
+    <h4 class="card-title">Tint and press</h4>
+    <span class="mo-house">Your house default</span>
+  </div>
+  <div class="badges"><span class="tag">calm</span><span class="badge"><span class="ico">✓</span>Fits the budget</span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button darkens its fill; pressing it shrinks it by 2 % so the click lands.</p>
+  <p class="mo-spec">150 ms · cubic-bezier(0.2, 0.8, 0.2, 1) · 0 px · scale 0.98-1 · box-shadow, transform</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Tint and press (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>mdostal.com · 2026-12-21 · owner</dd></div>
+    <div><dt>Panel</dt><dd>7.9 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Tint and press <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" ><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" checked><span data-on>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" checked><span>Picked</span></label>
+  </div>
+</li>
+<li class="card mo-option">
+  <div class="mo-option-head">
+    <span class="card-rank">2</span>
+    <h4 class="card-title">Press</h4>
+    
+  </div>
+  <div class="badges"><span class="tag">calm</span><span class="badge"><span class="ico">✓</span>Fits the budget</span><span class="tag">on press</span></div>
+  <p class="card-sub">The button shrinks by 3 % while it is held down, so the click lands, on touch too.</p>
+  <p class="mo-spec">80 ms · cubic-bezier(0.2, 0.8, 0.2, 1) · 0 px · scale 0.97-1 · transform</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Press (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>flayr.app · 2026-12-19 · owner<br>tools site · 2026-12-20 · team</dd></div>
+    <div><dt>Panel</dt><dd>7.4 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Press <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" ><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" checked><span data-on>3</span></label><label class="mo-chip"><input type="radio" ><span>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" ><span>Pick this</span></label>
+  </div>
+</li>
+<li class="card mo-option">
+  <div class="mo-option-head">
+    <span class="card-rank">3</span>
+    <h4 class="card-title">Bounce</h4>
+    
+  </div>
+  <div class="badges"><span class="tag">playful</span><span class="badge" data-tone="warn"><span class="ico">!</span>Outside the budget: <span class="mono">max-duration, scale-range</span></span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button hops it up 2 px on a light spring with a soft shadow; pressing squashes it.</p>
+  <p class="mo-spec">380 ms · linear(spring) · 2 px · scale 0.94-1 · transform, box-shadow</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Bounce (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>ariadne review UI · 2026-12-19 · owner</dd></div>
+    <div><dt>Panel</dt><dd>6.1 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Bounce <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" checked><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" ><span>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" ><span>Pick this</span></label>
+  </div>
+</li>
+<li class="card mo-option">
+  <div class="mo-option-head">
+    <span class="card-rank">4</span>
+    <h4 class="card-title">Lift and shadow</h4>
+    
+  </div>
+  <div class="badges"><span class="tag">calm</span><span class="badge"><span class="ico">✓</span>Fits the budget</span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button lifts it 2 px with a soft shadow, with no spring; pressing settles it.</p>
+  <p class="mo-spec">160 ms · cubic-bezier(0.2, 0.8, 0.2, 1) · 2 px · scale 0.98-1 · transform, box-shadow</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Lift and shadow (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>Not picked elsewhere yet</dd></div>
+    <div><dt>Panel</dt><dd>No panel score yet</dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Lift and shadow <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" checked><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" ><span>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" ><span>Pick this</span></label>
+  </div>
+</li>
+    <li class="mo-more">… 6 more option cards in the same form (up to 10)</li>
+  </ul>
+  <h3 class="mo-sub">Private <span class="count">2 entries · they never count toward the 10</span></h3>
+  <ul class="cards cards-2 mo-options">
+<li class="card mo-option mo-private">
+  <div class="mo-option-head"><span class="card-rank">P1</span><h4 class="card-title">Magnetic press</h4><span class="tag">Private</span></div>
+  <div class="badges"><span class="badge" data-tone="warn"><span class="ico">!</span>No public budget label; counted as outside the budget</span></div>
+  <p class="card-sub">Spotted here: 3 (from the UI judge). Names and counts only; its code is never shown.</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Private demo</figcaption>
+      <div class="mo-demo mo-demo-none"><span>No demo: the private package's demo page is not on this machine.</span></div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  <div class="mo-controls">
+<fieldset class="mo-rate"><legend>Rate Magnetic press <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" checked><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" ><span>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset><label class="mo-pick"><input type="radio"><span>Pick this</span></label></div>
+</li><li class="mo-more">… 1 more private entry</li></ul>
+  
+<div class="mo-kind-foot panel">
+  <p class="mo-kind-pick"><span class="eyebrow">Your pick</span> <strong>Tint and press</strong> <span class="mo-ok">✓ fits the budget</span></p>
+  <label class="mo-no-pick"><input type="radio"> No pick for this kind</label>
+  <div class="mo-note">
+    <label class="field-label" for="n1">Note on your pick (optional)</label>
+    <textarea id="n1" aria-describedby="n1-count">Matches the review UI's own buttons; keep the press.</textarea>
+    <span id="n1-count" class="picker-note">52 of 300 characters</span>
+  </div>
+  <label class="mo-check"><input type="checkbox" checked> <span>Make it my default for solid buttons <span class="picker-note">(writes house-defaults.yaml when you save)</span></span></label>
+</div>
+</section>
+<section class="mo-kind mo-kind-short"><h2 class="section-heading">Rows and lists <span class="count">10 of 14 options</span></h2>
+<p class="mo-why"><strong>Why it is offered:</strong> 6 or more links share one group on 2 states (Control.groupId).</p><p class="mo-more">… screenshot, option cards, private list and note, in the same form as Solid buttons</p></section>
+<section class="mo-kind mo-kind-short"><h2 class="section-heading">Page changes <span class="count">10 of 11 options</span></h2>
+<p class="mo-why"><strong>Why it is offered:</strong> the crawl found more than one state (graph.states: 14).</p><p class="mo-more">… screenshot, option cards, private list and note, in the same form as Solid buttons</p></section>
+<section class="mo-kind mo-not" aria-labelledby="k-not">
+  <h2 class="section-heading" id="k-not">Not offered here <span class="count">18 kinds</span></h2>
+  <div class="mo-not-cols">
+    <div><h3 class="mo-sub">Ask the person: the crawl cannot see these</h3>
+      <ul class="chip-row"><li class="chip">Cards</li><li class="chip">Thumbnails</li><li class="chip">Image viewer</li><li class="chip">Scroll reveals</li><li class="chip">Theme switch</li><li class="chip">Toasts and notices</li><li class="chip">Loading and progress</li><li class="chip">Toggles</li><li class="chip">Search</li><li class="chip">+4 extra kinds</li></ul></div>
+    <div><h3 class="mo-sub">Not seen on this site</h3>
+      <ul class="chip-row"><li class="chip">Outline buttons</li><li class="chip">Text links</li><li class="chip">Tabs and navigation</li><li class="chip">Dialogs and menus</li><li class="chip">Form feedback</li></ul></div>
+  </div>
+  <p class="mo-how">To get options for any of these, run <code>ariadne motion offer fixture-lab-deskto… --kinds solid-buttons,cards</code> and reload this page. <span class="btn btn-quiet">Copy command</span></p>
+</section>
+<section class="mo-save panel" aria-labelledby="save-h">
+  <h2 class="section-heading" id="save-h">Save picks <span class="count">1 of 3 kinds picked · 5 ratings</span></h2>
+  <div class="mo-save-row">
+    <label class="field">Picking as <span class="mo-select">owner ▾</span></label>
+    <span class="btn btn-solid">Save picks</span>
+    <span class="mo-status" aria-live="polite"><span class="mo-ok">✓ Saved at 14:05: 1 pick, 5 ratings, 1 default.</span></span>
+  </div>
+  <p class="mo-writes">This writes <code>motion-picks.json</code> in this run's folder, and <code>house-defaults.yaml</code> because one pick is marked as your default. Nothing else changes: a pick changes no check.</p>
+</section></div>
+      </div>
+    </main></div>
+</div>
+<div class="frame" id="desktop-dark" data-theme="dark">
+  <div class="frame-label">Desktop · 1440 · dark (follows the OS) · same page</div>
+  <div class="vp vp-desktop">
+<header class="topbar">
+  <span class="brand"><span class="mark-dot" aria-hidden="true"></span>ARIADNE</span>
+  <nav class="primary-nav" aria-label="Primary"><a>Inbox</a><a aria-current="page">Sets</a><a>Progress</a></nav>
+  <span class="topbar-right"><span class="goto-open">Go to… <kbd>/</kbd></span><span class="loopback-tag">127.0.0.1 only</span></span>
+</header>
+    <main class="page">
+<a class="back">‹ fixture-lab · desktop · Overview</a>
+<p class="eyebrow">Motion grading</p>
+<div class="title-row"><h1>Motion offer</h1><span class="tag">Beta</span></div>
+<dl class="fact-tiles">
+  <div class="fact-tile"><dt>Target</dt><dd>fixture-lab · signed-out</dd></div>
+  <div class="fact-tile"><dt>Snapshot</dt><dd><a class="mono">fixture-lab-desktop-20261228T1400Z</a></dd></div>
+  <div class="fact-tile"><dt>Catalogue</dt><dd><span class="mono">motion-catalogue-v1 · 3f4c2a1</span></dd></div>
+  <div class="fact-tile"><dt>Motion measured</dt><dd>Yes: 14 of 14 states, 96 probes</dd></div>
+  <div class="fact-tile"><dt>House defaults</dt><dd>Present (1 kind)</dd></div>
+  <div class="fact-tile"><dt>Private entries</dt><dd>Merged: 11 named, 3 spotted here</dd></div>
+</dl>
+<div class="how">
+  <p class="notice"><strong>How this works.</strong> You choose. The panel's score is advice only. Only your own house defaults are preselected; someone else's pick is a label.</p>
+  <button class="btn" aria-pressed="false">Show demos without motion</button>
+</div>
+      <div class="mo-layout">
+<nav class="mo-jump" aria-label="Kinds on this page">
+  <p class="eyebrow">Offered · 3</p>
+  <ul class="mo-jump-list">
+    <li><a class="row">Solid buttons<span class="mo-jump-state">10 options + 2 private · <span class="mo-ok">✓ Picked</span></span></a></li>
+    <li><a class="row">Rows and lists<span class="mo-jump-state">10 options · not picked</span></a></li>
+    <li><a class="row">Page changes<span class="mo-jump-state">10 options · not picked</span></a></li>
+  </ul>
+  <p class="eyebrow">Not offered · 18</p>
+  <ul class="mo-jump-list">
+    <li><a class="row">Ask the person<span class="mo-jump-state">13 kinds</span></a></li>
+    <li><a class="row">Not seen here<span class="mo-jump-state">5 kinds</span></a></li>
+  </ul>
+  <p class="eyebrow">Save</p>
+  <ul class="mo-jump-list"><li><a class="row">Save picks<span class="mo-jump-state">1 of 3 kinds picked</span></a></li></ul>
+</nav>
+        <div class="mo-main">
+<section class="mo-kind" aria-labelledby="k-solid">
+  <h2 class="section-heading" id="k-solid">Solid buttons <span class="count">10 of 10 options · 2 private</span></h2>
+  <p class="mo-why"><strong>Why it is offered:</strong> the contrast pass found a primary-styled action on 3 states (contrast.json ActionFill).</p>
+  <figure class="mo-kind-shot">
+    <span class="thumb mo-kind-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span>
+    <figcaption><span class="eyebrow">On this site</span> button “Start a crawl” on <span class="mono">/</span> · first of 3 samples</figcaption>
+  </figure>
+  <h3 class="mo-sub">Options <span class="count">ranked: your house defaults, picks elsewhere, panel, liveliness</span></h3>
+  <ul class="cards cards-2 mo-options">
+    
+<li class="card mo-option" data-picked>
+  <div class="mo-option-head">
+    <span class="card-rank">1</span>
+    <h4 class="card-title">Tint and press</h4>
+    <span class="mo-house">Your house default</span>
+  </div>
+  <div class="badges"><span class="tag">calm</span><span class="badge"><span class="ico">✓</span>Fits the budget</span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button darkens its fill; pressing it shrinks it by 2 % so the click lands.</p>
+  <p class="mo-spec">150 ms · cubic-bezier(0.2, 0.8, 0.2, 1) · 0 px · scale 0.98-1 · box-shadow, transform</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Tint and press (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>mdostal.com · 2026-12-21 · owner</dd></div>
+    <div><dt>Panel</dt><dd>7.9 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Tint and press <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" ><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" checked><span data-on>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" checked><span>Picked</span></label>
+  </div>
+</li>
+<li class="card mo-option">
+  <div class="mo-option-head">
+    <span class="card-rank">2</span>
+    <h4 class="card-title">Press</h4>
+    
+  </div>
+  <div class="badges"><span class="tag">calm</span><span class="badge"><span class="ico">✓</span>Fits the budget</span><span class="tag">on press</span></div>
+  <p class="card-sub">The button shrinks by 3 % while it is held down, so the click lands, on touch too.</p>
+  <p class="mo-spec">80 ms · cubic-bezier(0.2, 0.8, 0.2, 1) · 0 px · scale 0.97-1 · transform</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Press (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>flayr.app · 2026-12-19 · owner<br>tools site · 2026-12-20 · team</dd></div>
+    <div><dt>Panel</dt><dd>7.4 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Press <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" ><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" checked><span data-on>3</span></label><label class="mo-chip"><input type="radio" ><span>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" ><span>Pick this</span></label>
+  </div>
+</li>
+<li class="card mo-option">
+  <div class="mo-option-head">
+    <span class="card-rank">3</span>
+    <h4 class="card-title">Bounce</h4>
+    
+  </div>
+  <div class="badges"><span class="tag">playful</span><span class="badge" data-tone="warn"><span class="ico">!</span>Outside the budget: <span class="mono">max-duration, scale-range</span></span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button hops it up 2 px on a light spring with a soft shadow; pressing squashes it.</p>
+  <p class="mo-spec">380 ms · linear(spring) · 2 px · scale 0.94-1 · transform, box-shadow</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Bounce (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>ariadne review UI · 2026-12-19 · owner</dd></div>
+    <div><dt>Panel</dt><dd>6.1 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Bounce <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" checked><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" ><span>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" ><span>Pick this</span></label>
+  </div>
+</li>
+<li class="card mo-option">
+  <div class="mo-option-head">
+    <span class="card-rank">4</span>
+    <h4 class="card-title">Lift and shadow</h4>
+    
+  </div>
+  <div class="badges"><span class="tag">calm</span><span class="badge"><span class="ico">✓</span>Fits the budget</span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button lifts it 2 px with a soft shadow, with no spring; pressing settles it.</p>
+  <p class="mo-spec">160 ms · cubic-bezier(0.2, 0.8, 0.2, 1) · 2 px · scale 0.98-1 · transform, box-shadow</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Lift and shadow (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>Not picked elsewhere yet</dd></div>
+    <div><dt>Panel</dt><dd>No panel score yet</dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Lift and shadow <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" checked><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" ><span>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" ><span>Pick this</span></label>
+  </div>
+</li>
+    <li class="mo-more">… 6 more option cards in the same form (up to 10)</li>
+  </ul>
+  <h3 class="mo-sub">Private <span class="count">2 entries · they never count toward the 10</span></h3>
+  <ul class="cards cards-2 mo-options">
+<li class="card mo-option mo-private">
+  <div class="mo-option-head"><span class="card-rank">P1</span><h4 class="card-title">Magnetic press</h4><span class="tag">Private</span></div>
+  <div class="badges"><span class="badge" data-tone="warn"><span class="ico">!</span>No public budget label; counted as outside the budget</span></div>
+  <p class="card-sub">Spotted here: 3 (from the UI judge). Names and counts only; its code is never shown.</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Private demo</figcaption>
+      <div class="mo-demo mo-demo-none"><span>No demo: the private package's demo page is not on this machine.</span></div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  <div class="mo-controls">
+<fieldset class="mo-rate"><legend>Rate Magnetic press <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" checked><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" ><span>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset><label class="mo-pick"><input type="radio"><span>Pick this</span></label></div>
+</li><li class="mo-more">… 1 more private entry</li></ul>
+  
+<div class="mo-kind-foot panel">
+  <p class="mo-kind-pick"><span class="eyebrow">Your pick</span> <strong>Tint and press</strong> <span class="mo-ok">✓ fits the budget</span></p>
+  <label class="mo-no-pick"><input type="radio"> No pick for this kind</label>
+  <div class="mo-note">
+    <label class="field-label" for="n1">Note on your pick (optional)</label>
+    <textarea id="n1" aria-describedby="n1-count">Matches the review UI's own buttons; keep the press.</textarea>
+    <span id="n1-count" class="picker-note">52 of 300 characters</span>
+  </div>
+  <label class="mo-check"><input type="checkbox" checked> <span>Make it my default for solid buttons <span class="picker-note">(writes house-defaults.yaml when you save)</span></span></label>
+</div>
+</section>
+<section class="mo-kind mo-kind-short"><h2 class="section-heading">Rows and lists <span class="count">10 of 14 options</span></h2>
+<p class="mo-why"><strong>Why it is offered:</strong> 6 or more links share one group on 2 states (Control.groupId).</p><p class="mo-more">… screenshot, option cards, private list and note, in the same form as Solid buttons</p></section>
+<section class="mo-kind mo-kind-short"><h2 class="section-heading">Page changes <span class="count">10 of 11 options</span></h2>
+<p class="mo-why"><strong>Why it is offered:</strong> the crawl found more than one state (graph.states: 14).</p><p class="mo-more">… screenshot, option cards, private list and note, in the same form as Solid buttons</p></section>
+<section class="mo-kind mo-not" aria-labelledby="k-not">
+  <h2 class="section-heading" id="k-not">Not offered here <span class="count">18 kinds</span></h2>
+  <div class="mo-not-cols">
+    <div><h3 class="mo-sub">Ask the person: the crawl cannot see these</h3>
+      <ul class="chip-row"><li class="chip">Cards</li><li class="chip">Thumbnails</li><li class="chip">Image viewer</li><li class="chip">Scroll reveals</li><li class="chip">Theme switch</li><li class="chip">Toasts and notices</li><li class="chip">Loading and progress</li><li class="chip">Toggles</li><li class="chip">Search</li><li class="chip">+4 extra kinds</li></ul></div>
+    <div><h3 class="mo-sub">Not seen on this site</h3>
+      <ul class="chip-row"><li class="chip">Outline buttons</li><li class="chip">Text links</li><li class="chip">Tabs and navigation</li><li class="chip">Dialogs and menus</li><li class="chip">Form feedback</li></ul></div>
+  </div>
+  <p class="mo-how">To get options for any of these, run <code>ariadne motion offer fixture-lab-deskto… --kinds solid-buttons,cards</code> and reload this page. <span class="btn btn-quiet">Copy command</span></p>
+</section>
+<section class="mo-save panel" aria-labelledby="save-h">
+  <h2 class="section-heading" id="save-h">Save picks <span class="count">1 of 3 kinds picked · 5 ratings</span></h2>
+  <div class="mo-save-row">
+    <label class="field">Picking as <span class="mo-select">owner ▾</span></label>
+    <span class="btn btn-solid">Save picks</span>
+    <span class="mo-status" aria-live="polite"><span class="mo-ok">✓ Saved at 14:05: 1 pick, 5 ratings, 1 default.</span></span>
+  </div>
+  <p class="mo-writes">This writes <code>motion-picks.json</code> in this run's folder, and <code>house-defaults.yaml</code> because one pick is marked as your default. Nothing else changes: a pick changes no check.</p>
+</section></div>
+      </div>
+    </main></div>
+</div></div>
+  <div class="band">
+<div class="frame frame-phone-pair" id="mobile-light" data-theme="light">
+  <div class="frame-label">Mobile · 390 wide (drawn 1180 tall to show more than one 844 screen) · light · phone layout (≤ 720 px)</div>
+  <div class="phone-pair">
+    <div class="vp vp-phone"><p class="vp-cap">Top of page</p>
+<header class="topbar">
+  <span class="brand"><span class="mark-dot" aria-hidden="true"></span>ARIADNE</span>
+  
+  <span class="topbar-right"><span class="goto-open">Go to</span></span>
+</header>
+      <main class="page page-phone">
+<a class="back">‹ fixture-lab · desktop · Overview</a>
+<p class="eyebrow">Motion grading</p>
+<div class="title-row"><h1>Motion offer</h1><span class="tag">Beta</span></div>
+<dl class="fact-tiles fact-tiles-phone">
+  <div class="fact-tile"><dt>Target</dt><dd>fixture-lab · signed-out</dd></div>
+  <div class="fact-tile"><dt>Snapshot</dt><dd><a class="mono">fixture-lab-desktop-20…</a></dd></div>
+  <div class="fact-tile"><dt>Catalogue</dt><dd><span class="mono">motion-catalogue-v1 · 3f4c2a1</span></dd></div>
+  <div class="fact-tile"><dt>Motion measured</dt><dd>Yes: 14 of 14 states, 96 probes</dd></div>
+  <div class="fact-tile"><dt>House defaults</dt><dd>Present (1 kind)</dd></div>
+  <div class="fact-tile"><dt>Private entries</dt><dd>Merged: 11 named, 3 spotted here</dd></div>
+</dl>
+<div class="how">
+  <p class="notice"><strong>How this works.</strong> You choose. The panel's score is advice only. Only your own house defaults are preselected; someone else's pick is a label.</p>
+  <button class="btn" aria-pressed="false">Show demos without motion</button>
+</div>
+<details class="mo-jump-phone" open><summary>Kinds · 3 offered, 18 not offered</summary>
+  <ul class="mo-jump-list">
+    <li><a class="row">Solid buttons <span class="mo-jump-state">10 options · <span class="mo-ok">✓ Picked</span></span></a></li>
+    <li><a class="row">Rows and lists <span class="mo-jump-state">10 options · not picked</span></a></li>
+    <li><a class="row">Page changes <span class="mo-jump-state">10 options · not picked</span></a></li>
+    <li><a class="row">Not offered <span class="mo-jump-state">18 kinds</span></a></li>
+  </ul></details>
+        <section class="mo-kind"><h2 class="section-heading">Solid buttons <span class="count">10 · 2 private</span></h2>
+        <p class="mo-why"><strong>Why it is offered:</strong> a primary-styled action on 3 states.</p></section>
+      </main>
+<div class="mo-save mo-save-sticky" role="region" aria-label="Save picks">
+  <div class="mo-save-row"><span class="btn btn-solid mo-save-btn">Save picks</span>
+  <span class="mo-status" aria-live="polite">1 of 3 kinds picked · not saved</span></div>
+  <p class="picker-note">Writes motion-picks.json · and house-defaults.yaml (1 default)</p>
+</div></div>
+    <div class="vp vp-phone"><p class="vp-cap">Scrolled to a card · demo above screenshot · sticky save</p>
+<header class="topbar">
+  <span class="brand"><span class="mark-dot" aria-hidden="true"></span>ARIADNE</span>
+  
+  <span class="topbar-right"><span class="goto-open">Go to</span></span>
+</header>
+      <main class="page page-phone page-scrolled"><ul class="cards cards-1 mo-options">
+<li class="card mo-option" data-picked>
+  <div class="mo-option-head">
+    <span class="card-rank">1</span>
+    <h4 class="card-title">Tint and press</h4>
+    <span class="mo-house">Your house default</span>
+  </div>
+  <div class="badges"><span class="tag">calm</span><span class="badge"><span class="ico">✓</span>Fits the budget</span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button darkens its fill; pressing it shrinks it by 2 % so the click lands.</p>
+  <p class="mo-spec">150 ms · cubic-bezier(0.2, 0.8, 0.2, 1) · 0 px · scale 0.98-1 · box-shadow, transform</p>
+  <div class="mo-media mo-media-phone">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Tint and press (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>mdostal.com · 2026-12-21 · owner</dd></div>
+    <div><dt>Panel</dt><dd>7.9 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Tint and press <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" ><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" checked><span data-on>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" checked><span>Picked</span></label>
+  </div>
+</li></ul>
+<div class="mo-kind-foot panel">
+  <p class="mo-kind-pick"><span class="eyebrow">Your pick</span> <strong>Tint and press</strong> <span class="mo-ok">✓ fits the budget</span></p>
+  <label class="mo-no-pick"><input type="radio"> No pick for this kind</label>
+  <div class="mo-note">
+    <label class="field-label" for="n1">Note on your pick (optional)</label>
+    <textarea id="n1" aria-describedby="n1-count">Matches the review UI's own buttons; keep the press.</textarea>
+    <span id="n1-count" class="picker-note">52 of 300 characters</span>
+  </div>
+  <label class="mo-check"><input type="checkbox" checked> <span>Make it my default for solid buttons <span class="picker-note">(writes house-defaults.yaml when you save)</span></span></label>
+</div></main>
+      
+<div class="mo-save mo-save-sticky" role="region" aria-label="Save picks">
+  <div class="mo-save-row"><span class="btn btn-solid mo-save-btn">Save picks</span>
+  <span class="mo-status" aria-live="polite"><span class="mo-ok">✓ Saved 1 pick</span></span></div>
+  <p class="picker-note">Writes motion-picks.json · and house-defaults.yaml (1 default)</p>
+</div></div>
+  </div>
+</div>
+<div class="frame frame-phone-pair" id="mobile-dark" data-theme="dark">
+  <div class="frame-label">Mobile · 390 wide (drawn 1180 tall to show more than one 844 screen) · dark · phone layout (≤ 720 px)</div>
+  <div class="phone-pair">
+    <div class="vp vp-phone"><p class="vp-cap">Top of page</p>
+<header class="topbar">
+  <span class="brand"><span class="mark-dot" aria-hidden="true"></span>ARIADNE</span>
+  
+  <span class="topbar-right"><span class="goto-open">Go to</span></span>
+</header>
+      <main class="page page-phone">
+<a class="back">‹ fixture-lab · desktop · Overview</a>
+<p class="eyebrow">Motion grading</p>
+<div class="title-row"><h1>Motion offer</h1><span class="tag">Beta</span></div>
+<dl class="fact-tiles fact-tiles-phone">
+  <div class="fact-tile"><dt>Target</dt><dd>fixture-lab · signed-out</dd></div>
+  <div class="fact-tile"><dt>Snapshot</dt><dd><a class="mono">fixture-lab-desktop-20…</a></dd></div>
+  <div class="fact-tile"><dt>Catalogue</dt><dd><span class="mono">motion-catalogue-v1 · 3f4c2a1</span></dd></div>
+  <div class="fact-tile"><dt>Motion measured</dt><dd>Yes: 14 of 14 states, 96 probes</dd></div>
+  <div class="fact-tile"><dt>House defaults</dt><dd>Present (1 kind)</dd></div>
+  <div class="fact-tile"><dt>Private entries</dt><dd>Merged: 11 named, 3 spotted here</dd></div>
+</dl>
+<div class="how">
+  <p class="notice"><strong>How this works.</strong> You choose. The panel's score is advice only. Only your own house defaults are preselected; someone else's pick is a label.</p>
+  <button class="btn" aria-pressed="false">Show demos without motion</button>
+</div>
+<details class="mo-jump-phone" open><summary>Kinds · 3 offered, 18 not offered</summary>
+  <ul class="mo-jump-list">
+    <li><a class="row">Solid buttons <span class="mo-jump-state">10 options · <span class="mo-ok">✓ Picked</span></span></a></li>
+    <li><a class="row">Rows and lists <span class="mo-jump-state">10 options · not picked</span></a></li>
+    <li><a class="row">Page changes <span class="mo-jump-state">10 options · not picked</span></a></li>
+    <li><a class="row">Not offered <span class="mo-jump-state">18 kinds</span></a></li>
+  </ul></details>
+        <section class="mo-kind"><h2 class="section-heading">Solid buttons <span class="count">10 · 2 private</span></h2>
+        <p class="mo-why"><strong>Why it is offered:</strong> a primary-styled action on 3 states.</p></section>
+      </main>
+<div class="mo-save mo-save-sticky" role="region" aria-label="Save picks">
+  <div class="mo-save-row"><span class="btn btn-solid mo-save-btn">Save picks</span>
+  <span class="mo-status" aria-live="polite">1 of 3 kinds picked · not saved</span></div>
+  <p class="picker-note">Writes motion-picks.json · and house-defaults.yaml (1 default)</p>
+</div></div>
+    <div class="vp vp-phone"><p class="vp-cap">Scrolled to a card · demo above screenshot · sticky save</p>
+<header class="topbar">
+  <span class="brand"><span class="mark-dot" aria-hidden="true"></span>ARIADNE</span>
+  
+  <span class="topbar-right"><span class="goto-open">Go to</span></span>
+</header>
+      <main class="page page-phone page-scrolled"><ul class="cards cards-1 mo-options">
+<li class="card mo-option" data-picked>
+  <div class="mo-option-head">
+    <span class="card-rank">1</span>
+    <h4 class="card-title">Tint and press</h4>
+    <span class="mo-house">Your house default</span>
+  </div>
+  <div class="badges"><span class="tag">calm</span><span class="badge"><span class="ico">✓</span>Fits the budget</span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button darkens its fill; pressing it shrinks it by 2 % so the click lands.</p>
+  <p class="mo-spec">150 ms · cubic-bezier(0.2, 0.8, 0.2, 1) · 0 px · scale 0.98-1 · box-shadow, transform</p>
+  <div class="mo-media mo-media-phone">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Tint and press (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn">Start</span>
+        <span class="mo-demo-play">▶ Play</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>mdostal.com · 2026-12-21 · owner</dd></div>
+    <div><dt>Panel</dt><dd>7.9 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Tint and press <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" ><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" checked><span data-on>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" checked><span>Picked</span></label>
+  </div>
+</li></ul>
+<div class="mo-kind-foot panel">
+  <p class="mo-kind-pick"><span class="eyebrow">Your pick</span> <strong>Tint and press</strong> <span class="mo-ok">✓ fits the budget</span></p>
+  <label class="mo-no-pick"><input type="radio"> No pick for this kind</label>
+  <div class="mo-note">
+    <label class="field-label" for="n1">Note on your pick (optional)</label>
+    <textarea id="n1" aria-describedby="n1-count">Matches the review UI's own buttons; keep the press.</textarea>
+    <span id="n1-count" class="picker-note">52 of 300 characters</span>
+  </div>
+  <label class="mo-check"><input type="checkbox" checked> <span>Make it my default for solid buttons <span class="picker-note">(writes house-defaults.yaml when you save)</span></span></label>
+</div></main>
+      
+<div class="mo-save mo-save-sticky" role="region" aria-label="Save picks">
+  <div class="mo-save-row"><span class="btn btn-solid mo-save-btn">Save picks</span>
+  <span class="mo-status" aria-live="polite"><span class="mo-ok">✓ Saved 1 pick</span></span></div>
+  <p class="picker-note">Writes motion-picks.json · and house-defaults.yaml (1 default)</p>
+</div></div>
+  </div>
+</div></div>
+  <div class="band">
+<div class="frame" id="states" data-theme="light">
+  <div class="frame-label">States · light (the same in dark)</div>
+  <div class="states-grid">
+    <div class="vp state"><p class="vp-cap">A · No offer yet (motion-offer.json absent)</p>
+      <main class="page"><a class="back">‹ fixture-lab · desktop · Overview</a><div class="title-row"><h1>Motion offer</h1><span class="tag">Beta</span></div>
+      <section class="panel"><p><strong>No motion offer for this snapshot yet.</strong> Ariadne builds it from the stored crawl and the pinned catalogue; nothing is crawled again. Run this, then reload:</p>
+      <p class="copy-wrap"><code>ariadne motion offer fixture-lab-desktop-20261228T1400Z</code> <span class="btn btn-quiet">Copy command</span></p></section></main></div>
+    <div class="vp state"><p class="vp-cap">B · Catalogue not fetched (offer present, demos cannot load)</p>
+      <main class="page"><p class="notice"><strong>The motion catalogue is not on this machine,</strong> so the demos cannot play. Everything else on this page still works. Fetch it once, then reload:<br><code>scripts/env.sh scripts/motion-catalogue.sh</code></p>
+      <div class="mo-demo mo-demo-none"><span>No demo: the pinned catalogue is not fetched.</span></div></main></div>
+    <div class="vp state"><p class="vp-cap">C · A refused file (offer or picks)</p>
+      <main class="page"><div class="title-row"><h1>Motion offer</h1><span class="tag">Beta</span></div>
+      <section class="panel mo-refused" role="alert"><p><strong>Could not read this snapshot's motion offer.</strong> The file is damaged, too large or from another version, so nothing is shown and nothing was changed.</p><p>Build it again: <code>ariadne motion offer fixture-lab-deskto…</code></p></section>
+      <section class="panel mo-refused"><p><strong>Your saved picks could not be read.</strong> The page starts from your house defaults. Saving is off until the file is fixed or removed, so it is not overwritten.</p></section></main></div>
+    <div class="vp state"><p class="vp-cap">D · Empty kind (offered through --kinds, no option fits)</p>
+      <main class="page"><section class="mo-kind"><h2 class="section-heading">Counters <span class="count">0 options</span></h2>
+      <p class="mo-why"><strong>Why it is offered:</strong> you asked for it (--kinds).</p><p class="empty">No catalogue option fits this kind yet. There is nothing to pick here; the kind is left out of your picks.</p></section></main></div>
+    <div class="vp state state-wide"><p class="vp-cap">E · Reduced motion (OS setting, or "Show demos without motion" pressed)</p>
+      <main class="page"><div class="how"><p class="notice"><strong>How this works.</strong> You choose. The panel's score is advice only.</p><button class="btn" aria-pressed="true">✓ Show demos without motion</button></div>
+      <ul class="cards cards-2 mo-options">
+<li class="card mo-option" data-picked>
+  <div class="mo-option-head">
+    <span class="card-rank">1</span>
+    <h4 class="card-title">Tint and press</h4>
+    <span class="mo-house">Your house default</span>
+  </div>
+  <div class="badges"><span class="tag">calm</span><span class="badge"><span class="ico">✓</span>Fits the budget</span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button darkens its fill; pressing it shrinks it by 2 % so the click lands.</p>
+  <p class="mo-spec">150 ms · cubic-bezier(0.2, 0.8, 0.2, 1) · 0 px · scale 0.98-1 · box-shadow, transform</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Tint and press (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn end">Start</span>
+        <span class="mo-demo-play">End state</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  <p class="mo-reduced"><strong>Reduced motion is on: this shows the end state.</strong> The fill darkens at once and the button does not shrink.</p>
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>mdostal.com · 2026-12-21 · owner</dd></div>
+    <div><dt>Panel</dt><dd>7.9 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Tint and press <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" ><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" checked><span data-on>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" checked><span>Picked</span></label>
+  </div>
+</li>
+<li class="card mo-option">
+  <div class="mo-option-head">
+    <span class="card-rank">3</span>
+    <h4 class="card-title">Bounce</h4>
+    
+  </div>
+  <div class="badges"><span class="tag">playful</span><span class="badge" data-tone="warn"><span class="ico">!</span>Outside the budget: <span class="mono">max-duration, scale-range</span></span><span class="tag">on hover, press</span></div>
+  <p class="card-sub">Pointing at the button hops it up 2 px on a light spring with a soft shadow; pressing squashes it.</p>
+  <p class="mo-spec">380 ms · linear(spring) · 2 px · scale 0.94-1 · transform, box-shadow</p>
+  <div class="mo-media">
+    <figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo" title="Neutral demo: Bounce (solid buttons)">
+        <span class="mo-demo-tag">sandboxed frame · catalogue page</span>
+        <span class="mo-demo-btn end">Start</span>
+        <span class="mo-demo-play">End state</span>
+      </div></figure>
+    <figure class="mo-fig mo-fig-site"><figcaption class="eyebrow">On this site</figcaption><span class="thumb mo-thumb"><span class="thumb-frame"><span class="shot-fake"><i></i><i></i><b>Start a crawl</b><i></i><i></i></span></span></span></figure>
+  </div>
+  <p class="mo-reduced"><strong>Reduced motion is on: this shows the end state.</strong> No hop and no squash; the shadow still shows on hover and focus.</p>
+  <dl class="mo-history">
+    <div><dt>Picked elsewhere</dt><dd>ariadne review UI · 2026-12-19 · owner</dd></div>
+    <div><dt>Panel</dt><dd>6.1 of 10 <span class="muted">(advice)</span></dd></div>
+  </dl>
+  <div class="mo-controls">
+    
+<fieldset class="mo-rate"><legend>Rate Bounce <span class="sr-note">(1 to 5)</span></legend>
+  <span class="mo-chips">
+    <label class="mo-chip mo-chip-none"><input type="radio" checked><span>Not rated</span></label>
+    <label class="mo-chip"><input type="radio" ><span>1</span></label><label class="mo-chip"><input type="radio" ><span>2</span></label><label class="mo-chip"><input type="radio" ><span>3</span></label><label class="mo-chip"><input type="radio" ><span>4</span></label><label class="mo-chip"><input type="radio" ><span>5</span></label>
+  </span></fieldset>
+    <label class="mo-pick"><input type="radio" ><span>Pick this</span></label>
+  </div>
+</li></ul></main></div>
+    <div class="vp state"><p class="vp-cap">F · Save failed: a field problem, then a whole-request problem</p>
+      <main class="page"><div class="mo-note"><label class="field-label">Note on your pick (optional)</label>
+      <textarea aria-invalid="true" aria-describedby="e1">Ask me at someone@example.com</textarea>
+      <span id="e1" class="mo-error">✕ Remove the e-mail address. A note cannot hold e-mail addresses, links with queries, cookies or keys.</span><span class="picker-note">31 of 300 characters</span></div>
+      <section class="mo-save panel"><div class="mo-save-row"><span class="btn btn-solid">Save picks</span>
+      <span class="mo-status mo-error" aria-live="polite">✕ Not saved: 1 note needs a change (Solid buttons). Nothing was written.</span></div>
+      <p class="mo-status mo-error">✕ Not saved: Ariadne did not answer. Nothing was written; try again.</p></section></main></div>
+    <div class="vp state"><p class="vp-cap">H · A demo frame that did not load, and saving in progress</p>
+      <main class="page"><figure class="mo-fig mo-fig-demo"><figcaption class="eyebrow">Neutral demo</figcaption>
+      <div class="mo-demo mo-demo-none"><span>The demo did not load. The rest of this card still works; reload the page to try again.</span></div></figure>
+      <section class="mo-save panel" aria-busy="true"><div class="mo-save-row"><span class="btn btn-solid" aria-disabled="true">Saving…</span>
+      <span class="mo-status" aria-live="polite">Saving 3 picks…</span></div><p class="picker-note">The button stays in place and keeps focus; the status line says when it is done.</p></section></main></div>
+    <div class="vp state"><p class="vp-cap">G · Pick outside the budget, and a private pick</p>
+      <main class="page"><div class="mo-kind-foot panel"><p class="mo-kind-pick"><span class="eyebrow">Your pick</span> <strong>Bounce</strong></p>
+      <p class="notice mo-outside"><strong>This pick is outside the budget:</strong> max-duration (longer than 320 ms), scale-range (scales past 0.95-1.05). It is saved and marked as outside the budget. It changes no check.</p></div>
+      <div class="mo-kind-foot panel"><p class="mo-kind-pick"><span class="eyebrow">Your pick</span> <strong>Magnetic press</strong> <span class="tag">Private</span></p>
+      <p class="notice mo-outside"><strong>No public budget label; counted as outside the budget.</strong></p>
+      <label class="mo-check" aria-disabled="true"><input type="checkbox" disabled> <span>Make it my default <span class="picker-note">(house defaults hold public catalogue options only)</span></span></label></div></main></div>
+  </div>
+</div></div>
+</div>
+</body>
+</html>
