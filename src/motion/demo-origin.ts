@@ -20,10 +20,15 @@ export function isDemoOrigin(v: unknown): v is string {
   return m !== null && Number(m[1]) <= 65535;
 }
 
-/** The running demo host's origin (http://127.0.0.1:<port>), or null when none is running in this process. */
+/**
+ * The running demo host's origin (http://127.0.0.1:<port>), or null when none is running in this process. Never the
+ * app's own port (PORT): a private frame (allow-same-origin) on the app's origin would defeat its sandbox.
+ */
 export function demoHostOrigin(): string | null {
   const v = process.env[DEMO_ORIGIN_ENV];
-  return isDemoOrigin(v) ? v : null;
+  if (!isDemoOrigin(v)) return null;
+  const app = typeof process === 'object' ? process.env.PORT : undefined;
+  return app !== undefined && new URL(v).port === app ? null : v;
 }
 
 /** The embed view of one public catalogue option: /public/<commit>/embed/<option id>[?motion=reduce]. */

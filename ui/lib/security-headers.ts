@@ -17,8 +17,10 @@
 // - frame-src (motion-offer-page, D8): the offer page frames the motion demo host, a second listener inside this
 //   server process on its own loopback origin (src/motion/demo-host.ts, started by instrumentation.ts). frame-src is
 //   exactly that origin (http://127.0.0.1:<demo port>, read per request from ARIADNE_MOTION_DEMO_ORIGIN), or 'none'
-//   when no demo host runs. The frames are sandboxed (allow-scripts only), so their documents have an opaque origin
-//   and cannot reach this app. frame-ancestors 'none' and X-Frame-Options DENY still keep the app itself unframeable.
+//   when no demo host runs. Public option frames are sandboxed allow-scripts only, so their documents have an opaque
+//   origin; private entry frames are allow-scripts allow-same-origin and run with the demo host's own origin, never
+//   this app's (src/motion/demo-origin.ts). Neither can reach this app. frame-ancestors 'none' and X-Frame-Options DENY
+//   still keep the app itself unframeable.
 // - No Access-Control-Allow-* header is ever sent.
 
 import { demoHostOrigin } from "../../src/motion/demo-origin.ts";

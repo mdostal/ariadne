@@ -198,8 +198,9 @@ export const MOTION_PREFERENCES: readonly MotionPreference[] = [
 /**
  * The motion demo host (story motion-offer-page, D24): not a line of ui/, and so not in MOTION_EXCEPTIONS. The offer
  * page frames live demos of catalogue options, which move past the UI motion budget by design (a demo of a bounce
- * bounces). They are served by src/motion/demo-host.ts, outside ui/, on its own loopback origin, into frames
- * sandboxed with allow-scripts only; the catalogue's CSS and JS and the frame assets (src/motion/demo-host/frame.css,
+ * bounces). They are served by src/motion/demo-host.ts, outside ui/, on its own loopback origin, into sandboxed frames
+ * (public options allow-scripts only, an opaque origin; private entries allow-scripts allow-same-origin, the demo
+ * host's origin, never the app's); the catalogue's CSS and JS and the frame assets (src/motion/demo-host/frame.css,
  * frame.js) never live in or load from ui/. test/ui-motion-demo-host-guard.test.ts checks that this entry still names
  * a file outside ui/, what the host serves, that no file under ui/ carries the catalogue's code, and the app's frame-src.
  */

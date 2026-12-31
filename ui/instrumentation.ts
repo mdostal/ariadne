@@ -7,9 +7,13 @@
 // serves live outside ui/ (test/ui-guard-exceptions.ts MOTION_DEMO_HOST).
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { ensureDemoHost } = await import("../src/motion/demo-host.ts");
+  const { DEMO_ORIGIN_ENV, ensureDemoHost } = await import("../src/motion/demo-host.ts");
+  // Only this process's own host names the demo origin: an inherited value is dropped first, so a host that fails to
+  // start leaves frame-src 'none' (security review I5).
+  delete process.env[DEMO_ORIGIN_ENV];
   try {
-    await ensureDemoHost();
+    const host = await ensureDemoHost();
+    process.env[DEMO_ORIGIN_ENV] = host.origin;
   } catch (e) {
     console.error(`ariadne-ui: the motion demo host did not start (${e instanceof Error ? e.message.slice(0, 200) : "error"}); demos are off`);
   }

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { buildArgv, MAX_STDIN, runAriadne } from '../ui/lib/ariadne.ts';
 import { isPartialSave, isPicksField, MAX_BODY, parseMotionPicksBody, picksAnswer, picksCall } from '../ui/lib/motion-picks.ts';
 import { buildCsp } from '../ui/lib/security-headers.ts';
-import { DEMO_ORIGIN_ENV } from '../src/motion/demo-origin.ts';
+import { DEMO_ORIGIN_ENV, demoHostOrigin } from '../src/motion/demo-origin.ts';
 import { uiServerEnv } from '../src/cli/ui-env.ts';
 import { parseMotionCatalogue, readMotionCataloguePin } from '../src/motion/catalogue.ts';
 import { buildOffer, motionOfferText, writeMotionOffer } from '../src/motion/offer.ts';
@@ -252,4 +252,17 @@ test('D8: the app\'s CSP gains frame-src for the demo host origin only; every ot
 test('`ariadne ui` hands the UI server the repo root for the demo host', () => {
   const env = uiServerEnv({}, { port: 3200, repoRoot: '/r', cliEntry: '/r/bin/ariadne.js' });
   assert.equal(env.ARIADNE_REPO_ROOT, '/r');
+  const inherited = uiServerEnv({ [DEMO_ORIGIN_ENV]: 'http://127.0.0.1:3200' }, { port: 3200, repoRoot: '/r', cliEntry: '/r/bin/ariadne.js' });
+  assert.equal(inherited[DEMO_ORIGIN_ENV], undefined, 'an inherited demo origin is dropped: only the UI server\'s own host sets it');
+  const inst = readFileSync(join(REPO, 'ui', 'instrumentation.ts'), 'utf8');
+  assert.ok(inst.indexOf('delete process.env[DEMO_ORIGIN_ENV]') >= 0 && inst.indexOf('delete process.env[DEMO_ORIGIN_ENV]') < inst.indexOf('await ensureDemoHost()'), 'register() drops it before starting the host');
+});
+
+test('a demo origin on the app\'s own port is never used (frame-src stays none)', async () => {
+  const directives = (csp: string) => new Map(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v.join(' ')]));
+  await withEnv({ [DEMO_ORIGIN_ENV]: 'http://127.0.0.1:41234', PORT: '41234' }, async () => {
+    assert.equal(demoHostOrigin(), null);
+    assert.equal(directives(buildCsp('x')).get('frame-src'), "'none'");
+  });
+  await withEnv({ [DEMO_ORIGIN_ENV]: 'http://127.0.0.1:41234', PORT: '3417' }, async () => assert.equal(demoHostOrigin(), 'http://127.0.0.1:41234'));
 });
