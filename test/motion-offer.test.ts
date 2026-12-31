@@ -805,6 +805,7 @@ test('AC5 A checkout that fails to load is a note, not a failure', async () => {
 const COMMIT = PIN.commit;
 const fitting = CATALOGUE.options.find((o) => o.kind === 'solid-buttons' && o.budget.fits)!;
 const tripping = CATALOGUE.options.find((o) => o.budget.trips.includes('max-duration'))!;
+const notSolid = CATALOGUE.options.find((o) => o.kind !== 'solid-buttons' && !o.alsoFits.includes('solid-buttons'))!;
 
 function q7(over: Partial<MotionPicksFile> = {}): MotionPicksFile {
   return {
@@ -870,6 +871,8 @@ const Q7_PROBLEMS: [string, (f: MotionPicksFile) => void, RegExp][] = [
   ['a date that is not a real day', (f) => { pick0(f).date = '2026-02-30'; }, /picks\[0\]\.date/],
   ['an unknown kind id', (f) => { pick0(f).kind = 'sparkles'; }, /picks\[0\]\.kind/],
   ['a source other than public or private', (f) => { (pick0(f) as { source: string }).source = 'shared'; }, /picks\[0\]\.source/],
+  ['a private pick whose option is a public catalogue option id', (f) => { f.picks[1].option = tripping.id; }, /picks\[1\]\.option is a public catalogue option/],
+  ['a rating of a public option that does not fit its kind', (f) => { f.ratings[0].option = notSolid.id; }, /ratings\[0\]\.option must be a catalogue option id that fits solid-buttons/],
 ];
 
 for (const [problem, edit, field] of Q7_PROBLEMS) {

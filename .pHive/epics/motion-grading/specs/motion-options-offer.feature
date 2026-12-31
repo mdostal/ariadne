@@ -338,6 +338,8 @@ Feature: D24 the motion offer, `ariadne motion offer` (motion grading, beta, CLI
       | a date that is not YYYY-MM-DD                                    |
       | an unknown kind id                                               |
       | a source other than public or private                            |
+      | a private pick whose option is a public catalogue option id      |
+      | a rating of a public option that does not fit its kind           |
 
   @Q7
   Scenario: An out-of-budget pick is marked, not a preference

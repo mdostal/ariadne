@@ -8,8 +8,13 @@
 //
 // A pick is not a preference. An out-of-budget pick is marked `outsideBudget: true` with the budget rule ids it trips;
 // it becomes a named preference only when story motion-human-preference (S6) lands (D22, D24). Until then no
-// preferences file is written. A private pick (source "private", a @dostal/motion-transitions entry) has no public
-// budget label, so nothing proves it fits: it is always outsideBudget true with trips [].
+// preferences file is written, and an accessibility trip (`reduced-motion`) never becomes a preference (D22). A private
+// pick (source "private", a @dostal/motion-transitions entry) has no public budget label, so nothing proves it fits:
+// it is always outsideBudget true with trips [], and its id is never a public catalogue option id.
+//
+// A rating has no source. Its option is either a public catalogue option, which must then fit the rating's kind (as a
+// public pick must), or an id the public catalogue does not hold, read as a private entry: shape-checked only, because
+// the private catalogue is not in this repo.
 //
 // Privacy: `pickedBy` is a role (owner, client, user, team), never a name. A note is bounded single-line text and is
 // refused when it holds an e-mail address, query text, a cookie name or a credential (findings-format.ts).
@@ -69,7 +74,8 @@ export class UnsupportedMotionPicksError extends MotionPicksError {}
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
+/** The shape of a public option id or a private entry id (motion-offer.json, motion-picks.json, the offer). */
+export const MOTION_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -123,7 +129,8 @@ export function parseMotionPicks(text: string, file: string, catalogue: MotionCa
     const o = typeof v === 'string' ? optionsFitting(catalogue, kind).find((x) => x.id === v) : undefined;
     return o ?? fail(f, `must be a catalogue option id that fits ${kind} (got ${JSON.stringify(v)})`);
   };
-  const optionId = (v: unknown, f: string): string => (typeof v === 'string' && ID_RE.test(v) ? v : fail(f, 'must be an id (a-z, 0-9 and -)'));
+  const optionId = (v: unknown, f: string): string => (typeof v === 'string' && MOTION_ID_RE.test(v) ? v : fail(f, 'must be an id (a-z, 0-9 and -)'));
+  const publicIds = new Set(catalogue.options.map((o) => o.id));
 
   if (!Array.isArray(raw.picks)) fail('picks', 'must be an array');
   const picked = new Set<string>();
@@ -150,6 +157,8 @@ export function parseMotionPicks(text: string, file: string, catalogue: MotionCa
       }
     } else {
       option = optionId(p.option, `${f}.option`);
+      // A public option marked private would skip its budget label (trips [] whatever the label says).
+      if (publicIds.has(option)) fail(`${f}.option`, `is a public catalogue option (${option}); a private pick names a private entry id`);
       if (!outsideBudget) fail(`${f}.outsideBudget`, 'must be true for a private pick (no public budget label proves it fits)');
       if (trips.length) fail(`${f}.trips`, 'must be [] for a private pick');
     }
@@ -180,6 +189,8 @@ export function parseMotionPicks(text: string, file: string, catalogue: MotionCa
     const r = isObj(v) ? v : fail(f, 'must be an object');
     const kind = kindOf(r.kind, `${f}.kind`);
     const option = optionId(r.option, `${f}.option`);
+    // A public option must fit the kind, as a public pick must; an id the catalogue does not hold is a private entry.
+    if (publicIds.has(option)) publicOption(kind, option, `${f}.option`);
     const key = `${kind}\u0000${option}`;
     if (rated.has(key)) fail(f, `repeats ${kind} ${option}`);
     rated.add(key);

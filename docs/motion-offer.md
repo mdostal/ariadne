@@ -194,18 +194,24 @@ The reader refuses:
 - a source other than `public` or `private`
 - a public pick whose `outsideBudget` is not `trips.length > 0`, or whose `trips` is not the option's label
 - a private pick that is not `outsideBudget: true` with `trips: []` (no public budget label proves it fits)
+- a private pick whose option id is a public catalogue option id (it would skip that option's budget label)
+- a rating whose option is a public catalogue option that does not fit the rating's kind
 - a `pickedBy` outside the four roles
 - a note with a control, format or line-separator character, an e-mail address, query or cookie text or a
   credential, more than 300 characters, or an empty string
 - a date that is not a real `YYYY-MM-DD` day
-- a rating that is not a whole number from 1 to 5
+- a rating that is not a whole number from 1 to 5, or a second rating for the same kind and option
+
+A rating has no `source`. Its option is either a public catalogue option, which must fit the rating's kind as a
+public pick must, or an id the public catalogue does not hold. The second is read as a private entry and only its
+shape is checked, because the private catalogue is not in this repo.
 
 Each message starts with the file name and names the field. An absent file reads as null. The writer is
 atomic, mode 0600, and checks its text with its own reader first.
 
 An out-of-budget pick is marked `outsideBudget: true`. It becomes a named preference only when story
-`motion-human-preference` (S6) lands. Until then there are no preferences (D22), and nothing writes a
-preferences file.
+`motion-human-preference` (S6) lands, and never for an accessibility trip such as `reduced-motion` (D22). Until
+then there are no preferences (D22), and nothing writes a preferences file.
 
 ## house-defaults.yaml
 
