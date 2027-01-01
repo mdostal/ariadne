@@ -17,6 +17,10 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **`ariadne pages`** (PANT-4780, docs/pages.md). It measures contrast (light and dark) and motion on every page
+  of a repo's websites and apps, at 390 and 1280 px, from a config kept in that repo, and writes `report.md` and
+  `results.json`. It exits 1 while a finding is open.
+
 - **`ariadne motion offer` (beta)** (D24, motion-grading S8, docs/motion-offer.md). The command reads a stored
   run or crawl set and the pinned public motion catalogue. It writes `motion-offer.json` (Q8, schema 1, mode
   0600) beside each member's `graph.json` and changes nothing else. Every catalogue kind gets one status:

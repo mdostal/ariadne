@@ -108,8 +108,15 @@ button:hover, button[aria-pressed="true"] { background: var(--surface-2); }
 .only-phone { display: none; }
 
 @media (max-width: 720px) {
-  .only-phone { display: inline-block; margin-left: auto; }
-  .bar h1 { font-size: 14px; flex: 1 1 100%; }
+  .only-phone { display: inline-block; }
+  .bar h1 { font-size: 14px; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  /* The pickers get their options after the first paint: their width must not depend on them, or the
+     header wraps and pushes the graph down. */
+  .pickers { order: 1; flex: 1 1 100%; }
+  .pickers label { display: flex; align-items: center; gap: 4px; flex: 1 1 0; min-width: 0; }
+  .pickers label:nth-child(2) { flex-grow: 1.5; }
+  .pickers select { flex: 1 1 0; min-width: 44px; width: 0; }
+  #run-wrap { flex-basis: 100%; }
   .filters { display: none; max-height: 55vh; overflow: auto; }
   .filters.open { display: flex; }
   #search, #query { width: 100%; }

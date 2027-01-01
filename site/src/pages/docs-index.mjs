@@ -9,6 +9,7 @@ export const DOC_INFO = {
   measure: { label: 'Measure stage', group: 'Measure', blurb: 'The raw leaves per state, flow resolution and timing, `scores.json` and crawl-set scores.' },
   flows: { label: 'Flows', group: 'Measure', blurb: 'Declaring the tasks people do as start, stops and goal; how each flow becomes one path and how long it takes.' },
   quality: { label: 'Quality checks', group: 'Measure', blurb: '`ariadne check`: what code can decide about UI quality from a stored crawl, and what it hands to a judge.' },
+  pages: { label: 'Page reports', group: 'Measure', blurb: '`ariadne pages`: contrast and motion on every page of a repo, measured in a real browser and saved as one report.' },
   'graph-schema': { label: 'Graph schema', group: 'Map', blurb: 'The snapshot format: `graph.json`, SQLite, checkpoints, states, actions and controls.' },
   auth: { label: 'Signed-in crawls', group: 'Map', blurb: 'Test users, sign-in and the guards that keep a signed-in crawl from touching real accounts.' },
   'pinned-crawls': { label: 'Pinned crawls', group: 'Map', blurb: 'Crawl one immutable preview deployment instead of a moving development site.' },

@@ -102,9 +102,12 @@ const ghSlug = (text) =>
     .replace(/\s/g, '-');
 
 // Every docs/**/*.md, keyed by its repo path (docs/x.md), with its site URL.
+// docs/ariadne/ holds the saved measurements of these very pages: read in the repo, not published.
+const SAVED_REPORTS = join(DOCS, 'ariadne');
 function walk(dir) {
   return readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
+    if (p === SAVED_REPORTS) return [];
     return statSync(p).isDirectory() ? walk(p) : n.endsWith('.md') ? [p] : [];
   });
 }

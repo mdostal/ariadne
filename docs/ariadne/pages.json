@@ -1,0 +1,135 @@
+{
+  "repo": "ariadne",
+  "sites": [
+    {
+      "name": "site",
+      "static": "site/dist",
+      "mount": "/ariadne/",
+      "themeKey": "ariadne-theme"
+    },
+    {
+      "name": "app",
+      "url": "http://127.0.0.1:43901/",
+      "servers": [
+        {
+          "command": [
+            "node",
+            "docs/ariadne/tools/serve.mjs",
+            "full",
+            "43901"
+          ],
+          "readyUrl": "http://127.0.0.1:43901/"
+        }
+      ],
+      "pages": [
+        { "path": "", "name": "home" },
+        { "path": "", "name": "home item sheet", "click": ["[data-sheet-link=item]"] },
+        { "path": "", "name": "home go to", "click": ["[data-goto-open]"] },
+        { "path": "progress", "name": "progress" },
+        { "path": "progress", "name": "progress job sheet", "click": ["[data-sheet-link=job]"] },
+        { "path": "sets", "name": "sets" },
+        { "path": "sets", "name": "sets target sheet", "click": ["[data-sheet-link=target]"] },
+        { "path": "no-such-page-404", "name": "not found" },
+        { "path": "sets/worstcase-signed-out-set-20261201T000000Z", "name": "set loaded" },
+        { "path": "sets/worstcase-signed-out-set-20261201T000000Z/quality", "name": "quality" },
+        { "path": "sets/worstcase-stale-set-20261201T000000Z", "name": "set stale" },
+        { "path": "sets/worstcase-unmeasured-set-20261201T000000Z", "name": "set not-measured" },
+        { "path": "sets/worstcase-signed-out-set-20261201T000000Z/features", "name": "features loaded" },
+        { "path": "sets/worstcase-empty-signed-out-set-20261201T000000Z/features", "name": "features empty" },
+        { "path": "sets/worstcase-damaged-signed-out-set-20261201T000000Z/features", "name": "features error" },
+        { "path": "sets/worstcase-signed-out-set-20261201T000000Z/flows", "name": "flows-table loaded" },
+        { "path": "sets/worstcase-empty-signed-out-set-20261201T000000Z/flows", "name": "flows-table empty" },
+        { "path": "sets/worstcase-stale-set-20261201T000000Z/flows", "name": "flows-table stale" },
+        { "path": "sets/worstcase-mixed-set-20261201T000000Z/flows", "name": "flows-table not-measured" },
+        { "path": "sets/worstcase-signed-out-set-20261201T000000Z/flows/create-report", "name": "flow-detail loaded" },
+        { "path": "sets/worstcase-signed-out-set-20261201T000000Z/flows/open-long-report", "name": "flow-detail partial" },
+        { "path": "sets/worstcase-stale-set-20261201T000000Z/flows/create-report", "name": "flow-detail stale" },
+        { "path": "sets/worstcase-signed-out-set-20261201T000000Z/flows/reach-archive-export", "name": "flow-detail not-found" },
+        { "path": "sets/worstcase-signed-out-set-20261201T000000Z/suggestions", "name": "suggestions loaded" },
+        { "path": "sets/worstcase-empty-signed-out-set-20261201T000000Z/suggestions", "name": "suggestions empty" },
+        { "path": "sets/worstcase-damaged-signed-out-set-20261201T000000Z/suggestions", "name": "suggestions error" },
+        { "path": "sets/worstcase-signed-out-set-20261201T000000Z/compare?snapshot=worstcase-signed-out-desktop-20261201T000000Z&state=a000000000000001", "name": "viewport-compare loaded" },
+        { "path": "sets/worstcase-stale-set-20261201T000000Z/compare?snapshot=worstcase-stale-desktop-20261201T000000Z&state=b000000000000001", "name": "viewport-compare stale" },
+        { "path": "sets/worstcase-mixed-set-20261201T000000Z/compare?snapshot=worstcase-mixed-desktop-20261201T000000Z&state=d000000000000001", "name": "viewport-compare not-measured" },
+        { "path": "snapshots/worstcase-signed-out-desktop-20261201T000000Z/states", "name": "states-table loaded" },
+        { "path": "snapshots/worstcase-empty-signed-out-desktop-20261201T000000Z/states", "name": "states-table empty" },
+        { "path": "snapshots/worstcase-signed-out-tablet-20261201T000000Z/states", "name": "states-table partial" },
+        { "path": "snapshots/worstcase-stale-desktop-20261201T000000Z/states", "name": "states-table stale" },
+        { "path": "snapshots/worstcase-unmeasured-desktop-20261201T000000Z/states", "name": "states-table not-measured" },
+        { "path": "snapshots/worstcase-broken-desktop-20261201T000000Z/states", "name": "states-table error" },
+        { "path": "snapshots/worstcase-signed-out-desktop-20261201T000000Z/states/a000000000000003", "name": "state-detail loaded" },
+        { "path": "snapshots/worstcase-stale-desktop-20261201T000000Z/states/b000000000000001", "name": "state-detail stale" },
+        { "path": "snapshots/worstcase-unmeasured-desktop-20261201T000000Z/states/c000000000000001", "name": "state-detail not-measured" },
+        { "path": "snapshots/worstcase-broken-desktop-20261201T000000Z/states/8000000000000000", "name": "state-detail error" },
+        { "path": "snapshots/worstcase-signed-out-desktop-20261201T000000Z/overview", "name": "app-overview loaded" },
+        { "path": "snapshots/worstcase-signed-out-tablet-20261201T000000Z/overview", "name": "app-overview partial" },
+        { "path": "snapshots/worstcase-stale-desktop-20261201T000000Z/overview", "name": "app-overview stale" },
+        { "path": "snapshots/worstcase-unmeasured-desktop-20261201T000000Z/overview", "name": "app-overview not-measured" },
+        { "path": "snapshots/worstcase-broken-desktop-20261201T000000Z/overview", "name": "app-overview error" },
+        { "path": "graph/worstcase-signed-out-desktop-20261201T000000Z", "name": "app-graph loaded" },
+        { "path": "graph/worstcase-empty-signed-out-desktop-20261201T000000Z", "name": "app-graph empty" },
+        { "path": "graph/worstcase-signed-out-tablet-20261201T000000Z", "name": "app-graph partial" },
+        { "path": "graph/worstcase-stale-desktop-20261201T000000Z", "name": "app-graph stale" },
+        { "path": "graph/worstcase-unmeasured-desktop-20261201T000000Z", "name": "app-graph not-measured" },
+        { "path": "graph/worstcase-broken-desktop-20261201T000000Z", "name": "app-graph error" },
+        { "path": "targets/worstcase/priorities", "name": "priorities loaded" },
+        { "path": "targets/worstcase-empty/priorities", "name": "priorities empty" },
+        { "path": "targets/worstcase-damaged/priorities", "name": "priorities error" },
+        { "path": "jobs/20261201T001000Z-done", "name": "job loaded" },
+        { "path": "jobs/20261201T001300Z-qued", "name": "job queued" },
+        { "path": "jobs/20261201T001100Z-fail", "name": "job failed" },
+        { "path": "jobs/20261201T001200Z-cncl", "name": "job cancelled" },
+        { "path": "jobs/20261201T001400Z-stal", "name": "job not-responding" },
+        { "path": "jobs/20261201T001500Z-runn", "name": "job running" },
+        { "path": "jobs/20261201T001600Z-dmgd", "name": "job error" },
+        { "path": "motion/offer/mo-fixture-main-desktop-20261231T000000Z", "name": "motion offer main" },
+        { "path": "motion/offer/mo-fixture-saved-desktop-20261231T000000Z", "name": "motion offer saved" },
+        { "path": "motion/offer/mo-fixture-none-desktop-20261231T000000Z", "name": "motion offer none" },
+        { "path": "motion/offer/mo-fixture-refused-desktop-20261231T000000Z", "name": "motion offer refused" },
+        { "path": "motion/offer/mo-fixture-badpicks-desktop-20261231T000000Z", "name": "motion offer badpicks" },
+        { "path": "motion/offer/mo-fixture-plain-desktop-20261231T000000Z", "name": "motion offer plain" }
+      ]
+    },
+    {
+      "name": "app empty",
+      "url": "http://127.0.0.1:43902/",
+      "servers": [
+        {
+          "command": [
+            "node",
+            "docs/ariadne/tools/serve.mjs",
+            "empty",
+            "43902"
+          ],
+          "readyUrl": "http://127.0.0.1:43902/"
+        }
+      ],
+      "pages": [
+        { "path": "", "name": "home" },
+        { "path": "progress", "name": "progress" },
+        { "path": "sets", "name": "sets" }
+      ]
+    },
+    {
+      "name": "chart",
+      "url": "http://127.0.0.1:43903/",
+      "servers": [
+        {
+          "command": [
+            "node",
+            "docs/ariadne/tools/serve.mjs",
+            "chart",
+            "43903"
+          ],
+          "readyUrl": "http://127.0.0.1:43903/"
+        }
+      ],
+      "pages": [
+        { "path": "", "name": "graph" },
+        { "path": "", "name": "table", "click": ["?#toggle-filters", "#table-btn"] },
+        { "path": "", "name": "flows", "click": ["?#toggle-filters", "#flows-btn"] }
+      ]
+    }
+  ],
+  "leftOut": []
+}

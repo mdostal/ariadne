@@ -136,6 +136,7 @@ and [docs/auth.md](docs/auth.md).
 | [Reference](docs/reference.md) | Every CLI command, crawl modes, configs, the UI and safety rules |
 | [Graph schema](docs/graph-schema.md) | The snapshot format: `graph.json`, `graph.sqlite`, checkpoints |
 | [Measure](docs/measure.md) · [Measures](docs/measures.md) | Leaf values per state and flow; the digest score and its weights |
+| [Pages](docs/pages.md) | Contrast and motion on every page of a repo's websites and apps, as one saved report |
 | [Flows](docs/flows.md) | Declared and suggested flows, the accept loop, flow resolution |
 | [Chart](docs/chart.md) · [Guide](docs/guide.md) · [Diff](docs/diff.md) | The graph site, the guide API and MCP server, the release diff |
 | [Parity](docs/parity.md) · [Forecast](docs/forecast.md) | Feature-loss checks and score forecasts for a redesign |

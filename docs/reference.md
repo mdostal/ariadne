@@ -142,6 +142,12 @@ npx tsx src/cli.ts queue add --config configs/flayr-pin-trial.json --viewports d
 npx tsx src/cli.ts summarize runs/<snapshot-id>/graph.json --out docs/runs/<date>-<target>-<role>-<viewport>.md
 ```
 
+Measure contrast and motion on every page of a repo's websites and apps ([docs/pages.md](pages.md)):
+
+```
+ariadne pages --config docs/ariadne/pages.json --out <dir> [--only <text>] [--widths 390,1280] [--jobs 2] [--notes <file.md>]
+```
+
 Measure a finished snapshot (raw leaf values; see [docs/measure.md](measure.md)):
 
 ```sh
