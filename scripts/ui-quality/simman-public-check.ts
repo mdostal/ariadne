@@ -24,7 +24,7 @@
 // Lines a commit removes and unchanged context are not searched: they are already public.
 //
 // Every binary, image or compressed file a commit adds or changes is refused on its own, whatever
-// it holds, unless its path and blob are on BINARY_ALLOWLIST below (empty: nothing is allowed).
+// it holds, unless its path and blob are on BINARY_ALLOWLIST below.
 //
 // The fixed strings live here because this repository is private. The host name and the OS user
 // name are read at run time, and the story ids from the file names under
@@ -108,7 +108,12 @@ export const PUBLIC_VAULT_NAMES: readonly string[] = ['GOOGLE_GENERATIVE_AI_API_
  * Binary, image or compressed files that may be added. Each entry pins the path AND the blob, so a
  * changed file is refused again. Empty: every such file is refused.
  */
-export const BINARY_ALLOWLIST: ReadonlyArray<{ readonly path: string; readonly blob: string }> = [];
+export const BINARY_ALLOWLIST: ReadonlyArray<{ readonly path: string; readonly blob: string }> = [
+  // The README demo: a made-up notes page and SimMan's report on it.
+  { path: 'assets/broken-save-dark.png', blob: '88b28e578c5bab0e95c9f8890959344974ff3f55' },
+  { path: 'assets/broken-save-light.png', blob: 'b2fd021180b6a85df1d56333a368a6a81bf8e89f' },
+  { path: 'docs/assets/broken-save-dark.png', blob: '88b28e578c5bab0e95c9f8890959344974ff3f55' },
+];
 /** Image and compressed formats, refused by name even when git would diff them as text (an SVG, say). */
 const BINARY_EXTENSIONS = /\.(?:png|apng|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|heic|heif|svgz?|psd|pdf|zip|gz|tgz|bz2|tbz2?|xz|txz|zst|lz|lzma|lz4|br|7z|rar|tar|jar|war|whl|egg|nupkg|crx|xpi|deb|rpm|dmg|iso|woff2?|ttf|otf|eot|wasm|node|so|dylib|dll|exe|bin|class|pyc|mp3|mp4|m4a|mov|webm|ogg|wav|flac)$/i;
 /** Magic bytes of compressed and archive formats. */
