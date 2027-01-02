@@ -8,22 +8,30 @@ export function homeBody(b, hl, { caseCount = 0 } = {}) {
   const cmd = (s) => `<pre class="cmd" tabindex="0"><code class="language-sh">${hl(s, 'sh')}</code></pre>`;
   const quick = `git clone https://github.com/mdostal/ariadne.git
 cd ariadne
-npm install
+npm ci
 npx playwright install chromium
 
-# Map: crawl your running app at two viewports
-npx tsx src/cli.ts crawl --config configs/my-app.json \\
-  --viewports desktop,mobile
+# Try it on the bundled sample app, on your machine only
+npm run demo
 
-# Measure: controls, words, depth, fields and a 0-100 score per screen
-npx tsx src/cli.ts digest --config configs/my-app.json runs/<snapshot-id>
+# Map: crawl your own running app at two sizes
+npx ariadne crawl --config my-app.json --viewports desktop,mobile
 
-# Chart: the whole app as one graph, as a static site
-npx tsx src/cli.ts chart runs/<snapshot-id> --out chart/
+# Score: 0-100 per screen, and why
+npx ariadne digest --config my-app.json runs/<snapshot-id> --md digest.md
 
-# Review it all in the UI (listens on 127.0.0.1 only)
-npm --prefix ui install && npm --prefix ui run build
-npx tsx src/cli.ts ui`;
+# Chart: the app as one graph, as a static site
+npx ariadne chart runs/<snapshot-id> --out chart/ --config my-app.json
+
+# Review UI (127.0.0.1 only); measure fills in its counts and flow times
+npx ariadne measure <set-id>
+npm --prefix ui ci && npm --prefix ui run build
+npx ariadne ui`;
+  const config = `{
+  "target": "my-app",
+  "startUrl": "http://localhost:3000/",
+  "role": { "name": "signed-out" }
+}`;
 
   return `<section class="hero" aria-labelledby="hero-title">
  <div class="wrap">
@@ -34,7 +42,7 @@ npx tsx src/cli.ts ui`;
   <div>
    <a class="release" href="${SITE.release}"><i></i>Release ${SITE.version} · MIT · open source</a>
    <h1 id="hero-title">Walk the whole app <span class="thread">before your users do</span></h1>
-   <p class="lead">Ariadne crawls a running web app as each role, at every viewport. It records every screen and every control, scores how complex each screen and flow is, and charts the app as one graph. Then it guides people and agents through it, and tells you what each release changed.</p>
+   <p class="lead">Ariadne crawls a running web app as each role, at every viewport. It records each screen it reaches and every control on it, scores how complex each screen is, and charts the app as one graph. Then it guides people and agents through it, and tells you what each release changed.</p>
    <div class="cta">
     <a class="btn btn-solid" href="#quickstart">Get started</a>
     <a class="btn btn-line" href="${b}docs/">Read the docs</a>
@@ -54,8 +62,8 @@ npx tsx src/cli.ts ui`;
     <div>
      <h3>Map<small>Crawl every role and viewport</small></h3>
      <p>Playwright drives a real browser through your running app: signed out, or as a test user for each role, at desktop, tablet, phone or any size. Each screen state is stored with every control's role, name, selector and box on the page, and every action that leads from one state to the next.</p>
-     <p>The crawl is read-only. It never presses delete, pay, publish or anything else that looks risky; it marks those controls instead.</p>
-     ${cmd('npx tsx src/cli.ts crawl --config configs/my-app.json \\\n  --viewports desktop,tablet,mobile')}
+     <p>The crawl is read-only unless your config allows a request. It doesn't press controls named like delete, pay or publish; it marks them instead. You set how many screens it visits and for how long.</p>
+     ${cmd('npx ariadne crawl --config my-app.json \\\n  --viewports desktop,tablet,mobile')}
      <a class="more" href="${b}docs/graph-schema/">The graph schema</a>
     </div>
     <figure class="shot">${img('map-state', 1200, 833, 'A state page in the Ariadne UI: a verdict line, 12 controls with 11 above the fold and 3 risky controls never pressed, the screenshot with the controls marked, and a findings list.')}<figcaption>One screen state: 12 controls, 11 above the fold, and 3 risky controls the crawl never pressed, marked on the screenshot.</figcaption></figure>
@@ -63,9 +71,9 @@ npx tsx src/cli.ts ui`;
    <li class="stage" id="measure" data-reveal>
     <div>
      <h3>Measure<small>Score every screen and flow</small></h3>
-     <p>For each screen: controls in total and above the fold, words, sections, form fields (required and optional), depth from the start, dialogs, links out, and contrast in light and dark. These add up to a 0 to 100 complexity score, with the weights in config.</p>
+     <p>For each screen: controls in total and above the fold, words, sections, form fields (required and optional), depth from the start, dialogs and links out. These add up to a 0 to 100 complexity score, with the weights in config. Run <code>ariadne contrast</code> first to add contrast in light and dark.</p>
      <p>For each flow, such as "sign up and publish a first post": steps, clicks, typing, screens, branches, dead ends and a predicted time.</p>
-     ${cmd('npx tsx src/cli.ts digest --config configs/my-app.json runs/<snapshot-id>')}
+     ${cmd('npx ariadne digest --config my-app.json runs/<snapshot-id>')}
      <a class="more" href="${b}docs/measures/">Every measure, defined</a>
     </div>
     <figure class="shot">${img('measure-states', 1200, 890, 'The states page of a crawl: a verdict naming the busiest screen with 14 controls above the fold, and cards of the five busiest screens with their control, action and link counts.')}<figcaption>The five busiest screens of a crawl, ranked by controls above the fold.</figcaption></figure>
@@ -75,7 +83,7 @@ npx tsx src/cli.ts ui`;
      <h3>Chart<small>See the whole app as one graph</small></h3>
      <p>Screens are nodes, coloured by complexity and sized by control count. Actions are edges. Filter for "controls &gt; 100", "flows &gt; 10 steps" or dead ends, search, and open any screen to see its screenshot, controls and measures.</p>
      <p>The chart is a static site: it opens from a file and publishes anywhere.</p>
-     ${cmd('npx tsx src/cli.ts chart runs/<snapshot-id> --out chart/')}
+     ${cmd('npx ariadne chart runs/<snapshot-id> --out chart/')}
      <a class="more" href="${b}docs/chart/">How the chart works</a>
     </div>
     <figure class="shot">${img('chart-graph', 1200, 1167, 'The app graph of a fixture app: a verdict that there are no dead ends and / is the hub, chips for the hub and the most reached page, a list of 20 states, the graph drawing and a legend.')}<figcaption>A fixture app as a graph: 20 states, 74 edges, and a one-line verdict. No dead ends; <code>/</code> is the hub.</figcaption></figure>
@@ -85,7 +93,7 @@ npx tsx src/cli.ts ui`;
      <h3>Guide<small>Answer "how do I…" with a route</small></h3>
      <p>The graph becomes memory. Ask for a goal and get the shortest route from the current screen. Every step carries the control's selector, label, Playwright locator and placement.</p>
      <p>A small client script highlights the next control on the live page and moves on as the person acts. An MCP server gives agents the same answer. The guide never presses anything; risky last steps are left to the person.</p>
-     ${cmd('npx tsx src/cli.ts guide route --config configs/my-app.json \\\n  runs/<snapshot-id> --goal "open the revenue report"')}
+     ${cmd('npx ariadne guide route --config my-app.json \\\n  runs/<snapshot-id> --goal "open the revenue report"')}
      <a class="more" href="${b}docs/guide/">The guide and its MCP server</a>
     </div>
     <figure class="shot">${img('guide-flow', 1200, 917, 'A flow page: "Open the quarterly revenue breakdown", with two predicted times, steps, clicks and typing counts, and a table of each step: the screen, the link to click and its predicted time.')}<figcaption>A flow resolved to its route: each step's screen, the control to press and its predicted time.</figcaption></figure>
@@ -95,7 +103,7 @@ npx tsx src/cli.ts ui`;
      <h3>Diff<small>Know what each release changed</small></h3>
      <p>Re-crawl after a release and compare with the last snapshot of the same target, role and viewport. The report names the screens and routes added or removed, the screens that got more or less complex, the flows that got longer or shorter, and new contrast failures, risky controls and dead ends.</p>
      <p>It writes <code>diff.json</code> and a markdown report for the release ticket.</p>
-     ${cmd('npx tsx src/cli.ts diff --config configs/my-app.json \\\n  --previous runs/<new-snapshot-id>')}
+     ${cmd('npx ariadne diff --config my-app.json \\\n  --previous runs/<new-snapshot-id>')}
      <a class="more" href="${b}docs/diff/">The release diff</a>
     </div>
     <figure class="shot">${img('diff-passes', 1200, 828, 'Four bar charts, pass 0 to pass 3 at three viewports: heavy page states fall from 20 to 1, pages wider than the screen from 66 to 0 on phone, axe issues from 191 to 4, and the mean score from 21.1 to 19.2.')}<figcaption>The same crawl after each redesign pass of Ariadne's own UI. Lower is better in all four.</figcaption></figure>
@@ -104,7 +112,7 @@ npx tsx src/cli.ts ui`;
   <div class="parity" data-reveal>
    <div>
     <h3>Redesigning? Check nothing was lost</h3>
-    <p><code>ariadne parity</code> reads the app's source, gives each feature a permanent id, and finds each one again on the new branch. A feature must be where it was, be found somewhere else, or be signed off by a person; anything else fails. The self-redesign lost none in three passes.</p>
+    <p>For Next.js App Router apps, <code>ariadne parity</code> reads the source, gives each feature a permanent id, and finds each one again on the new branch. A feature must be where it was, be found somewhere else, or be signed off by a person; anything else fails. The self-redesign lost none in three passes.</p>
    </div>
    <a class="btn btn-line" href="${b}docs/parity/">How parity works</a>
   </div>
@@ -117,11 +125,13 @@ npx tsx src/cli.ts ui`;
   <h2 id="qs-title">From clone to chart</h2>
   <div class="qs">
    <div>
-    <p class="needs">You need Node 24 or newer, Git, and a web app running somewhere your machine can reach.</p>
+    <p class="needs">You need Node 24 or newer and Git, on Linux or macOS. The demo brings its own sample app.</p>
     <ol>
      <li>Clone the repository and install it, with Playwright's Chromium.</li>
-     <li>Write a crawl config: copy one from <a href="${SITE.tree('configs')}"><code>configs/</code></a>, then set <code>startUrl</code>, the role and the budget.</li>
-     <li>Crawl, measure and chart.</li>
+     <li>Run the demo. It crawls a sample app on your machine and prints the path of its chart.</li>
+     <li>For your own app, save three keys as <code>my-app.json</code>:
+      <pre class="cmd" tabindex="0"><code class="language-json">${hl(config, 'json')}</code></pre></li>
+     <li>Crawl, score and chart.</li>
      <li>Open the review UI to read the results.</li>
     </ol>
     <p>Signed-in crawls, pinned preview deployments and long resumable crawls are in the <a href="${b}docs/">docs</a>.</p>
@@ -143,6 +153,7 @@ npx tsx src/cli.ts ui`;
     <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span><span data-roll-from="528">0</span></div><p class="note">major target-size findings</p></div>
     <div class="tile"><p class="lab">Features lost</p><div class="num"><span data-check></span>0</div><p class="note">parity check, all three passes</p></div>
    </div>
+   <p>The worst screens changed a lot; the average screen changed a little: the mean score at desktop width went from 21.1 to 19.2.</p>
    <p><span class="sim">Simulated panel</span> The judges were thirty invented personas, role-played by a model: directional, not user research.</p>
    <p class="cta"><a class="btn btn-solid" href="${b}story/">Read the story ${ICON.arrow}</a> <a class="btn btn-line" href="${b}cases/">${caseCount > 1 ? `All ${caseCount} case studies` : 'Case studies'}</a></p>
   </div>

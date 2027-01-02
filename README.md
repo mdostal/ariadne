@@ -14,23 +14,25 @@
 </p>
 
 Ariadne gave Theseus a thread to find his way through the labyrinth. This tool does the same for
-an app's UI. It crawls a running web app the way real users of each role would, at desktop, tablet
-and phone sizes. It records every screen state, every action that leads from one to the next, and
-where each control sits. It then scores each screen and each key flow, and shows which ones are too
-heavy and why.
+an app's UI. It crawls a running web app, signed out or as a test user for each role, at desktop,
+tablet and phone sizes. It records each screen it reaches, the actions that lead from one to the next,
+and where each control sits. It then scores each screen, times each key flow, and shows which screens
+are heavy and why. You set how many screens and how long a crawl may take.
 
-![Ariadne's review UI: the inbox of crawls, jobs and scores that need attention](docs/assets/screens/inbox-desktop.png)
+![The chart of a small sample app: each screen is a box, each action an arrow, and the colour is the complexity score](docs/assets/screens/demo-chart.png)
+
+*The chart `npm run demo` makes from the bundled sample app.*
 
 ## What it does
 
 | | |
 |---|---|
 | **Map** | A Playwright crawler explores the app per role and viewport and records a state graph: screens as nodes, actions as edges, every control's role, name, selector and position. It is read-only by default ([safety](#safe-by-default)). |
-| **Measure** | Each screen gets a 0–100 complexity score built from controls, words, sections, fields, depth and dialogs, plus contrast in light and dark, overflow, target size and axe checks. Each flow gets steps, clicks, typing, screens and a predicted time from two engines (KLM/Fitts and Cogulator). |
+| **Measure** | `digest` gives each screen a 0–100 complexity score built from controls, words, sections, fields, depth and dialogs. `measure` counts what is on each screen and predicts how long each flow takes, with two published timing models (KLM/Fitts and Cogulator). The crawl also records overflow, target size and axe results, and `contrast` checks text in light and dark. |
 | **Chart** | Draws the whole app as one graph, coloured by complexity, with the main flows highlighted. Filter it with questions like "screens with 100+ controls", "flows over 10 steps" or "dead ends". |
 | **Guide** | Answers "how do I…" with the shortest route from the current screen. It highlights the next control on the live page and is exposed over HTTP and MCP, so agents and in-app help use the same map. |
 | **Diff** | Re-crawls after a release and reports what got simpler or more complex, which flows got longer, and any new contrast failures or dead ends. |
-| **Parity and forecast** | Before a redesign ships, checks that no feature was lost and forecasts the scores the change should reach, then compares the new crawl against that forecast. |
+| **Parity and forecast** | For a redesign. `parity` reads the source of a Next.js App Router app and lists any page, link, server call or control that went missing (other frameworks are not supported yet). `forecast` works out the scores a planned change should reach, then compares the new crawl with them. |
 
 It also has a local **review UI** (Next.js, loopback only) for crawl sets, jobs, flows, the app
 graph and quality findings. It works at phone width too.
@@ -55,12 +57,18 @@ Before this release we pointed Ariadne at itself. Each of three passes went the 
 | Heavy screens at desktop width | 20 | 1 |
 | Phone screens wider than the viewport | 66 | 0 |
 | Tap targets below 24 px on a phone | 528 | 0 |
-| Fixed header height on a phone | 201 px | 49 px |
-| Features lost | | 0 |
+| Average header height on a phone | 201 px | 49 px |
+| Average complexity score at desktop width | 21.1 | 19.2 |
+| Features lost, by `ariadne parity` | | 0 |
+
+The worst screens changed a lot; the average screen changed a little. A screen counts as heavy at a
+score of 55, or when one of its counts passes a limit ([the limits](docs/measures.md)).
 
 The full story, including what went wrong, is at
 **[mdostal.github.io/ariadne/story](https://mdostal.github.io/ariadne/story/)**. The judges are
-simulated personas, so read their verdicts as directional rather than as user research.
+simulated personas, so read their verdicts as directional rather than as user research. The
+[case studies](https://mdostal.github.io/ariadne/cases/) show the same loop on 22 more of our own
+projects, including numbers that got worse.
 
 ## Quick start
 
@@ -92,7 +100,8 @@ A config needs three keys. Everything else has a safe default.
 ```sh
 npx ariadne crawl --config my-app.json --viewports desktop,tablet,mobile   # one crawl set, one snapshot per viewport
 npx ariadne probe --base http://127.0.0.1:3000 --routes /,/pricing --out probe/   # overflow, motion and navigation, no product names in the command
-npx ariadne measure <set-id>                                                 # scores every screen and flow
+npx ariadne digest --config my-app.json runs/<desktop-snapshot> --md digest.md   # the 0-100 score per screen, and why
+npx ariadne measure <set-id>                                                 # counts per screen and flow times, for the review UI
 npx ariadne chart runs/<desktop-snapshot> runs/<mobile-snapshot> --out chart/ --config my-app.json
 npx ariadne guide route --config my-app.json runs/<snapshot> --goal "see pricing"
 npx ariadne diff --config my-app.json --previous <new-set-id>               # against the last earlier crawl of the same target
@@ -119,8 +128,9 @@ Ariadne crawls apps that hold real data, so the safety rules are enforced in cod
 - **It is polite.** It obeys robots.txt and pauses between actions. It waits while the machine is
   busy, and stops at state, depth and time budgets.
 - **It keeps data private.** Screenshots mask password, one-time-code and card fields, plus every field the crawler typed into. Run folders are created with mode 0700 and
-  their files 0600. Third-party analytics and ad pixels are blocked, so a crawl never shows up in
-  the target's analytics.
+  their files 0600. Common analytics and ad services (PostHog, Google Analytics, Meta and
+  others) are blocked by default, so they don't count the crawl. Add your own to
+  `safety.blockRequestPatterns`; analytics served from your own domain are not recognised.
 - **It only signs in as test users.** Signed-in crawls use test users only, on a development auth
   instance or a pinned preview deployment.
 - **The UI stays on your machine.** It binds to 127.0.0.1 only. It reads through `src/read` and
@@ -156,8 +166,8 @@ builds on:
 - **Next.js** for the review UI
 
 [docs/research/](docs/research/README.md) compares it with prior work: Crawljax, Screen Map and
-the digital adoption platforms. None of them maps, measures, charts, guides and diffs in one place,
-or exposes the map as data.
+the digital adoption platforms. It was done in November 2026 from their public pages and code,
+without installing them.
 
 ## Status
 
