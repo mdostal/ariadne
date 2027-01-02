@@ -599,7 +599,8 @@ const crawlJson = { target: 'fixture', startUrl: 'https://x.test/', outDir: 'run
 
 test('AC8: with no measure config file and no --measure-config, measureConfig is null and configHash is unchanged', () => {
   const dir = tmp('none');
-  const path = writeJson(join(dir, 'fixture-signed-out.json'), crawlJson);
+  // Pin the historical ceiling: today's default depends on the host CPU count.
+  const path = writeJson(join(dir, 'fixture-signed-out.json'), { ...crawlJson, politeness: { maxLoadAvg: 30 } });
   const cfg = loadConfig(path);
   assert.equal(cfg.measureConfig, null);
   // The hash a config had before measure configs existed: a null measureConfig is left out.

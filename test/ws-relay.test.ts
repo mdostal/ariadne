@@ -136,7 +136,7 @@ test('safety.webSocketAllowActions in a config: exact names with a reason, a rel
   const plain = buildConfig(base);
   assert.deepEqual(plain.safety.webSocketAllowActions, []);
   assert.equal(configHash(buildConfig({ ...base, safety: { webSocketAllowActions: [] } } as Parameters<typeof buildConfig>[0])), configHash(plain), 'the default [] leaves the hash');
-  const fixture = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+  const fixture = { target: 'fixture', startUrl: 'http://127.0.0.1:1/', politeness: { maxLoadAvg: 30 } };
   assert.equal(configHash(buildConfig(fixture)), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1', 'the default config hash is unchanged');
   assert.equal(configHash(buildConfig({ ...fixture, safety: { webSocketAllowActions: [], webSocketBlock: [], clerkDevHandshake: null } } as Parameters<typeof buildConfig>[0])), configHash(buildConfig(fixture)));
 });

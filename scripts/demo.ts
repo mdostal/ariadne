@@ -41,7 +41,7 @@ try {
     startUrl: fx.v2Url,
     role: { name: 'visitor' },
     budget: { maxStates: 25, maxDepth: 3, timeLimitSec: 600 },
-    politeness: { actionDelayMs: 250 },
+    politeness: { actionDelayMs: 250, maxLoadAvg: 0 },
   }, null, 2)}\n`);
   console.log(`Fixture app: ${fx.v2Url}`);
 

@@ -9,11 +9,11 @@ import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage, type State }
  * run-queue settings (`queue`) always left out; each `suggest` field left out at its default
  * (enabled true, betweennessEvery 25); the post-crawl tool settings (`measure`, `contrast`, `guide`:
  * the digest, the contrast pass and the guide) always left out; `motion` (D22, beta) always left out;
- * fakeMediaDevices left out at false. The defaults are literals here on
- * purpose: the oracle must not read them from the code it checks.
+ * politeness.maxLoadWaitSec left out at its default (120); fakeMediaDevices left out at false.
+ * The defaults are literals here on purpose: the oracle must not read them from the code it checks.
  */
 export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
-  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, quality, measure: _m, contrast: _c, guide: _g, diff: _d, motion: _mo, pin: _p, safety: { webSocketBlock, webSocketAllowActions, clerkDevHandshake, ...safety }, fakeMediaDevices, ...rest } = cfg;
+  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, politeness: { maxLoadWaitSec, ...politeness }, queue: _q, suggest, quality, measure: _m, contrast: _c, guide: _g, diff: _d, motion: _mo, pin: _p, safety: { webSocketBlock, webSocketAllowActions, clerkDevHandshake, ...safety }, fakeMediaDevices, ...rest } = cfg;
   // frontier.plateau (crawl-mode-flows) is left out at its default, 25.
   const weights = { ...frontierWeights, ...(plateau !== undefined && plateau !== 25 ? { plateau } : {}) };
   // suggest (flow-suggester) & quality (quality-facts-collector): each field left out at its default.
@@ -27,6 +27,7 @@ export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
   };
   return {
     ...rest,
+    politeness: { ...politeness, ...(maxLoadWaitSec !== undefined && maxLoadWaitSec !== 120 ? { maxLoadWaitSec } : {}) },
     // D16: safety.webSocketBlock, webSocketAllowActions and clerkDevHandshake are left out at their
     // defaults ([], [] and null); D17: the pin block never counts (the start URL it sets does).
     safety: {
