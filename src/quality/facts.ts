@@ -12,7 +12,7 @@ import {
 import { EMAIL_PATTERN } from './findings-format.ts';
 
 export { QUALITY_FACTS_FILE, QualityFactsError };
-export type { ClippedTextFact, QualityControlFacts, QualityFactsFile, StateQualityFacts } from '../crawl/quality-facts.ts';
+export type { ClippedTextFact, QualityControlFacts, QualityFactsFile, StateQualityFacts, StateTellFacts, TellFact, TellKey } from '../crawl/quality-facts.ts';
 
 /**
  * The facts of run `run`, or null when the run folder has none (the check then runs on stored data only).

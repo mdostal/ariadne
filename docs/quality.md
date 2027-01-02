@@ -50,8 +50,8 @@ is pending. A judging or skipping reason the viewer does not know is shown as st
 | `judge-confirms` | Code suspects. | The triage step (story `triage-and-judge`) sends the state's tile to the judge. Code never grades it. |
 
 A rule that cannot decide on stored data counts the case under `undecided` with the missing fact named
-(`label`, `inline`, `heading-level`, `landmarks`, `screenshot`, `coverage`, `reach`; with live facts also `axe` and
-`styles`) and reports nothing. Live facts turn `label`, `inline`, `heading-level` and `screenshot` into decisions.
+(`label`, `inline`, `heading-level`, `landmarks`, `screenshot`, `coverage`, `reach`; with live facts also `axe`,
+`styles` and `tells`) and reports nothing. Live facts turn `label`, `inline`, `heading-level` and `screenshot` into decisions.
 
 Severities: `major`, `minor`, `info`.
 
@@ -113,6 +113,31 @@ every clipping ancestor, or null when nothing of it can be seen.
 | `chrome-no-main` | judge-confirms, info | No `main` landmark, and the first level-1 heading starts under more than `CHROME_MAX_FRACTION` (0.40) of the viewport height, or there is no visible level-1 heading (the evidence says which). | A heading at or above 0.40 gives nothing, including a visible `h1` placed in a site header (such as a logo). |
 | `missing-h1` | decisive, info | No visible level-1 heading. | An h1 that only a screen reader gets is not visible and counts as missing. |
 | `page-overflow` | decisive, major | The document is wider than the client area or the viewport, the narrower of the two, by more than `PAGE_OVERFLOW_TOLERANCE_PX`. Needs no screenshot. | `non-html-document`, as in the stored rule. |
+
+## Generated-page tells
+
+Live facts also carry a `tells` block per state (contract Q2): for each tell a count and up to `TELL_BOX_CAP` (20)
+boxes, and the names of easing variables used but never defined. No text is stored. The collector
+(`src/browser/quality.js`, `collectTells`) reads computed styles and stylesheets only. It looks at rendered
+elements only (the same test as the controls: a box, `visibility: visible`, not visually hidden), and it reads at most `TELL_RULE_CAP`
+(20000) stylesheet rules. Each rule gives at most one finding per state, with every box the collector kept and the
+evidence `<what>: N element(s)`. Facts written before these checks (no `tells`) count each check under `undecided`
+(`tells`). These checks are written from the tells' descriptions (Impeccable's `gradient-text`, `side-tab` and
+`bounce-easing` are the models); none of Impeccable's code is used.
+
+| Check | Class, severity | Rule | Exclusions, known false alarms and limits |
+|---|---|---|---|
+| `eyebrow` | decisive, info | A short non-heading text outside controls, in its own element (`EYEBROW_MIN_CHARS`–`EYEBROW_MAX_CHARS`, 2–40 characters), all capitals (written or `text-transform: uppercase`), letter-spaced at least `EYEBROW_MIN_TRACKING_EM` (0.05 em), whose bottom is `EYEBROW_GAP_MIN_PX`–`EYEBROW_GAP_MAX_PX` (−2 to 32 px) above the next heading in document order (`h1`–`h6` or `role="heading"`), which it overlaps horizontally and whose font is smaller than the heading's. | A real category or section label set that way is flagged too: the rule finds the pattern, not the intent. Text over anything other than a heading, or not in its own element, is not seen. |
+| `gradient-text` | decisive, minor | An element with `background-clip: text` (or `-webkit-background-clip: text`) and a gradient in `background-image`. | A logo or one-off display title done on purpose is still flagged. Text clipped to a photo (no gradient) is not. |
+| `side-tab` | decisive, minor | A box with a border radius at least `SIDE_TAB_MIN_HEIGHT_PX` (24 px) high whose left or right border is at least `SIDE_TAB_MIN_PX` (2 px), while the top, bottom and opposite side are at most `SIDE_TAB_OTHER_MAX_PX` (1 px); a border with no style or a transparent colour counts as 0. Or a visible inset shadow with a horizontal offset of at least 2 px, no vertical offset and no blur. | Only the left and right sides are checked: a top or bottom accent bar is missed. A rounded blockquote, callout or selected-item marker with a side border is flagged. A square box (radius 0) is not. |
+| `transition-all` | decisive, minor | A transition whose property is `all`: `transition: all …` or a transition that names no property. | The browser reports both as `all`, so the evidence cannot tell them apart. Transitions with zero duration are ignored. |
+| `ease-in` | decisive, info | A transition with a non-zero duration whose timing is `ease-in` (the browser may report it as `ease-in` or `cubic-bezier(0.42, 0, 1, 1)`). | Animations (`animation-timing-function`) are not checked. Other slow-start curves written as `cubic-bezier()` are not recognised. An exit transition where `ease-in` is right is flagged too. |
+| `undefined-ease-var` | decisive, minor | A `var(--ease…)` without a fallback, used in a stylesheet or inline style, whose name no rule, `@property` or inline style defines and which has no value on the root element. One finding per state listing the names. | Stylesheets the browser will not let the page read (cross-origin without CORS) are not scanned and are counted in the evidence; a variable defined only there is reported. Variables set from script on an element other than the root, and stylesheets inside shadow roots, are not seen. |
+| `mono-label` | judge-confirms, info | Text (its own, not in a control) whose first font family is monospace (a name with `mono`, `monospace`, `courier`, `consolas`, `menlo`, `monaco` or `code` as a word), at most `MONO_MAX_CHARS` (30) characters and at most `MONO_MAX_FONT_PX` (14 px) that is not data: not in `code`, `pre`, `kbd`, `samp`, `tt`, `var`, `textarea`, `input` or `select`, under `DATA_DIGIT_SHARE` (30%) digits and not a hex string of 6 or more characters. | Table cells, timestamps in words, tags and IDs written in letters are counted as labels; a design that uses mono on purpose is flagged. The judge decides. |
+| `nested-card` | judge-confirms, info | A card (at least `CARD_MIN_WIDTH_PX` × `CARD_MIN_HEIGHT_PX`, 120 × 64 px, radius at least `CARD_MIN_RADIUS_PX` (4 px), not a control, with a box shadow or a visible border of 1 px or more on all four sides) inside another card, the inner one under `CARD_INNER_MAX_AREA` (0.9) of the outer one's area. | Grouped settings panels, code blocks in a card and form fieldsets styled as cards are flagged. The judge decides. |
+
+The tell thresholds are named constants in `src/browser/quality.js`, not `src/quality/rules.ts`: the collector
+decides what counts and the rule only reports. Changing one changes the facts, so re-crawl to see the effect.
 
 ## Constants
 

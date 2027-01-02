@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { availableParallelism } from 'node:os';
 import type { Viewport, ViewportClass } from './model.ts';
 // Keep this module free of browser and node:sqlite imports: src/read (bundled by the UI server) depends on it.
 import { notPlainCss } from './css-selector.ts';
@@ -168,6 +169,8 @@ export interface PolitenessConfig {
   maxLoadAvg: number;
   /** How long to wait between load checks, in seconds. */
   loadWaitSec: number;
+  /** Maximum seconds for each busy-host wait before failing. Defaults to 120. */
+  maxLoadWaitSec?: number;
 }
 
 export interface SafetyConfig {
@@ -578,6 +581,8 @@ export const DEFAULT_VIEWPORTS: Record<string, Viewport> = {
   mobile: { name: 'mobile', width: 390, height: 844, isMobile: true, hasTouch: true },
 };
 
+export const DEFAULT_MAX_LOAD_WAIT_SEC = 120;
+
 export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   role: { name: 'signed-out', storageState: null },
   viewports: DEFAULT_VIEWPORTS,
@@ -595,8 +600,9 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     actionDelayMs: 750,
     settleTimeoutMs: 4000,
     navigationTimeoutMs: 30000,
-    maxLoadAvg: 30,
+    maxLoadAvg: availableParallelism() * 0.9,
     loadWaitSec: 60,
+    maxLoadWaitSec: DEFAULT_MAX_LOAD_WAIT_SEC,
   },
   safety: {
     allowedOrigins: [],
@@ -845,6 +851,9 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   if (cfg.budget.maxStates < 1) errs.push('budget.maxStates must be >= 1');
   const hardErr = hardMaxStatesError(cfg.budget.hardMaxStates);
   if (hardErr !== null) errs.push(hardErr);
+  if (!Number.isFinite(cfg.politeness.maxLoadAvg) || cfg.politeness.maxLoadAvg < 0) errs.push('politeness.maxLoadAvg must be finite and >= 0 (0 disables the load guard)');
+  if (!Number.isFinite(cfg.politeness.loadWaitSec) || cfg.politeness.loadWaitSec <= 0) errs.push('politeness.loadWaitSec must be finite and > 0');
+  if (cfg.politeness.maxLoadWaitSec !== undefined && (!Number.isFinite(cfg.politeness.maxLoadWaitSec) || cfg.politeness.maxLoadWaitSec <= 0)) errs.push('politeness.maxLoadWaitSec must be finite and > 0');
   if (cfg.politeness.actionDelayMs < 250) errs.push('politeness.actionDelayMs must be >= 250 (crawls are polite)');
   for (const [name, vp] of Object.entries(cfg.viewports)) {
     if (!(vp.width > 0 && vp.height > 0)) errs.push(`viewports.${name} needs positive width/height`);
@@ -1247,8 +1256,9 @@ export function canonicalJson(v: unknown): string {
  * keeps the hash it had before the frontier existed, and any rule or weight change counts. So is
  * `budget.replayChainLimit` at its default (depth-semantics-best-first), `budget.hardMaxStates` at
  * its default (crawl-mode-full) and `frontier.plateau` at its default (crawl-mode-flows); any other
- * value counts. `queue` (crawl-run-queue) is left out entirely: it says how queued chunks are
- * scheduled, not what is crawled. Each `suggest` field (flow-suggester) is left out at its default
+ * value counts. `politeness.maxLoadWaitSec` is also left out at its default (120 seconds),
+ * keeping explicit load ceilings resumable. `queue` (crawl-run-queue) is left out entirely: it says
+ * how queued chunks are scheduled, not what is crawled. Each `suggest` field (flow-suggester) is left out at its default
  * (enabled true, betweennessEvery 25), so a default crawl keeps its hash; any other value counts.
  * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main),
  * and `diff` (PANT-1392), are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
@@ -1261,7 +1271,10 @@ export function canonicalJson(v: unknown): string {
  * and `role.orgGuard` count when present (who is signed in changes what is crawled).
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, quality, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, motion: _motion, pin: _pin, safety: fullSafety, fakeMediaDevices, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, politeness: fullPoliteness, queue: _queue, suggest, quality, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, motion: _motion, pin: _pin, safety: fullSafety, fakeMediaDevices, ...rest } = cfg;
+  // Keep existing explicit load ceilings resumable; the newly added default wait cap is omitted.
+  const politeness = { ...fullPoliteness };
+  if (politeness.maxLoadWaitSec === undefined || politeness.maxLoadWaitSec === DEFAULT_MAX_LOAD_WAIT_SEC) delete politeness.maxLoadWaitSec;
   // safety.webSocketBlock and safety.clerkDevHandshake (D16) are left out at their defaults ([] and
   // null), so a config that uses neither keeps the hash it had before they existed.
   let safety: Partial<SafetyConfig> | undefined = fullSafety;
@@ -1305,7 +1318,7 @@ export function configHash(cfg: CrawlConfig): string {
     // fakeMediaDevices (flow-result-goal): left out at its default, so older crawls keep their hash.
     ...(fakeMediaDevices === true ? { fakeMediaDevices } : {}),
   };
-  return createHash('sha256').update(canonicalJson({ ...rest, safety, budget, role, ...extra })).digest('hex');
+  return createHash('sha256').update(canonicalJson({ ...rest, safety, budget, politeness, role, ...extra })).digest('hex');
 }
 
 // ---------- Viewport specs (C10, D9) ----------

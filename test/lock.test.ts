@@ -101,5 +101,37 @@ test('waitForLoad gives up when the caller says so', async () => {
   const logs: string[] = [];
   const ok = await waitForLoad({ maxLoadAvg: 30, loadWaitSec: 60 }, (m) => logs.push(m), () => 99, () => true);
   assert.equal(ok, false);
-  assert.match(logs.join('\n'), /giving up/);
+  assert.match(logs.join('\n'), /giving up the wait/);
+});
+
+test('waitForLoad bounds sustained overload even when its poll interval is longer', async () => {
+  const logs: string[] = [];
+  const start = performance.now();
+  await assert.rejects(
+    waitForLoad({ maxLoadAvg: 1, loadWaitSec: 60, maxLoadWaitSec: 0.02 }, (m) => logs.push(m), () => 99),
+    /timed out.*politeness.maxLoadAvg to 0/,
+  );
+  assert.ok(performance.now() - start < 1000, 'deadline caps the 60-second check interval');
+  assert.match(logs[0], /0.02s.*skip/);
+});
+
+test('waitForLoad resumes below the ceiling before its deadline', async () => {
+  let calls = 0;
+  assert.equal(await waitForLoad(
+    { maxLoadAvg: 1, loadWaitSec: 0.001, maxLoadWaitSec: 1 },
+    () => {}, () => ++calls === 1 ? 2 : 1,
+  ), true);
+  assert.equal(calls, 2, 'one load sample per poll');
+});
+
+test('waitForLoad honours cancellation during a wait and bypasses all checks when disabled', async () => {
+  let cancelled = false;
+  assert.equal(await waitForLoad(
+    { maxLoadAvg: 1, loadWaitSec: 0.001, maxLoadWaitSec: 1 },
+    () => { cancelled = true; }, () => 99, () => cancelled,
+  ), false);
+  assert.equal(await waitForLoad(
+    { maxLoadAvg: 0, loadWaitSec: 60, maxLoadWaitSec: 0.001 },
+    () => assert.fail('must not log'), () => assert.fail('must not sample'), () => true,
+  ), true);
 });

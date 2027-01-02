@@ -967,6 +967,22 @@ than `maxHeightPx` are clipped; the cap cannot be turned off.
 
 ### Safety and politeness (enforced in code)
 
+The host-load guard defaults to 90% of the CPU cores available to Node
+(`availableParallelism() * 0.9`). `politeness.maxLoadAvg` is an absolute 1-minute
+load-average ceiling; explicit values override the default. Each busy-host wait
+checks every `politeness.loadWaitSec` seconds (default 60) and fails after
+`politeness.maxLoadWaitSec` seconds (default 120), without starting the guarded
+work. A caller's cancellation or session limit may stop it sooner.
+
+To skip the guard, add `"politeness": { "maxLoadAvg": 0 }` to your crawl config.
+`npm run demo` already does this so host load cannot stall the demo. Action delays
+and the other safety rules still apply. Windows reports zero load average, so
+this guard does not detect busy Windows hosts.
+
+The resolved load ceiling is part of the crawl config hash. To resume an older
+crawl that used the previous default, explicitly set `politeness.maxLoadAvg` to
+`30`; the new default wait cap does not change hashes for explicit ceilings.
+
 - Risky controls are mapped but never pressed: destructive or action verbs on buttons (publish,
   pay, delete, invite, send, post, …), form submits, sign-out, downloads, and links or auth that
   leave the app. They appear as edges with `activated: false`.

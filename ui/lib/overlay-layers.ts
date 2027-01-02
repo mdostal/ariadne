@@ -209,12 +209,16 @@ export function inPreview(box: Box, crop: number | null): boolean {
 }
 
 // 5 styles x 3 weights give 15 outlines. The last row reuses those of the six checks that never draw a box
-// (missing-main, missing-h1, error-page, empty-state, dead-end, heavy-screen), so no two outlines look alike.
+// (missing-main, missing-h1, error-page, empty-state, dead-end, heavy-screen), so no two outlines of those look
+// alike. The generated-page tells (eyebrow to nested-card) run out of outlines and reuse the first row; the
+// legend names each check, so a shared outline stays readable.
 const CHECK_MARKS = {
   "page-overflow": 0, "target-size": 1, "chrome-share": 2, "chrome-no-main": 3, "unnamed-control": 4,
   "ambiguous-link": 5, "missing-main": 6, "missing-h1": 7, "nav-drift": 8, "error-page": 9,
   "empty-state": 10, overlap: 11, "edge-overflow": 12, "dead-end": 13, "heavy-screen": 14,
   "clipped-text": 6, "designed-truncation": 7, "fixed-overlay": 9, "text-size": 10, contrast: 13, "contrast-review": 14,
+  eyebrow: 0, "gradient-text": 1, "side-tab": 2, "transition-all": 3, "ease-in": 4, "undefined-ease-var": 5,
+  "mono-label": 8, "nested-card": 11,
 } satisfies Record<CheckId, number>;
 
 export const FINDING_CHECKS = Object.keys(CHECK_MARKS);

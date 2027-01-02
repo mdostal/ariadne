@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, fstatSync, linkSync, lstatSync, readFileSync, rmSync, writeSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import type { PolitenessConfig } from './config.ts';
+import { DEFAULT_MAX_LOAD_WAIT_SEC, type PolitenessConfig } from './config.ts';
 import { ariadneHome, ensurePrivateDir, homePath, openPrivateExclusive } from './paths.ts';
 
 /** ARIADNE_LOCK, else ARIADNE_HOME/crawl.lock, else ~/.ariadne/crawl.lock (D4). */
@@ -246,27 +246,40 @@ export function acquireLockHandle(path = defaultLockPath(), info = ''): LockHand
   return { path, release };
 }
 
-/** Block while the 1-minute load average is above the configured ceiling. */
+/** Block while the host is busy; timeout throws so callers cannot silently bypass the guard. */
 export async function waitForLoad(
-  p: Pick<PolitenessConfig, 'maxLoadAvg' | 'loadWaitSec'>,
+  p: Pick<PolitenessConfig, 'maxLoadAvg' | 'loadWaitSec' | 'maxLoadWaitSec'>,
   log: (m: string) => void = console.log,
   load: () => number = () => loadavg()[0],
   /** Returns true when the caller must stop waiting (e.g. its session limit is up). */
   giveUp: () => boolean = () => false,
 ): Promise<boolean> {
   if (!p.maxLoadAvg) return true;
+  const maxWaitSec = p.maxLoadWaitSec ?? DEFAULT_MAX_LOAD_WAIT_SEC;
+  if (!Number.isFinite(maxWaitSec) || maxWaitSec <= 0 || !Number.isFinite(p.loadWaitSec) || p.loadWaitSec <= 0) {
+    throw new Error('load wait intervals must be finite and > 0');
+  }
+  const deadline = performance.now() + maxWaitSec * 1000;
   let warned = false;
-  while (load() > p.maxLoadAvg) {
+  while (true) {
     if (giveUp()) {
-      log(`load still ${load().toFixed(1)}; giving up the wait`);
+      log('giving up the wait for host load');
       return false;
     }
-    if (!warned) log(`load ${load().toFixed(1)} > ${p.maxLoadAvg}; waiting`);
+    if (warned && performance.now() >= deadline) {
+      throw new Error(`Host load wait timed out after ${maxWaitSec}s (maxLoadAvg ${p.maxLoadAvg}). Retry when the host is quieter, raise politeness.maxLoadWaitSec, or set politeness.maxLoadAvg to 0 to skip the load guard.`);
+    }
+    const current = load();
+    if (current <= p.maxLoadAvg) {
+      if (warned) log(`load ${current.toFixed(1)}; continuing`);
+      return true;
+    }
+    if (!warned) log(`load ${current.toFixed(1)} > ${p.maxLoadAvg}; waiting up to ${maxWaitSec}s (set politeness.maxLoadAvg to 0 to skip)`);
     warned = true;
-    // Poll in short steps so giveUp() is honoured promptly.
-    const until = Date.now() + p.loadWaitSec * 1000;
-    while (Date.now() < until && !giveUp()) await new Promise((r) => setTimeout(r, Math.min(5000, until - Date.now())));
+    // Cap each sleep by the deadline, even when the configured check interval is longer.
+    const until = Math.min(deadline, performance.now() + p.loadWaitSec * 1000);
+    while (performance.now() < until && !giveUp()) {
+      await new Promise((r) => setTimeout(r, Math.min(5000, Math.max(0, until - performance.now()))));
+    }
   }
-  if (warned) log(`load ${load().toFixed(1)}; continuing`);
-  return true;
 }

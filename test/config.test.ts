@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildConfig, ConfigError, configHash, DEFAULTS, hardStateCeiling, loadConfig, MAX_HARD_MAX_STATES, merge } from '../src/config.ts';
 
@@ -191,7 +191,7 @@ test('DEFAULTS.budget keeps the bounded caps 200 / 6 / 1800 (full mode ignores t
 });
 
 test('[SEC MOD-7] budget.hardMaxStates defaults to 5000, must be a positive integer, and only a non-default value counts in configHash', () => {
-  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/', politeness: { maxLoadAvg: 30 } };
   const cfg = buildConfig(base);
   assert.equal(cfg.budget.hardMaxStates, 5000);
   for (const hardMaxStates of [null, 0, -1, 1.5, Number.NaN, Infinity, 'unlimited', '5000', 5001, 20000, 1_000_000, 1e9]) {
@@ -229,7 +229,7 @@ test('[SEC MOD-7] hardStateCeiling: a budget without hardMaxStates (a caller tha
 });
 
 test('quality switches default to on, validate booleans, and keep the pinned default configHash', () => {
-  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/', politeness: { maxLoadAvg: 30 } };
   const cfg = buildConfig(base);
   assert.deepEqual(cfg.quality, { facts: true, axe: true });
   assert.equal(configHash(cfg), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
@@ -251,4 +251,36 @@ test('quality switches default to on, validate booleans, and keep the pinned def
     () => buildConfig({ ...base, quality: { axe: 1 as never } }),
     (e: unknown) => e instanceof ConfigError && /quality\.axe must be true or false/.test(e.message),
   );
+});
+
+test('load guard defaults scale with available CPUs and explicit overrides survive', () => {
+  const base = { target: 't', startUrl: 'https://x.test/' };
+  const cfg = buildConfig(base);
+  assert.equal(cfg.politeness.maxLoadAvg, availableParallelism() * 0.9);
+  assert.equal(cfg.politeness.maxLoadWaitSec, 120);
+  for (const maxLoadAvg of [0, 3, 30]) {
+    const custom = buildConfig({ ...base, politeness: { maxLoadAvg, maxLoadWaitSec: 5 } });
+    assert.equal(custom.politeness.maxLoadAvg, maxLoadAvg);
+    assert.equal(custom.politeness.maxLoadWaitSec, 5);
+  }
+});
+
+test('load guard rejects invalid ceilings and unbounded or spinning waits', () => {
+  const base = { target: 't', startUrl: 'https://x.test/' };
+  for (const value of [-1, NaN, Infinity, null, '2']) {
+    for (const key of ['maxLoadAvg', 'loadWaitSec', 'maxLoadWaitSec']) {
+      assert.throws(() => buildConfig({ ...base, politeness: { [key]: value } }), new RegExp(key));
+    }
+  }
+  for (const key of ['loadWaitSec', 'maxLoadWaitSec']) {
+    assert.throws(() => buildConfig({ ...base, politeness: { [key]: 0 } }), new RegExp(key));
+  }
+});
+
+test('load wait hash preserves legacy explicit ceilings and distinguishes custom timeouts', () => {
+  const cfg = buildConfig({ target: 't', startUrl: 'https://x.test/', politeness: { maxLoadAvg: 30 } });
+  const { maxLoadWaitSec: _wait, ...legacyPoliteness } = cfg.politeness;
+  assert.equal(configHash(cfg), configHash({ ...cfg, politeness: legacyPoliteness }));
+  assert.notEqual(configHash(cfg), configHash({ ...cfg, politeness: { ...cfg.politeness, maxLoadWaitSec: 5 } }));
+  assert.notEqual(configHash(cfg), configHash({ ...cfg, politeness: { ...cfg.politeness, maxLoadAvg: 3 } }));
 });

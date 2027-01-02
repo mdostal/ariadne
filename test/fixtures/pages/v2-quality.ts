@@ -206,4 +206,54 @@ export const qualityPages: HtmlRoutes = {
       } catch (e) {}
     </script>
   `,
+
+  // PANT-4994: each generated-page tell once (ids t-*), beside a near miss that must not count (ids n-*).
+  '/v2/quality/tells': `
+    <style>
+      :root { --ease-out: cubic-bezier(0.22, 1, 0.36, 1); }
+      body { font-family: system-ui, sans-serif; }
+      .t-eyebrow { text-transform: uppercase; letter-spacing: 0.12em; font-size: 12px; margin: 0 0 8px; }
+      .t-section h2 { font-size: 28px; margin: 0 0 16px; }
+      .t-grad { background-image: linear-gradient(90deg, #7c3aed, #db2777); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .n-grad { background-image: linear-gradient(90deg, #e0e7ff, #fce7f3); padding: 8px; }
+      .t-side { border-left: 4px solid #2563eb; border-radius: 8px; padding: 12px; margin: 8px 0; }
+      .t-inset { box-shadow: inset 3px 0 0 #f59e0b; border-radius: 6px; padding: 12px; margin: 8px 0; }
+      .n-side { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; margin: 8px 0; }
+      .n-square { border-left: 4px solid #2563eb; padding: 12px; margin: 8px 0; }
+      .t-all { transition: all 0.2s ease-out; }
+      .t-noprop { transition: 0.3s; }
+      .n-opacity { transition: opacity 0.2s var(--ease-out); }
+      .t-easein { transition: transform 0.2s ease-in; }
+      .n-easeinout { transition: transform 0.2s ease-in-out; }
+      .t-var { transition: opacity 0.2s var(--ease-out-quint); }
+      .n-var { transition: opacity 0.2s var(--ease-spring, ease); }
+      .t-mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+      .t-card { border-radius: 12px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); padding: 16px; width: 420px; min-height: 64px; margin: 8px 0; }
+      .t-card .t-card { width: 300px; }
+    </style>
+    <main>
+      <h1>Quality tells lessons</h1>
+      <section class="t-section">
+        <p id="t-eyebrow" class="t-eyebrow">New release</p>
+        <h2>Ship it faster</h2>
+      </section>
+      <h2 id="t-grad" class="t-grad">Gradient headline</h2>
+      <div id="n-grad" class="n-grad">Gradient background only</div>
+      <div id="t-side" class="t-side">A note with a side bar</div>
+      <div id="t-inset" class="t-inset">A note with an inset bar</div>
+      <div id="n-side" class="n-side">A note with a full border</div>
+      <div id="n-square" class="n-square">A square quote with a side bar</div>
+      <p><span id="t-all" class="t-all">all</span> <span id="t-noprop" class="t-noprop">no property</span>
+        <span id="n-opacity" class="n-opacity">opacity</span></p>
+      <p><span id="t-easein" class="t-easein">ease in</span> <span id="n-easeinout" class="n-easeinout">ease in out</span></p>
+      <p><span id="t-var" class="t-var">undefined easing</span> <span id="n-var" class="n-var">fallback easing</span></p>
+      <p><span id="t-mono" class="t-mono">Status</span> <code id="n-code">npm test</code>
+        <span id="n-mono-data" class="t-mono">1,204.55</span></p>
+      <div id="t-card-outer" class="t-card">Outer card
+        <div id="t-card-inner" class="t-card">Inner card</div>
+      </div>
+      <a href="/v2/quality/controls">Back to controls</a>
+      <p><span id="n-eyebrow" class="t-eyebrow">Footer note</span></p>
+    </main>
+  `,
 };

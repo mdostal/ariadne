@@ -154,6 +154,9 @@ code. Loosening one takes an explicit setting.
 - **The UI stays on your machine.** It binds to 127.0.0.1 only. It reads saved runs and
   writes only by running the CLI.
 
+Busy-host waits stop after two minutes by default. Set `politeness.maxLoadAvg` to `0`
+in your config to skip them; the demo already disables this guard.
+
 Details: [reference: safety and politeness](docs/reference.md#safety-and-politeness-enforced-in-code)
 and [docs/auth.md](docs/auth.md).
 

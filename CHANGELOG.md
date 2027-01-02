@@ -26,6 +26,14 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Added
 
+- **`ariadne check` flags generated-page tells from live style facts** (PANT-4994, docs/quality.md,
+  "Generated-page tells"). The collector adds an optional `tells` block to each state in
+  `quality-facts.json` (Q2 stays schema 1): counts and up to 20 boxes per tell, plus easing variable
+  names that are used but never defined. Six decisive checks: `eyebrow`, `gradient-text`, `side-tab`,
+  `transition-all`, `ease-in`, `undefined-ease-var`. Two judge-confirms checks: `mono-label`,
+  `nested-card`. Facts without `tells` count each check as undecided (`tells`). Live `rules_version`
+  is now 1.2.0. Written from the tells' descriptions; no Impeccable code is vendored.
+
 - **`ariadne motion offer` (beta)** (D24, motion-grading S8, docs/motion-offer.md). The command reads a stored
   run or crawl set and the pinned public motion catalogue. It writes `motion-offer.json` (Q8, schema 1, mode
   0600) beside each member's `graph.json` and changes nothing else. Every catalogue kind gets one status:

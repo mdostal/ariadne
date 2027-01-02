@@ -53,7 +53,7 @@ test('responsePhrase: a response without status text (HTTP/2) gets the standard 
 });
 
 test('the default config hash is unchanged: clerkDevHandshake null and webSocketBlock [] are left out of it', () => {
-  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/', politeness: { maxLoadAvg: 30 } };
   const h = configHash(buildConfig(base));
   assert.equal(h, '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
   assert.equal(configHash(buildConfig({ ...base, safety: { clerkDevHandshake: null, webSocketBlock: [] } } as Parameters<typeof buildConfig>[0])), h);

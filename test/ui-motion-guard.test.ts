@@ -32,11 +32,20 @@ const camelKey = (name: string) => {
   const cap = name[0].toUpperCase() + name.slice(1);
   return new RegExp(`(?<![\\w$.])(?:Webkit|Moz|ms|O)?(?:${name}|${cap})(?:[A-Z]\\w*)?\\s*:`);
 };
-/** The property as a quoted key, a style["…"] index or a setProperty("…", …) argument. */
-const quoted = (name: string) => {
+/**
+ * The property as a quoted key, a style["…"] index or a setProperty("…", …) argument. A kebab suffix must be
+ * one of the property's CSS longhands, so a check id such as "transition-all" (ui/lib/overlay-layers.ts) is
+ * not a property.
+ */
+const quoted = (name: string, longhands: readonly string[]) => {
   const cap = name[0].toUpperCase() + name.slice(1);
-  return new RegExp(`["'\`](?:-[a-z]+-)?(?:Webkit|Moz|ms|O)?(?:${name}|${cap})(?:-[a-z-]+|[A-Z]\\w*)?["'\`]\\s*[:\\],]`);
+  return new RegExp(`["'\`](?:-[a-z]+-)?(?:Webkit|Moz|ms|O)?(?:${name}|${cap})(?:-(?:${longhands.join('|')})|[A-Z]\\w*)?["'\`]\\s*[:\\],]`);
 };
+const TRANSITION_LONGHANDS = ['property', 'duration', 'timing-function', 'delay', 'behavior'];
+const ANIMATION_LONGHANDS = [
+  'name', 'duration', 'timing-function', 'delay', 'iteration-count', 'direction', 'fill-mode', 'play-state',
+  'composition', 'timeline', 'range-start', 'range-end', 'range',
+];
 /** The property set on an element's style (`el.style.transition = …`). */
 const styleAssign = (name: string) => {
   const cap = name[0].toUpperCase() + name.slice(1);
@@ -50,10 +59,10 @@ const styleAssign = (name: string) => {
  * file (an SVG element may span lines) and reports the line where the match starts.
  */
 const MOTION_RULES: { name: string; res: RegExp[] }[] = [
-  { name: 'transition', res: [cssProperty('transition'), camelKey('transition'), quoted('transition'), styleAssign('transition')] },
+  { name: 'transition', res: [cssProperty('transition'), camelKey('transition'), quoted('transition', TRANSITION_LONGHANDS), styleAssign('transition')] },
   {
     name: 'animation',
-    res: [cssProperty('animation'), camelKey('animation'), quoted('animation'), styleAssign('animation'), /@(?:-[a-z]+-)?keyframes\b/i],
+    res: [cssProperty('animation'), camelKey('animation'), quoted('animation', ANIMATION_LONGHANDS), styleAssign('animation'), /@(?:-[a-z]+-)?keyframes\b/i],
   },
   { name: 'scroll-behavior: smooth', res: [/scroll-?behavior["'`]?\s*\]?\s*[:=,]\s*["'`]?smooth/i] },
   { name: 'behavior: "smooth"', res: [/(?<![\w-])behavior["'`]?\s*:\s*["'`]smooth/] },
@@ -176,6 +185,7 @@ test('hive-wiring-and-guards: each motion pattern planted in a temp copy of ui/ 
     ['lib/planted-quoted-key.ts', 'export const q = { "transition": "opacity 1s" };\n', 'transition'],
     ['lib/planted-webkit.ts', 'export const w = { WebkitTransition: "opacity 1s" };\n', 'transition'],
     ['lib/planted-style-index.ts', 'export const i = (el: HTMLElement) => { el.style["transition"] = "opacity 1s"; };\n', 'transition'],
+    ['lib/planted-quoted-longhand.ts', 'export const ql = { "transition-timing-function": "ease-in" };\n', 'transition'],
     ['lib/planted-set-property.ts', 'export const p = (el: HTMLElement) => el.style.setProperty("animation-duration", "1s");\n', 'animation'],
     ['lib/planted-scroll-assign.ts', 'export const sa = (el: HTMLElement) => { el.style.scrollBehavior = "smooth"; };\n', 'scroll-behavior: smooth'],
     ['lib/planted-scroll-index.ts', 'export const si = (el: HTMLElement) => { el.style["scrollBehavior"] = "smooth"; };\n', 'scroll-behavior: smooth'],
@@ -211,6 +221,7 @@ test('hive-wiring-and-guards: React transitions, reduced-motion queries and disa
       'export const layout = { name: "elk", animate: false };\n' +
       'export const path = "/sets/<set>/flows/<flow id>"; // and /sets/<set A>\n' +
       'export const transitions = [{ from: 1, to: 2 }];\n' +
+      'export const marks = { "transition-all": 3, "animation-free": 4 }; // check ids, not properties\n' +
       '// no transition and no animation here: state changes are instant.\n',
   );
   writeFileSync(join(copy, 'app', 'lookalikes.css'), '@media (prefers-reduced-motion: reduce) { .z { color: var(--ink); } }\n.transition-free:hover { color: var(--ink); }\n');
