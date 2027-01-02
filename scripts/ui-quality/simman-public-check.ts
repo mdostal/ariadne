@@ -194,6 +194,12 @@ export function entryNamesOf(registryJson: string): string[] | null {
   return [...names];
 }
 
+/**
+ * Shorter entry names are left out. The names are searched for anywhere in a line, so one of two
+ * letters is found inside most English sentences, and the check then refuses every push.
+ */
+export const MIN_VAULT_NAME_LENGTH = 5;
+
 export interface VaultNames {
   names: string[];
   /** Where they came from, printed with the result: never a name. */
@@ -206,7 +212,7 @@ export interface VaultNames {
  */
 export function readVaultNames(read: RegistryReader = readPortunusRegistry, planNames: readonly string[] = PLAN_VAULT_NAMES): VaultNames {
   const raw = read();
-  const fromVault = raw === null ? null : entryNamesOf(raw);
+  const fromVault = raw === null ? null : (entryNamesOf(raw)?.filter((n) => n.length >= MIN_VAULT_NAME_LENGTH) ?? null);
   const usable = fromVault !== null && fromVault.length > 0 ? fromVault : null;
   if (usable === null && planNames.length === 0) {
     throw new CheckError('cannot read the vault entry names from Portunus, and no list of them exists');
