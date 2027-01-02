@@ -744,7 +744,7 @@ function contrast(s: State, add: Add, out: Collector): void {
 
 /**
  * The generated-page tells (docs/quality.md, "Generated-page tells"): style patterns that mark a page as
- * machine-made. One finding per check per state, with the boxes the collector kept (at most 20) and the count.
+ * machine-made. One finding per check per state, with the boxes the collector kept (at most `TELL_BOX_CAP`) and the count.
  */
 const TELLS: readonly { key: TellKey; check: CheckId; class: FindingClass; severity: FindingSeverity; what: string }[] = [
   { key: 'eyebrow', check: 'eyebrow', class: 'decisive', severity: 'info', what: 'short all-caps, letter-spaced label set just above a heading (an eyebrow)' },
