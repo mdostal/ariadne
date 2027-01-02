@@ -19,9 +19,10 @@ tablet and phone sizes. It records each screen it reaches, the actions that lead
 and where each control sits. It then scores each screen, times each key flow, and shows which screens
 are heavy and why. You set how many screens and how long a crawl may take.
 
-![The chart of a small sample app: each screen is a circle, each action an arrow, and the colour is the complexity score](docs/assets/screens/demo-chart.png)
+![The chart of a small sample app. Each screen is a circle and each action an arrow. The filter "controls > 12" leaves 7 of 25 screens, a table ranks them by complexity score, and one screen opens with its screenshot and counts.](docs/assets/screens/demo-chart.gif)
 
-*The chart `npm run demo` makes from the bundled sample app.*
+*The chart `npm run demo` makes from the bundled sample app: which screens have more than 12 controls?
+7 of 25.*
 
 ## What it does
 
@@ -84,7 +85,7 @@ npm run demo        # crawls a bundled sample app at desktop and phone size, sco
 
 `npm run demo` starts the fixture app that the test suite uses, on 127.0.0.1 only, so nothing
 leaves your machine. It prints the path of the chart, which is a static page you can open from
-disk. It takes about two minutes on an idle machine.
+disk. It takes a few minutes, and waits while your machine is busy.
 
 ### Crawl your own app
 
