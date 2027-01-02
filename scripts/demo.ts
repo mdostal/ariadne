@@ -1,4 +1,4 @@
-// `npm run demo`: see Ariadne work in about two minutes, with no app of your own.
+// `npm run demo`: see Ariadne work in a few minutes, with no app of your own.
 //
 // Starts the local fixture app that the test suite crawls (test/fixtures/server.ts, 127.0.0.1 only),
 // crawls it at desktop and phone size, measures every screen and builds the chart. Everything lands

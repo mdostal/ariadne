@@ -7,10 +7,11 @@ and `src/digest-out.ts` (markdown and SQLite). Every number below is a config va
 (`measure.*`, `contrast.*` in `src/config.ts`), not a constant. Override them per target in
 `configs/*.json`.
 
-This is not `ariadne measure`. On main this command had that name; since the merge into
-`ui-complexity-scoring`, `ariadne measure` is the leaf-based measure of [measure.md](measure.md)
-(`scores.json`, scored at read time), and this one is `ariadne digest`. Its config key is still
-`measure`, and its output is still `measures.json`.
+**`digest` or `measure`?** Use `ariadne digest` for the 0-100 complexity score per screen and the
+reasons behind it. Use `ariadne measure` ([measure.md](measure.md)) for the raw counts per screen and
+the predicted time per flow (`scores.json`), which the review UI reads. They are separate commands and
+neither needs the other. For historical reasons the digest's config key is `measure` and its output is
+`measures.json`.
 
 The contrast pass (`ariadne contrast`) loads the target again, so it runs inside the crawl safety
 layers: every page is the probe browser's (D13, and [Contrast pass](#contrast-pass) below). The

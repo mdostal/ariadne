@@ -306,6 +306,10 @@ a.release:hover {
 .qs pre {
   margin: 0;
 }
+.qs li pre {
+  margin-top: var(--space-2);
+  font-size: 0.78rem;
+}
 .qs .needs {
   color: var(--ink-soft);
   margin: 0 0 var(--space-4);

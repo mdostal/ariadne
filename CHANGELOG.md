@@ -7,6 +7,9 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Fixed
 
+- **README and site say what the code does.** One quickstart, starting with `npm run demo`; `digest` is named as
+  the command behind the 0-100 score; parity's Next.js App Router limit, the opt-in production sign-in and the
+  redesign figures that did not improve are stated. The README opens with the demo's chart.
 - **`finalAction` no longer reports "not found" for a control the state lists** (PANT-4395). The digest
   and the guide matched it only against recorded edge labels, so a control the crawl mapped but recorded
   no edge for, or a name-anchored pattern like `^publish$` (the label is `click button "Publish"`), left

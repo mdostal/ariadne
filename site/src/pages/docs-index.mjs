@@ -3,7 +3,7 @@ import { SITE } from '../templates.mjs';
 
 /** Short sidebar labels and one-line summaries for the top-level docs, in reading order. */
 export const DOC_INFO = {
-  reference: { label: 'CLI and config reference', group: 'Start', blurb: 'Every command, crawl mode, config key and safety rule in one place; the project README until 0.3.0.' },
+  reference: { label: 'CLI and config reference', group: 'Start', blurb: 'The main commands, crawl modes, config keys and safety rules in one place; the project README until 0.3.0.' },
   'contributing-tests': { label: 'Running the tests', group: 'Background', blurb: 'Run the test suite on any machine: `scripts/env.sh`, `ARIADNE_HOST_ROOT` and CI.' },
   measures: { label: 'Measures', group: 'Measure', blurb: '`ariadne digest`: every per-screen and per-flow measure, the 0-100 complexity score and why the weights are what they are.' },
   measure: { label: 'Measure stage', group: 'Measure', blurb: 'The raw leaves per state, flow resolution and timing, `scores.json` and crawl-set scores.' },
@@ -45,12 +45,12 @@ export function docsIndexBody(b, md) {
 
 <h2 id="getting-started">Getting started</h2>
 <ol class="path">
- <li><strong>Install.</strong> Clone <a href="${SITE.repo}">the repository</a>, run <code>npm install</code> and <code>npx playwright install chromium</code>. You need Node 24 or newer. The <a href="${b}#quickstart">quickstart</a> has every command.</li>
- <li><strong>Crawl.</strong> Copy a config from <a href="${SITE.tree('configs')}"><code>configs/</code></a>, point <code>startUrl</code> at your app and run <code>crawl</code>. The <a href="${b}docs/graph-schema/">graph schema</a> says what a run writes. For a signed-in role, read <a href="${b}docs/auth/">Signed-in crawls</a> first.</li>
- <li><strong>Measure.</strong> Run <code>digest</code> for the per-screen measures and the 0-100 score (<a href="${b}docs/measures/">Measures</a>). Declare the tasks that matter as <a href="${b}docs/flows/">flows</a> to get steps, clicks and predicted time per task.</li>
+ <li><strong>Install.</strong> Clone <a href="${SITE.repo}">the repository</a>, run <code>npm ci</code> and <code>npx playwright install chromium</code>. You need Node 24 or newer. <code>npm run demo</code> then crawls a bundled sample app. The <a href="${b}#quickstart">quickstart</a> has every command.</li>
+ <li><strong>Crawl.</strong> Write the three-key config from the <a href="${b}#quickstart">quickstart</a>, point <code>startUrl</code> at your app and run <code>crawl</code>. The <a href="${b}docs/graph-schema/">graph schema</a> says what a run writes. For a signed-in role, read <a href="${b}docs/auth/">Signed-in crawls</a> first.</li>
+ <li><strong>Measure.</strong> Run <code>digest</code> for the per-screen measures and the 0-100 score (<a href="${b}docs/measures/">Measures</a>). Declare the tasks that matter as <a href="${b}docs/flows/">flows</a>, then run <code>measure</code> for steps, clicks and predicted time per task.</li>
  <li><strong>Read it.</strong> Build the <a href="${b}docs/chart/">chart</a> to see the whole app, or open the review UI with <code>ariadne ui</code>.</li>
  <li><strong>Use it.</strong> Serve <a href="${b}docs/guide/">guide</a> routes to a help dock or an agent, and run the <a href="${b}docs/diff/">release diff</a> after every deploy.</li>
- <li><strong>Redesign safely.</strong> <a href="${b}docs/forecast/">Forecast</a> the scores a planned change should reach, then check the new branch with <a href="${b}docs/parity/">feature parity</a>.</li>
+ <li><strong>Redesign safely.</strong> <a href="${b}docs/forecast/">Forecast</a> the scores a planned change should reach, then, for a Next.js App Router app, check the new branch with <a href="${b}docs/parity/">feature parity</a>.</li>
 </ol>
 
 <h2 id="map">Map</h2>
