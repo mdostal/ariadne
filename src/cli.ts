@@ -20,8 +20,8 @@
 // ariadne review --config <file> --repo <name> (src/cli/review.ts)
 // ariadne ui [--port N]
 import { spawn } from 'node:child_process';
-import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ConfigError } from './config.ts';
@@ -56,7 +56,8 @@ import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type Craw
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
 import { overlayFlowsIn, rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedScoresError, type RankedState } from './read/scores.ts';
 import { NotFoundError } from './read/validate.ts';
-import { ariadneHome } from './paths.ts';
+import { ensureChromium } from './cli/browser-install.ts';
+import { ariadneHome, ensurePrivateDir, writePrivateAtomic } from './paths.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
 import { graphPaths } from './cli/run-paths.ts';
@@ -65,10 +66,12 @@ import { cancelJob, markCrashedIfStale, type JobStatus } from './jobs.ts';
 import { createReadApi, isJobId } from './read/index.ts';
 
 const USAGE = `Usage:
+  ariadne crawl <url> (signed out, safe defaults; writes a chart after crawling)
   ariadne crawl --config <file> [--viewports <spec,...> | --viewport <spec>] [--app-version <v>]
                 [--measure-config <file>] [--priorities <file>] [--priority <pattern=weight> ...]
                 [--resume-set <setId> | --resume <runDir>] [--member <viewport>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
+                [--max-load N]   (waits while the 1-minute load average is above N; 0: never waits)
                 [--mode bounded|full|flows] [--flows-first] [--chunk-states N] [--total-states N] [--total-time SEC]
                 mode: bounded (default) caps the crawl by maxStates, maxDepth and timeLimitSec; full ignores them,
                       needs --session-limit (one chunk per invocation) and runs until the frontier is empty
@@ -356,6 +359,15 @@ async function crawlCommand(rest: string[]): Promise<number> {
     return 2;
   }
   const cfg = crawlConfigFor(args);
+  if (args.startUrl !== undefined) {
+    // Keep the config for later resume/digest commands. Private because a URL can contain tokens.
+    const dir = mkdtempSync(join(ensurePrivateDir(join(ariadneHome(), 'configs')), 'crawl-'));
+    args.configPath = join(dir, 'crawl.json');
+    writePrivateAtomic(args.configPath, JSON.stringify(cfg, null, 2));
+    console.log(`config: ${args.configPath}`);
+    await ensureChromium();
+  }
+  const runDirs: string[] = [];
   const { viewports, mode, sessionLimitSec, chunkMaxNewStates, totals } = args;
   // Checked before the lock is taken: a resume directory outside the runs root is refused.
   const resumeDir = args.resume !== null ? resumeDirFor(cfg, args.resume) : undefined;
@@ -368,6 +380,7 @@ async function crawlCommand(rest: string[]): Promise<number> {
       sessionLimitSec, totals, chunkMaxNewStates,
       configPath: args.configPath, appVersion: args.appVersion, resumeDir,
       onMemberDone: (_m, { graph, runDir }) => {
+        if (graph.states.length > 0) runDirs.push(runDir);
         console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
         // robots.txt or safety refused the start URL (D11): nothing was crawled, and that is a failure.
         if (graph.states.length === 0 && /^(robots|blocked):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
@@ -392,6 +405,11 @@ async function crawlCommand(rest: string[]): Promise<number> {
   if (refused !== null) {
     console.error(refused);
     return 1;
+  }
+  if (args.startUrl !== undefined) {
+    if (runDirs.length === 0) throw new Error('No screens were captured; no chart was written');
+    const chartDir = join(dirname(args.configPath), 'chart');
+    return chartCommand([...runDirs, '--out', chartDir, '--config', args.configPath]);
   }
   return 0;
 }

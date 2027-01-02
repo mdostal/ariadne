@@ -22,7 +22,7 @@ import { crawl, resumeDirFor } from '../src/crawler.ts';
 import { readGraphJson, writeGraphJson, writeGraphSqlite } from '../src/store.ts';
 import { startFixture } from './fixtures/server.ts';
 import { hostRoot, LOCAL_ROOT } from '../src/host-root.mjs';
-import { canonicalPath, DRAGON_ROOT, hostDefaults, HOST_ROOT, HOST_SCRATCH, reEscape, underRoot } from './helpers/host-root.ts';
+import { canonicalPath, OWNER_HOST_ROOT, hostDefaults, HOST_ROOT, HOST_SCRATCH, reEscape, underRoot } from './helpers/host-root.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ENV_SH = join(REPO, 'scripts', 'env.sh');
@@ -247,7 +247,7 @@ test('check-tmp-spill fails on Chromium and Playwright entries this uid created 
 // ---------- AC3: scripts/env.sh ----------
 
 test('on dragon (root /pantheon) the defaults are the /pantheon paths used before the root existed', () => {
-  assert.equal(DRAGON_ROOT, '/pantheon');
+  assert.equal(OWNER_HOST_ROOT, '/pantheon');
   assert.deepEqual(hostDefaults('/pantheon'), {
     TMPDIR: '/pantheon/scratch/tmp',
     ARIADNE_HOME: '/pantheon/shared/ariadne/home',

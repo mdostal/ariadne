@@ -493,7 +493,7 @@ test('@demo-host: privateDemoAvailable is true only while the checkout holds dem
   const pin = readPin();
   const home = tmp('avail-home');
   assert.equal(privateDemoAvailable({ repoRoot: REPO, home }), false, 'no checkout');
-  const pkg = join(home, 'deps', 'dostal-tools-internal', pin.ref, ...pin.motion.split('/'));
+  const pkg = join(home, 'deps', 'dostal-tools', pin.ref, ...pin.motion.split('/'));
   mkdirSync(join(pkg, 'dist'), { recursive: true });
   assert.equal(privateDemoAvailable({ repoRoot: REPO, home }), false, 'dist only');
   mkdirSync(join(pkg, 'demo'));

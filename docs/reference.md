@@ -974,7 +974,8 @@ checks every `politeness.loadWaitSec` seconds (default 60) and fails after
 `politeness.maxLoadWaitSec` seconds (default 120), without starting the guarded
 work. A caller's cancellation or session limit may stop it sooner.
 
-To skip the guard, add `"politeness": { "maxLoadAvg": 0 }` to your crawl config.
+To skip the guard, pass `--max-load 0` to `crawl`, or add `"politeness": { "maxLoadAvg": 0 }` to your
+crawl config. `--max-load <n>` sets any other ceiling for one crawl.
 `npm run demo` already does this so host load cannot stall the demo. Action delays
 and the other safety rules still apply. Windows reports zero load average, so
 this guard does not detect busy Windows hosts.
@@ -1027,3 +1028,18 @@ crawl that used the previous default, explicitly set `politeness.maxLoadAvg` to
 - A pinned crawl loads one immutable preview deployment recorded by `ariadne pin record`
   (`$ARIADNE_HOME/pins/`); the config names the pin, never a URL, and refuses an app-version change.
   See [docs/pinned-crawls.md](pinned-crawls.md) (D17).
+
+## URL shortcut
+
+`ariadne crawl http://localhost:3000` needs no config file. It uses a hostname-derived target,
+signed-out role and all normal safety/budget defaults, ensures Chromium is installed, and writes
+a static chart after the crawl. It prints the generated private config and chart paths beneath
+`ARIADNE_HOME/configs/`; snapshots remain under `ARIADNE_RUNS` or `./runs`.
+Budget, viewport, mode and inline priority flags work as usual. A URL cannot be combined with
+`--config`, external measure/priorities files, or resume options. For those, use the printed
+config path with the existing config-based commands. Config-based crawls keep their current
+behaviour: browser installation and chart generation remain separate steps.
+
+On Linux, install Chromium's system libraries first (the package smoke Dockerfile demonstrates
+this). The shortcut downloads browser binaries only; it does not invoke sudo or install OS packages. When the
+browser cannot start because a library is missing, it stops before the crawl and prints the install command.

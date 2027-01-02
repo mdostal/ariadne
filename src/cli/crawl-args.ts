@@ -4,7 +4,7 @@
 // is checked exactly like a manual one, at enqueue and again when it runs.
 import { isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { ConfigError, loadConfig, splitViewportList, validate, type CrawlConfig, type ViewportSpec } from '../config.ts';
+import { buildConfig, ConfigError, loadConfig, splitViewportList, validate, type CrawlConfig, type ViewportSpec } from '../config.ts';
 import { checkModeOptions } from '../crawler.ts';
 import { CrawlModeError, parsePriorityFlag } from '../crawl/frontier.ts';
 import type { CrawlMode } from '../model.ts';
@@ -25,6 +25,7 @@ export const CRAWL_OPTIONS = {
   'max-depth': { type: 'string' },
   'time-limit': { type: 'string' },
   'per-route-cap': { type: 'string' },
+  'max-load': { type: 'string' },
   'session-limit': { type: 'string' },
   mode: { type: 'string' },
   'flows-first': { type: 'boolean' },
@@ -51,6 +52,8 @@ export class CrawlUsageError extends Error {
 export interface CrawlArgs {
   /** The --config path as given, and absolute. */
   configPath: string;
+  /** URL shortcut; configPath is empty until the CLI saves the generated config. */
+  startUrl?: string;
   measureConfigPath: string | null;
   prioritiesPath: string | null;
   priority: string[];
@@ -62,6 +65,8 @@ export interface CrawlArgs {
   resumeSet: string | null;
   member: string | null;
   appVersion: string | undefined;
+  /** --max-load: replaces politeness.maxLoadAvg (0 skips the load guard). */
+  maxLoad: number | null;
   budget: { maxStates?: number; maxDepth?: number; timeLimitSec?: number; perRouteCap?: number };
   mode: CrawlMode;
   /** --flows-first (crawl-mode-flows): valid only with --mode full. */
@@ -75,13 +80,25 @@ export interface CrawlArgs {
 
 /**
  * Parses and checks `ariadne crawl` arguments: strict (an unknown option throws node's
- * ERR_PARSE_ARGS_* TypeError), --config required, D10 mode rules (CrawlModeError), and the exclusive
+ * ERR_PARSE_ARGS_* TypeError), --config or one URL required, D10 mode rules (CrawlModeError), and the exclusive
  * option pairs (CrawlUsageError). `o.queued` also refuses NOT_QUEUED options and positionals.
  * Nothing is read from disk here.
  */
 export function parseCrawlArgv(argv: string[], o: { queued?: boolean } = {}): CrawlArgs {
-  const { values } = parseArgs({ args: argv, options: CRAWL_OPTIONS, strict: true, allowPositionals: false });
-  if (!values.config) throw new CrawlUsageError('--config is required', true);
+  const { values, positionals } = parseArgs({ args: argv, options: CRAWL_OPTIONS, strict: true, allowPositionals: !o.queued });
+  if (positionals.length > 1) throw new CrawlUsageError('crawl takes one URL');
+  const startUrl = positionals[0];
+  if (!values.config && !startUrl) throw new CrawlUsageError('--config is required', true);
+  if (startUrl !== undefined) {
+    if (['config', 'measure-config', 'priorities', 'resume', 'resume-set', 'member'].some((k) => values[k as CrawlOptionName] !== undefined)) {
+      throw new CrawlUsageError('A URL cannot be combined with --config, --measure-config, --priorities or resume options; use a config file for these');
+    }
+    let url: URL;
+    try { url = new URL(startUrl); } catch { throw new CrawlUsageError('crawl needs an absolute HTTP(S) URL'); }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      throw new CrawlUsageError('crawl needs an HTTP(S) URL without embedded credentials');
+    }
+  }
   if (o.queued) {
     const given = NOT_QUEUED.filter((k) => values[k] !== undefined);
     if (given.length > 0) throw new CrawlUsageError(`${given.map((k) => `--${k}`).join(', ')} cannot be queued (the queue names the set; the worker picks the member)`);
@@ -121,7 +138,8 @@ export function parseCrawlArgv(argv: string[], o: { queued?: boolean } = {}): Cr
   if (values['time-limit']) budget.timeLimitSec = Number(values['time-limit']);
   if (values['per-route-cap']) budget.perRouteCap = Number(values['per-route-cap']);
   return {
-    configPath: resolve(values.config),
+    configPath: values.config ? resolve(values.config) : '',
+    startUrl,
     measureConfigPath: values['measure-config'] ?? null,
     prioritiesPath: values.priorities ?? null,
     priority: values.priority ?? [],
@@ -131,6 +149,7 @@ export function parseCrawlArgv(argv: string[], o: { queued?: boolean } = {}): Cr
     resumeSet: values['resume-set'] ?? null,
     member: values.member ?? null,
     appVersion: values['app-version'],
+    maxLoad: values['max-load'] !== undefined ? Number(values['max-load'] || NaN) : null,
     budget,
     mode,
     flowsFirst,
@@ -143,13 +162,20 @@ export function parseCrawlArgv(argv: string[], o: { queued?: boolean } = {}): Cr
 
 /**
  * The crawl config the parsed arguments describe: the --config file with its measure config and
- * priorities, then each --priority rule, then the budget overrides, validated (ConfigError).
+ * priorities, then each --priority rule, then the budget and --max-load overrides, validated (ConfigError).
  */
 export function crawlConfigFor(a: CrawlArgs): CrawlConfig {
-  const cfg = loadConfig(a.configPath, { measureConfigPath: a.measureConfigPath, prioritiesPath: a.prioritiesPath });
+  const cfg = a.startUrl === undefined
+    ? loadConfig(a.configPath, { measureConfigPath: a.measureConfigPath, prioritiesPath: a.prioritiesPath })
+    : buildConfig({
+      target: new URL(a.startUrl).hostname.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-|-$/g, '') || 'app',
+      startUrl: a.startUrl,
+      role: { name: 'signed-out' },
+    });
   // --priority rules come after the file's (D10); each is a plain pattern (never `{ re }`) and a finite weight.
   cfg.priorityRules = [...cfg.priorityRules, ...a.priority.map(parsePriorityFlag)];
   Object.assign(cfg.budget, a.budget);
+  if (a.maxLoad !== null) cfg.politeness.maxLoadAvg = a.maxLoad;
   return validate(cfg);
 }
 

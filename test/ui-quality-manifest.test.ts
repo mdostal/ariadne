@@ -572,12 +572,12 @@ describe('route fill and the manifest hash', () => {
 describe('[SEC MIN-3] the parser is pinned and used safely', () => {
   test('package.json names js-yaml at an exact version that the lock file holds', () => {
     const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
-    const v = pkg.devDependencies['js-yaml'];
+    const v = pkg.dependencies['js-yaml']; // a runtime dependency: the npm package ships manifest.ts
     assert.match(v, /^\d+\.\d+\.\d+$/, 'an exact version, no range');
     assert.match(pkg.devDependencies['@types/js-yaml'], /^\d+\.\d+\.\d+$/);
     const lock = JSON.parse(readFileSync(join(REPO, 'package-lock.json'), 'utf8'));
     assert.equal(lock.packages['node_modules/js-yaml'].version, v);
-    assert.equal(lock.packages[''].devDependencies['js-yaml'], v);
+    assert.equal(lock.packages[''].dependencies['js-yaml'], v);
   });
 
   test('the loader parses with the default schema and defines no custom tag', () => {

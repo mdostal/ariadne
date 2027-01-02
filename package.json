@@ -1,11 +1,10 @@
 {
-  "name": "ariadne",
+  "name": "@mdostal/ariadne",
   "version": "0.3.1",
-  "private": true,
   "description": "Map every UI flow of an app, measure each screen, chart it, and guide users through it.",
   "license": "MIT",
   "author": "Mathew Dostal",
-  "homepage": "https://mdostal.github.io/ariadne/",
+  "homepage": "https://tools.mdostal.com/ariadne/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mdostal/ariadne.git"
@@ -57,14 +56,27 @@
     "odiff-bin": "4.5.1",
     "playwright": "1.64.1",
     "tsx": "^4.20.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "js-yaml": "4.3.2"
   },
   "devDependencies": {
     "@types/js-yaml": "4.0.9",
     "@types/node": "^22.10.0",
     "graphology": "0.26.0",
     "graphology-metrics": "2.4.2",
-    "graphology-types": "0.24.8",
-    "js-yaml": "4.3.2"
+    "graphology-types": "0.24.8"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "licenses/",
+    "THIRD_PARTY_NOTICES.md",
+    "scripts/ui-quality/manifest.ts",
+    "scenarios/ui-quality/views/",
+    "scenarios/ui-quality/sizes.yaml",
+    "scenarios/ui-quality/triage.yaml"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

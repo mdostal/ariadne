@@ -1,11 +1,11 @@
 // The host root: the one folder every write of the dev and test tooling stays under (the host rule).
 //
 //   ARIADNE_HOST_ROOT, when set (an absolute path; scripts/env.sh exports the one it resolved),
-//   else /pantheon when that folder exists (the owner's host, "dragon"),
+//   else /pantheon when that folder exists (the owner's host),
 //   else <repo>/.scratch/host (gitignored), so a fresh checkout on any machine works as is.
 //
 // Every default that scripts/env.sh and the check scripts use derives from it: TMPDIR is
-// <root>/scratch/tmp, ARIADNE_HOME <root>/shared/ariadne/home and so on, so on dragon they are the
+// <root>/scratch/tmp, ARIADNE_HOME <root>/shared/ariadne/home and so on, so there they are the
 // same /pantheon paths as before the root existed. scripts/env.sh resolves the root the same way in
 // shell; test/host-rule.test.ts checks that both agree.
 //
@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The owner's host root, used when it exists and ARIADNE_HOST_ROOT is not set. */
-export const DRAGON_ROOT = '/pantheon';
+export const OWNER_HOST_ROOT = '/pantheon';
 
 /** The repository this file belongs to. */
 export const REPO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,7 +57,7 @@ export function hostRoot(env = process.env) {
     if (root === sep) throw new Error('ARIADNE_HOST_ROOT=/ is not allowed: every path would be under it');
     return root;
   }
-  if (isDir(DRAGON_ROOT)) return DRAGON_ROOT;
+  if (isDir(OWNER_HOST_ROOT)) return OWNER_HOST_ROOT;
   return canonicalPath(LOCAL_ROOT);
 }
 
@@ -72,7 +72,7 @@ export function realUnderHostRoot(p, root = hostRoot()) {
 }
 
 /**
- * The defaults scripts/env.sh exports, derived from the root. On dragon (root /pantheon) these are
+ * The defaults scripts/env.sh exports, derived from the root. With the root /pantheon these are
  * byte-identical to the values env.sh hard-coded before the root existed.
  */
 export function hostDefaults(root = hostRoot()) {

@@ -173,7 +173,7 @@ test('Broken tool output is refused, not coerced', () => {
 
 test('A path in the tool\'s note is cut to its last part, as in a failure reason', () => {
   const run = join(tmpdir(), 'runs', 'acme-corp-20261230T000000Z');
-  const checkout = join(tmpdir(), 'deps', 'dostal-tools-internal');
+  const checkout = join(tmpdir(), 'deps', 'dostal-tools');
   const notes = [`read ${join(run, 'graph.json')} and ${join(checkout, 'scripts', 'ui', 'cta_words.json')}`, `wrote nothing to ${join(homedir(), 'acme-corp', 'x.json')}`];
   const p = ctaPart({ ...RESULT_CTA, notes }, demo(), null, [run, checkout]);
   assert.equal(p.note, 'read graph.json and cta_words.json wrote nothing to x.json');
@@ -411,14 +411,14 @@ test('A failure reason is short and private', async () => {
 
 /** What Node prints for an uncaught error in an ES module: location, echoed source line, caret, error, stack. */
 const NODE_CRASH = [
-  'file:///home/someone/.ariadne/deps/dostal-tools-internal/abc/scripts/ui/cta_check.mjs:12',
+  'file:///home/someone/.ariadne/deps/dostal-tools/abc/scripts/ui/cta_check.mjs:12',
   '  const privateSourceLine = graph.states.missing.length;',
   '                                                ^',
   '',
   "TypeError: Cannot read properties of undefined (reading 'length')",
-  '    at checkGraph (file:///home/someone/.ariadne/deps/dostal-tools-internal/abc/scripts/ui/cta_check.mjs:12:49)',
-  '    at main (file:///home/someone/.ariadne/deps/dostal-tools-internal/abc/scripts/ui/cta_check.mjs:40:3)',
-  '    at file:///home/someone/.ariadne/deps/dostal-tools-internal/abc/scripts/ui/cta_check.mjs:44:1',
+  '    at checkGraph (file:///home/someone/.ariadne/deps/dostal-tools/abc/scripts/ui/cta_check.mjs:12:49)',
+  '    at main (file:///home/someone/.ariadne/deps/dostal-tools/abc/scripts/ui/cta_check.mjs:40:3)',
+  '    at file:///home/someone/.ariadne/deps/dostal-tools/abc/scripts/ui/cta_check.mjs:44:1',
   '',
   'Node.js v22.12.0',
 ].join('\n');

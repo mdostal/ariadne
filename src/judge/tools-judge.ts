@@ -373,7 +373,7 @@ function ctaMarkdown(k: CtaPart | undefined, measures: MeasuresLike | null, top:
 export function judgeMarkdown(j: ToolsJudgeFile, top = 15, measures: MeasuresLike | null = null, address: string | null = null): string {
   const lines: string[] = [];
   const dt = j.dostal_tools;
-  const ref = dt ? `dostal-tools-internal \`${dt.ref.slice(0, 7)}\`${dt.pinned ? '' : ` (checkout at \`${(dt.head ?? 'unknown').slice(0, 7)}\`, not the pin)`}` : 'dostal-tools not available';
+  const ref = dt ? `dostal-tools \`${dt.ref.slice(0, 7)}\`${dt.pinned ? '' : ` (checkout at \`${(dt.head ?? 'unknown').slice(0, 7)}\`, not the pin)`}` : 'dostal-tools not available';
   const c = j.compliance;
   lines.push(`### Compliance: legal and accessibility (${ref}, prelaunch-compliance-check; not legal advice)`);
   lines.push('');

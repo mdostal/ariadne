@@ -37,7 +37,7 @@ export const CAPTURE_STEP_TIMEOUT_MS = 60_000;
  * full-page shot timed out. Round 2 (N1, N3): that shot is taken in the fresh page the crawler opens
  * after the timeout (the state's URL loaded again), never in the renderer that just timed out: a
  * renderer still grinding on the full-page shot (flayr: 232 s) timed that second shot out too. A full-page shot makes Chromium lay out the whole document at once
- * (captureBeyondViewport); measured on dragon on 2026-12-03, pages of 27,000 to 60,000 px of text shot
+ * (captureBeyondViewport); measured on 2026-12-03, pages of 27,000 to 60,000 px of text shot
  * full page in 1.4 to 4 s inside the crawler's own context, while in a plain Playwright page at 768 or
  * 1440 px wrapped text over about 45,000 px did not finish within 30 to 60 s, whether it was one text
  * node, highlighted spans or <br> lines (and flayr's 109,250 px /docs/ai-assistants.md, a text/plain
