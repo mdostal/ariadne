@@ -341,6 +341,220 @@
     map[key] = (map[key] || 0) + 1;
   }
 
+  // ---------- Generated-page tells (PANT-4994) ----------
+  // Computed style plus same-origin stylesheet text. Page text is read to decide (all caps, short,
+  // data-like) but never returned: only counts, page boxes, and --ease-* custom property names.
+
+  var TELL_BOX_CAP = 20;
+  var TELL_RULE_CAP = 20000;
+  var EASE_NAME = /^--ease[A-Za-z0-9_-]{0,40}$/;
+  var MONO_FAMILY = /(^|[\s-])(mono|monospace|courier|consolas|menlo|monaco|code)([\s-]|$)/;
+  var CODE_LIKE = 'code, pre, kbd, samp, tt, var, textarea, input, select';
+
+  function newTell() { return { count: 0, boxes: [] }; }
+  function addTell(t, el) {
+    t.count++;
+    if (t.boxes.length < TELL_BOX_CAP) t.boxes.push(pageBox(el.getBoundingClientRect()));
+  }
+  function visibleColor(c) {
+    return !!c && c !== 'transparent' && !/^rgba\([^)]*,\s*0(\.0+)?\)$/.test(c);
+  }
+  function px(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
+  // Splits a computed list on top-level commas (cubic-bezier(...) and rgb(...) hold commas).
+  function splitTop(v) {
+    var out = [];
+    var depth = 0;
+    var cur = '';
+    for (var i = 0; i < v.length; i++) {
+      var c = v.charAt(i);
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      if (c === ',' && depth === 0) { out.push(cur.trim()); cur = ''; } else cur += c;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  function seconds(v) {
+    var n = parseFloat(v);
+    if (!isFinite(n)) return 0;
+    return /ms$/.test(v) ? n / 1000 : n;
+  }
+  function sideWidth(cs, side) {
+    var style = cs['border' + side + 'Style'];
+    if (style === 'none' || style === 'hidden') return 0;
+    if (!visibleColor(cs['border' + side + 'Color'])) return 0;
+    return px(cs['border' + side + 'Width']);
+  }
+  function maxRadius(cs) {
+    return Math.max(px(cs.borderTopLeftRadius), px(cs.borderTopRightRadius),
+      px(cs.borderBottomRightRadius), px(cs.borderBottomLeftRadius));
+  }
+  // A coloured bar down one side: one vertical border >= 2px, every other side <= 1px,
+  // or a hard inset shadow offset to the left or right.
+  function isSideTab(cs, r) {
+    if (r.height < 24 || maxRadius(cs) <= 0) return false;
+    var l = sideWidth(cs, 'Left');
+    var rt = sideWidth(cs, 'Right');
+    var t = sideWidth(cs, 'Top');
+    var b = sideWidth(cs, 'Bottom');
+    if (t <= 1 && b <= 1 && ((l >= 2 && rt <= 1) || (rt >= 2 && l <= 1))) return true;
+    if (cs.boxShadow && cs.boxShadow !== 'none' && cs.boxShadow.indexOf('inset') !== -1) {
+      var shadows = splitTop(cs.boxShadow);
+      for (var i = 0; i < shadows.length; i++) {
+        if (shadows[i].indexOf('inset') === -1 || /rgba\([^)]*,\s*0\)/.test(shadows[i])) continue;
+        var nums = shadows[i].replace(/(rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/g, '').match(/-?[\d.]+px/g) || [];
+        if (nums.length >= 2 && Math.abs(px(nums[0])) >= 2 && px(nums[1]) === 0 && px(nums[2] || '0') === 0) return true;
+      }
+    }
+    return false;
+  }
+  function isCard(el, cs, r) {
+    if (r.width < 120 || r.height < 64 || maxRadius(cs) < 4) return false;
+    if (el.matches(INTERACTIVE)) return false;
+    var shadow = cs.boxShadow && cs.boxShadow !== 'none';
+    var border = sideWidth(cs, 'Top') >= 1 && sideWidth(cs, 'Right') >= 1 &&
+      sideWidth(cs, 'Bottom') >= 1 && sideWidth(cs, 'Left') >= 1;
+    return shadow || border;
+  }
+  function transitions(cs) {
+    var props = splitTop(cs.transitionProperty || '');
+    var durs = splitTop(cs.transitionDuration || '');
+    var fns = splitTop(cs.transitionTimingFunction || '');
+    var out = [];
+    for (var i = 0; i < props.length; i++) {
+      var d = durs.length ? seconds(durs[i % durs.length]) : 0;
+      if (d > 0) out.push({ prop: props[i], fn: fns.length ? fns[i % fns.length] : 'ease' });
+    }
+    return out;
+  }
+  function isEaseIn(fn) {
+    return fn === 'ease-in' || /^cubic-bezier\(\s*0?\.42\s*,\s*0\s*,\s*1\s*,\s*1\s*\)$/.test(fn);
+  }
+  function dataLike(text) {
+    var digits = (text.match(/\d/g) || []).length;
+    return digits / text.length >= 0.3 || /^[0-9a-f]{6,}$/i.test(text);
+  }
+
+  // --ease-* custom properties used in var() with no fallback that nothing defines.
+  function scanEaseVars() {
+    var defined = {};
+    var used = {};
+    var unread = 0;
+    var seen = 0;
+    var DEF = /(?:^|[;{\s])(--ease[\w-]*)\s*:/g;
+    var USE = /var\(\s*(--ease[\w-]*)\s*([,)])/g;
+    function scanText(text) {
+      var m;
+      DEF.lastIndex = 0;
+      while ((m = DEF.exec(text)) !== null) defined[m[1]] = 1;
+      USE.lastIndex = 0;
+      while ((m = USE.exec(text)) !== null) if (m[2] === ')') used[m[1]] = 1;
+    }
+    function walk(rules) {
+      for (var i = 0; i < rules.length && seen < TELL_RULE_CAP; i++) {
+        var rule = rules[i];
+        seen++;
+        if (typeof rule.name === 'string' && rule.name.indexOf('--ease') === 0 && rule.syntax !== undefined) defined[rule.name] = 1;
+        if (rule.style && rule.style.cssText) scanText(rule.style.cssText);
+        if (rule.styleSheet) sheet(rule.styleSheet);
+        var inner = null;
+        try { inner = rule.cssRules; } catch (e) { inner = null; }
+        if (inner && inner.length) walk(inner);
+      }
+    }
+    function sheet(sh) {
+      var rules = null;
+      try { rules = sh.cssRules; } catch (e) { rules = null; }
+      if (rules === null) { unread++; return; }
+      walk(rules);
+    }
+    var sheets = Array.prototype.slice.call(document.styleSheets);
+    if (document.adoptedStyleSheets) sheets = sheets.concat(Array.prototype.slice.call(document.adoptedStyleSheets));
+    for (var i = 0; i < sheets.length; i++) sheet(sheets[i]);
+    var inline = document.querySelectorAll('[style]');
+    for (var k = 0; k < inline.length && k < TELL_RULE_CAP; k++) scanText(';' + (inline[k].getAttribute('style') || ''));
+    var rootCs = getComputedStyle(document.documentElement);
+    var names = Object.keys(used).filter(function (n) {
+      return !defined[n] && EASE_NAME.test(n) && !rootCs.getPropertyValue(n).trim();
+    }).sort().slice(0, TELL_BOX_CAP);
+    return { undefinedNames: names, sheetsUnread: unread };
+  }
+
+  function collectTells(h, allEls) {
+    var t = {
+      eyebrow: newTell(), gradientText: newTell(), sideTab: newTell(), transitionAll: newTell(),
+      easeIn: newTell(), monoLabel: newTell(), nestedCard: newTell(), easeVars: null
+    };
+    var headings = [];
+    var eyebrows = [];
+    var cards = new Map();
+    for (var i = 0; i < allEls.length; i++) {
+      var el = allEls[i];
+      if (STYLE_SKIP_TAGS[el.tagName] || !h.rendered(el)) continue;
+      var cs = h.csOf(el);
+      var r = el.getBoundingClientRect();
+      var isHeading = /^H[1-6]$/.test(el.tagName) || el.getAttribute('role') === 'heading';
+      if (isHeading) headings.push(el);
+      var tr = transitions(cs);
+      var all = false;
+      var easeIn = false;
+      for (var ti = 0; ti < tr.length; ti++) {
+        if (tr[ti].prop === 'all') all = true;
+        if (isEaseIn(tr[ti].fn)) easeIn = true;
+      }
+      if (all) addTell(t.transitionAll, el);
+      if (easeIn) addTell(t.easeIn, el);
+      if (isSideTab(cs, r)) addTell(t.sideTab, el);
+      if (isCard(el, cs, r)) cards.set(el, true);
+      var clip = cs.backgroundClip === 'text' || cs.webkitBackgroundClip === 'text' ||
+        cs.getPropertyValue('-webkit-background-clip') === 'text';
+      if (clip && /gradient\(/.test(cs.backgroundImage || '') && hasWord(el.textContent || '')) {
+        addTell(t.gradientText, el);
+      }
+      if (!hasDirectText(el) || el.closest(INTERACTIVE)) continue;
+      var text = norm(el.textContent);
+      if (text.length < 1 || !/\p{L}/u.test(text)) continue;
+      var size = px(cs.fontSize);
+      if (!isHeading && text.length >= 2 && text.length <= 40 && size > 0) {
+        var caps = cs.textTransform === 'uppercase' || (text === text.toUpperCase() && text !== text.toLowerCase());
+        var spacing = cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing);
+        if (caps && spacing / size >= 0.05) eyebrows.push({ el: el, r: r, size: size });
+      }
+      if (text.length <= 30 && size <= 14 && !el.closest(CODE_LIKE) && !dataLike(text)) {
+        var first = (cs.fontFamily || '').split(',')[0].replace(/["']/g, '').trim().toLowerCase();
+        if (MONO_FAMILY.test(first)) addTell(t.monoLabel, el);
+      }
+    }
+    // Eyebrow: the first heading after it in document order starts just below it, overlaps it
+    // horizontally, and is set larger.
+    for (var e = 0; e < eyebrows.length; e++) {
+      var eb = eyebrows[e];
+      var next = null;
+      for (var hi = 0; hi < headings.length; hi++) {
+        var hd = headings[hi];
+        if (hd.contains(eb.el) || eb.el.contains(hd)) continue;
+        if (eb.el.compareDocumentPosition(hd) & Node.DOCUMENT_POSITION_FOLLOWING) { next = hd; break; }
+      }
+      if (next === null) continue;
+      var nr = next.getBoundingClientRect();
+      var gap = nr.top - eb.r.bottom;
+      var overlap = Math.min(nr.right, eb.r.right) - Math.max(nr.left, eb.r.left);
+      if (gap >= -2 && gap <= 32 && overlap > 0 && px(h.csOf(next).fontSize) > eb.size) addTell(t.eyebrow, eb.el);
+    }
+    // Nested card: a card whose ancestor is also a card, and visibly smaller than it.
+    cards.forEach(function (_, card) {
+      var cr = card.getBoundingClientRect();
+      for (var p = card.parentElement; p && p !== document.body; p = p.parentElement) {
+        if (!cards.has(p)) continue;
+        var pr = p.getBoundingClientRect();
+        if (cr.width * cr.height < 0.9 * pr.width * pr.height) addTell(t.nestedCard, card);
+        break;
+      }
+    });
+    t.easeVars = scanEaseVars();
+    return t;
+  }
+
   /**
    * Collects Contract Q2 per-state facts + StyleSample for the current page at its current scroll.
    * `controlEntries`: array of `{ el, key }` produced by collect.js.
@@ -471,7 +685,8 @@
         controls: controls,
         clipped: clipped,
         firstH1: firstH1,
-        ms: { facts: 0, axe: null }
+        ms: { facts: 0, axe: null },
+        tells: collectTells(h, allEls)
       } : null,
       styles: styles
     };
