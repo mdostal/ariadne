@@ -730,6 +730,16 @@ test('public check: vault entry names are rules, read from Portunus by name only
   assert.match(clean.out, /\(\d+ vault entry names from /);
 });
 
+test('public check: a very short vault entry name is left out, so plain prose still passes', () => {
+  const registry = JSON.stringify([{ name: 'Qz', sm_name: 'QZ' }, { name: 'qz-service-key' }]);
+  const names = readVaultNames(() => registry, []).names;
+  assert.deepEqual(names, ['qz-service-key']);
+  const rules = buildRules(inputs({ vaultNames: names }));
+  assert.deepEqual(matchRules('a topqzword in a sentence', rules), []);
+  assert.deepEqual(matchRules('uses qz-service-key', rules), ['vault entry name']);
+  assert.throws(() => readVaultNames(() => JSON.stringify([{ name: 'Qz' }]), []), CheckError);
+});
+
 test('public check: --ref applies the rules to a destination ref name', () => {
   assert.equal(check(['--ref', 'refs/heads/integration/judge']).code, 0);
   for (const [ref, rule] of [
