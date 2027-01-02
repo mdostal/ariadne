@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Prepare a scoped npm CLI tarball with an explicit runtime file allowlist (publication still blocked).
+- Accept `crawl <url>` without a config, ensure Chromium is available, and write a static chart.
+
+
 Ariadne follows [semantic versioning](https://semver.org/). Before 1.0, a minor version can change
 the CLI or the snapshot format; the change is listed here.
 

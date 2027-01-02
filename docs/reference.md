@@ -1011,3 +1011,17 @@ than `maxHeightPx` are clipped; the cap cannot be turned off.
 - A pinned crawl loads one immutable preview deployment recorded by `ariadne pin record`
   (`$ARIADNE_HOME/pins/`); the config names the pin, never a URL, and refuses an app-version change.
   See [docs/pinned-crawls.md](pinned-crawls.md) (D17).
+
+## URL shortcut
+
+`ariadne crawl http://localhost:3000` needs no config file. It uses a hostname-derived target,
+signed-out role and all normal safety/budget defaults, ensures Chromium is installed, and writes
+a static chart after the crawl. It prints the generated private config and chart paths beneath
+`ARIADNE_HOME/configs/`; snapshots remain under `ARIADNE_RUNS` or `./runs`.
+Budget, viewport, mode and inline priority flags work as usual. A URL cannot be combined with
+`--config`, external measure/priorities files, or resume options. For those, use the printed
+config path with the existing config-based commands. Config-based crawls keep their current
+behaviour: browser installation and chart generation remain separate steps.
+
+On Linux, install Chromium's system libraries first (the package smoke Dockerfile demonstrates
+this). The shortcut downloads browser binaries only; it does not invoke sudo or install OS packages.

@@ -89,6 +89,20 @@ disk. It takes a few minutes, and waits while your machine is busy.
 
 ### Crawl your own app
 
+The npm package is being prepared; it has **not been published** and its scope awaits owner approval.
+For now, from this checkout, crawl a URL without writing a config:
+
+```sh
+node bin/ariadne.js crawl http://localhost:3000
+```
+
+This installs Playwright Chromium when missing, crawls signed out with the existing safe defaults,
+and prints the path to a static chart. Node 24+ and Chromium's system libraries are required.
+Use `--max-states`, `--time-limit` and `--viewports` to adjust the crawl. The generated config and
+chart stay under `ARIADNE_HOME/configs/` (default `~/.ariadne/configs/`); snapshots stay in `runs/`.
+See [npm preparation and container smoke test](docs/npm.md) for testing the unpublished tarball.
+
+
 A config needs three keys. Everything else has a safe default.
 
 ```json
