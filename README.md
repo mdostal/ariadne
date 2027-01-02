@@ -74,7 +74,33 @@ projects, including numbers that got worse.
 
 ## Quick start
 
-You need Node 24 or later and git. CI runs on Linux; macOS should work but is not tested there. Chromium comes from Playwright.
+You need Node 24 or later. Chart an app that is already running:
+
+```sh
+npx @mdostal/ariadne crawl http://localhost:3000
+```
+
+The first run downloads Chromium through Playwright (a few hundred MB). The crawl is signed out,
+uses the safe defaults and prints the path of the chart, a static page you can open from disk.
+Use `--max-states`, `--time-limit` and `--viewports` to adjust it. It waits while your machine is
+busy and stops after two minutes of that; `--max-load 0` skips the wait. The generated config and the
+chart stay under `~/.ariadne/configs/`; the snapshots go in `runs/` in the current folder.
+
+Linux also needs Chromium's system libraries. Most desktops have them. On a server or in a container
+(Debian or Ubuntu), install them once as root:
+
+```sh
+npx playwright@1.64.1 install-deps chromium
+```
+
+CI runs on Linux; macOS should work but is not tested there.
+
+To install the `ariadne` command: `npm install -g @mdostal/ariadne`. `npx ariadne` without the
+scope is a different package. In a checkout of this repository, `npx ariadne` runs the local code.
+
+### Try the demo
+
+The demo and the review UI need a checkout:
 
 ```sh
 git clone https://github.com/mdostal/ariadne.git && cd ariadne
@@ -84,24 +110,12 @@ npm run demo        # crawls a bundled sample app at desktop and phone size, sco
 ```
 
 `npm run demo` starts the fixture app that the test suite uses, on 127.0.0.1 only, so nothing
-leaves your machine. It prints the path of the chart, which is a static page you can open from
-disk. It takes a few minutes, and waits while your machine is busy.
+leaves your machine. It prints the path of the chart. It takes a few minutes, and waits while your
+machine is busy.
 
-### Crawl your own app
+### Crawl with a config
 
-The npm package is being prepared; it has **not been published** and its scope awaits owner approval.
-For now, from this checkout, crawl a URL without writing a config:
-
-```sh
-node bin/ariadne.js crawl http://localhost:3000
-```
-
-This installs Playwright Chromium when missing, crawls signed out with the existing safe defaults,
-and prints the path to a static chart. Node 24+ and Chromium's system libraries are required.
-Use `--max-states`, `--time-limit` and `--viewports` to adjust the crawl. The generated config and
-chart stay under `ARIADNE_HOME/configs/` (default `~/.ariadne/configs/`); snapshots stay in `runs/`.
-See [npm preparation and container smoke test](docs/npm.md) for testing the unpublished tarball.
-
+These commands use the installed `ariadne` command. In a checkout, run `npx ariadne` instead.
 
 A config needs three keys. Everything else has a safe default.
 
@@ -114,15 +128,15 @@ A config needs three keys. Everything else has a safe default.
 ```
 
 ```sh
-npx ariadne crawl --config my-app.json --viewports desktop,tablet,mobile   # prints the set id and one snapshot folder per size
-npx ariadne digest --config my-app.json runs/<desktop-snapshot> --md digest.md   # the 0-100 score per screen, and why
-npx ariadne measure <set-id>                                                 # counts per screen and flow times, for the review UI
-npx ariadne chart runs/<desktop-snapshot> runs/<mobile-snapshot> --out chart/ --config my-app.json
-npx ariadne guide route --config my-app.json runs/<snapshot> --goal "see pricing"
-npx ariadne diff --config my-app.json --previous <new-set-id>               # later, after a second crawl: what changed
+ariadne crawl --config my-app.json --viewports desktop,tablet,mobile   # prints the set id and one snapshot folder per size
+ariadne digest --config my-app.json runs/<desktop-snapshot> --md digest.md   # the 0-100 score per screen, and why
+ariadne measure <set-id>                                                 # counts per screen and flow times, for the review UI
+ariadne chart runs/<desktop-snapshot> runs/<mobile-snapshot> --out chart/ --config my-app.json
+ariadne guide route --config my-app.json runs/<snapshot> --goal "see pricing"
+ariadne diff --config my-app.json --previous <new-set-id>               # later, after a second crawl: what changed
 ```
 
-To use the review UI:
+To use the review UI, from a checkout:
 
 ```sh
 npm --prefix ui ci && npm --prefix ui run build
@@ -205,6 +219,8 @@ is off unless you set it up. See [CHANGELOG.md](CHANGELOG.md) for what is new.
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the
 tests on any machine and what a change needs. To report a security problem, see
 [SECURITY.md](SECURITY.md).
+
+Built by [Mathew Dostal](https://tools.mdostal.com).
 
 ## Licence
 

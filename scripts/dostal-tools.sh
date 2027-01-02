@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fetch the pinned dostal-tools-internal checkout that `ariadne judge` uses (configs/dostal-tools.json).
+# Fetch the pinned dostal-tools checkout that `ariadne judge` uses (configs/dostal-tools.json).
 #
-#   scripts/env.sh scripts/dostal-tools.sh          clone or update <ARIADNE_HOME>/deps/dostal-tools-internal/<ref>
+#   scripts/env.sh scripts/dostal-tools.sh          clone or update <ARIADNE_HOME>/deps/dostal-tools/<ref>
 #   scripts/dostal-tools.sh --print                 print the directory `ariadne judge` will look in
 #
 # The repo is private: this needs git access to it (gh auth or a credential helper). Nothing from it is
@@ -15,7 +15,7 @@ repo="$(read_key repo)"
 ref="$(read_key ref)"
 [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "configs/dostal-tools.json: ref must be a full commit SHA" >&2; exit 2; }
 home="${ARIADNE_HOME:-$HOME/.ariadne}"
-dir="$home/deps/dostal-tools-internal/$ref"
+dir="$home/deps/dostal-tools/$ref"
 if [[ "${1:-}" == "--print" ]]; then echo "$dir"; exit 0; fi
 if [[ ! -d "$dir/.git" ]]; then
   mkdir -p "$(dirname "$dir")"
@@ -24,4 +24,4 @@ fi
 git -C "$dir" fetch --quiet origin "$ref" 2>/dev/null || git -C "$dir" fetch --quiet origin
 git -C "$dir" -c advice.detachedHead=false checkout --quiet --detach "$ref"
 test "$(git -C "$dir" rev-parse HEAD)" = "$ref"
-echo "dostal-tools-internal at $ref in $dir"
+echo "dostal-tools at $ref in $dir"

@@ -148,7 +148,7 @@ function diskCheckout(entries: { id: string; catalogueKind?: string; name?: stri
 }
 
 /** No checkout: what findCheckout reports with no deps folder (the real function, no git). */
-const NO_CHECKOUT: OfferDeps = { loadCatalogue: () => CATALOGUE, findCheckout: () => ({ missing: `no dostal-tools-internal checkout at ${join(ariadneHome(), 'deps', 'dostal-tools-internal', readPin().ref)} (run scripts/dostal-tools.sh, which needs access to the private repo, or set ARIADNE_DOSTAL_TOOLS_DIR)` }) };
+const NO_CHECKOUT: OfferDeps = { loadCatalogue: () => CATALOGUE, findCheckout: () => ({ missing: `no dostal-tools checkout at ${join(ariadneHome(), 'deps', 'dostal-tools', readPin().ref)} (run scripts/dostal-tools.sh, which needs access to the private repo, or set ARIADNE_DOSTAL_TOOLS_DIR)` }) };
 const WITH_CHECKOUT = (mod: MotionModule = fakeModule({ [PRIVATE_ID]: 'solid-buttons' }, { [PRIVATE_ID]: PRIVATE_NAME })): OfferDeps => ({
   loadCatalogue: () => CATALOGUE, findCheckout: () => checkoutAt('/nonexistent/checkout'), loadMotion: async () => mod,
 });

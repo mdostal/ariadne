@@ -1,5 +1,5 @@
 // Types for src/host-root.mjs (plain JavaScript so the .mjs check scripts can import it).
-export declare const DRAGON_ROOT: '/pantheon';
+export declare const OWNER_HOST_ROOT: '/pantheon';
 export declare const REPO_DIR: string;
 export declare const LOCAL_ROOT: string;
 export declare function canonicalPath(p: string): string;

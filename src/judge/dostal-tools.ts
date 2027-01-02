@@ -1,6 +1,6 @@
-// The dostal-tools dependency of `ariadne judge` (docs/judge.md): a pinned checkout of mdostal/dostal-tools-internal.
+// The dostal-tools dependency of `ariadne judge` (docs/judge.md): a pinned checkout.
 // Ariadne holds no copy of its code. configs/dostal-tools.json names the repo and the commit; the checkout lives in
-// <ARIADNE_HOME>/deps/dostal-tools-internal/<ref> (scripts/dostal-tools.sh fetches it), or wherever
+// <ARIADNE_HOME>/deps/dostal-tools/<ref> (scripts/dostal-tools.sh fetches it), or wherever
 // ARIADNE_DOSTAL_TOOLS_DIR points. The repo is private, so a checkout may be missing: callers then report the
 // part as skipped with the reason, never as a finding.
 import { spawnSync } from 'node:child_process';
@@ -59,9 +59,9 @@ export interface Checkout {
 
 /** The checkout to use, or a reason it cannot be used. Never fetches anything. */
 export function findCheckout(pin: DostalToolsPin = readPin()): Checkout | { missing: string } {
-  const dir = process.env.ARIADNE_DOSTAL_TOOLS_DIR ? resolve(process.env.ARIADNE_DOSTAL_TOOLS_DIR) : homePath('deps', 'dostal-tools-internal', pin.ref);
+  const dir = process.env.ARIADNE_DOSTAL_TOOLS_DIR ? resolve(process.env.ARIADNE_DOSTAL_TOOLS_DIR) : homePath('deps', 'dostal-tools', pin.ref);
   if (!existsSync(join(dir, pin.motion, 'package.json')) && !existsSync(join(dir, pin.compliance)) && !existsSync(join(dir, pin.cta))) {
-    return { missing: `no dostal-tools-internal checkout at ${dir} (run scripts/dostal-tools.sh, which needs access to the private repo, or set ARIADNE_DOSTAL_TOOLS_DIR)` };
+    return { missing: `no dostal-tools checkout at ${dir} (run scripts/dostal-tools.sh, which needs access to the private repo, or set ARIADNE_DOSTAL_TOOLS_DIR)` };
   }
   const r = spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
   const head = r.status === 0 ? r.stdout.trim() : null;

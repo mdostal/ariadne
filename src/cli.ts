@@ -71,6 +71,7 @@ const USAGE = `Usage:
                 [--measure-config <file>] [--priorities <file>] [--priority <pattern=weight> ...]
                 [--resume-set <setId> | --resume <runDir>] [--member <viewport>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
+                [--max-load N]   (waits while the 1-minute load average is above N; 0: never waits)
                 [--mode bounded|full|flows] [--flows-first] [--chunk-states N] [--total-states N] [--total-time SEC]
                 mode: bounded (default) caps the crawl by maxStates, maxDepth and timeLimitSec; full ignores them,
                       needs --session-limit (one chunk per invocation) and runs until the frontier is empty

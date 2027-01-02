@@ -1,11 +1,10 @@
 {
   "name": "@mdostal/ariadne",
   "version": "0.3.1",
-  "private": true,
   "description": "Map every UI flow of an app, measure each screen, chart it, and guide users through it.",
   "license": "MIT",
   "author": "Mathew Dostal",
-  "homepage": "https://mdostal.github.io/ariadne/",
+  "homepage": "https://tools.mdostal.com/ariadne/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mdostal/ariadne.git"
@@ -72,8 +71,6 @@
     "src/",
     "licenses/",
     "THIRD_PARTY_NOTICES.md",
-    "docs/reference.md",
-    "docs/npm.md",
     "scripts/ui-quality/manifest.ts",
     "scenarios/ui-quality/views/",
     "scenarios/ui-quality/sizes.yaml",

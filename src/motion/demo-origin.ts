@@ -133,7 +133,7 @@ export function privatePackageDir(repoRoot: string, home: string): string | null
   }
   if (typeof ref !== 'string' || !SHA_RE.test(ref) || typeof motion !== 'string' || !REPO_PATH_RE.test(motion) || motion.split('/').some((p) => p.startsWith('.'))) return null;
   const override = process.env.ARIADNE_DOSTAL_TOOLS_DIR;
-  const dir = override ? path.resolve(override) : path.join(home, 'deps', 'dostal-tools-internal', ref);
+  const dir = override ? path.resolve(override) : path.join(home, 'deps', 'dostal-tools', ref);
   const pkg = path.join(dir, ...motion.split('/'));
   return isDirectory(fs, path.join(pkg, 'demo')) || isDirectory(fs, path.join(pkg, 'dist')) ? pkg : null;
 }

@@ -39,7 +39,7 @@ export const TRIAGE_SCHEMA = 1;
 export const TRIAGE_KIND = 'ariadne-triage';
 export const TRIAGE_FILE = 'triage.json';
 export const TRIAGE_CONFIG_REL = 'scenarios/ui-quality/triage.yaml';
-/** The default triage --out root: <host root>/scratch (src/host-root.mjs), /pantheon/scratch on dragon. */
+/** The default triage --out root: <host root>/scratch (src/host-root.mjs), /pantheon/scratch on the owner's host. */
 export const TRIAGE_OUT_ROOT = join(hostRoot(), 'scratch');
 export const DEFAULT_MIN_LAST_FRACTION = 0.25;
 

@@ -1,6 +1,6 @@
 // Where Ariadne keeps its files, and the only helpers that may create them.
 //
-// Roots come from the environment (scripts/env.sh sets them under /pantheon on dragon), never from
+// Roots come from the environment (scripts/env.sh sets them under /pantheon on the owner's host), never from
 // request input. Every name that becomes part of a path is a slug (SLUG_RE), every path built from
 // one goes through confine(), and everything Ariadne creates under ARIADNE_HOME or the runs root is
 // private: directories 0700 (ensurePrivateDir), files 0600 (writePrivateAtomic).

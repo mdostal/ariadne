@@ -1,12 +1,11 @@
 # npm package preparation
 
-Nothing has been published or registered. `package.json` is the source of truth for the proposed
-scoped name; `package-lock.json` mirrors it mechanically. Keep `private: true` until the owner
-approves the final scope and this particular npm publication. Approval is not implied by merging.
+Ariadne is packaged as `@mdostal/ariadne`. `package.json` is the source of truth for the name;
+`package-lock.json` mirrors it. Only the owner publishes, and merging is not approval to publish.
 
 The package ships the existing `tsx` launcher and TypeScript sources, browser collector/viewer
 assets, runtime manifest helper and its YAML data, plus licences. It excludes crawl data, test
-fixtures, credentials, the separate Next.js review UI, and the website. The optional UI and
+fixtures, credentials, the docs, the separate Next.js review UI, and the website. The optional UI and
 external judge/catalogue workflows require a source checkout and their documented setup.
 
 The source-based CLI has no compilation step or configured lint script. `npm run typecheck`
@@ -31,5 +30,4 @@ The CLI installs its pinned Playwright browser and writes a chart. The check fai
 printed chart exists. No config is provided, no Ariadne package is fetched from npm, and no publish
 command is run. Linux users need the same OS libraries; the CLI never installs privileged packages.
 
-After approval, change only the manifest name (if needed), regenerate the lockfile, remove the
-private guard, repeat these checks, and have the owner perform the separately approved publication.
+The owner publishes the exact file that passed this check: `npm publish <file>.tgz`.

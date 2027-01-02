@@ -267,14 +267,14 @@ export async function waitForLoad(
       return false;
     }
     if (warned && performance.now() >= deadline) {
-      throw new Error(`Host load wait timed out after ${maxWaitSec}s (maxLoadAvg ${p.maxLoadAvg}). Retry when the host is quieter, raise politeness.maxLoadWaitSec, or set politeness.maxLoadAvg to 0 to skip the load guard.`);
+      throw new Error(`Host load wait timed out after ${maxWaitSec}s (maxLoadAvg ${p.maxLoadAvg}). Retry when the host is quieter, raise politeness.maxLoadWaitSec, or set politeness.maxLoadAvg to 0 to skip the load guard (crawl: --max-load 0).`);
     }
     const current = load();
     if (current <= p.maxLoadAvg) {
       if (warned) log(`load ${current.toFixed(1)}; continuing`);
       return true;
     }
-    if (!warned) log(`load ${current.toFixed(1)} > ${p.maxLoadAvg}; waiting up to ${maxWaitSec}s (set politeness.maxLoadAvg to 0 to skip)`);
+    if (!warned) log(`load ${current.toFixed(1)} > ${p.maxLoadAvg}; waiting up to ${maxWaitSec}s (set politeness.maxLoadAvg to 0, or crawl with --max-load 0, to skip)`);
     warned = true;
     // Cap each sleep by the deadline, even when the configured check interval is longer.
     const until = Math.min(deadline, performance.now() + p.loadWaitSec * 1000);

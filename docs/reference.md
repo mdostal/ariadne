@@ -974,7 +974,8 @@ checks every `politeness.loadWaitSec` seconds (default 60) and fails after
 `politeness.maxLoadWaitSec` seconds (default 120), without starting the guarded
 work. A caller's cancellation or session limit may stop it sooner.
 
-To skip the guard, add `"politeness": { "maxLoadAvg": 0 }` to your crawl config.
+To skip the guard, pass `--max-load 0` to `crawl`, or add `"politeness": { "maxLoadAvg": 0 }` to your
+crawl config. `--max-load <n>` sets any other ceiling for one crawl.
 `npm run demo` already does this so host load cannot stall the demo. Action delays
 and the other safety rules still apply. Windows reports zero load average, so
 this guard does not detect busy Windows hosts.
@@ -1040,4 +1041,5 @@ config path with the existing config-based commands. Config-based crawls keep th
 behaviour: browser installation and chart generation remain separate steps.
 
 On Linux, install Chromium's system libraries first (the package smoke Dockerfile demonstrates
-this). The shortcut downloads browser binaries only; it does not invoke sudo or install OS packages.
+this). The shortcut downloads browser binaries only; it does not invoke sudo or install OS packages. When the
+browser cannot start because a library is missing, it stops before the crawl and prints the install command.

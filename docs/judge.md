@@ -22,7 +22,7 @@ ariadne summarize <run-dir|graph.json>     # adds "Compliance", "Motion options"
 `configs/dostal-tools.json` pins the repo and a full commit SHA. Ariadne holds no copy of the tools' code.
 
 ```sh
-scripts/env.sh scripts/dostal-tools.sh        # clone or update <ARIADNE_HOME>/deps/dostal-tools-internal/<ref>
+scripts/env.sh scripts/dostal-tools.sh        # clone or update <ARIADNE_HOME>/deps/dostal-tools/<ref>
 ARIADNE_DOSTAL_TOOLS_DIR=/path/to/checkout ariadne judge runs/<id>   # or use a checkout you already have
 ```
 

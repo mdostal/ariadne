@@ -78,7 +78,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { fileURLToPath } from 'node:url';
 import { checkInstance, committedSeedAtHead, instanceHash, Refusal, SEED_INDEX_REL, SEED_REL, sha256 } from './instance.ts';
 import { fillRoute, loadSizes, loadViews, readYaml, type Size, type ViewEntry } from './manifest.ts';
-import { DRAGON_ROOT, hostRoot } from '../../src/host-root.mjs';
+import { OWNER_HOST_ROOT, hostRoot } from '../../src/host-root.mjs';
 
 export { committedSeedAtHead as committedSeedId, instanceHash, Refusal, SEED_INDEX_REL, SEED_REL, sha256 };
 
@@ -826,7 +826,7 @@ export function validateSet(s: CalibrationSet, o: { repoRoot?: string; designer?
   const views = new Map<string, ViewEntry>(loadViews().map((v) => [v.id, v]));
   const idx = JSON.parse(readFileSync(join(repoRoot, SEED_INDEX_REL), 'utf8')) as { sets: Record<string, Record<string, { clock: string }>> };
   // The committed set names the dragon image root (/pantheon/...), valid on any machine; a set written elsewhere names its own host root.
-  if (!underPantheon(s.image_root) && !resolve(s.image_root).startsWith(`${DRAGON_ROOT}/`)) p.push(`image_root does not resolve under ${hostRoot()}/`);
+  if (!underPantheon(s.image_root) && !resolve(s.image_root).startsWith(`${OWNER_HOST_ROOT}/`)) p.push(`image_root does not resolve under ${hostRoot()}/`);
   const byId = new Map<string, SetEntry>();
   for (const e of s.entries) {
     if (byId.has(e.id)) p.push(`${e.id} appears twice`);

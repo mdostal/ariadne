@@ -25,6 +25,7 @@ export const CRAWL_OPTIONS = {
   'max-depth': { type: 'string' },
   'time-limit': { type: 'string' },
   'per-route-cap': { type: 'string' },
+  'max-load': { type: 'string' },
   'session-limit': { type: 'string' },
   mode: { type: 'string' },
   'flows-first': { type: 'boolean' },
@@ -64,6 +65,8 @@ export interface CrawlArgs {
   resumeSet: string | null;
   member: string | null;
   appVersion: string | undefined;
+  /** --max-load: replaces politeness.maxLoadAvg (0 skips the load guard). */
+  maxLoad: number | null;
   budget: { maxStates?: number; maxDepth?: number; timeLimitSec?: number; perRouteCap?: number };
   mode: CrawlMode;
   /** --flows-first (crawl-mode-flows): valid only with --mode full. */
@@ -146,6 +149,7 @@ export function parseCrawlArgv(argv: string[], o: { queued?: boolean } = {}): Cr
     resumeSet: values['resume-set'] ?? null,
     member: values.member ?? null,
     appVersion: values['app-version'],
+    maxLoad: values['max-load'] !== undefined ? Number(values['max-load'] || NaN) : null,
     budget,
     mode,
     flowsFirst,
@@ -158,7 +162,7 @@ export function parseCrawlArgv(argv: string[], o: { queued?: boolean } = {}): Cr
 
 /**
  * The crawl config the parsed arguments describe: the --config file with its measure config and
- * priorities, then each --priority rule, then the budget overrides, validated (ConfigError).
+ * priorities, then each --priority rule, then the budget and --max-load overrides, validated (ConfigError).
  */
 export function crawlConfigFor(a: CrawlArgs): CrawlConfig {
   const cfg = a.startUrl === undefined
@@ -171,6 +175,7 @@ export function crawlConfigFor(a: CrawlArgs): CrawlConfig {
   // --priority rules come after the file's (D10); each is a plain pattern (never `{ re }`) and a finite weight.
   cfg.priorityRules = [...cfg.priorityRules, ...a.priority.map(parsePriorityFlag)];
   Object.assign(cfg.budget, a.budget);
+  if (a.maxLoad !== null) cfg.politeness.maxLoadAvg = a.maxLoad;
   return validate(cfg);
 }
 

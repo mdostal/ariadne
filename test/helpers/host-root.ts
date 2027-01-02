@@ -4,7 +4,7 @@
 import { join } from 'node:path';
 import { hostRoot, realUnderHostRoot, underHostRoot } from '../../src/host-root.mjs';
 
-export { canonicalPath, DRAGON_ROOT, hostDefaults, hostRoot, LOCAL_ROOT } from '../../src/host-root.mjs';
+export { canonicalPath, OWNER_HOST_ROOT, hostDefaults, hostRoot, LOCAL_ROOT } from '../../src/host-root.mjs';
 
 /** The root this test run uses. */
 export const HOST_ROOT = hostRoot();

@@ -164,9 +164,9 @@ test('No checkout skips all three parts with the reason', async () => {
     const j = readJudge(d);
     assert.equal(j.dostal_tools, null);
     const reasons = [j.compliance, j.motion, j.cta!].map((p) => { assert.equal(p.status, 'skipped'); return p.reason; });
-    assert.match(reasons[0]!, /no dostal-tools-internal checkout/);
+    assert.match(reasons[0]!, /no dostal-tools checkout/);
     assert.deepEqual(new Set(reasons).size, 1);
-    assert.match(judgeMarkdown(j), /Compliance skipped: no dostal-tools-internal checkout/);
+    assert.match(judgeMarkdown(j), /Compliance skipped: no dostal-tools checkout/);
   } finally {
     rmSync(d, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });

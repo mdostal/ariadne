@@ -1,15 +1,17 @@
 # Changelog
 
-## Unreleased
-
-- Prepare a scoped npm CLI tarball with an explicit runtime file allowlist (publication still blocked).
-- Accept `crawl <url>` without a config, ensure Chromium is available, and write a static chart.
-
-
 Ariadne follows [semantic versioning](https://semver.org/). Before 1.0, a minor version can change
 the CLI or the snapshot format; the change is listed here.
 
 ## Unreleased
+
+### Added
+
+- **`npx @mdostal/ariadne crawl <url>`** (PANT-5031). Ariadne is packaged for npm as `@mdostal/ariadne`, and `crawl`
+  takes a URL with no config file: it downloads Chromium when it is missing, crawls signed out with the safe
+  defaults and writes a static chart. When a Linux library Chromium needs is missing, it names the library and the
+  install command. `crawl --max-load N` sets the load ceiling for one crawl (0 skips the wait). `ariadne judge`'s optional checkout now lives in `<ARIADNE_HOME>/deps/dostal-tools/`;
+  run `scripts/dostal-tools.sh` again if you use it.
 
 ### Fixed
 
