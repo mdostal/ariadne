@@ -87,6 +87,13 @@ export interface MotionModule {
    * (then every id with a kind counts); loadMotion always sets it.
    */
   privateIds?: string[];
+  /**
+   * Story motion-picks-apply (D-G): the class selector string of each transition the package itself implements (CATALOG
+   * entries whose implementation.package is PRIVATE_MOTION_PACKAGE), from implementation.css and nothing else: no
+   * code, no export names. `ariadne motion apply` writes a private pick as the package's CSS import line and these
+   * class names only. Optional so an injected module may leave it out; loadMotion always sets it.
+   */
+  classSelectors?: ReadonlyMap<string, string>;
   auditMotion(pages: unknown[]): MotionAuditLike;
   fromAriadneGraph(g: unknown): unknown[];
 }
@@ -119,6 +126,8 @@ export interface MotionAuditLike {
 
 /** The implementation.package of the package's CATALOG entries that are public dostal-tools motion-kit pieces. */
 export const PUBLIC_KIT_PACKAGE = 'dostal-tools/motion-kit';
+/** The implementation.package of the transitions the private package implements itself (D24). */
+export const PRIVATE_MOTION_PACKAGE = '@dostal/motion-transitions';
 
 /** Imports the motion package from the checkout (its built dist/, plain ESM). */
 export async function loadMotion(c: Checkout): Promise<MotionModule> {
@@ -132,12 +141,18 @@ export async function loadMotion(c: Checkout): Promise<MotionModule> {
   const kinds: Record<string, string> = {};
   const names: Record<string, string> = {};
   const privateIds: string[] = [];
-  for (const t of Array.isArray(cat.CATALOG) ? (cat.CATALOG as { id?: unknown; catalogueKind?: unknown; name?: unknown; implementation?: { package?: unknown } }[]) : []) {
+  const classSelectors = new Map<string, string>();
+  for (const t of Array.isArray(cat.CATALOG) ? (cat.CATALOG as { id?: unknown; catalogueKind?: unknown; name?: unknown; implementation?: { package?: unknown; css?: unknown } }[]) : []) {
     if (typeof t?.id === 'string' && typeof t.catalogueKind === 'string' && t.catalogueKind) kinds[t.id] = t.catalogueKind;
     if (typeof t?.id === 'string' && typeof t.name === 'string' && t.name.trim()) names[t.id] = t.name;
     if (typeof t?.id === 'string' && t.implementation?.package !== PUBLIC_KIT_PACKAGE) privateIds.push(t.id);
+    // implementation.css only (a class selector string), and only for the package's own transitions.
+    if (typeof t?.id === 'string' && t.implementation?.package === PRIVATE_MOTION_PACKAGE && typeof t.implementation.css === 'string') classSelectors.set(t.id, t.implementation.css);
   }
-  return { auditMotion: m.auditMotion, fromAriadneGraph: m.fromAriadneGraph, VERSION: String(cat.VERSION), DETECTORS_VERSION: String(cat.DETECTORS_VERSION), kinds, names, privateIds };
+  return {
+    auditMotion: m.auditMotion, fromAriadneGraph: m.fromAriadneGraph, VERSION: String(cat.VERSION), DETECTORS_VERSION: String(cat.DETECTORS_VERSION), kinds, names, privateIds,
+    classSelectors,
+  };
 }
 
 /**

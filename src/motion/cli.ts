@@ -23,8 +23,13 @@
 // into the body's picks[] or ratings[] and that entry's kind), and reason 'too-large' says house-defaults.yaml would
 // grow past its size limits. Exit 0 on a save, 1 on a refusal, 2 on a usage error (no --json, not exactly one id, an unknown option).
 //
-// `ariadne motion` is D22's verb for the motion pass too; until that lands, any subcommand but `offer` and `picks` is a
-// usage error.
+// `ariadne motion apply <motion-picks.json> --out <dir> [--map <kind>=<css>]...` and `ariadne motion apply --check <url>
+// --patch <dir> [--run <dir>] [--json]` (beta, story motion-picks-apply): the patch for a person to apply, built from the
+// picks, and the check of a build with the patch applied (src/motion/apply.ts, src/motion/apply-check.ts; docs/motion-offer.md
+// "Applying picks").
+//
+// `ariadne motion` is D22's verb for the motion pass too; until that lands, any subcommand but `offer`, `picks` and
+// `apply` is a usage error.
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -50,6 +55,8 @@ import {
 } from './picks.ts';
 import { parsePicksBody, PICKS_FIELDS, picksAtOf, type PicksAt, type PicksField, type PicksReason } from './picks-body.ts';
 import { MOTION_USAGE } from './usage.ts';
+import { applyCommand, type ApplyDeps } from './apply.ts';
+import { applyCheckCommand, type ApplyCheckDeps } from './apply-check.ts';
 
 export { MOTION_USAGE };
 
@@ -77,10 +84,11 @@ export interface PicksDeps {
   writeDefaults?: (d: HouseDefaults, path: string) => void;
 }
 
-/** `ariadne motion <subcommand>`: `offer` and `picks`. */
-export async function motionCommand(argv: string[], deps: OfferDeps & PicksDeps = {}): Promise<number> {
+/** `ariadne motion <subcommand>`: `offer`, `picks` and `apply`. */
+export async function motionCommand(argv: string[], deps: OfferDeps & PicksDeps & ApplyDeps & ApplyCheckDeps = {}): Promise<number> {
   if (argv[0] === 'offer') return offerCommand(argv.slice(1), deps);
   if (argv[0] === 'picks') return picksCommand(argv.slice(1), deps);
+  if (argv[0] === 'apply') return applyCommand(argv.slice(1), { ...deps, check: (a) => applyCheckCommand(a, deps) });
   console.error(`Usage:\n${MOTION_USAGE}`);
   return 2;
 }

@@ -605,12 +605,13 @@ test('review, finding 5: a browser that does not close in time is logged and its
 test('review, finding 6 and round 2 (N4): no Playwright call in a module a session or a queue cycle can load is outside a bound', () => {
   const r = scanUnboundedCalls(REPO);
   // The modules checked are those a session or a queue cycle can load (the import closure of the crawler,
-  // the queue and the crawl-set runner); no whole-file exemption. Today only the contrast pass's modules
-  // are outside it; the day a session module imports one of them, it is checked too.
+  // the queue and the crawl-set runner); no whole-file exemption. Today the contrast pass's modules, the
+  // shared browser probe CLI (`ariadne probe`, PANT-4776) and `motion apply --check` (raced against one
+  // deadline of its own) are outside it; the day a session module imports one of them, it is checked too.
   for (const f of ['src/crawler.ts', 'src/crawl/screenshot.ts', 'src/crawl/queue.ts', 'src/crawl/probe-browser.ts', 'src/crawl/breakpoints.ts', 'src/crawl/browser-process.ts']) {
     assert.ok(r.session.includes(f), `${f} is checked`);
   }
-  assert.deepEqual(r.outside, ['src/actions.ts', 'src/contrast.ts'], 'only the contrast pass is outside sessions');
+  assert.deepEqual(r.outside, ['src/actions.ts', 'src/cli/probe.ts', 'src/contrast.ts', 'src/motion/apply-check.ts'], 'only the contrast pass, the probe CLI and motion apply --check are outside sessions');
   assert.deepEqual(r.unbounded.map((u) => `${u.file}:${u.line} ${u.text}`), [], 'each is raced against a bound (bounded, guard, step, withTimeout, boundedStep), runs in a handler, is discarded with void, or says why it cannot hang (unbounded-ok, whose callers are checked when it covers a function)');
   for (const j of r.justified) assert.ok(j.reason.length >= 20, `${j.file}:${j.line}: a justification says why ("${j.reason}")`);
 });

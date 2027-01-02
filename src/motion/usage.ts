@@ -11,4 +11,16 @@ export const MOTION_USAGE =
   ariadne motion picks --json -- <snapshot id>
                 (beta, the offer page's save: reads a JSON body from stdin (at most 1 MiB), checks it against the
                  pinned catalogue and the run's motion-offer.json, and writes motion-picks.json and, for picks
-                 marked "my default", <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml; one JSON envelope)`;
+                 marked "my default", <ARIADNE_HOME>/scenarios/motion/house-defaults.yaml; one JSON envelope)
+  ariadne motion apply <motion-picks.json> --out <dir> [--map <kind>=<css>]...
+                (beta, D24; a patch for a person to apply, docs/motion-offer.md "Applying picks": motion.css,
+                 motion.js, class-map.json, reduced-motion.css, motion-guard.test.mjs and CHANGES.md, from the
+                 picks, the motion-offer.json beside them and the pinned catalogue. --map gives a kind's selector
+                 list (instead of the offer's samples). A private pick is its import line and class names only.
+                 --out must be new or empty. Never pushes; reads the run only. Exit 0 written, 1 refused
+                 (nothing written) or a write that failed, 2 usage error)
+  ariadne motion apply --check <url> --patch <dir> [--run <dir>] [--json]
+                (beta; loads <url>, a build with the patch applied, in headless Chromium (GET and HEAD only, that
+                 origin only) and reports per pick: present, its transition against the spec, the reduced-motion
+                 end state, the focus twin of a hover, nothing outside its container moving; joins the run's
+                 motion.json when --run has one. Exit 0 pass, 1 findings, 2 usage or error)`;
