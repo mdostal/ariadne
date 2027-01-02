@@ -49,7 +49,20 @@ _ariadne_canonical() {
       if command -v realpath >/dev/null 2>&1 && realpath -m -- / >/dev/null 2>&1; then
         realpath -m -- "$1" 2>/dev/null
       else
-        case "$1/" in */../* | */./*) ;; *) printf '%s\n' "$1" ;; esac
+        # BSD realpath has no -m. Resolve the existing prefix, then
+        # append the directories that env.sh has yet to create.
+        case "$1/" in */../* | */./*) return 1 ;; esac
+        _ae_probe="$1"
+        _ae_tail=""
+        while [ ! -e "$_ae_probe" ]; do
+          if [ -L "$_ae_probe" ]; then return 1; fi
+          _ae_tail="/${_ae_probe##*/}$_ae_tail"
+          _ae_probe="${_ae_probe%/*}"
+          [ -n "$_ae_probe" ] || _ae_probe=/
+        done
+        _ae_prefix="$(realpath "$_ae_probe" 2>/dev/null)" || return 1
+        if [ -n "$_ae_tail" ]; then _ae_prefix="${_ae_prefix%/}"; fi
+        printf '%s\n' "$_ae_prefix$_ae_tail"
       fi
       ;;
   esac
@@ -116,7 +129,7 @@ _ariadne_env() {
       return 1
     }
   done
-  chmod 700 -- "$_ae_home" "$_ae_sandbox" || {
+  chmod 700 "$_ae_home" "$_ae_sandbox" || {
     echo "scripts/env.sh: cannot make $_ae_home and $_ae_sandbox private (0700); nothing was run" >&2
     return 1
   }
