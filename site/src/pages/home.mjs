@@ -153,7 +153,7 @@ npx ariadne ui`;
     <div class="tile"><p class="lab">Small targets on phone</p><div class="num">528<span class="arrow">→</span><span data-roll-from="528">0</span></div><p class="note">major target-size findings</p></div>
     <div class="tile"><p class="lab">Features lost by accident</p><div class="num"><span data-check></span>0</div><p class="note">28 removed on purpose</p></div>
    </div>
-   <p>The worst screens changed a lot. The average screen did not get simpler: 21.1 to 19.2 over all desktop pages crawled, but 17.6 to 18.7 on the 61 pages present in every pass.</p>
+   <p>The worst screens changed a lot. The average hardly moved: 21.1 to 19.2 over all desktop pages crawled, but 17.6 to 18.7 on the 61 pages present in every pass.</p>
    <p><span class="sim">Simulated panel</span> The judges were thirty invented personas, role-played by a model: directional, not user research.</p>
    <p class="cta"><a class="btn btn-solid" href="${b}story/">Read the story ${ICON.arrow}</a> <a class="btn btn-line" href="${b}cases/">${caseCount > 1 ? `All ${caseCount} case studies` : 'Case studies'}</a></p>
   </div>

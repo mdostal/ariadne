@@ -63,8 +63,8 @@ Before the first public release we pointed Ariadne at itself. Each of three pass
 | Average score, the 61 desktop pages in every pass | 17.6 | 18.7 |
 | Features `ariadne parity` listed as gone | | 28, all removed on purpose |
 
-The worst screens changed a lot. The average screen did not get simpler. A screen counts as heavy at a
-score of 55, or when one of its counts passes a limit ([the limits](docs/measures.md)).
+The worst screens changed a lot. The average hardly moved. A screen counts as heavy at a
+score of 55, or when one of its counts reaches a limit ([the limits](docs/measures.md)).
 
 The full story, including what went wrong, is at
 **[mdostal.github.io/ariadne/story](https://mdostal.github.io/ariadne/story/)**. The judges are
@@ -121,7 +121,7 @@ covered in the [reference](docs/reference.md) and the [docs site](https://mdosta
 ## Safe by default
 
 Ariadne crawls apps that hold real data, so the safety rules are on by default and enforced in
-code. Loosening one takes an explicit config setting.
+code. Loosening one takes an explicit setting.
 
 - **It blocks writes.** Requests other than GET, HEAD and OPTIONS are aborted. Submit buttons inside
   forms are not pressed. Neither are controls whose names look destructive (delete, pay, publish,
@@ -131,8 +131,9 @@ code. Loosening one takes an explicit config setting.
   busy, and stops at state, depth and time budgets.
 - **It keeps data private.** Crawl screenshots mask password, one-time-code and card fields, plus every field the crawler typed into. Run folders are created with mode 0700 and
   their files 0600; a chart or report you write elsewhere gets normal permissions. A crawl blocks a
-  fixed list of analytics and ad services (PostHog, Google Analytics, Meta and others). Add any
-  others to `safety.blockRequestPatterns`, including most analytics served from your own domain.
+  fixed list of analytics and ad services (PostHog, Google Analytics, Meta and others). To
+  block others, including most analytics served from your own domain, set
+  `safety.blockRequestPatterns`. Your list replaces the built-in one, so copy those patterns into it.
 - **Sign-in is built for test users.** Built-in sign-in works with Clerk, as a test user on a
   development instance. One opt-in mode signs one named account in to production. If you supply your
   own session file, Ariadne does not check whose account it is.
