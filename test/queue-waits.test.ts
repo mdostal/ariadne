@@ -268,6 +268,19 @@ test('review F4: a job held before the lock by the host load says so (waitingFor
   assert.equal(s.waitingFor ?? null, null);
 });
 
+test('host-load timeout fails the queued job before crawling and clears its wait marker', async () => {
+  const { home, cfg } = setup({ politeness: { maxLoadAvg: 1, loadWaitSec: 60, maxLoadWaitSec: 0.02 } });
+  const id = await add(cfg, ['--max-chunks', '1']);
+  const rec = newRec();
+  await runWorker(workerOpts(rec, { load: () => 99 }));
+  const s = job(home, id);
+  assert.equal(s.state, 'failed');
+  assert.match(s.error?.message ?? '', /Host load wait timed out.*politeness.maxLoadAvg to 0/);
+  assert.equal(s.waitingFor ?? null, null);
+  assert.equal(rec.crawls, 0);
+  assert.equal(existsSync(LOCK), false);
+});
+
 // ---------- B-1 ----------
 
 test('review B-1: one "signed out: unverified" stop right after a sign-in signs in again once and goes on; the job is not failed', async () => {

@@ -205,11 +205,12 @@ test('assertResumableCheckpoint refuses v1, unknown versions and a v2 without a 
 });
 
 test('configHash: a default config keeps the hash it had before the frontier (fixed values computed at 31f9794)', () => {
+  // Pin the historical load ceiling so these hashes do not depend on this machine.
   // Empty priorityRules and default frontier weights are left out, as a null measureConfig is.
-  assert.equal(configHash(buildConfig({ target: 'fixture', startUrl: 'http://127.0.0.1:1/' })), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
-  assert.equal(configHash(buildConfig({ target: 'fixture', startUrl: 'https://x.test/', outDir: 'runs', budget: { maxStates: 30 } })), 'db13364ca03d54f297c315bd3ad8aed47318947b6b223df0a1cf4a44d085568b');
+  assert.equal(configHash(buildConfig({ target: 'fixture', startUrl: 'http://127.0.0.1:1/', politeness: { maxLoadAvg: 30 } })), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
+  assert.equal(configHash(buildConfig({ target: 'fixture', startUrl: 'https://x.test/', outDir: 'runs', budget: { maxStates: 30 }, politeness: { maxLoadAvg: 30 } })), 'db13364ca03d54f297c315bd3ad8aed47318947b6b223df0a1cf4a44d085568b');
   // Explicit defaults are the defaults: still left out.
-  assert.equal(configHash(buildConfig({ target: 'fixture', startUrl: 'http://127.0.0.1:1/', frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1 }, priorityRules: [] })), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
+  assert.equal(configHash(buildConfig({ target: 'fixture', startUrl: 'http://127.0.0.1:1/', politeness: { maxLoadAvg: 30 }, frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1 }, priorityRules: [] })), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
 });
 
 test('weights are capped at |w| <= 1e6 in --priority flags, priorities files, inline rules and frontier weights', () => {
@@ -347,7 +348,7 @@ test('an explored state whose depth fell is never queued again by a re-key', () 
 });
 
 test('config: budget.replayChainLimit defaults to 10, must be a non-negative number, and only a non-default value counts in configHash', () => {
-  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/', politeness: { maxLoadAvg: 30 } };
   const cfg = buildConfig(base);
   assert.equal(cfg.budget.replayChainLimit, 10);
   for (const replayChainLimit of [-1, Number.NaN, Infinity, '3']) {

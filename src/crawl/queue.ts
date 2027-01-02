@@ -748,11 +748,16 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
         } catch {
           // the status file is gone: the cycle below finds out
         }
-        const ok = await waitForLoad(pol, line, load, () => signalled || cancelRequested(id));
+        let ok: boolean;
         try {
-          if (loadJobIn(home, id)?.state === 'queued') updateJob(id, { waitingFor: null });
-        } catch {
-          // as above
+          ok = await waitForLoad(pol, line, load, () => signalled || cancelRequested(id));
+        } finally {
+          // Clear the wait marker on timeout too, before the outer handler records the failure.
+          try {
+            if (loadJobIn(home, id)?.state === 'queued') updateJob(id, { waitingFor: null });
+          } catch {
+            // as above
+          }
         }
         if (!ok) return 'skipped';
       }

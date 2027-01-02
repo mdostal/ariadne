@@ -313,7 +313,7 @@ test('probe and edge ids are stable and safe as path segments', () => {
 
 // ---------- The motion config section ----------
 
-const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/', politeness: { maxLoadAvg: 30 } };
 /** The default hash test/config.test.ts pins for this base since 31f9794: the new section must not move it. */
 const PINNED_DEFAULT_HASH = '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1';
 
