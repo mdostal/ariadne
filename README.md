@@ -19,7 +19,7 @@ tablet and phone sizes. It records each screen it reaches, the actions that lead
 and where each control sits. It then scores each screen, times each key flow, and shows which screens
 are heavy and why. You set how many screens and how long a crawl may take.
 
-![The chart of a small sample app: each screen is a box, each action an arrow, and the colour is the complexity score](docs/assets/screens/demo-chart.png)
+![The chart of a small sample app: each screen is a circle, each action an arrow, and the colour is the complexity score](docs/assets/screens/demo-chart.png)
 
 *The chart `npm run demo` makes from the bundled sample app.*
 
@@ -28,10 +28,10 @@ are heavy and why. You set how many screens and how long a crawl may take.
 | | |
 |---|---|
 | **Map** | A Playwright crawler explores the app per role and viewport and records a state graph: screens as nodes, actions as edges, every control's role, name, selector and position. It is read-only by default ([safety](#safe-by-default)). |
-| **Measure** | `digest` gives each screen a 0–100 complexity score built from controls, words, sections, fields, depth and dialogs. `measure` counts what is on each screen and predicts how long each flow takes, with two published timing models (KLM/Fitts and Cogulator). The crawl also records overflow, target size and axe results, and `contrast` checks text in light and dark. |
-| **Chart** | Draws the whole app as one graph, coloured by complexity, with the main flows highlighted. Filter it with questions like "screens with 100+ controls", "flows over 10 steps" or "dead ends". |
-| **Guide** | Answers "how do I…" with the shortest route from the current screen. It highlights the next control on the live page and is exposed over HTTP and MCP, so agents and in-app help use the same map. |
-| **Diff** | Re-crawls after a release and reports what got simpler or more complex, which flows got longer, and any new contrast failures or dead ends. |
+| **Measure** | `digest` gives each screen a 0–100 complexity score built from controls, words, sections, fields, depth, dialogs and links out. `measure` counts what is on each screen and estimates how long each flow takes, using a keystroke-level model (KLM with Fitts' law) and a cross-check with Cogulator's operator times. The crawl also records overflow, small tap targets and axe results. `contrast` checks text in light and dark, and adds failures to the score. |
+| **Chart** | Draws the whole app as one graph, coloured by complexity. Pick a flow you declared to highlight it. Filter the chart with questions like "screens with 100+ controls", "flows over 10 steps" or "dead ends". |
+| **Guide** | Answers "how do I…" with the shortest route from the current screen. It answers over HTTP and MCP, so agents and in-app help use the same map. Add its small script to your app and it highlights the next control on the live page. |
+| **Diff** | Compares two crawls of the same app, such as before and after a release. Reports what got simpler or more complex and any new dead ends. It also reports longer flows, if you declared flows, and new contrast failures, if you ran `contrast` on both. |
 | **Parity and forecast** | For a redesign. `parity` reads the source of a Next.js App Router app and lists any page, link, server call or control that went missing (other frameworks are not supported yet). `forecast` works out the scores a planned change should reach, then compares the new crawl with them. |
 
 It also has a local **review UI** (Next.js, loopback only) for crawl sets, jobs, flows, the app
@@ -45,23 +45,24 @@ graph and quality findings. It works at phone width too.
 
 ## It judged its own UI, then rebuilt it
 
-Before this release we pointed Ariadne at itself. Each of three passes went the same way:
+Before the first public release we pointed Ariadne at itself. Each of three passes went the same way:
 
 1. Crawl its own UI at 1440, 720 and 390 px and score it.
 2. Draw three designs and have a simulated panel of 30 judges pick one.
 3. Build the winner.
-4. Measure again with the same crawl, then check with `ariadne parity` that nothing was lost.
+4. Measure again with the same crawl, then use `ariadne parity` to list every feature that went missing.
 
-| Measured with the same crawl | Before | After pass 3 |
+| Same crawl settings, dialogs left out | Before | After pass 3 |
 |---|---|---|
 | Heavy screens at desktop width | 20 | 1 |
 | Phone screens wider than the viewport | 66 | 0 |
 | Tap targets below 24 px on a phone | 528 | 0 |
 | Average header height on a phone | 201 px | 49 px |
-| Average complexity score at desktop width | 21.1 | 19.2 |
-| Features lost, by `ariadne parity` | | 0 |
+| Average score, all desktop pages crawled | 21.1 | 19.2 |
+| Average score, the 61 desktop pages in every pass | 17.6 | 18.7 |
+| Features `ariadne parity` listed as gone | | 28, all removed on purpose |
 
-The worst screens changed a lot; the average screen changed a little. A screen counts as heavy at a
+The worst screens changed a lot. The average screen did not get simpler. A screen counts as heavy at a
 score of 55, or when one of its counts passes a limit ([the limits](docs/measures.md)).
 
 The full story, including what went wrong, is at
@@ -72,7 +73,7 @@ projects, including numbers that got worse.
 
 ## Quick start
 
-You need Node 24 or later, git, and a Linux or macOS machine. Chromium comes from Playwright.
+You need Node 24 or later and git. CI runs on Linux; macOS should work but is not tested there. Chromium comes from Playwright.
 
 ```sh
 git clone https://github.com/mdostal/ariadne.git && cd ariadne
@@ -98,13 +99,12 @@ A config needs three keys. Everything else has a safe default.
 ```
 
 ```sh
-npx ariadne crawl --config my-app.json --viewports desktop,tablet,mobile   # one crawl set, one snapshot per viewport
-npx ariadne probe --base http://127.0.0.1:3000 --routes /,/pricing --out probe/   # overflow, motion and navigation, no product names in the command
+npx ariadne crawl --config my-app.json --viewports desktop,tablet,mobile   # prints the set id and one snapshot folder per size
 npx ariadne digest --config my-app.json runs/<desktop-snapshot> --md digest.md   # the 0-100 score per screen, and why
 npx ariadne measure <set-id>                                                 # counts per screen and flow times, for the review UI
 npx ariadne chart runs/<desktop-snapshot> runs/<mobile-snapshot> --out chart/ --config my-app.json
 npx ariadne guide route --config my-app.json runs/<snapshot> --goal "see pricing"
-npx ariadne diff --config my-app.json --previous <new-set-id>               # against the last earlier crawl of the same target
+npx ariadne diff --config my-app.json --previous <new-set-id>               # later, after a second crawl: what changed
 ```
 
 To use the review UI:
@@ -114,26 +114,28 @@ npm --prefix ui ci && npm --prefix ui run build
 npx ariadne ui                                    # http://127.0.0.1:3200
 ```
 
-Signed-in crawls, pinned preview deployments, long resumable crawls, flows, priorities and every
-flag are covered in the [reference](docs/reference.md) and the [docs site](https://mdostal.github.io/ariadne/docs/).
+Signed-in crawls, crawls of one preview deployment, long resumable crawls, flows and priorities are
+covered in the [reference](docs/reference.md) and the [docs site](https://mdostal.github.io/ariadne/docs/).
 
 ## Safe by default
 
-Ariadne crawls apps that hold real data, so the safety rules are enforced in code, not left to config.
+Ariadne crawls apps that hold real data, so the safety rules are on by default and enforced in
+code. Loosening one takes an explicit config setting.
 
-- **It does not write to the app.** Requests other than GET, HEAD and OPTIONS are aborted unless the
-  config allows them. Submit buttons inside forms are never pressed. Controls whose names look
-  destructive (delete, pay, publish, cancel subscription and others) or like outbound actions are
-  never pressed. WebSockets are closed unless a rule relays them with a frame allowlist.
+- **It blocks writes.** Requests other than GET, HEAD and OPTIONS are aborted. Submit buttons inside
+  forms are not pressed. Neither are controls whose names look destructive (delete, pay, publish,
+  cancel subscription and others) or that lead out of the app. WebSockets are closed unless a rule
+  lets named messages through. A GET request that changes data on your server is not caught.
 - **It is polite.** It obeys robots.txt and pauses between actions. It waits while the machine is
   busy, and stops at state, depth and time budgets.
-- **It keeps data private.** Screenshots mask password, one-time-code and card fields, plus every field the crawler typed into. Run folders are created with mode 0700 and
-  their files 0600. Common analytics and ad services (PostHog, Google Analytics, Meta and
-  others) are blocked by default, so they don't count the crawl. Add your own to
-  `safety.blockRequestPatterns`; analytics served from your own domain are not recognised.
-- **It only signs in as test users.** Signed-in crawls use test users only, on a development auth
-  instance or a pinned preview deployment.
-- **The UI stays on your machine.** It binds to 127.0.0.1 only. It reads through `src/read` and
+- **It keeps data private.** Crawl screenshots mask password, one-time-code and card fields, plus every field the crawler typed into. Run folders are created with mode 0700 and
+  their files 0600; a chart or report you write elsewhere gets normal permissions. A crawl blocks a
+  fixed list of analytics and ad services (PostHog, Google Analytics, Meta and others). Add any
+  others to `safety.blockRequestPatterns`, including most analytics served from your own domain.
+- **Sign-in is built for test users.** Built-in sign-in works with Clerk, as a test user on a
+  development instance. One opt-in mode signs one named account in to production. If you supply your
+  own session file, Ariadne does not check whose account it is.
+- **The UI stays on your machine.** It binds to 127.0.0.1 only. It reads saved runs and
   writes only by running the CLI.
 
 Details: [reference: safety and politeness](docs/reference.md#safety-and-politeness-enforced-in-code)
@@ -143,7 +145,7 @@ and [docs/auth.md](docs/auth.md).
 
 | Doc | What it covers |
 |---|---|
-| [Reference](docs/reference.md) | Every CLI command, crawl modes, configs, the UI and safety rules |
+| [Reference](docs/reference.md) | The main CLI commands, crawl modes, configs, the UI and safety rules |
 | [Graph schema](docs/graph-schema.md) | The snapshot format: `graph.json`, `graph.sqlite`, checkpoints |
 | [Measure](docs/measure.md) · [Measures](docs/measures.md) | Leaf values per state and flow; the digest score and its weights |
 | [Flows](docs/flows.md) | Declared and suggested flows, the accept loop, flow resolution |
@@ -158,7 +160,7 @@ and [docs/auth.md](docs/auth.md).
 Ariadne is written in TypeScript and runs on Node, with no build step: the CLI uses `tsx`. It
 builds on:
 
-- **Playwright** for browsing and the accessibility tree
+- **Playwright** for browsing
 - **axe-core** for accessibility checks
 - **colorjs.io** for contrast (WCAG 2 and APCA)
 - **Cytoscape.js** and **ELK** for the graph
@@ -167,7 +169,7 @@ builds on:
 
 [docs/research/](docs/research/README.md) compares it with prior work: Crawljax, Screen Map and
 the digital adoption platforms. It was done in November 2026 from their public pages and code,
-without installing them.
+without installing the tools.
 
 ## Status
 
