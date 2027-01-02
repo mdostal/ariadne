@@ -263,7 +263,7 @@ export async function waitForLoad(
   let warned = false;
   while (true) {
     if (giveUp()) {
-      log('giving up the load wait');
+      log('giving up the wait for host load');
       return false;
     }
     if (warned && performance.now() >= deadline) {

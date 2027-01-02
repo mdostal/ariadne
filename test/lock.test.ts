@@ -101,7 +101,7 @@ test('waitForLoad gives up when the caller says so', async () => {
   const logs: string[] = [];
   const ok = await waitForLoad({ maxLoadAvg: 30, loadWaitSec: 60 }, (m) => logs.push(m), () => 99, () => true);
   assert.equal(ok, false);
-  assert.match(logs.join('\n'), /giving up/);
+  assert.match(logs.join('\n'), /giving up the wait/);
 });
 
 test('waitForLoad bounds sustained overload even when its poll interval is longer', async () => {

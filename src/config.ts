@@ -1256,8 +1256,9 @@ export function canonicalJson(v: unknown): string {
  * keeps the hash it had before the frontier existed, and any rule or weight change counts. So is
  * `budget.replayChainLimit` at its default (depth-semantics-best-first), `budget.hardMaxStates` at
  * its default (crawl-mode-full) and `frontier.plateau` at its default (crawl-mode-flows); any other
- * value counts. `queue` (crawl-run-queue) is left out entirely: it says how queued chunks are
- * scheduled, not what is crawled. Each `suggest` field (flow-suggester) is left out at its default
+ * value counts. `politeness.maxLoadWaitSec` is also left out at its default (120 seconds),
+ * keeping explicit load ceilings resumable. `queue` (crawl-run-queue) is left out entirely: it says
+ * how queued chunks are scheduled, not what is crawled. Each `suggest` field (flow-suggester) is left out at its default
  * (enabled true, betweennessEvery 25), so a default crawl keeps its hash; any other value counts.
  * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main),
  * and `diff` (PANT-1392), are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
