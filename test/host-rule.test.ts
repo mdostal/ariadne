@@ -341,6 +341,25 @@ exec /bin/chmod "$@"
   assert.equal(mode(e.ARIADNE_SANDBOX_HOME), 0o700);
 });
 
+test('env.sh resolves a linked parent before creating directories with BSD realpath', () => {
+  const base = tmp('bsd-realpath');
+  const bin = join(base, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'realpath'), `#!/bin/sh
+[ "$1" != "-m" ] || exit 1
+PATH=/usr/bin:/bin exec realpath "$@"
+`, { mode: 0o755 });
+  symlinkSync(base, join(base, 'alias'));
+  const r = envSh(['env'], callerEnv({
+    PATH: `${bin}:${process.env.PATH}`,
+    ARIADNE_HOME: join(base, 'alias', 'new folder', 'home'),
+  }));
+  assert.equal(r.status, 0, r.stderr);
+  const home = parseEnv(r.stdout).ARIADNE_HOME;
+  assert.equal(home, join(base, 'new folder', 'home'));
+  assert.equal(mode(home), 0o700);
+});
+
 test('env.sh passes the exit code through and prints usage without a command', () => {
   assert.equal(envSh(['sh', '-c', 'exit 7'], callerEnv()).status, 7);
   assert.equal(envSh(['true'], callerEnv()).status, 0);
