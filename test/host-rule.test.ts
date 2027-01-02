@@ -327,6 +327,20 @@ test('env.sh honours overrides under the root and makes ARIADNE_HOME and the san
   assert.equal(mode(over.TMPDIR), 0o755, 'shared directories keep the mode the umask gives them');
 });
 
+test('env.sh works with macOS chmod, which treats -- after the mode as a path', () => {
+  const bin = tmp('bsd-chmod');
+  // Reproduce BSD argument handling on GNU hosts too.
+  writeFileSync(join(bin, 'chmod'), `#!/bin/sh
+if [ "$2" = "--" ]; then exit 1; fi
+exec /bin/chmod "$@"
+`, { mode: 0o755 });
+  const r = envSh(['env'], callerEnv({ PATH: `${bin}:${process.env.PATH}` }));
+  assert.equal(r.status, 0, r.stderr);
+  const e = parseEnv(r.stdout);
+  assert.equal(mode(e.ARIADNE_HOME), 0o700);
+  assert.equal(mode(e.ARIADNE_SANDBOX_HOME), 0o700);
+});
+
 test('env.sh passes the exit code through and prints usage without a command', () => {
   assert.equal(envSh(['sh', '-c', 'exit 7'], callerEnv()).status, 7);
   assert.equal(envSh(['true'], callerEnv()).status, 0);

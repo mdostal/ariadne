@@ -116,7 +116,7 @@ _ariadne_env() {
       return 1
     }
   done
-  chmod 700 -- "$_ae_home" "$_ae_sandbox" || {
+  chmod 700 "$_ae_home" "$_ae_sandbox" || {
     echo "scripts/env.sh: cannot make $_ae_home and $_ae_sandbox private (0700); nothing was run" >&2
     return 1
   }

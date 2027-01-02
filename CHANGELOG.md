@@ -7,6 +7,8 @@ the CLI or the snapshot format; the change is listed here.
 
 ### Fixed
 
+- `scripts/env.sh` now sets private directory permissions on macOS without passing `--` after the mode to `chmod` (#55).
+
 - **`finalAction` no longer reports "not found" for a control the state lists** (PANT-4395). The digest
   and the guide matched it only against recorded edge labels, so a control the crawl mapped but recorded
   no edge for, or a name-anchored pattern like `^publish$` (the label is `click button "Publish"`), left
