@@ -19,7 +19,7 @@ import { readThresholds, thresholdValue } from '../scripts/ui-quality/thresholds
 import { sanitizeQualityControlKey } from '../src/crawl/quality-facts.ts';
 import type { Box, ContrastSample, Control, Graph, Landmark, State, StateAudits } from '../src/model.ts';
 import { checkCommand } from '../src/quality/cli.ts';
-import type { ClippedTextFact, QualityControlFacts, QualityFactsFile, StateQualityFacts } from '../src/quality/facts.ts';
+import type { ClippedTextFact, QualityControlFacts, QualityFactsFile, StateQualityFacts, StateTellFacts } from '../src/quality/facts.ts';
 import { buildFindingsFile, parseFindingsFile, secretIn, type FindingsFile } from '../src/quality/findings.ts';
 import {
   CHROME_MAX_FRACTION, CONTROL_TEXT_MIN_TOUCH_PX, LIVE_RULES_VERSION, measureFacts, ROOT_FONT_PX, RULES_VERSION, runRules,
@@ -52,6 +52,13 @@ function item(over: Partial<Control> = {}, facts: Partial<QualityControlFacts> |
   return { c, f };
 }
 
+/** Tell facts with nothing found; `over` sets single tells. */
+const noTells = (over: Partial<StateTellFacts> = {}): StateTellFacts => ({
+  eyebrow: { count: 0, boxes: [] }, gradientText: { count: 0, boxes: [] }, sideTab: { count: 0, boxes: [] },
+  transitionAll: { count: 0, boxes: [] }, easeIn: { count: 0, boxes: [] }, monoLabel: { count: 0, boxes: [] },
+  nestedCard: { count: 0, boxes: [] }, easeVars: { undefinedNames: [], sheetsUnread: 0 }, ...over,
+});
+
 interface StateSpec { id?: string; items?: Item[]; state?: Partial<State>; facts?: Partial<StateQualityFacts> | null }
 
 function build(specs: StateSpec[], viewport = DESKTOP): { g: Graph; live: QualityFactsFile } {
@@ -69,7 +76,7 @@ function build(specs: StateSpec[], viewport = DESKTOP): { g: Graph; live: Qualit
     facts[id] = {
       scroll: { x: 0, y: 0 }, doc: { scrollWidth: viewport.width, clientWidth: viewport.width, scrollHeight: 3000 },
       controls: Object.fromEntries(items.flatMap((i) => (i.f ? [[sanitizeQualityControlKey(i.c.key), i.f]] : []))),
-      clipped: [], firstH1: box(20, 80, 200, 40), ms: { facts: 1, axe: 1 }, ...over,
+      clipped: [], firstH1: box(20, 80, 200, 40), ms: { facts: 1, axe: 1 }, tells: noTells(), ...over,
     };
   });
   const g: Graph = { snapshot: { ...base.snapshot, viewport: { ...viewport, class: viewport.width <= 720 ? 'mobile' : 'desktop' } }, states, edges: [] };
@@ -436,6 +443,58 @@ test('a state or a control the facts do not cover keeps its stored rule, undecid
   assert.deepEqual(out.undecided['missing-h1'], { 'heading-level': 1 });
   assert.deepEqual(out.undecided['page-overflow'], { screenshot: 1 });
   assert.equal(of(out, 'overlap')[0].evidence, 'button "A" and button "B" overlap by 30% of the smaller box');
+});
+
+// ---------- generated-page tells ----------
+
+const TELL_CHECKS: CheckId[] = ['eyebrow', 'gradient-text', 'side-tab', 'transition-all', 'ease-in', 'undefined-ease-var', 'mono-label', 'nested-card'];
+
+test('tells: each tell is one finding per state with every box the collector kept, its class, severity and count', () => {
+  const b1 = box(40, 100, 90, 14);
+  const b2 = box(40, 400, 90, 14);
+  const out = live([{
+    facts: {
+      tells: noTells({
+        eyebrow: { count: 2, boxes: [b1, b2] }, gradientText: { count: 1, boxes: [b1] }, sideTab: { count: 1, boxes: [b2] },
+        transitionAll: { count: 31, boxes: [b1] }, easeIn: { count: 1, boxes: [b2] }, monoLabel: { count: 3, boxes: [b1] },
+        nestedCard: { count: 1, boxes: [b2] },
+      }),
+    },
+  }]);
+  const got = Object.fromEntries(out.findings.filter((f) => TELL_CHECKS.includes(f.check)).map((f) => [f.check, [f.class, f.severity, f.boxes.length, f.evidence]]));
+  assert.deepEqual(got, {
+    eyebrow: ['decisive', 'info', 2, 'short all-caps, letter-spaced label set just above a heading (an eyebrow): 2 elements'],
+    'gradient-text': ['decisive', 'minor', 1, 'text painted with a gradient (background-clip: text): 1 element'],
+    'side-tab': ['decisive', 'minor', 1, 'rounded box with a coloured bar down one side (one-sided border or inset shadow): 1 element'],
+    'transition-all': ['decisive', 'minor', 1, 'transition on all properties (`transition: all`, or no property named): 31 elements'],
+    'ease-in': ['decisive', 'info', 1, 'transition with ease-in timing, which starts slow and feels laggy on UI: 1 element'],
+    'mono-label': ['judge-confirms', 'info', 1, 'small monospace label that is not code or data: 3 elements'],
+    'nested-card': ['judge-confirms', 'info', 1, 'card (rounded box with a shadow or border) inside another card: 1 element'],
+  });
+  assert.deepEqual(of(out, 'eyebrow')[0].boxes, [b1, b2]);
+});
+
+test('undefined-ease-var: used --ease-* names nothing defines are one decisive minor finding; unread cross-origin sheets are named', () => {
+  const f = of(live([{ facts: { tells: noTells({ easeVars: { undefinedNames: ['--ease-out-quart'], sheetsUnread: 0 } }) } }]), 'undefined-ease-var');
+  assert.deepEqual(f.map((x) => [x.class, x.severity, x.evidence]), [
+    ['decisive', 'minor', 'var() uses an easing variable with no fallback that nothing defines: --ease-out-quart'],
+  ]);
+  const g = of(live([{ facts: { tells: noTells({ easeVars: { undefinedNames: ['--ease-in', '--ease-out'], sheetsUnread: 2 } }) } }]), 'undefined-ease-var');
+  assert.equal(g[0].evidence, 'var() uses easing variables with no fallback that nothing defines: --ease-in, --ease-out (2 cross-origin stylesheets could not be read)');
+});
+
+test('tells: a state with no tells finds none; facts written before the tells are undecided under tells, never passed', () => {
+  const quiet = live([{}]);
+  assert.deepEqual(quiet.findings.filter((f) => TELL_CHECKS.includes(f.check)), []);
+  for (const c of TELL_CHECKS) assert.equal(quiet.undecided[c], undefined);
+  const old = live([{ facts: { tells: undefined } }, { facts: { tells: undefined } }]);
+  assert.deepEqual(old.findings.filter((f) => TELL_CHECKS.includes(f.check)), []);
+  for (const c of TELL_CHECKS) assert.deepEqual(old.undecided[c], { tells: 2 }, c);
+});
+
+test('tells: a state without live facts is not checked for tells and counts nothing undecided (stored-only stays as it was)', () => {
+  const out = live([{ facts: null }]);
+  for (const c of TELL_CHECKS) assert.equal(out.undecided[c], undefined);
 });
 
 // ---------- the files ----------
