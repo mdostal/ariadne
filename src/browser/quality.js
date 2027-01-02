@@ -345,8 +345,24 @@
   // Computed style plus same-origin stylesheet text. Page text is read to decide (all caps, short,
   // data-like) but never returned: only counts, page boxes, and --ease-* custom property names.
 
+  // Thresholds, documented in docs/quality.md ("Generated-page tells").
   var TELL_BOX_CAP = 20;
   var TELL_RULE_CAP = 20000;
+  var EYEBROW_MIN_CHARS = 2;
+  var EYEBROW_MAX_CHARS = 40;
+  var EYEBROW_MIN_TRACKING_EM = 0.05;
+  var EYEBROW_GAP_MIN_PX = -2;
+  var EYEBROW_GAP_MAX_PX = 32;
+  var SIDE_TAB_MIN_PX = 2;
+  var SIDE_TAB_OTHER_MAX_PX = 1;
+  var SIDE_TAB_MIN_HEIGHT_PX = 24;
+  var MONO_MAX_CHARS = 30;
+  var MONO_MAX_FONT_PX = 14;
+  var DATA_DIGIT_SHARE = 0.3;
+  var CARD_MIN_WIDTH_PX = 120;
+  var CARD_MIN_HEIGHT_PX = 64;
+  var CARD_MIN_RADIUS_PX = 4;
+  var CARD_INNER_MAX_AREA = 0.9;
   var EASE_NAME = /^--ease[A-Za-z0-9_-]{0,40}$/;
   var MONO_FAMILY = /(^|[\s-])(mono|monospace|courier|consolas|menlo|monaco|code)([\s-]|$)/;
   var CODE_LIKE = 'code, pre, kbd, samp, tt, var, textarea, input, select';
@@ -392,24 +408,25 @@
   // A coloured bar down one side: one vertical border >= 2px, every other side <= 1px,
   // or a hard inset shadow offset to the left or right.
   function isSideTab(cs, r) {
-    if (r.height < 24 || maxRadius(cs) <= 0) return false;
+    if (r.height < SIDE_TAB_MIN_HEIGHT_PX || maxRadius(cs) <= 0) return false;
     var l = sideWidth(cs, 'Left');
     var rt = sideWidth(cs, 'Right');
     var t = sideWidth(cs, 'Top');
     var b = sideWidth(cs, 'Bottom');
-    if (t <= 1 && b <= 1 && ((l >= 2 && rt <= 1) || (rt >= 2 && l <= 1))) return true;
+    var thin = SIDE_TAB_OTHER_MAX_PX;
+    if (t <= thin && b <= thin && ((l >= SIDE_TAB_MIN_PX && rt <= thin) || (rt >= SIDE_TAB_MIN_PX && l <= thin))) return true;
     if (cs.boxShadow && cs.boxShadow !== 'none' && cs.boxShadow.indexOf('inset') !== -1) {
       var shadows = splitTop(cs.boxShadow);
       for (var i = 0; i < shadows.length; i++) {
         if (shadows[i].indexOf('inset') === -1 || /rgba\([^)]*,\s*0\)/.test(shadows[i])) continue;
         var nums = shadows[i].replace(/(rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/g, '').match(/-?[\d.]+px/g) || [];
-        if (nums.length >= 2 && Math.abs(px(nums[0])) >= 2 && px(nums[1]) === 0 && px(nums[2] || '0') === 0) return true;
+        if (nums.length >= 2 && Math.abs(px(nums[0])) >= SIDE_TAB_MIN_PX && px(nums[1]) === 0 && px(nums[2] || '0') === 0) return true;
       }
     }
     return false;
   }
   function isCard(el, cs, r) {
-    if (r.width < 120 || r.height < 64 || maxRadius(cs) < 4) return false;
+    if (r.width < CARD_MIN_WIDTH_PX || r.height < CARD_MIN_HEIGHT_PX || maxRadius(cs) < CARD_MIN_RADIUS_PX) return false;
     if (el.matches(INTERACTIVE)) return false;
     var shadow = cs.boxShadow && cs.boxShadow !== 'none';
     var border = sideWidth(cs, 'Top') >= 1 && sideWidth(cs, 'Right') >= 1 &&
@@ -432,7 +449,7 @@
   }
   function dataLike(text) {
     var digits = (text.match(/\d/g) || []).length;
-    return digits / text.length >= 0.3 || /^[0-9a-f]{6,}$/i.test(text);
+    return digits / text.length >= DATA_DIGIT_SHARE || /^[0-9a-f]{6,}$/i.test(text);
   }
 
   // --ease-* custom properties used in var() with no fallback that nothing defines.
@@ -515,12 +532,12 @@
       var text = norm(el.textContent);
       if (text.length < 1 || !/\p{L}/u.test(text)) continue;
       var size = px(cs.fontSize);
-      if (!isHeading && text.length >= 2 && text.length <= 40 && size > 0) {
+      if (!isHeading && text.length >= EYEBROW_MIN_CHARS && text.length <= EYEBROW_MAX_CHARS && size > 0) {
         var caps = cs.textTransform === 'uppercase' || (text === text.toUpperCase() && text !== text.toLowerCase());
         var spacing = cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing);
-        if (caps && spacing / size >= 0.05) eyebrows.push({ el: el, r: r, size: size });
+        if (caps && spacing / size >= EYEBROW_MIN_TRACKING_EM) eyebrows.push({ el: el, r: r, size: size });
       }
-      if (text.length <= 30 && size <= 14 && !el.closest(CODE_LIKE) && !dataLike(text)) {
+      if (text.length <= MONO_MAX_CHARS && size <= MONO_MAX_FONT_PX && !el.closest(CODE_LIKE) && !dataLike(text)) {
         var first = (cs.fontFamily || '').split(',')[0].replace(/["']/g, '').trim().toLowerCase();
         if (MONO_FAMILY.test(first)) addTell(t.monoLabel, el);
       }
@@ -539,7 +556,7 @@
       var nr = next.getBoundingClientRect();
       var gap = nr.top - eb.r.bottom;
       var overlap = Math.min(nr.right, eb.r.right) - Math.max(nr.left, eb.r.left);
-      if (gap >= -2 && gap <= 32 && overlap > 0 && px(h.csOf(next).fontSize) > eb.size) addTell(t.eyebrow, eb.el);
+      if (gap >= EYEBROW_GAP_MIN_PX && gap <= EYEBROW_GAP_MAX_PX && overlap > 0 && px(h.csOf(next).fontSize) > eb.size) addTell(t.eyebrow, eb.el);
     }
     // Nested card: a card whose ancestor is also a card, and visibly smaller than it.
     cards.forEach(function (_, card) {
@@ -547,7 +564,7 @@
       for (var p = card.parentElement; p && p !== document.body; p = p.parentElement) {
         if (!cards.has(p)) continue;
         var pr = p.getBoundingClientRect();
-        if (cr.width * cr.height < 0.9 * pr.width * pr.height) addTell(t.nestedCard, card);
+        if (cr.width * cr.height < CARD_INNER_MAX_AREA * pr.width * pr.height) addTell(t.nestedCard, card);
         break;
       }
     });
