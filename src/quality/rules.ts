@@ -17,7 +17,7 @@ import { structuralContext } from '../measure/graph.ts';
 import { EDGES_LOST_NOTE, measureConnectivity, REACH_FAILED_NOTE } from '../measure/leaves/connectivity.ts';
 import {
   controlFacts, safeControlKey, safeControlName, safeRoutePath, stateFacts,
-  type ClippedTextFact, type QualityControlFacts, type QualityFactsFile, type StateQualityFacts,
+  type ClippedTextFact, type QualityControlFacts, type QualityFactsFile, type StateQualityFacts, type TellKey,
 } from './facts.ts';
 import { FORBIDDEN_CHAR_GLOBAL } from './findings.ts';
 
@@ -27,7 +27,7 @@ import { FORBIDDEN_CHAR_GLOBAL } from './findings.ts';
  */
 export const RULES_VERSION = '1.0.0';
 /** The version written for a run with live facts. A change to any rule bumps it. */
-export const LIVE_RULES_VERSION = '1.1.0';
+export const LIVE_RULES_VERSION = '1.2.0';
 
 // ---------- thresholds (docs/quality.md, "Constants") ----------
 
@@ -87,6 +87,8 @@ export const CHECKS = [
   'dead-end', 'heavy-screen',
   // Written only for a run with live facts.
   'clipped-text', 'designed-truncation', 'fixed-overlay', 'text-size', 'contrast', 'contrast-review',
+  // Generated-page tells (live facts only).
+  'eyebrow', 'gradient-text', 'side-tab', 'transition-all', 'ease-in', 'undefined-ease-var', 'mono-label', 'nested-card',
 ] as const;
 export type CheckId = (typeof CHECKS)[number];
 
@@ -741,6 +743,41 @@ function contrast(s: State, add: Add, out: Collector): void {
 }
 
 /**
+ * The generated-page tells (docs/quality.md, "Generated-page tells"): style patterns that mark a page as
+ * machine-made. One finding per check per state, with the boxes the collector kept (at most 20) and the count.
+ */
+const TELLS: readonly { key: TellKey; check: CheckId; class: FindingClass; severity: FindingSeverity; what: string }[] = [
+  { key: 'eyebrow', check: 'eyebrow', class: 'decisive', severity: 'info', what: 'short all-caps, letter-spaced label set just above a heading (an eyebrow)' },
+  { key: 'gradientText', check: 'gradient-text', class: 'decisive', severity: 'minor', what: 'text painted with a gradient (background-clip: text)' },
+  { key: 'sideTab', check: 'side-tab', class: 'decisive', severity: 'minor', what: 'rounded box with a coloured bar down one side (one-sided border or inset shadow)' },
+  { key: 'transitionAll', check: 'transition-all', class: 'decisive', severity: 'minor', what: 'transition on all properties (`transition: all`, or no property named)' },
+  { key: 'easeIn', check: 'ease-in', class: 'decisive', severity: 'info', what: 'transition with ease-in timing, which starts slow and feels laggy on UI' },
+  { key: 'monoLabel', check: 'mono-label', class: 'judge-confirms', severity: 'info', what: 'small monospace label that is not code or data' },
+  { key: 'nestedCard', check: 'nested-card', class: 'judge-confirms', severity: 'info', what: 'card (rounded box with a shadow or border) inside another card' },
+];
+
+function tells(live: StateQualityFacts, add: Add, out: Collector): void {
+  const t = live.tells;
+  if (!t) {
+    for (const x of TELLS) out.undecide(x.check, 'tells');
+    return out.undecide('undefined-ease-var', 'tells');
+  }
+  for (const x of TELLS) {
+    const { count, boxes } = t[x.key];
+    if (count === 0) continue;
+    add({ check: x.check, class: x.class, severity: x.severity, boxes, controls: [], evidence: `${x.what}: ${count} element${count === 1 ? '' : 's'}` });
+  }
+  const names = t.easeVars.undefinedNames;
+  if (names.length > 0) {
+    add({
+      check: 'undefined-ease-var', class: 'decisive', severity: 'minor', boxes: [], controls: [],
+      evidence: `var() uses ${names.length === 1 ? 'an easing variable' : 'easing variables'} with no fallback that nothing defines: ${listed(names)}`
+        + (t.easeVars.sheetsUnread > 0 ? ` (${t.easeVars.sheetsUnread} cross-origin stylesheet${t.easeVars.sheetsUnread === 1 ? '' : 's'} could not be read)` : ''),
+    });
+  }
+}
+
+/**
  * The same states with every control name and key redacted for live findings, plus a map back to each
  * control's original key so facts lookup stays on the collector's own form of the key.
  */
@@ -789,6 +826,7 @@ export function runRules(graph: Graph, facts: MeasureFacts, live: QualityFactsFi
     if (lf) {
       clippedText(s, lf, vw, add, out);
       textSize(s, lf, factOf, vw, add, out);
+      tells(lf, add, out);
     }
     if (live) contrast(s, add, out);
     measureFindings(s, facts, add, out);
