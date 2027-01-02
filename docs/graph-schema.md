@@ -1135,6 +1135,16 @@ interface StateQualityFacts {
   clipped: ClippedTextFact[];              // failing clipped-text elements only (check 10 logic)
   firstH1: Box | null;                     // first visible h1 box (chrome fallback without main)
   ms: { facts: number; axe: number | null }; // in-page ms; axe null when axe is off or was skipped
+  tells?: StateTellFacts;                  // PANT-4994, optional: generated-page tells (docs/quality.md)
+}
+interface StateTellFacts {
+  eyebrow: TellFact; gradientText: TellFact; sideTab: TellFact; transitionAll: TellFact;
+  easeIn: TellFact; monoLabel: TellFact; nestedCard: TellFact;
+  easeVars: { undefinedNames: string[]; sheetsUnread: number }; // at most 20 names matching ^--ease[A-Za-z0-9_-]{0,40}$
+}
+interface TellFact {
+  count: number;                           // every matching rendered element
+  boxes: Box[];                            // the first 20 of them
 }
 interface ControlQualityFacts {
   visible: Box | null;                     // rect clipped by viewport and every clipping ancestor
@@ -1173,8 +1183,10 @@ that the state was recorded from), so every stored control has an entry and the 
 from `State.controls`. `ms.facts` is that pass's in-page time; `ms.axe` the axe step's (`null` when
 `quality.axe` is off or axe was skipped because the page was replaced during capture).
 
-**Privacy and security:** `quality-facts.json` holds boxes, booleans, enums and numbers, plus one
-kind of string: the `controls` keys. Those, and `ContrastSample.controlKey`, are `Control.key`
+**Privacy and security:** `quality-facts.json` holds boxes, booleans, enums and numbers, plus two
+kinds of string: the `controls` keys, and the `tells.easeVars.undefinedNames` CSS custom property
+names (the site's own stylesheet identifiers, validated against `^--ease[A-Za-z0-9_-]{0,40}$`; no
+page text). Those, and `ContrastSample.controlKey`, are `Control.key`
 (role, accessible name, index) with every e-mail address (including `%40`-encoded), URL query
 string, and attached URL fragment (`/path#...`) pseudonymised deterministically as `<redacted:` +
 the first 8 hex digits of its unsalted SHA-256 + `>` (`sanitizeQualityControlKey`). A reader

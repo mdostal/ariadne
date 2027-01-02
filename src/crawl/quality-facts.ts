@@ -45,6 +45,33 @@ export interface ClippedTextFact {
   inScroller: boolean;
 }
 
+/** One generated-page tell: how many elements matched and the first TELL_BOX_CAP of their page boxes. */
+export interface TellFact {
+  count: number;
+  boxes: Box[];
+}
+
+/**
+ * Style facts for the generated-page tells (story PANT-4994). Computed style and same-origin
+ * stylesheet text only; no page text is kept. `easeVars.undefinedNames` holds custom property
+ * names (`--ease-*`) that a readable sheet uses in var() with no fallback and that nothing defines;
+ * `sheetsUnread` counts sheets whose rules could not be read (cross-origin), which can hide a definition.
+ */
+export interface StateTellFacts {
+  eyebrow: TellFact;
+  gradientText: TellFact;
+  sideTab: TellFact;
+  transitionAll: TellFact;
+  easeIn: TellFact;
+  monoLabel: TellFact;
+  nestedCard: TellFact;
+  easeVars: { undefinedNames: string[]; sheetsUnread: number };
+}
+
+export const TELL_KEYS = ['eyebrow', 'gradientText', 'sideTab', 'transitionAll', 'easeIn', 'monoLabel', 'nestedCard'] as const;
+export type TellKey = (typeof TELL_KEYS)[number];
+const EASE_VAR_NAME = /^--ease[A-Za-z0-9_-]{0,40}$/;
+
 export interface StateQualityFacts {
   scroll: { x: number; y: number };
   doc: { scrollWidth: number; clientWidth: number; scrollHeight: number };
@@ -53,6 +80,8 @@ export interface StateQualityFacts {
   firstH1: Box | null;
   /** In-page milliseconds: `facts` for the quality pass; `axe` null when axe is off or was skipped. */
   ms: { facts: number; axe: number | null };
+  /** Generated-page tells; absent in files written before PANT-4994 (optional, Q2 version rule). */
+  tells?: StateTellFacts;
 }
 
 export interface QualityFactsFile {
@@ -150,6 +179,28 @@ function validateClipped(v: unknown, field: string): ClippedTextFact {
   };
 }
 
+function validateTells(v: unknown, field: string): StateTellFacts {
+  if (!isPlainObject(v)) throw new QualityFactsError(`${field} must be an object`);
+  const out = {} as Record<TellKey, TellFact>;
+  for (const key of TELL_KEYS) {
+    const t = v[key];
+    if (!isPlainObject(t) || !isFiniteNum(t.count) || t.count < 0 || !Array.isArray(t.boxes)) {
+      throw new QualityFactsError(`${field}.${key} must be { count, boxes }`);
+    }
+    out[key] = { count: t.count, boxes: t.boxes.map((b, i) => validateBox(b, `${field}.${key}.boxes[${i}]`)) };
+  }
+  const ev = v.easeVars;
+  if (!isPlainObject(ev) || !Array.isArray(ev.undefinedNames) || !isFiniteNum(ev.sheetsUnread)) {
+    throw new QualityFactsError(`${field}.easeVars must be { undefinedNames, sheetsUnread }`);
+  }
+  for (const n of ev.undefinedNames) {
+    if (typeof n !== 'string' || !EASE_VAR_NAME.test(n)) {
+      throw new QualityFactsError(`${field}.easeVars.undefinedNames must hold --ease-* names`);
+    }
+  }
+  return { ...out, easeVars: { undefinedNames: [...(ev.undefinedNames as string[])], sheetsUnread: ev.sheetsUnread } };
+}
+
 function validateStateFacts(v: unknown, field: string): StateQualityFacts {
   if (!isPlainObject(v)) throw new QualityFactsError(`${field} must be an object`);
   if (!isPlainObject(v.scroll) || !isFiniteNum(v.scroll.x) || !isFiniteNum(v.scroll.y)) {
@@ -185,6 +236,7 @@ function validateStateFacts(v: unknown, field: string): StateQualityFacts {
     clipped,
     firstH1,
     ms: { facts: v.ms.facts, axe: v.ms.axe as number | null },
+    ...(v.tells === undefined ? {} : { tells: validateTells(v.tells, `${field}.tells`) }),
   };
 }
 

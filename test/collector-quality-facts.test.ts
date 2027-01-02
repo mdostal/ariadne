@@ -10,6 +10,8 @@ import { chromium } from 'playwright';
 import { startFixture, type Fixture } from './fixtures/server.ts';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import { Crawler } from '../src/crawler.ts';
+import { checkCommand } from '../src/quality/cli.ts';
+import { parseFindingsFile } from '../src/quality/findings.ts';
 import {
   AXE_RUN_OPTIONS,
   AXE_VERSION,
@@ -144,6 +146,20 @@ test('Contract Q2: parser refuses unknown schema/kind, tolerates future optional
   assert.equal(parseQualityFactsFile(JSON.stringify(axeOff)).states.s1.ms.axe, null);
   (axeOff.states.s1.ms as { axe: unknown }).axe = 'x';
   assert.throws(() => parseQualityFactsFile(JSON.stringify(axeOff)), QualityFactsError);
+  // tells (PANT-4994) is optional; when present every tell and easeVars are validated.
+  assert.equal(parsed.states.s1.tells, undefined);
+  const none = { count: 0, boxes: [] };
+  const tells = {
+    eyebrow: { count: 1, boxes: [{ x: 1, y: 2, width: 3, height: 4 }] }, gradientText: none, sideTab: none, transitionAll: none,
+    easeIn: none, monoLabel: none, nestedCard: none, easeVars: { undefinedNames: ['--ease-out-quint'], sheetsUnread: 1 },
+  };
+  const withTells = structuredClone(valid) as typeof valid & { states: { s1: { tells?: unknown } } };
+  withTells.states.s1.tells = tells;
+  assert.deepEqual(parseQualityFactsFile(JSON.stringify(withTells)).states.s1.tells, tells);
+  for (const bad of [{ ...tells, sideTab: { count: 1 } }, { ...tells, easeVars: { undefinedNames: ['color: red'], sheetsUnread: 0 } }, { ...tells, nestedCard: undefined }]) {
+    withTells.states.s1.tells = bad;
+    assert.throws(() => parseQualityFactsFile(JSON.stringify(withTells)), QualityFactsError);
+  }
 
   const dir = mkdtempSync(join(rootDir, 'q2-store-'));
   const store = new QualityFactsStore();
@@ -440,6 +456,44 @@ test('AC5: clipped-text facts capture overflow hidden/clip axes, ellipsis with/w
   assert.ok(clips.some((c) => c.truncation === 'line-clamp' && !c.inScroller), `missing line-clamp: ${JSON.stringify(clips)}`);
   assert.ok(clips.some((c) => c.inScroller === true), `missing carousel inScroller: ${JSON.stringify(clips)}`);
   assert.equal(clips.some((c) => c.box.width <= 2 && c.box.height <= 2), false, `.sr-only element must not appear in clipped: ${JSON.stringify(clips)}`);
+});
+
+// ---------- PANT-4994: generated-page tells ----------
+
+test('PANT-4994: tell facts count each tell on /v2/quality/tells and no near miss, and ariadne check turns them into findings', async () => {
+  const dir = mkdtempSync(join(rootDir, 'tells-'));
+  const crawler = new Crawler({
+    config: makeConfig(`${fx.url}v2/quality/tells`, dir, { budget: { maxStates: 1, maxDepth: 0, maxActionsPerState: 1, timeLimitSec: 60 } }),
+    viewport: 'desktop',
+    log: () => {},
+  });
+  const { runDir, graph } = await crawler.run();
+  const t = readQualityFacts(runDir).states[graph.states[0].id]?.tells;
+  assert.ok(t, 'state facts carry tells');
+  const counts = Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'easeVars').map(([k, v]) => [k, (v as { count: number }).count]));
+  assert.deepEqual(counts, { eyebrow: 1, gradientText: 1, sideTab: 2, transitionAll: 2, easeIn: 1, monoLabel: 1, nestedCard: 1 });
+  assert.deepEqual(t.easeVars, { undefinedNames: ['--ease-out-quint'], sheetsUnread: 0 });
+  for (const v of Object.values(t)) if ('boxes' in v) assert.equal(v.boxes.length, v.count);
+  // No page text in the tells: only numbers, boxes and the --ease-* name.
+  const raw = JSON.stringify(t);
+  for (const word of ['New release', 'Gradient', 'Status', 'card']) assert.equal(raw.includes(word), false, word);
+
+  const [log, error] = [console.log, console.error];
+  console.log = () => {};
+  console.error = () => {};
+  let code: number;
+  try {
+    code = checkCommand([runDir]);
+  } finally {
+    console.log = log;
+    console.error = error;
+  }
+  assert.equal(code, 0);
+  const findings = parseFindingsFile(readFileSync(join(runDir, 'findings.json'), 'utf8')).findings;
+  const checks = new Set(findings.map((f) => f.check));
+  for (const c of ['eyebrow', 'gradient-text', 'side-tab', 'transition-all', 'ease-in', 'undefined-ease-var', 'mono-label', 'nested-card']) {
+    assert.ok(checks.has(c as never), `missing ${c}: ${[...checks].join(', ')}`);
+  }
 });
 
 // ---------- AC7: moved probe() rules at scroll 0 ----------
