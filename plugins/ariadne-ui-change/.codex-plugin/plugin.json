@@ -1,0 +1,6 @@
+{
+  "name": "ariadne-ui-change",
+  "version": "0.1.0",
+  "description": "Measure a UI change with before-and-after crawls, complexity, contrast and feature coverage.",
+  "skills": "./skills/"
+}

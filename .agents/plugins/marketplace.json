@@ -1,0 +1,11 @@
+{
+  "name": "ariadne-local-preview",
+  "plugins": [
+    {
+      "name": "ariadne-ui-change",
+      "source": { "source": "local", "path": "./plugins/ariadne-ui-change" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -151,6 +151,7 @@ and [docs/auth.md](docs/auth.md).
 | Doc | What it covers |
 |---|---|
 | [Reference](docs/reference.md) | The main CLI commands, crawl modes, configs, the UI and safety rules |
+| [Measure a UI change skill](docs/skill-ui-change.md) | Unpublished Claude Code and Codex plugin preview: local marketplace install and before/after sample |
 | [Graph schema](docs/graph-schema.md) | The snapshot format: `graph.json`, `graph.sqlite`, checkpoints |
 | [Measure](docs/measure.md) · [Measures](docs/measures.md) | Leaf values per state and flow; the digest score and its weights |
 | [Flows](docs/flows.md) | Declared and suggested flows, the accept loop, flow resolution |

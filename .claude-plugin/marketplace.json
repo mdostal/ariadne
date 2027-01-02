@@ -1,0 +1,8 @@
+{
+  "name": "ariadne-local-preview",
+  "description": "Local preview catalog for the unpublished Ariadne UI measurement skill.",
+  "owner": { "name": "Ariadne maintainers" },
+  "plugins": [
+    { "name": "ariadne-ui-change", "source": "./plugins/ariadne-ui-change" }
+  ]
+}
